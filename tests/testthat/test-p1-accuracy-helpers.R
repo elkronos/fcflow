@@ -154,3 +154,112 @@ test_that("forecasting with h works when model 1 failed calibration", {
 
     expect_equal(sum(forecast_tbl$.model_id %in% 2), 12)
 })
+
+
+# P1-34: accuracy and residual entry points report failures and forward arguments ----
+
+p1_fit_x <- parsnip::linear_reg() %>%
+    parsnip::set_engine("lm") %>%
+    fit(value ~ x, data = dplyr::mutate(p1_train, x = seq_len(dplyr::n())))
+
+test_that("modeltime_accuracy() warns about failed models without the intermittent alert", {
+
+    calib_tbl <- suppressWarnings(
+        modeltime_table(p1_fit_x, p1_fit_lm) %>% modeltime_calibrate(p1_test)
+    )
+
+    expect_no_message(
+        expect_warning(
+            acc_tbl <- modeltime_accuracy(calib_tbl),
+            "could not be calculated for model(s) 1.", fixed = TRUE
+        )
+    )
+
+    expect_true(is.na(acc_tbl$mae[1]))
+    expect_true(is.finite(acc_tbl$mae[2]))
+})
+
+test_that("modeltime_accuracy() explains a single observation when model 1 failed calibration", {
+
+    calib_tbl <- suppressWarnings(
+        modeltime_table(p1_fit_x, p1_fit_lm) %>% modeltime_calibrate(p1_test[1, ])
+    )
+
+    expect_warning(
+        acc_tbl <- modeltime_accuracy(calib_tbl),
+        "single forecast observation"
+    )
+    expect_equal(nrow(acc_tbl), 2)
+})
+
+test_that("modeltime_accuracy() and modeltime_residuals() pass quiet and ... to modeltime_calibrate()", {
+
+    model_tbl <- modeltime_table(p1_fit_x, p1_fit_lm)
+
+    # quiet = FALSE prints the failure report instead of the short warning
+    expect_message(
+        suppressWarnings(modeltime_accuracy(model_tbl, new_data = p1_test, quiet = FALSE)),
+        "Calibration Failure Report"
+    )
+    expect_message(
+        modeltime_residuals(model_tbl, new_data = p1_test, quiet = FALSE),
+        "Calibration Failure Report"
+    )
+
+    # `id` reaches modeltime_calibrate()
+    test_id <- dplyr::mutate(p1_test, series = "A")
+    resid_tbl <- modeltime_residuals(modeltime_table(p1_fit_lm), new_data = test_id, id = "series")
+    expect_true("series" %in% names(resid_tbl))
+})
+
+
+# P1-47: columns are selected by name ----
+
+test_that("modeltime_residuals() finds .index by name when the table has extra columns", {
+
+    calib_tbl <- modeltime_table(p1_fit_lm) %>%
+        dplyr::mutate(.resample_results = list(tibble::tibble(a = 1))) %>%
+        modeltime_calibrate(p1_test)
+
+    resid_tbl <- modeltime_residuals(calib_tbl)
+
+    expect_s3_class(resid_tbl$.index, "Date")
+    expect_equal(resid_tbl$.type, rep("Test", nrow(p1_test)))
+    expect_false("date" %in% names(resid_tbl))
+})
+
+test_that("modeltime_accuracy() warns when no metrics are returned and the table has extra columns", {
+
+    calib_tbl <- modeltime_table(p1_fit_lm) %>%
+        dplyr::mutate(.resample_results = list(tibble::tibble(a = 1))) %>%
+        modeltime_calibrate(p1_test)
+    calib_tbl$.calibration_data <- list(NA)
+
+    expect_warning(modeltime_accuracy(calib_tbl), "could not be calculated")
+})
+
+test_that("modeltime_fit_workflowset() selects workflows by name", {
+    skip_if_not_installed("workflowsets")
+
+    rec <- recipes::recipe(value ~ date, p1_train) %>%
+        recipes::step_mutate(date_num = as.numeric(date)) %>%
+        recipes::step_rm(date)
+
+    wfs <- workflowsets::workflow_set(
+        preproc = list(rec = rec),
+        models  = list(lm = parsnip::linear_reg())
+    )
+
+    # Same workflow set with its columns in another order
+    wfs_reordered <- wfs[, c("info", "wflow_id", "option", "result")]
+    class(wfs_reordered) <- class(wfs)
+
+    model_tbl <- modeltime_fit_workflowset(
+        wfs_reordered, p1_train,
+        control = control_fit_workflowset(allow_par = FALSE)
+    )
+
+    expect_equal(model_tbl$.model_desc, "REC_LM")
+    expect_s3_class(model_tbl$.model[[1]], "workflow")
+    expect_true(model_tbl$.model[[1]]$trained)
+})

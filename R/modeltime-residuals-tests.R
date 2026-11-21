@@ -15,7 +15,8 @@
 #'   (Applies to Box-Pierce, Ljung-Box, and Durbin-Watson Tests)
 #' @param fitdf Number of degrees of freedom to be subtracted. Default: 0
 #'   (Applies Box-Pierce and Ljung-Box Tests)
-#' @param ... Not currently used
+#' @param ... Passed to [modeltime_calibrate()] when `object` is a Modeltime Table
+#'  and `new_data` is provided, for example `id` or `quiet`.
 #'
 #' @details
 #'
@@ -146,7 +147,7 @@ modeltime_residuals_test.tbl_df <- function(object,
     if (!is.null(new_data) & !is_residuals(object)) {
 
         data <- data %>%
-            modeltime_calibrate(new_data = new_data) %>%
+            modeltime_calibrate(new_data = new_data, ...) %>%
             modeltime_residuals()
     }
 

@@ -18,7 +18,8 @@ If provided, overrides any calibration data.}
 \item{fitdf}{Number of degrees of freedom to be subtracted. Default: 0
 (Applies Box-Pierce and Ljung-Box Tests)}
 
-\item{...}{Not currently used}
+\item{...}{Passed to \code{\link[=modeltime_calibrate]{modeltime_calibrate()}} when \code{object} is a Modeltime Table
+and \code{new_data} is provided, for example \code{id} or \code{quiet}.}
 }
 \value{
 A tibble with with the p-values of the calculated statistical tests.

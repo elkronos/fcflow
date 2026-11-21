@@ -12,9 +12,11 @@ modeltime_residuals(object, new_data = NULL, quiet = TRUE, ...)
 \item{new_data}{A \code{tibble} to predict and calculate residuals on.
 If provided, overrides any calibration data.}
 
-\item{quiet}{Hide errors (\code{TRUE}, the default), or display them as they occur?}
+\item{quiet}{Hide errors (\code{TRUE}, the default), or display them as they occur?
+Passed to \code{\link[=modeltime_calibrate]{modeltime_calibrate()}} when \code{new_data} is provided.}
 
-\item{...}{Not currently used.}
+\item{...}{Passed to \code{\link[=modeltime_calibrate]{modeltime_calibrate()}} when \code{new_data} is provided,
+for example \code{id}.}
 }
 \value{
 A tibble with residuals.

@@ -29,7 +29,8 @@ forecast accuracy (regression) metrics.}
 To enable local accuracy, an \code{id} must be provided during \code{modeltime_calibrate()}.
 }}
 
-\item{quiet}{Hide errors (\code{TRUE}, the default), or display them as they occur?}
+\item{quiet}{Hide errors (\code{TRUE}, the default), or display them as they occur?
+Also passed to \code{\link[=modeltime_calibrate]{modeltime_calibrate()}} when \code{new_data} is provided.}
 
 \item{...}{If \code{new_data} is provided, these parameters are passed to \code{modeltime_calibrate()}}
 }
@@ -50,6 +51,12 @@ The following accuracy metrics are included by default via \code{\link[=default_
 \item RMSE  - Root mean squared error, \code{rmse()}
 \item RSQ   - R-squared, \code{rsq()}
 }
+
+\strong{Failed Models}
+
+A model whose metrics cannot be calculated, for example because it failed
+calibration, gets \code{NA} metrics. A warning names each such model with the
+error message.
 }
 \examples{
 library(tidymodels)

@@ -66,7 +66,7 @@ modeltime_fit_workflowset <- function(object, data, ..., control = control_fit_w
 
     names(models) <- NULL
 
-    .model_desc <- object %>% dplyr::pull(1) %>% toupper()
+    .model_desc <- toupper(object$wflow_id)
 
     modeltime_tbl <- models %>% as_modeltime_table_from_workflowset(.model_desc = .model_desc)
 
@@ -101,9 +101,7 @@ modeltime_fit_workflowset_sequential <- function(object, data, control, ...) {
                     cli::cli_alert_info(cli::col_grey("Fitting Model: {id}"))
                 }
 
-                mod <- obj %>%
-                    dplyr::pull(2) %>%
-                    purrr::pluck(1, 'workflow', 1)
+                mod <- workflowsets::extract_workflow(object, id = as.character(obj$wflow_id))
 
                 ret <- safe_fit(mod, data = data)
 
