@@ -352,3 +352,40 @@ test_that("adam_reg passes seasonal_period to smooth as lags", {
     expect_false(12 %in% model_fit_user$fit$models$model_1$lags)
 
 })
+
+
+# ARIMA BOOST WITH BOX-COX ----
+
+test_that("arima_boost with lambda trains XGBoost on data-scale residuals", {
+
+    skip_on_cran()
+
+    set.seed(42)
+    train_tbl <- rsample::training(splits) %>%
+        dplyr::mutate(promo = stats::rbinom(dplyr::n(), 1, 0.3)) %>%
+        dplyr::mutate(value = value + 1500 * promo)
+
+    model_fit <- arima_boost(
+        seasonal_period          = 12,
+        non_seasonal_ar          = 1,
+        non_seasonal_differences = 1,
+        non_seasonal_ma          = 1,
+        seasonal_ar              = 0,
+        seasonal_differences     = 1,
+        seasonal_ma              = 1,
+        trees                    = 50,
+        learn_rate               = 0.3
+    ) %>%
+        parsnip::set_engine("arima_xgboost", lambda = 0) %>%
+        parsnip::fit(value ~ date + promo, data = train_tbl)
+
+    arima_model <- model_fit$fit$models$model_1
+    fit_data    <- model_fit$fit$data
+
+    rmse_arima   <- sqrt(mean((train_tbl$value - as.numeric(arima_model$fitted))^2, na.rm = TRUE))
+    rmse_boosted <- sqrt(mean(fit_data$.residuals^2, na.rm = TRUE))
+
+    # Before the fix XGBoost learned log-scale errors and barely moved the fit
+    expect_lt(rmse_boosted, 0.8 * rmse_arima)
+
+})

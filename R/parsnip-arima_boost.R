@@ -504,8 +504,11 @@ auto_arima_xgboost_fit_impl <- function(x, y, period = "auto",
                                         lambda = lambda, biasadj = biasadj
                                         )
 
-    arima_residuals <- as.numeric(fit_arima$residuals)
+    # With a Box-Cox lambda, fit_arima$residuals are on the transformed scale
+    # while fitted values and forecasts are on the data scale. XGBoost must
+    # learn data-scale errors, because its predictions are added to those.
     arima_fitted    <- as.numeric(fit_arima$fitted)
+    arima_residuals <- as.numeric(outcome) - arima_fitted
 
     # xgboost
     if (!is.null(xreg_tbl)) {
@@ -690,8 +693,11 @@ arima_xgboost_fit_impl <- function(x, y, period = "auto",
 
     fit_arima <- do.call(forecast::Arima, arima_args)
 
-    arima_residuals <- as.numeric(fit_arima$residuals)
+    # With a Box-Cox lambda, fit_arima$residuals are on the transformed scale
+    # while fitted values and forecasts are on the data scale. XGBoost must
+    # learn data-scale errors, because its predictions are added to those.
     arima_fitted    <- as.numeric(fit_arima$fitted)
+    arima_residuals <- as.numeric(outcome) - arima_fitted
 
     # xgboost
     if (!is.null(xreg_tbl)) {
