@@ -27,7 +27,9 @@ forecast accuracy (regression) metrics.}
 \item When \code{FALSE}, a global model accuracy is provided.
 \item If \code{TRUE}, a local accuracy is provided group-wise for each time series ID.
 To enable local accuracy, an \code{id} must be provided during \code{modeltime_calibrate()}.
-}}
+}
+
+For panel data, \code{acc_by_id = TRUE} is needed for a meaningful MASE (see Details).}
 
 \item{quiet}{Hide errors (\code{TRUE}, the default), or display them as they occur?
 Also passed to \code{\link[=modeltime_calibrate]{modeltime_calibrate()}} when \code{new_data} is provided.}
@@ -51,6 +53,20 @@ The following accuracy metrics are included by default via \code{\link[=default_
 \item RMSE  - Root mean squared error, \code{rmse()}
 \item RSQ   - R-squared, \code{rsq()}
 }
+
+\strong{MASE}
+
+The default \code{mase()} is scaled by the mean absolute lag-1 change of the
+actual values in the calibration data, not by the in-sample seasonal naive
+error of the training data. See \code{\link[=default_forecast_accuracy_metric_set]{default_forecast_accuracy_metric_set()}}
+for how to get seasonal or training-data scaling with \code{\link[yardstick:metric_tweak]{yardstick::metric_tweak()}}.
+
+When the calibration data holds several time series (an \code{id} column or
+repeated timestamps) and they are pooled (\code{acc_by_id = FALSE}, or no \code{id}
+was given to \code{\link[=modeltime_calibrate]{modeltime_calibrate()}}), these lag-1 changes run from one series
+into the next, so pooled MASE depends on the row order and the series levels.
+\code{modeltime_accuracy()} then warns when the metric set contains MASE. The other
+default metrics do not depend on the row order.
 
 \strong{Failed Models}
 

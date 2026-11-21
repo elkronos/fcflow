@@ -33,6 +33,29 @@ forecast accuracy metrics using \code{\link[=modeltime_accuracy]{modeltime_accur
 Adding additional metrics is possible via \code{...}.
 }
 
+\section{How MASE Is Scaled}{
+\code{mase()} is \code{\link[yardstick:mase]{yardstick::mase()}} with its defaults, \code{m = 1} and no \code{mae_train}.
+It divides the mean absolute error by the mean absolute lag-1 change of the
+actual values in the data it is given. In \code{\link[=modeltime_accuracy]{modeltime_accuracy()}} that is the
+calibration (test) data, so the scale is a non-seasonal naive forecast inside
+the test window. This is not the definition of Hyndman and Koehler (2006),
+which scales by the in-sample (seasonal) naive error of the training data.
+The values rank models calibrated on the same data, but they cannot be
+compared with MASE values computed elsewhere. MASE needs more than \code{m}
+observations, so it fails for a single test observation.
+\itemize{
+\item Seasonal scaling: add a tweaked metric such as
+\code{metric_tweak("mase12", mase, m = 12)} for monthly data.
+\item Training-data scaling: compute the mean absolute (seasonal) naive error of
+one series' training data and pass it as
+\code{metric_tweak("mase_train", mase, mae_train = value)}.
+}
+
+When the calibration data holds several time series and they are pooled,
+the lag-1 changes run from one series into the next. Use
+\code{modeltime_accuracy(acc_by_id = TRUE)} to get one MASE per series.
+}
+
 \section{Extended Forecast Accuracy Metric Set}{
 Extends the default metric set by adding:
 \itemize{

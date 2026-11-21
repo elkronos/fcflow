@@ -64,8 +64,12 @@ test_that("Panel Data - Forecast Jumbled", {
     expect_equal(nrow(data_set), calibration_tbl %>% pluck(".calibration_data", 1) %>% nrow())
 
     # Accuracy
-    accuracy_tbl <- calibration_tbl %>%
-        modeltime_accuracy()
+    # Pooled panel without an id: MASE depends on row order, which is warned about
+    expect_warning(
+        accuracy_tbl <- calibration_tbl %>%
+            modeltime_accuracy(),
+        "pools them"
+    )
 
     expect_true(all(!is.na(accuracy_tbl$mae)))
     expect_true(all(is.double(accuracy_tbl$mae)))

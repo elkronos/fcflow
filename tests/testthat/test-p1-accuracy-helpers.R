@@ -263,3 +263,44 @@ test_that("modeltime_fit_workflowset() selects workflows by name", {
     expect_s3_class(model_tbl$.model[[1]], "workflow")
     expect_true(model_tbl$.model[[1]]$trained)
 })
+
+
+# P1-15: pooled MASE ----
+
+test_that("modeltime_accuracy() warns when MASE pools several series", {
+
+    panel_test <- dplyr::bind_rows(
+        dplyr::mutate(p1_test, series = "A"),
+        dplyr::mutate(p1_test, series = "B", value = value * 10)
+    )
+
+    calib_tbl <- modeltime_table(p1_fit_lm) %>%
+        modeltime_calibrate(panel_test, id = "series")
+
+    expect_warning(
+        acc_pooled <- modeltime_accuracy(calib_tbl),
+        "pools them"
+    )
+
+    # The pooled value itself is unchanged
+    cal <- calib_tbl$.calibration_data[[1]]
+    expect_equal(acc_pooled$mase, yardstick::mase_vec(cal$.actual, cal$.prediction))
+
+    expect_no_warning(acc_by_id <- modeltime_accuracy(calib_tbl, acc_by_id = TRUE))
+    expect_equal(nrow(acc_by_id), 2)
+
+    # No id, but repeated timestamps
+    calib_no_id <- modeltime_table(p1_fit_lm) %>%
+        modeltime_calibrate(panel_test)
+    expect_warning(modeltime_accuracy(calib_no_id), "pools them")
+
+    # Without MASE in the metric set there is nothing to warn about
+    expect_no_warning(
+        modeltime_accuracy(calib_tbl, metric_set = yardstick::metric_set(yardstick::mae))
+    )
+
+    # A single series does not warn
+    calib_single <- modeltime_table(p1_fit_lm) %>%
+        modeltime_calibrate(p1_test)
+    expect_no_warning(modeltime_accuracy(calib_single))
+})

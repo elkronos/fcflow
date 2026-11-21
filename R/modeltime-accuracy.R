@@ -17,6 +17,8 @@
 #'  - If `TRUE`, a local accuracy is provided group-wise for each time series ID.
 #'    To enable local accuracy, an `id` must be provided during `modeltime_calibrate()`.
 #'
+#'  For panel data, `acc_by_id = TRUE` is needed for a meaningful MASE (see Details).
+#'
 #' @param quiet Hide errors (`TRUE`, the default), or display them as they occur?
 #'  Also passed to [modeltime_calibrate()] when `new_data` is provided.
 #' @param ... If `new_data` is provided, these parameters are passed to `modeltime_calibrate()`
@@ -34,6 +36,20 @@
 #' - SMAPE - Symmetric mean absolute percentage error, `smape()`
 #' - RMSE  - Root mean squared error, `rmse()`
 #' - RSQ   - R-squared, `rsq()`
+#'
+#' __MASE__
+#'
+#' The default `mase()` is scaled by the mean absolute lag-1 change of the
+#' actual values in the calibration data, not by the in-sample seasonal naive
+#' error of the training data. See [default_forecast_accuracy_metric_set()]
+#' for how to get seasonal or training-data scaling with [yardstick::metric_tweak()].
+#'
+#' When the calibration data holds several time series (an `id` column or
+#' repeated timestamps) and they are pooled (`acc_by_id = FALSE`, or no `id`
+#' was given to [modeltime_calibrate()]), these lag-1 changes run from one series
+#' into the next, so pooled MASE depends on the row order and the series levels.
+#' `modeltime_accuracy()` then warns when the metric set contains MASE. The other
+#' default metrics do not depend on the row order.
 #'
 #' __Failed Models__
 #'
@@ -152,6 +168,9 @@ modeltime_accuracy.mdl_time_tbl <- function(object, new_data = NULL,
         warn_accuracy_failures(data, acc_results, acc_failed, metrics)
     }
 
+    # MASE Check: several series pooled ----
+    warn_pooled_mase(data$.calibration_data, metrics, acc_by_id)
+
     # MAPE/MAAPE Check: Intermittent Series ----
     # MAPE is Inf when an actual value is 0, and NA when 0 / 0 occurs. Rows
     # of failed models are NA everywhere and are not a sign of zeros.
@@ -207,4 +226,34 @@ warn_accuracy_failures <- function(data, acc_results, acc_failed, metric_set) {
         ),
         bullets
     ))
+}
+
+# Warns when MASE is computed over several series at once. The default mase()
+# divides by the mean absolute lag-1 change of the actual values, and in pooled
+# data these changes run from one series into the next.
+warn_pooled_mase <- function(calibration_data, metric_set, acc_by_id) {
+
+    metric_names <- names(attr(metric_set, "metrics"))
+    if (!any(grepl("mase", metric_names, fixed = TRUE))) return(invisible(FALSE))
+
+    std_cols <- c(".actual", ".prediction", ".residuals")
+
+    is_pooled <- function(cal) {
+        if (!is.data.frame(cal) || ncol(cal) == 0) return(FALSE)
+        id_cols <- setdiff(names(cal)[-1], std_cols)
+        # calc_accuracy_2() groups by the id column when there is exactly one
+        if (acc_by_id && length(id_cols) == 1) return(FALSE)
+        several_ids <- any(purrr::map_lgl(cal[id_cols], ~ dplyr::n_distinct(.x) > 1))
+        several_ids || anyDuplicated(cal[[1]]) > 0
+    }
+
+    if (!any(purrr::map_lgl(calibration_data, is_pooled))) return(invisible(FALSE))
+
+    rlang::warn(c(
+        "modeltime_accuracy(): The calibration data holds several time series (an id column or repeated timestamps), and the accuracy pools them.",
+        "!" = "`mase()` is scaled by the mean absolute lag-1 change of the pooled actual values. These changes run from one series into the next, so pooled MASE depends on the row order and the series levels.",
+        "i" = "Calibrate with `id` and use `acc_by_id = TRUE` for one MASE per series, or remove `mase` from the metric set."
+    ))
+
+    invisible(TRUE)
 }
