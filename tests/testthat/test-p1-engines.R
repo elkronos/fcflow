@@ -556,3 +556,109 @@ test_that("boosted models train XGBoost on rows with finite residuals", {
     expect_s3_class(xgb, "xgb.Booster")
 
 })
+
+
+# P1-44: NAIVE AND SNAIVE WITH MISSING VALUES AND SHORT SERIES ----
+
+# Monthly series whose value is the month number, so a correct seasonal
+# naive forecast returns the month number of each forecast date
+month_tbl <- function(n, id = "A", start = as.Date("2020-01-01")) {
+    dates <- seq(start, by = "month", length.out = n)
+    tibble::tibble(id = id, date = dates, value = as.numeric(lubridate::month(dates)))
+}
+future_tbl <- function(last, h = 12, id = "A") {
+    dates <- seq(last, by = "month", length.out = h + 1)[-1]
+    tibble::tibble(id = id, date = dates, value = NA_real_)
+}
+
+test_that("naive uses the last non-missing value of each series", {
+
+    train <- month_tbl(36)
+    train$value[36] <- NA
+
+    expect_warning(
+        model_fit <- naive_reg() %>%
+            parsnip::set_engine("naive") %>%
+            parsnip::fit_xy(x = train[, "date"], y = train$value),
+        "with missing values"
+    )
+    expect_equal(predict(model_fit, future_tbl(train$date[36], 3))$.pred, rep(11, 3))
+
+    train <- dplyr::bind_rows(month_tbl(36, "A"), month_tbl(36, "B"))
+    train$value[72] <- NA
+
+    expect_warning(
+        model_fit <- naive_reg(id = "id") %>%
+            parsnip::set_engine("naive") %>%
+            parsnip::fit_xy(x = train[, c("id", "date")], y = train$value),
+        "with missing values"
+    )
+    new_data <- dplyr::bind_rows(future_tbl(train$date[36], 2, "A"), future_tbl(train$date[36], 2, "B"))
+    expect_equal(predict(model_fit, new_data)$.pred, c(12, 12, 11, 11))
+
+})
+
+test_that("snaive places values by date and skips missing values", {
+
+    expected <- as.numeric(1:12)
+
+    # Missing values in the last season take the previous season's value
+    train <- month_tbl(36)
+    train$value[c(30, 36)] <- NA
+
+    expect_warning(
+        model_fit <- naive_reg(seasonal_period = 12) %>%
+            parsnip::set_engine("snaive") %>%
+            parsnip::fit_xy(x = train[, "date"], y = train$value),
+        "last season"
+    )
+    expect_equal(predict(model_fit, future_tbl(train$date[36]))$.pred, expected)
+
+    # Trailing rows dropped by the formula interface do not shift the season
+    train <- month_tbl(36)
+    train$value[35:36] <- NA
+
+    model_fit <- naive_reg(seasonal_period = 12) %>%
+        parsnip::set_engine("snaive") %>%
+        parsnip::fit(value ~ date, data = train)
+
+    expect_equal(predict(model_fit, future_tbl(train$date[36]))$.pred, expected)
+
+    # Forecasts follow the dates of new_data, not its row order
+    new_data <- future_tbl(train$date[36]) %>% dplyr::arrange(dplyr::desc(date))
+    expect_equal(predict(model_fit, new_data)$.pred, rev(expected))
+
+    # Panel data
+    train <- dplyr::bind_rows(month_tbl(36, "A"), month_tbl(36, "B"))
+    train$value[c(30, 72)] <- NA
+
+    expect_warning(
+        model_fit <- naive_reg(id = "id", seasonal_period = 12) %>%
+            parsnip::set_engine("snaive") %>%
+            parsnip::fit_xy(x = train[, c("id", "date")], y = train$value),
+        "last season"
+    )
+    new_data <- dplyr::bind_rows(future_tbl(train$date[36], 12, "A"), future_tbl(train$date[36], 12, "B"))
+    expect_equal(predict(model_fit, new_data)$.pred, c(expected, expected))
+
+})
+
+test_that("snaive forecasts NA where a short series has no history", {
+
+    # January to August only
+    train <- month_tbl(8)
+
+    expect_warning(
+        model_fit <- naive_reg(seasonal_period = 12) %>%
+            parsnip::set_engine("snaive") %>%
+            parsnip::fit(value ~ date, data = train),
+        "no value in the training data"
+    )
+
+    # September to December have no history; January to August repeat
+    expect_equal(
+        predict(model_fit, future_tbl(train$date[8]))$.pred,
+        c(rep(NA, 4), 1:8)
+    )
+
+})

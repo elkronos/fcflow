@@ -36,6 +36,8 @@
 #'
 #' - The engine uses [naive_fit_impl()]
 #' - The NAIVE implementation uses the last observation and forecasts this value forward.
+#'   When a series ends with missing values, it uses the last non-missing
+#'   value and warns.
 #' - The `id` can be used to distinguish multiple time series contained in
 #'   the data
 #' - The `seasonal_period` is not used but provided for consistency with the SNAIVE
@@ -50,6 +52,12 @@
 #'   the data
 #' - The `seasonal_period` is used to determine how far back to define the repeated
 #'   series. This can be a numeric value (e.g. 28) or a period (e.g. "1 month")
+#' - Seasonal positions come from the dates, so rows missing from the data do
+#'   not shift the season, and each forecast is placed by its own date. Each
+#'   position uses the most recent non-missing value at that position, with a
+#'   warning when it comes from before the last season. Positions with no value
+#'   at all (for example in a series shorter than one season) forecast `NA`,
+#'   with a warning.
 #'
 #' @section Fit Details:
 #'
@@ -267,17 +275,26 @@ naive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
 
     constructed_tbl <- dplyr::bind_cols(id_tbl, index_tbl, value_tbl)
 
+    # Last non-missing value of each series (the last row when all are
+    # missing). A trailing NA would otherwise make every forecast NA.
     if (is_grouped) {
-        naive_model <- constructed_tbl %>%
-            dplyr::group_by(!! rlang::sym(id)) %>%
-            dplyr::arrange(dplyr::pick(dplyr::all_of(idx_col))) %>%
-            dplyr::slice_tail(n = 1) %>%
-            dplyr::ungroup()
-    } else {
-        naive_model <- constructed_tbl %>%
-            dplyr::arrange(dplyr::pick(dplyr::all_of(idx_col))) %>%
-            dplyr::slice_tail(n = 1) %>%
-            dplyr::ungroup()
+        constructed_tbl <- constructed_tbl %>%
+            dplyr::group_by(!! rlang::sym(id))
+    }
+    naive_model <- constructed_tbl %>%
+        dplyr::arrange(dplyr::pick(dplyr::all_of(idx_col)), .by_group = TRUE) %>%
+        dplyr::mutate(.last = dplyr::row_number() == dplyr::n()) %>%
+        dplyr::filter(!is.na(value) | all(is.na(value))) %>%
+        dplyr::slice_tail(n = 1) %>%
+        dplyr::ungroup()
+
+    n_skipped <- sum(!naive_model$.last)
+    naive_model$.last <- NULL
+    if (n_skipped > 0) {
+        cli::cli_warn(c(
+            "NAIVE: {n_skipped} series end{?s/} with missing values.",
+            i = "Forecasts use the last non-missing value of each series."
+        ))
     }
 
     # RETURN A NEW MODELTIME BRIDGE
@@ -412,18 +429,12 @@ snaive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
 
     constructed_tbl <- dplyr::bind_cols(id_tbl, index_tbl, value_tbl)
 
-    if (is_grouped) {
-        snaive_model <- constructed_tbl %>%
-            dplyr::group_by(!! rlang::sym(id)) %>%
-            dplyr::arrange(dplyr::pick(dplyr::all_of(idx_col))) %>%
-            dplyr::slice_tail(n = period) %>%
-            dplyr::ungroup()
-    } else {
-        snaive_model <- constructed_tbl %>%
-            dplyr::arrange(dplyr::pick(dplyr::all_of(idx_col))) %>%
-            dplyr::slice_tail(n = period) %>%
-            dplyr::ungroup()
-    }
+    # Seasonal positions come from dates, not row counts, so missing rows
+    # (for example dropped by na.omit) do not shift the season. Each position
+    # takes the most recent non-missing value at that position.
+    step   <- baseline_time_step(idx)
+    season <- snaive_season(constructed_tbl, id = id, idx_col = idx_col, period = period, step = step)
+    snaive_model <- season$model
 
     # RETURN A NEW MODELTIME BRIDGE
 
@@ -453,7 +464,9 @@ snaive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
         value_column      = "value",
         id_values         = if (is_grouped) id_tbl[[id]] else NULL,  # matches stored rows to ids in calibration
         is_grouped        = is_grouped,
-        period            = period
+        period            = period,
+        step              = step,         # time step used to place dates in the season
+        last_index        = season$last   # last training date of each series
     )
 
     # Model Description - Gets printed to describe the high-level model structure
@@ -494,15 +507,28 @@ snaive_predict_impl <- function(object, new_data) {
     idx_col         <- object$extras$idx_col
     is_grouped      <- object$extras$is_grouped
 
-    if (!is_grouped) {
-        h     <- nrow(new_data)
-        preds <- rep_len(model$value, length.out = h)
-    } else {
-        model <- model %>% dplyr::select(- (!! idx_col))
-        preds <- make_grouped_predictions(model, new_data, id_col = id, idx_col = idx_col)
+    # Fits from before seasonal positions were stored: repeat the stored
+    # season in row order
+    if (is.null(object$extras$step)) {
+        if (!is_grouped) {
+            h     <- nrow(new_data)
+            preds <- rep_len(model$value, length.out = h)
+        } else {
+            model <- model %>% dplyr::select(- (!! idx_col))
+            preds <- make_grouped_predictions(model, new_data, id_col = id, idx_col = idx_col)
+        }
+        return(preds)
     }
 
-    return(preds)
+    snaive_season_predict(
+        model      = model,
+        new_data   = new_data,
+        id         = if (is_grouped) id else NULL,
+        idx_col    = idx_col,
+        period     = object$extras$period,
+        step       = object$extras$step,
+        last_index = object$extras$last_index
+    )
 
 }
 
@@ -512,3 +538,128 @@ predict.snaive_fit_impl <- function(object, new_data, ...) {
 }
 
 
+# SNAIVE SEASON HELPERS ----
+
+# Time step of a date index. Monthly, quarterly and yearly data step by
+# calendar months (their length in days varies); other data by the median
+# spacing in seconds.
+baseline_time_step <- function(idx) {
+    d <- sort(unique(idx[!is.na(idx)]))
+    if (length(d) < 2) {
+        return(list(unit = "secs", size = NA_real_))
+    }
+    lt     <- as.POSIXlt(d)
+    months <- lt$year * 12 + lt$mon
+    dm     <- diff(months)
+    if (all(dm >= 1)) {
+        size <- stats::median(dm)
+        if (all(dm %% size == 0)) {
+            return(list(unit = "months", size = size))
+        }
+    }
+    list(unit = "secs", size = stats::median(diff(baseline_seconds(d))))
+}
+
+baseline_seconds <- function(x) {
+    if (inherits(x, "Date")) as.numeric(x) * 86400 else as.numeric(x)
+}
+
+# Whole time steps from `ref` to `idx`
+baseline_step_offset <- function(idx, ref, step) {
+    if (identical(step$unit, "months")) {
+        a <- as.POSIXlt(idx)
+        b <- as.POSIXlt(ref)
+        delta <- (a$year * 12 + a$mon) - (b$year * 12 + b$mon)
+    } else {
+        delta <- baseline_seconds(idx) - baseline_seconds(ref)
+    }
+    as.integer(round(delta / step$size))
+}
+
+# Seasonal slot (1 to period) of a date that is `offset` steps after the last
+# training date: slot 1 is the first step after it
+snaive_slot <- function(offset, period) {
+    pos <- offset %% period
+    ifelse(pos == 0, period, pos)
+}
+
+# Builds the stored season: `period` rows per series in slot order, each with
+# the most recent non-missing value at that seasonal position
+snaive_season <- function(data, id, idx_col, period, step) {
+
+    period  <- as.integer(period)
+    grp_col <- if (is.null(id)) NULL else id
+
+    data$.grp <- if (is.null(grp_col)) 1L else data[[grp_col]]
+
+    last_tbl <- data %>%
+        dplyr::summarise(
+            .last = max(.data[[idx_col]], na.rm = TRUE),
+            .by   = dplyr::all_of(".grp")
+        )
+
+    values_tbl <- data %>%
+        dplyr::left_join(last_tbl, by = ".grp") %>%
+        dplyr::mutate(.offset = baseline_step_offset(.data[[idx_col]], .data$.last, step)) %>%
+        dplyr::filter(!is.na(.data$value), !is.na(.data$.offset)) %>%
+        dplyr::mutate(.slot = snaive_slot(.data$.offset, period)) %>%
+        dplyr::slice_max(.data$.offset, n = 1, with_ties = FALSE, by = dplyr::all_of(c(".grp", ".slot"))) %>%
+        dplyr::select(dplyr::all_of(c(".grp", ".slot", ".offset", idx_col, "value")))
+
+    # Every slot of every series, missing ones with NA
+    model <- tidyr::expand_grid(.grp = last_tbl$.grp, .slot = seq_len(period)) %>%
+        dplyr::left_join(values_tbl, by = c(".grp", ".slot")) %>%
+        dplyr::arrange(.data$.grp, .data$.slot)
+
+    # The last season covers offsets -(period - 1) to 0; slot s sits at
+    # offset s - period
+    n_empty  <- sum(is.na(model$value))
+    n_filled <- sum(!is.na(model$value) & model$.offset < model$.slot - period)
+    if (n_filled > 0) {
+        cli::cli_warn(c(
+            "SNAIVE: {n_filled} value{?s} in the last season {?is/are} missing.",
+            i = "Forecasts use the most recent earlier value at the same seasonal position."
+        ))
+    }
+    if (n_empty > 0) {
+        cli::cli_warn(c(
+            "SNAIVE: {n_empty} seasonal position{?s} {?has/have} no value in the training data, for example in a series shorter than one season.",
+            i = "Forecasts at positions without a value are NA."
+        ))
+    }
+
+    if (is.null(grp_col)) {
+        model <- model %>% dplyr::select(dplyr::all_of(c(idx_col, "value")))
+        last  <- last_tbl$.last
+    } else {
+        model[[grp_col]] <- model$.grp
+        model <- model %>% dplyr::select(dplyr::all_of(c(grp_col, idx_col, "value")))
+        last  <- last_tbl
+        last[[grp_col]] <- last$.grp
+        last  <- last %>% dplyr::select(dplyr::all_of(c(grp_col, ".last")))
+    }
+
+    list(model = model, last = last)
+}
+
+# Forecasts from the stored season, placing each new_data row by its date
+snaive_season_predict <- function(model, new_data, id, idx_col, period, step, last_index) {
+
+    period <- as.integer(period)
+
+    if (is.null(id)) {
+        offset <- baseline_step_offset(new_data[[idx_col]], last_index, step)
+        return(model$value[snaive_slot(offset, period)])
+    }
+
+    lookup_tbl <- model %>%
+        dplyr::mutate(.slot = dplyr::row_number(), .by = dplyr::all_of(id)) %>%
+        dplyr::select(dplyr::all_of(c(id, ".slot", "value")))
+
+    new_data %>%
+        dplyr::select(dplyr::all_of(c(id, idx_col))) %>%
+        dplyr::left_join(last_index, by = id) %>%
+        dplyr::mutate(.slot = snaive_slot(baseline_step_offset(.data[[idx_col]], .data$.last, step), period)) %>%
+        dplyr::left_join(lookup_tbl, by = c(id, ".slot")) %>%
+        dplyr::pull(.data$value)
+}

@@ -43,6 +43,8 @@ following \emph{engines}:
 \itemize{
 \item The engine uses \code{\link[=naive_fit_impl]{naive_fit_impl()}}
 \item The NAIVE implementation uses the last observation and forecasts this value forward.
+When a series ends with missing values, it uses the last non-missing
+value and warns.
 \item The \code{id} can be used to distinguish multiple time series contained in
 the data
 \item The \code{seasonal_period} is not used but provided for consistency with the SNAIVE
@@ -58,6 +60,12 @@ and forecasts this sequence of observations forward
 the data
 \item The \code{seasonal_period} is used to determine how far back to define the repeated
 series. This can be a numeric value (e.g. 28) or a period (e.g. "1 month")
+\item Seasonal positions come from the dates, so rows missing from the data do
+not shift the season, and each forecast is placed by its own date. Each
+position uses the most recent non-missing value at that position, with a
+warning when it comes from before the last season. Positions with no value
+at all (for example in a series shorter than one season) forecast \code{NA},
+with a warning.
 }
 }
 
