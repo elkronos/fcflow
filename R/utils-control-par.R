@@ -304,11 +304,7 @@ finish_parallel_processing <- function(control, clusters_made, cl, t1,
 # USED TO SELECT EITHER SEQ OR PAR FOREACH OPERATOR
 get_operator <- function(allow_par = TRUE) {
     if (use_dopar(allow_par)) {
-        if (requireNamespace("doRNG", quietly = TRUE)) {
-            doRNG::`%dorng%`
-        } else {
-            foreach::`%dopar%`
-        }
+        foreach::`%dopar%`
     } else {
         foreach::`%do%`
     }
@@ -394,6 +390,40 @@ limit_cores <- function(cores, where = NULL) {
 }
 
 
+# TASK SEEDS ----
+
+# Each task (a model, or an id in the nested functions) runs with its own
+# seed. The seeds are drawn from the session's RNG before the loop, so a run
+# after set.seed() gives the same results sequentially and in parallel, with
+# any number of workers.
+draw_task_seeds <- function(n) {
+    if (n < 1) return(integer(0))
+    sample.int(.Machine$integer.max, size = n)
+}
+
+# Evaluate `expr` after set.seed(seed) with the main session's RNG kinds, then
+# put back the RNG state that was there before, so the caller's stream (and
+# future's check for RNG use on workers) sees no change.
+with_task_seed <- function(seed, expr, rng_kind = RNGkind()) {
+    genv     <- globalenv()
+    had_seed <- exists(".Random.seed", envir = genv, inherits = FALSE)
+    if (had_seed) old_seed <- get(".Random.seed", envir = genv, inherits = FALSE)
+
+    on.exit({
+        if (had_seed) {
+            assign(".Random.seed", old_seed, envir = genv)
+        } else if (exists(".Random.seed", envir = genv, inherits = FALSE)) {
+            rm(".Random.seed", envir = genv)
+        }
+    }, add = TRUE)
+
+    suppressWarnings(
+        set.seed(seed, kind = rng_kind[1], normal.kind = rng_kind[2], sample.kind = rng_kind[3])
+    )
+
+    expr
+}
+
 
 # CONTROL REFIT ----
 
@@ -436,6 +466,12 @@ limit_cores <- function(cores, where = NULL) {
 #' `doParallel`. When the call ends, also on error, these workers are stopped and the
 #' previous foreach backend and future plan are restored. Backends started with
 #' [parallel_start()] stay open until [parallel_stop()].
+#'
+#' __Reproducibility__
+#'
+#' Each model (or each id in the nested functions) runs with its own seed. The seeds are
+#' drawn from the session's random number generator before the loop starts, so after
+#' `set.seed()` sequential and parallel runs return the same results.
 #'
 #' @seealso
 #' - Setting Up Parallel Processing: [parallel_start()], [parallel_stop())]

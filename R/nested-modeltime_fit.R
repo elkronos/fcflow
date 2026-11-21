@@ -111,6 +111,10 @@ modeltime_nested_fit_parallel <- function(nested_data,
 
     id_text <- names(nested_data)[[1]]
 
+    # One seed per id, drawn before the backend starts as in the sequential path
+    seeds    <- draw_task_seeds(nrow(nested_data))
+    rng_kind <- RNGkind()
+
     # Parallel Detection
     is_par_setup <- foreach::getDoParWorkers() > 1
 
@@ -122,8 +126,9 @@ modeltime_nested_fit_parallel <- function(nested_data,
     # Setup Foreach
     `%op%` <- get_operator(allow_par = control$allow_par)
 
-    # foreach exports objects from this frame only, so bind the helper here
-    nested_fit_id <- nested_fit_id
+    # foreach exports objects from this frame only, so bind the helpers here
+    nested_fit_id  <- nested_fit_id
+    with_task_seed <- with_task_seed
 
     # BEGIN LOOP -----
     if (control$verbose) {
@@ -135,12 +140,13 @@ modeltime_nested_fit_parallel <- function(nested_data,
         x                   = nested_data$.splits,
         d                   = nested_data$.actual_data,
         id                  = nested_data[[id_text]],
+        seed                = seeds,
         .inorder            = TRUE,
         .packages           = get_foreach_packages(control),
         .verbose            = FALSE
     ) %op% {
 
-        nested_fit_id(
+        with_task_seed(seed, rng_kind = rng_kind, nested_fit_id(
             x             = x,
             d             = d,
             id            = id,
@@ -149,7 +155,7 @@ modeltime_nested_fit_parallel <- function(nested_data,
             metric_set    = metric_set,
             conf_interval = conf_interval,
             conf_method   = conf_method
-        )
+        ))
 
     } # END LOOP | returns ret
 
@@ -191,6 +197,10 @@ modeltime_nested_fit_sequential <- function(nested_data,
 
     n_ids   <- nrow(nested_data)
 
+    # One seed per id, drawn as in the parallel path
+    seeds    <- draw_task_seeds(n_ids)
+    rng_kind <- RNGkind()
+
     # SETUP PROGRESS
     progress_env <- rlang::env()
 
@@ -204,7 +214,7 @@ modeltime_nested_fit_sequential <- function(nested_data,
 
         if (control$verbose) cli::cli_alert_info(stringr::str_glue("[{i}/{n_ids}] Starting Modeltime Table: ID {id}..."))
 
-        res <- nested_fit_id(
+        res <- with_task_seed(seeds[[i]], rng_kind = rng_kind, nested_fit_id(
             x             = nested_data$.splits[[i]],
             d             = nested_data$.actual_data[[i]],
             id            = id,
@@ -214,7 +224,7 @@ modeltime_nested_fit_sequential <- function(nested_data,
             conf_interval = conf_interval,
             conf_method   = conf_method,
             verbose       = control$verbose
-        )
+        ))
 
         # Finish ----
 

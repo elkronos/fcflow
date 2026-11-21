@@ -85,6 +85,10 @@ modeltime_fit_workflowset_sequential <- function(object, data, control, ...) {
 
     safe_fit <- purrr::safely(parsnip::fit, otherwise = NULL, quiet = TRUE)
 
+    # One seed per model, drawn as in the parallel path
+    seeds    <- draw_task_seeds(length(.models))
+    rng_kind <- RNGkind()
+
     # Setup progress
 
     # BEGIN LOOP
@@ -105,7 +109,7 @@ modeltime_fit_workflowset_sequential <- function(object, data, control, ...) {
                     dplyr::pull(2) %>%
                     purrr::pluck(1, 'workflow', 1)
 
-                ret <- safe_fit(mod, data = data)
+                ret <- with_task_seed(seeds[[id]], rng_kind = rng_kind, safe_fit(mod, data = data))
 
                 res <- ret %>% purrr::pluck("result")
 
@@ -146,6 +150,12 @@ modeltime_fit_workflowset_parallel <- function(object, data, control, ...) {
         dplyr::group_by(wflow_id) %>%
         dplyr::group_split()
 
+    # One seed per model, drawn before the backend starts as in the sequential path
+    seeds    <- draw_task_seeds(length(.models))
+    rng_kind <- RNGkind()
+    # foreach exports objects from this frame only, so bind the helper here
+    with_task_seed <- with_task_seed
+
     # Parallel Detection
     is_par_setup <- foreach::getDoParWorkers() > 1
 
@@ -168,16 +178,17 @@ modeltime_fit_workflowset_parallel <- function(object, data, control, ...) {
 
     ret <- foreach::foreach(
         this_model          = .models,
+        seed                = seeds,
         .inorder            = TRUE,
         .packages           = get_foreach_packages(control),
-        .options.future     = list(seed = TRUE),
         .verbose            = FALSE
     ) %op% {
 
         mod <- this_model %>%
             dplyr::pull(2) %>%
-            purrr::pluck(1, 'workflow', 1) %>%
-            safe_fit(data)
+            purrr::pluck(1, 'workflow', 1)
+
+        mod <- with_task_seed(seed, rng_kind = rng_kind, safe_fit(mod, data))
 
         list(res = mod$result, err = mod$error)
 

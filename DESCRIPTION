@@ -55,7 +55,6 @@ Suggests:
     rstan,
     slider, 
     sparklyr,
-    doRNG,
     workflowsets,
     recipes,
     rsample,

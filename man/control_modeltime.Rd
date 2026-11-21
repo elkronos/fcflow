@@ -79,6 +79,12 @@ is registered, they start one for the call: a \code{future::multisession} plan b
 \code{doParallel}. When the call ends, also on error, these workers are stopped and the
 previous foreach backend and future plan are restored. Backends started with
 \code{\link[=parallel_start]{parallel_start()}} stay open until \code{\link[=parallel_stop]{parallel_stop()}}.
+
+\strong{Reproducibility}
+
+Each model (or each id in the nested functions) runs with its own seed. The seeds are
+drawn from the session's random number generator before the loop starts, so after
+\code{set.seed()} sequential and parallel runs return the same results.
 }
 \examples{
 

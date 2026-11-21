@@ -59,6 +59,10 @@ modeltime_nested_refit_parallel <- function(object, control) {
     conf_method <- attr(object, "conf_method")
     if (is.null(conf_method)) {conf_method <- "conformal_default"}
 
+    # One seed per id, drawn before the backend starts as in the sequential path
+    seeds    <- draw_task_seeds(nrow(object))
+    rng_kind <- RNGkind()
+
     # Parallel Detection
     is_par_setup <- foreach::getDoParWorkers() > 1
 
@@ -70,8 +74,9 @@ modeltime_nested_refit_parallel <- function(object, control) {
     # Setup Foreach
     `%op%` <- get_operator(allow_par = control$allow_par)
 
-    # foreach exports objects from this frame only, so bind the helper here
+    # foreach exports objects from this frame only, so bind the helpers here
     nested_refit_id <- nested_refit_id
+    with_task_seed  <- with_task_seed
 
     # BEGIN LOOP -----
     if (control$verbose) {
@@ -84,12 +89,13 @@ modeltime_nested_refit_parallel <- function(object, control) {
         d                   = object$.actual_data,
         f                   = object$.future_data,
         id                  = object[[id_text]],
+        seed                = seeds,
         .inorder            = TRUE,
         .packages           = get_foreach_packages(control),
         .verbose            = FALSE
     ) %op% {
 
-        nested_refit_id(
+        with_task_seed(seed, rng_kind = rng_kind, nested_refit_id(
             x             = x,
             d             = d,
             f             = f,
@@ -97,7 +103,7 @@ modeltime_nested_refit_parallel <- function(object, control) {
             id_text       = id_text,
             conf_interval = conf_interval,
             conf_method   = conf_method
-        )
+        ))
 
     } # END LOOP | returns ret
 
@@ -131,6 +137,10 @@ modeltime_nested_refit_sequential <- function(object, control) {
     conf_method <- attr(object, "conf_method")
     if (is.null(conf_method)) {conf_method <- "conformal_default"}
 
+    # One seed per id, drawn as in the parallel path
+    seeds    <- draw_task_seeds(n_ids)
+    rng_kind <- RNGkind()
+
     # SETUP PROGRESS
     progress_env <- rlang::env()
 
@@ -144,7 +154,7 @@ modeltime_nested_refit_sequential <- function(object, control) {
 
         if (control$verbose) cli::cli_alert_info(stringr::str_glue("[{i}/{n_ids}] Starting Modeltime Table: ID {id}..."))
 
-        res <- nested_refit_id(
+        res <- with_task_seed(seeds[[i]], rng_kind = rng_kind, nested_refit_id(
             x             = object$.modeltime_tables[[i]],
             d             = object$.actual_data[[i]],
             f             = object$.future_data[[i]],
@@ -153,7 +163,7 @@ modeltime_nested_refit_sequential <- function(object, control) {
             conf_interval = conf_interval,
             conf_method   = conf_method,
             verbose       = control$verbose
-        )
+        ))
 
         # Finish ----
 

@@ -25,6 +25,38 @@ lm_table <- function(data) {
 
 m750_p1 <- timetk::m4_monthly %>% dplyr::filter(id == "M750")
 
+# Run times differ between runs
+drop_time <- function(x) {
+    if (!is.null(x)) attr(x, "time_elapsed") <- NULL
+    x
+}
+
+# NESTED FIXTURES ----
+
+make_nested_p1 <- function(n = 30, ids = c("a", "b", "c"), length_test = 6) {
+    set.seed(1)
+    tidyr::crossing(
+        id   = ids,
+        date = seq(as.Date("2020-01-05"), by = "week", length.out = n)
+    ) %>%
+        dplyr::group_by(id) %>%
+        dplyr::mutate(value = 100 + cumsum(stats::rnorm(dplyr::n()))) %>%
+        dplyr::ungroup() %>%
+        extend_timeseries(.id_var = id, .date_var = date, .length_future = length_test) %>%
+        nest_timeseries(.id_var = id, .length_future = length_test) %>%
+        split_nested_timeseries(.length_test = length_test)
+}
+
+lm_workflow_p1 <- function(train, date_fun = as.numeric) {
+    workflows::workflow() %>%
+        workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm")) %>%
+        workflows::add_recipe(
+            recipes::recipe(value ~ date, train) %>%
+                recipes::step_mutate(date_num = date_fun(date)) %>%
+                recipes::step_rm(date)
+        )
+}
+
 
 # P1-1: INTERNAL BACKEND IS TORN DOWN ----
 
@@ -246,31 +278,126 @@ test_that("P1-41: parallel refit names failed models by .model_id", {
 })
 
 
-# NESTED FIXTURES ----
 
-make_nested_p1 <- function(n = 30, ids = c("a", "b", "c"), length_test = 6) {
-    set.seed(1)
-    tidyr::crossing(
-        id   = ids,
-        date = seq(as.Date("2020-01-05"), by = "week", length.out = n)
-    ) %>%
-        dplyr::group_by(id) %>%
-        dplyr::mutate(value = 100 + cumsum(stats::rnorm(dplyr::n()))) %>%
-        dplyr::ungroup() %>%
-        extend_timeseries(.id_var = id, .date_var = date, .length_future = length_test) %>%
-        nest_timeseries(.id_var = id, .length_future = length_test) %>%
-        split_nested_timeseries(.length_test = length_test)
-}
+# P1-20: SEQUENTIAL AND PARALLEL RESULTS MATCH ----
 
-lm_workflow_p1 <- function(train, date_fun = as.numeric) {
+rf_workflow_p1 <- function(data) {
     workflows::workflow() %>%
-        workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm")) %>%
         workflows::add_recipe(
-            recipes::recipe(value ~ date, train) %>%
-                recipes::step_mutate(date_num = date_fun(date)) %>%
+            recipes::recipe(value ~ date, data) %>%
+                recipes::step_mutate(date_num = as.numeric(date)) %>%
                 recipes::step_rm(date)
+        ) %>%
+        workflows::add_model(
+            parsnip::rand_forest(mode = "regression", trees = 20) %>%
+                parsnip::set_engine("randomForest")
         )
 }
+
+test_that("P1-20: refit gives the same results sequentially and in parallel", {
+
+    skip_on_cran()
+    skip_if_not_installed("randomForest")
+    skip_if_not_installed("future")
+    skip_if_not_installed("doFuture")
+
+    parallel_stop()
+    withr::defer(parallel_stop())
+
+    wflw <- rf_workflow_p1(m750_p1) %>% fit(m750_p1)
+    model_tbl <- modeltime_table(wflw, wflw, wflw)
+
+    refit_preds <- function(cores) {
+        set.seed(123)
+        refit_tbl <- modeltime_refit(
+            model_tbl, m750_p1,
+            control = control_refit(allow_par = cores > 1, cores = cores)
+        )
+        list(
+            preds = purrr::map(refit_tbl$.model, ~ predict(.x, m750_p1)$.pred),
+            # The session's stream moves on by the same amount in both paths
+            next_draw = stats::runif(1)
+        )
+    }
+
+    res_seq  <- refit_preds(1)
+    res_par  <- refit_preds(2)
+    res_par2 <- refit_preds(2)
+
+    expect_equal(res_par, res_seq)
+    expect_equal(res_par2, res_seq)
+
+    # Each model gets its own seed
+    expect_false(isTRUE(all.equal(res_seq$preds[[1]], res_seq$preds[[2]])))
+})
+
+test_that("P1-20: workflowset fits match sequentially and in parallel", {
+
+    skip_on_cran()
+    skip_if_not_installed("randomForest")
+    skip_if_not_installed("workflowsets")
+    skip_if_not_installed("future")
+    skip_if_not_installed("doFuture")
+
+    parallel_stop()
+    withr::defer(parallel_stop())
+
+    rec <- recipes::recipe(value ~ date, m750_p1) %>%
+        recipes::step_mutate(date_num = as.numeric(date)) %>%
+        recipes::step_rm(date)
+
+    wfsets <- workflowsets::workflow_set(
+        preproc = list(rec = rec),
+        models  = list(
+            rf1 = parsnip::rand_forest(mode = "regression", trees = 20) %>% parsnip::set_engine("randomForest"),
+            rf2 = parsnip::rand_forest(mode = "regression", trees = 10) %>% parsnip::set_engine("randomForest")
+        )
+    )
+
+    fit_preds <- function(cores) {
+        set.seed(42)
+        model_tbl <- modeltime_fit_workflowset(
+            wfsets, m750_p1,
+            control = control_fit_workflowset(allow_par = cores > 1, cores = cores)
+        )
+        purrr::map(model_tbl$.model, ~ predict(.x, m750_p1)$.pred)
+    }
+
+    expect_equal(fit_preds(2), fit_preds(1))
+})
+
+test_that("P1-20: nested fit, refit and forecast match sequentially and in parallel", {
+
+    skip_on_cran()
+    skip_if_not_installed("randomForest")
+    skip_if_not_installed("future")
+    skip_if_not_installed("doFuture")
+
+    parallel_stop()
+    withr::defer(parallel_stop())
+
+    nested_data <- make_nested_p1()
+    wflw        <- rf_workflow_p1(extract_nested_train_split(nested_data))
+
+    run_all <- function(cores) {
+        allow_par <- cores > 1
+        set.seed(7)
+        fit_tbl <- modeltime_nested_fit(
+            nested_data, wflw,
+            control = control_nested_fit(allow_par = allow_par, cores = cores)
+        )
+        refit_tbl <- modeltime_nested_refit(
+            fit_tbl, control = control_nested_refit(allow_par = allow_par, cores = cores)
+        )
+        list(
+            accuracy = extract_nested_test_accuracy(fit_tbl),
+            test     = drop_time(extract_nested_test_forecast(fit_tbl)),
+            future   = drop_time(extract_nested_future_forecast(refit_tbl))
+        )
+    }
+
+    expect_equal(run_all(2), run_all(1))
+})
 
 
 # P1-21: NESTED FIT AND REFIT LOG LATER STAGES ----
@@ -393,10 +520,6 @@ test_that("P1-21: parallel nested fit, refit and forecast log the same errors as
 
     expect_equal(nrow(res_seq$fit_errors), 6)
     expect_equal(nrow(res_seq$refit_errors), 3)
-    drop_time <- function(x) {
-        if (!is.null(x)) attr(x, "time_elapsed") <- NULL
-        x
-    }
     for (nm in names(res_seq)) {
         expect_equal(drop_time(res_par[[nm]]), drop_time(res_seq[[nm]]), info = nm)
     }

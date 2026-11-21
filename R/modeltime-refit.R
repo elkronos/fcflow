@@ -155,6 +155,10 @@ modeltime_refit_sequential <- function(object, data, ..., control) {
     # Safely refit
     safe_modeltime_refit <- purrr::safely(mdl_time_refit, otherwise = NULL, quiet = TRUE)
 
+    # One seed per model, drawn as in the parallel path
+    seeds    <- draw_task_seeds(nrow(data))
+    rng_kind <- RNGkind()
+
     # BEGIN LOOP
     # if (control$verbose) {
     #     t <- Sys.time()
@@ -163,21 +167,20 @@ modeltime_refit_sequential <- function(object, data, ..., control) {
 
     ret <- data %>%
         dplyr::ungroup() %>%
-        dplyr::mutate(.model = purrr::map2(
-            .x         = .model,
-            .y         = .model_id,
-            .f         = function(obj, id) {
+        dplyr::mutate(.model = purrr::pmap(
+            .l         = list(.model, .model_id, seeds),
+            .f         = function(obj, id, seed) {
 
                 if (control$verbose) {
                     cli::cli_alert_info(cli::col_grey("Refitting Model: Model ID {id}"))
                 }
 
-                ret <- safe_modeltime_refit(
+                ret <- with_task_seed(seed, rng_kind = rng_kind, safe_modeltime_refit(
                     obj,
                     data    = new_data,
                     control = control,
                     ...
-                )
+                ))
 
                 res <- ret %>% purrr::pluck("result")
 
@@ -212,6 +215,12 @@ modeltime_refit_parallel <- function(object, data, ..., control) {
     new_data <- data
     data     <- object # object is a Modeltime Table
 
+    # One seed per model, drawn before the backend starts as in the sequential path
+    seeds    <- draw_task_seeds(nrow(data))
+    rng_kind <- RNGkind()
+    # foreach exports objects from this frame only, so bind the helper here
+    with_task_seed <- with_task_seed
+
     # Parallel Detection
     is_par_setup <- foreach::getDoParWorkers() > 1
 
@@ -245,16 +254,16 @@ modeltime_refit_parallel <- function(object, data, ..., control) {
 
     mod_list <- foreach::foreach(
             i                   = seq_along(models),
+            seed                = seeds,
             .inorder            = TRUE,
             .packages           = get_foreach_packages(control),
-            .options.future     = list(seed = TRUE),
             .verbose            = FALSE
         ) %op% {
 
-            mod <- do.call(
+            mod <- with_task_seed(seed, rng_kind = rng_kind, do.call(
                 safe_modeltime_refit,
                 c(list(models[[i]], new_data, control = control), dots)
-            )
+            ))
 
             list(res = mod$result, err = mod$error)
 
