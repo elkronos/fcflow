@@ -165,23 +165,21 @@ modeltime_calibrate.mdl_time_tbl <- function(object, new_data, id = NULL,
                                          otherwise = NA, # Need NA here for plotting correctly
                                          quiet = quiet)
 
+    data <- data %>% dplyr::ungroup()
+
+    # Calibrate outside dplyr::mutate(), so that warnings from the models reach
+    # the user as they are instead of wrapped in a dplyr warning
+    calibration_list <- purrr::map(data$.model, function(obj) {
+        ret <- safe_calc_residuals(
+            obj,
+            test_data = new_data,
+            id        = id
+        )
+        ret %>% purrr::pluck("result")
+    })
+
     ret <- data %>%
-        dplyr::ungroup() %>%
-        dplyr::mutate(.nested.col = purrr::map2(
-            .x         = .model,
-            .y         = .model_id,
-            .f         = function(obj, idx) {
-
-                ret <- safe_calc_residuals(
-                    obj,
-                    test_data = new_data,
-                    id        = id
-                )
-                ret <- ret %>% purrr::pluck("result")
-
-                return(ret)
-            })
-        ) %>%
+        dplyr::mutate(.nested.col = calibration_list) %>%
         # dplyr::select(-.model) %>%
         tidyr::unnest(cols = .nested.col)
 

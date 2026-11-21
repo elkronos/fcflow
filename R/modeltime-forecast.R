@@ -1752,7 +1752,9 @@ forged_row_map <- function(new_data, predictors, ts_col, blueprint) {
         ts_new <- new_data[[ts_col]]
         ts_out <- predictors[[ts_col]]
     }
-    dates_agree <- function(map) is.null(ts_new) || isTRUE(all(ts_new[map] == ts_out))
+    dates_agree <- function(map) {
+        is.null(ts_new) || isTRUE(all(ts_new[map] == ts_out | (is.na(ts_new[map]) & is.na(ts_out))))
+    }
 
     # Same rows in the same order
     if (n_out == n_new && dates_agree(seq_len(n_new))) return(seq_len(n_new))

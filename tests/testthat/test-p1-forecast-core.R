@@ -370,6 +370,9 @@ test_that("single-series bridges warn when new_data does not continue the traini
         modeltime_calibrate(model_tbl, test_1960),
         "skip periods after the training data"
     )
+    # The warning is not wrapped in a dplyr::mutate() warning
+    cnd <- tryCatch(modeltime_calibrate(model_tbl, test_1960), warning = function(w) w)
+    expect_false(grepl("mutate", conditionMessage(cnd)))
 
     # Rows out of date order
     expect_warning(
