@@ -4,19 +4,19 @@ Fixes for results that were wrong without any warning:
 
 - `modeltime_nested_select_best()` gave each id its neighbour's model when any id had no best model. Tables are now matched by id, and the forecast logs no longer gain an all-NA row.
 - `prophet_reg()` and `prophet_boost()` returned predictions in date order, so panel data in id order or unsorted `new_data` received another row's prediction.
-- `adam_reg()` ignored `seasonal_period` and the seasonal ARIMA orders. Both ADAM engines now pass `lags = c(1, seasonal_period)` to smooth, so seasonal ADAM forecasts change.
+- `adam_reg()` ignored `seasonal_period` and the seasonal ARIMA orders. Both ADAM engines now pass `lags = c(1, seasonal_period)` to smooth, rounding a non-integer period such as 52.18 to the nearest whole number, so seasonal ADAM forecasts change.
 - `arima_boost()` with a Box-Cox `lambda` trained XGBoost on transformed-scale residuals. XGBoost now learns data-scale errors.
 - In-sample (`.type = "Fitted"`) calibration reused residuals stored on a relative or Box-Cox scale for multiplicative ETS, smooth/ADAM, stlm and ARIMA with `lambda`, which made intervals about 300 times too narrow. Calibration now uses actual minus prediction.
-- `naive_reg()` and `window_reg()` models store one-step-ahead in-sample fitted values, so calibrating them in-sample or after a refit no longer returns NA residuals, accuracy and intervals.
+- `naive_reg()` and `window_reg()` models store one-step-ahead in-sample fitted values, so calibrating them in-sample or after a refit no longer returns NA residuals, accuracy and intervals. Grouped models match calibration rows to their series by id and date. Other panel models calibrated on training dates are predicted, unless the calibration data holds the training rows in their original order, instead of reusing stored rows matched by position.
 - `conformal_split` used the `ceiling(level * n)` rank and under-covered. It now uses `ceiling(level * (n + 1))` as in Lei et al. (2018) and `probably`, and warns when the calibration set is too small for the requested level.
 - One `NA` calibration residual made every interval for that model `NA`. Both interval methods drop `NA` and infinite residuals and warn when they do.
 
 Fixes for errors and lost output:
 
-- `modeltime_calibrate()` on a fitted workflow or `model_fit` now passes `id` on, and `conf_by_id = TRUE` finds the id column by name, falls back to global intervals without erroring, and keeps the id when `new_data = NULL`.
-- `modeltime_forecast()` warns with each failed model's id and error message instead of dropping the model, stores them in the `"error_tbl"` attribute, and keeps the actual data when model 1 fails.
+- `modeltime_calibrate()` on a fitted workflow or `model_fit` now passes `id` on. `conf_by_id = TRUE` finds the id column by name and keeps the id when `new_data = NULL`. When the calibration data or the forecast rows (for example from `h`) have no id, it warns once and returns global intervals, and printing the forecast shows GLOBAL CONFIDENCE.
+- `modeltime_forecast()` warns with each failed model's id and error message. Failed models are still left out of the results, but no longer without notice. The errors are stored in the `"error_tbl"` attribute, and the actual data stays in the results when model 1 fails.
 - Workflow forecasts use the mold stored in the fitted workflow without a zero-row test, which failed for some valid recipes and every formula with inline `factor()`. Requires hardhat >= 1.1.0.
-- `modeltime_residuals_test()` returns `NA` for a model with fewer than 3 or more than 5000 residuals, or a failed model, instead of stopping.
+- `modeltime_residuals_test()` no longer stops for every model when one model's residuals are unusable. `shapiro_wilk` is `NA`, with a message, for models with fewer than 3 or more than 5000 residuals, and a failed model gets `NA` for every test.
 - `control_*()` functions accept integer core counts such as `parallel::detectCores()`, reject `NA`, and name the right function in their errors.
 
 # modeltime 1.3.5
