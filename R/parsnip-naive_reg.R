@@ -9,7 +9,8 @@
 #' @param mode A single character string for the type of model.
 #'  The only possible value for this model is "regression".
 #' @param id An optional quoted column name (e.g. "id") for
-#'  identifying multiple time series (i.e. panel data).
+#'  identifying multiple time series (i.e. panel data). It names a column,
+#'  so it cannot be tuned.
 #' @param seasonal_period SNAIVE only. A seasonal frequency. Uses "auto" by default.
 #'  A character phrase of "auto" or time-based phrase of "2 weeks"
 #'  can be used if a date or date-time variable is provided.

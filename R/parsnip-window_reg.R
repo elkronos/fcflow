@@ -9,7 +9,8 @@
 #' @param mode A single character string for the type of model.
 #'  The only possible value for this model is "regression".
 #' @param id An optional quoted column name (e.g. "id") for
-#'  identifying multiple time series (i.e. panel data).
+#'  identifying multiple time series (i.e. panel data). It names a column,
+#'  so it cannot be tuned.
 #' @param window_size A window to apply the window function. By default,
 #'  the window uses the full data set, which is rarely the best choice.
 #'

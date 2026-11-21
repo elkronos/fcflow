@@ -361,3 +361,60 @@ test_that("smooth_es assigns smoothing parameters by name", {
     )
 
 })
+
+
+# P1-13: DIALS FUNCTIONS IN THE TUNING REGISTRY ----
+
+test_that("every modeltime dials function in the registry exists and is exported", {
+
+    models <- c(
+        "adam_reg", "arima_boost", "arima_reg", "exp_smoothing", "naive_reg",
+        "nnetar_reg", "prophet_boost", "prophet_reg", "seasonal_reg",
+        "temporal_hierarchy", "window_reg"
+    )
+
+    exports <- getNamespaceExports("modeltime")
+    for (model in models) {
+        args <- parsnip::get_from_env(paste0(model, "_args"))
+        for (i in seq_len(nrow(args))) {
+            f <- args$func[[i]]
+            # id names a column and is documented as not tunable
+            if (identical(f$pkg, "modeltime") && args$parsnip[i] != "id") {
+                expect_true(f$fun %in% exports, info = paste(model, args$parsnip[i]))
+            }
+        }
+    }
+
+})
+
+test_that("outliers_ci, logistic_cap and logistic_floor can be tuned", {
+
+    params <- adam_reg(outliers_ci = tune::tune()) %>%
+        parsnip::set_engine("auto_adam") %>%
+        tune::extract_parameter_set_dials()
+
+    expect_equal(params$id, "outliers_ci")
+    grid <- dials::grid_regular(params, levels = 3)
+    expect_true(all(grid$outliers_ci >= 0.9 & grid$outliers_ci <= 0.999))
+
+    for (spec in list(
+        prophet_reg(growth = "logistic", logistic_cap = tune::tune(), logistic_floor = tune::tune()) %>%
+            parsnip::set_engine("prophet"),
+        prophet_boost(growth = "logistic", logistic_cap = tune::tune(), logistic_floor = tune::tune()) %>%
+            parsnip::set_engine("prophet_xgboost")
+    )) {
+        params <- tune::extract_parameter_set_dials(spec)
+        expect_setequal(params$id, c("logistic_cap", "logistic_floor"))
+
+        # The range is on the outcome scale and must be set by the user
+        params <- params %>%
+            update(
+                logistic_cap   = logistic_cap(c(10000, 12000)),
+                logistic_floor = logistic_floor(c(0, 1000))
+            )
+        grid <- dials::grid_regular(params, levels = 2)
+        expect_equal(nrow(grid), 4)
+        expect_true(all(grid$logistic_cap >= 10000))
+    }
+
+})

@@ -11,7 +11,8 @@ naive_reg(mode = "regression", id = NULL, seasonal_period = NULL)
 The only possible value for this model is "regression".}
 
 \item{id}{An optional quoted column name (e.g. "id") for
-identifying multiple time series (i.e. panel data).}
+identifying multiple time series (i.e. panel data). It names a column,
+so it cannot be tuned.}
 
 \item{seasonal_period}{SNAIVE only. A seasonal frequency. Uses "auto" by default.
 A character phrase of "auto" or time-based phrase of "2 weeks"

@@ -7,6 +7,7 @@
 \alias{use_constant}
 \alias{regressors_treatment}
 \alias{outliers_treatment}
+\alias{outliers_ci}
 \alias{probability_model}
 \alias{distribution}
 \alias{information_criteria}
@@ -26,6 +27,8 @@ regressors_treatment(values = c("use", "select", "adapt"))
 
 outliers_treatment(values = c("ignore", "use", "select"))
 
+outliers_ci(range = c(0.9, 0.999), trans = NULL)
+
 probability_model(
   values = c("none", "auto", "fixed", "general", "odds-ratio", "inverse-odds-ratio",
     "direct")
@@ -42,9 +45,20 @@ select_order(values = c(FALSE, TRUE))
 }
 \arguments{
 \item{values}{A character string of possible values.}
+
+\item{range}{A two-element vector holding the \emph{defaults} for the smallest and
+largest possible values, respectively. If a transformation is specified,
+these values should be in the \emph{transformed units}.}
+
+\item{trans}{A \code{trans} object from the \code{scales} package, such as
+\code{scales::transform_log10()} or \code{scales::transform_reciprocal()}. If not provided,
+the default is used which matches the units used in \code{range}. If no
+transformation, \code{NULL}.}
 }
 \value{
 A \code{dials} parameter
+
+A parameter
 
 A parameter
 
@@ -103,6 +117,8 @@ The main parameters for ADAM models are:
 \item \code{use_constant}: Logical, determining, whether the constant is needed in the model or not.
 \item \code{regressors_treatment}: The variable defines what to do with the provided explanatory variables.
 \item \code{outliers_treatment}: Defines what to do with outliers.
+\item \code{outliers_ci}: The confidence level used to detect outliers when \code{outliers_treatment}
+is "use" or "select". The default range is 0.9 to 0.999.
 \item \code{probability_model}: The type of model used in probability estimation.
 \item \code{distribution}: What density function to assume for the error term.
 \item \code{information_criteria}: The information criterion to use in the model selection / combination procedure.
@@ -115,6 +131,8 @@ use_constant()
 regressors_treatment()
 
 distribution()
+
+outliers_ci()
 
 
 }

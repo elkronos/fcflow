@@ -11,7 +11,8 @@ window_reg(mode = "regression", id = NULL, window_size = NULL)
 The only possible value for this model is "regression".}
 
 \item{id}{An optional quoted column name (e.g. "id") for
-identifying multiple time series (i.e. panel data).}
+identifying multiple time series (i.e. panel data). It names a column,
+so it cannot be tuned.}
 
 \item{window_size}{A window to apply the window function. By default,
 the window uses the full data set, which is rarely the best choice.}

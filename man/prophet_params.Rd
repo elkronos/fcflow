@@ -3,6 +3,8 @@
 \name{prophet_params}
 \alias{prophet_params}
 \alias{growth}
+\alias{logistic_cap}
+\alias{logistic_floor}
 \alias{changepoint_num}
 \alias{changepoint_range}
 \alias{seasonality_yearly}
@@ -14,6 +16,10 @@
 \title{Tuning Parameters for Prophet Models}
 \usage{
 growth(values = c("linear", "logistic"))
+
+logistic_cap(range = c(dials::unknown(), dials::unknown()), trans = NULL)
+
+logistic_floor(range = c(dials::unknown(), dials::unknown()), trans = NULL)
 
 changepoint_num(range = c(0L, 50L), trans = NULL)
 
@@ -50,6 +56,10 @@ Tuning Parameters for Prophet Models
 The main parameters for Prophet models are:
 \itemize{
 \item \code{growth}: The form of the trend: "linear", or "logistic".
+\item \code{logistic_cap}, \code{logistic_floor}: The saturating maximum and minimum of a
+"logistic" growth trend. They are on the scale of the outcome, so their
+range is unknown. Set it before tuning, for example with
+\code{update(params, logistic_cap = logistic_cap(c(100, 200)))}.
 \item \code{changepoint_num}: The maximum number of trend changepoints allowed when modeling the trend
 \item \code{changepoint_range}: The range affects how close the changepoints can go to the end of the time series.
 The larger the value, the more flexible the trend.
@@ -77,6 +87,8 @@ which effectively weights lower values more heavily than larger values.
 \examples{
 
 growth()
+
+logistic_cap(range = c(100, 200))
 
 changepoint_num()
 
