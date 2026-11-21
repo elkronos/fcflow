@@ -181,7 +181,7 @@ modeltime_refit_sequential <- function(object, data, ..., control) {
 
                 res <- ret %>% purrr::pluck("result")
 
-                if (!is.null(ret$error)) message(stringr::str_glue("Model {id} Error: {ret$error}"))
+                if (!is.null(ret$error)) message(stringr::str_glue("Model {id} Error: {conditionMessage(ret$error)}"))
 
                 if (control$verbose) {
                     if (is.null(res)) {
@@ -215,11 +215,10 @@ modeltime_refit_parallel <- function(object, data, ..., control) {
     # Parallel Detection
     is_par_setup <- foreach::getDoParWorkers() > 1
 
-    # If parallel processing is not set up, set up parallel backend
+    # If parallel processing is not set up, set up parallel backend.
+    # The teardown stops workers started here, also on error.
     par_setup_info <- setup_parallel_processing(control, is_par_setup, t1)
-    clusters_made  <- par_setup_info$clusters_made
-    cl             <- par_setup_info$cl
-    t              <- par_setup_info$t
+    on.exit(par_setup_info$teardown(), add = TRUE)
 
     # Setup Foreach
     `%op%` <- get_operator(allow_par = control$allow_par)
@@ -247,7 +246,7 @@ modeltime_refit_parallel <- function(object, data, ..., control) {
     mod_list <- foreach::foreach(
             i                   = seq_along(models),
             .inorder            = TRUE,
-            .packages           = control$packages,
+            .packages           = get_foreach_packages(control),
             .options.future     = list(seed = TRUE),
             .verbose            = FALSE
         ) %op% {
@@ -257,25 +256,20 @@ modeltime_refit_parallel <- function(object, data, ..., control) {
                 c(list(models[[i]], new_data, control = control), dots)
             )
 
-            res <- mod %>%
-                purrr::pluck("result")
-
-            err <- mod %>%
-                purrr::pluck("error")
-
-            return(list(res = res, err = err))
+            list(res = mod$result, err = mod$error)
 
         }
 
     # Collect models
     models <- mod_list %>% purrr::map(~ .x$res)
 
-    # Collect errors
+    # Collect errors, named by .model_id (not list position)
     error_messages <- mod_list %>% purrr::map(~ .x$err)
-    purrr::iwalk(
+    purrr::walk2(
         error_messages,
+        ret$.model_id,
         function (e, id) {
-            if (!is.null(e)) message(stringr::str_glue("Model {id} Error: {e}"))
+            if (!is.null(e)) message(stringr::str_glue("Model {id} Error: {conditionMessage(e)}"))
         }
     )
 
@@ -285,7 +279,10 @@ modeltime_refit_parallel <- function(object, data, ..., control) {
 
 
     # Finish Parallel Backend. Close clusters if we set up internally.
-    finish_parallel_processing(control, clusters_made, cl, t1)
+    finish_parallel_processing(
+        control, par_setup_info$clusters_made, par_setup_info$cl, t1,
+        teardown = par_setup_info$teardown, internal = par_setup_info$internal
+    )
 
     # PRINT TOTAL TIME
     if (control$verbose) {

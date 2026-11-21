@@ -270,10 +270,10 @@ modeltime_nested_forecast_parallel <- function(object, h, include_actual, conf_i
     # Parallel Detection
     is_par_setup <- foreach::getDoParWorkers() > 1
 
-    # If parallel processing is not set up, set up parallel backend
+    # If parallel processing is not set up, set up parallel backend.
+    # The teardown stops workers started here, also on error.
     par_setup_info <- setup_parallel_processing(control, is_par_setup, t1)
-    clusters_made  <- par_setup_info$clusters_made
-    cl             <- par_setup_info$cl
+    on.exit(par_setup_info$teardown(), add = TRUE)
 
     # Setup Foreach
     `%op%` <- get_operator(allow_par = control$allow_par)
@@ -310,7 +310,7 @@ modeltime_nested_forecast_parallel <- function(object, h, include_actual, conf_i
         d                   = actual_list,
         id                  = id_vec,
         .inorder            = TRUE,
-        .packages           = control$packages,
+        .packages           = get_foreach_packages(control),
         # .export             = c("id_text", "model_list", "n_ids", "safe_fit"),
         .verbose            = FALSE
     ) %op% {
@@ -379,7 +379,10 @@ modeltime_nested_forecast_parallel <- function(object, h, include_actual, conf_i
 
     # Finish Parallel Backend ----
     #   Close clusters if we set up internally.
-    finish_parallel_processing(control, clusters_made, cl, t1)
+    finish_parallel_processing(
+        control, par_setup_info$clusters_made, par_setup_info$cl, t1,
+        teardown = par_setup_info$teardown, internal = par_setup_info$internal
+    )
 
     # FINISH TIMING ----
 

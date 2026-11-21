@@ -20,15 +20,24 @@
 #' ## future (`.method = "future"`)
 #' Sets a `future::multisession` plan (portable across OSes) and registers a foreach
 #' backend via `doFuture::registerDoFuture()`. This avoids the `tune` foreach/future warning.
+#' Requires the `future` and `doFuture` packages.
 #' - Pass the first unnamed `...` argument as worker count (numeric) or omit to
 #'   default to `parallelly::availableCores(logical = FALSE)` or 2 if unknown.
+#' - A worker count above `parallelly::availableCores()` is reduced to that number with a warning.
 #'
 #' ## parallel (`.method = "parallel"`)
-#' 1) `parallel::makeCluster(...)`  2) `doParallel::registerDoParallel(cl)`
-#' 3) Set `.libPaths()` on workers; optional `clusterExport` and package loads.
+#' 1) `parallel::makeCluster(...)`
+#' 2) Set `.libPaths()` on workers; optional `clusterExport` and package loads.
+#' 3) `doParallel::registerDoParallel(cl)`
+#' 4) If `future` is installed, `future::plan(future::cluster, workers = cl)`, so that
+#'   `tune` 2.0 and later, which uses `future` instead of `foreach`, also runs on the cluster.
+#'
+#' If a step fails, the cluster is stopped and foreach returns to sequential processing.
 #'
 #' ## spark (`.method = "spark"`)
 #' Requires `sparklyr::spark_connect()`; registers foreach via `sparklyr::registerDoSpark(...)`.
+#' `.export_vars` and `.packages` are ignored with a warning: install packages on the
+#' Spark workers instead.
 #'
 #' @examples
 #'
@@ -56,11 +65,12 @@ parallel_start <- function(..., .method = c("parallel", "spark", "future"),
     }
 
     if (meth == "future") {
-        if (!requireNamespace("future", quietly = TRUE)) {
-            rlang::abort("The 'future' package is required for `.method = 'future'`.")
+        if (!use_future_backend()) {
+            rlang::abort(paste(
+                "The 'future' and 'doFuture' packages are required for `.method = 'future'`.",
+                "Without 'doFuture', modeltime's foreach loops cannot use the future plan."
+            ))
         }
-        # optional foreach bridge
-        has_doFuture <- requireNamespace("doFuture", quietly = TRUE)
         # choose workers: first unnamed arg if numeric; else physical cores; else 2
         dots <- list(...)
         workers <- tryCatch(
@@ -75,11 +85,10 @@ parallel_start <- function(..., .method = c("parallel", "spark", "future"),
             },
             error = function(e) 2L
         )
+        workers <- limit_cores(workers, where = "parallel_start()")
         # set plan
         future::plan(future::multisession, workers = workers)
-        if (has_doFuture) {
-            doFuture::registerDoFuture()
-        }
+        doFuture::registerDoFuture()
         # 'future' auto-exports globals and attaches needed packages from the calling env.
         # We keep .export_vars / .packages for API compatibility but they are not required here.
         return(invisible(TRUE))
@@ -91,36 +100,43 @@ parallel_start <- function(..., .method = c("parallel", "spark", "future"),
             rlang::abort("The 'parallel' and 'doParallel' packages are required for `.method = 'parallel'`.")
         }
         # If we previously created a cluster, stop it before creating a new one
-        if (isTRUE(.modeltime_parallel$created) && !is.null(.modeltime_parallel$cluster)) {
-            try(parallel::stopCluster(.modeltime_parallel$cluster), silent = TRUE)
-            .modeltime_parallel$cluster <- NULL
-            .modeltime_parallel$created <- FALSE
-        }
-        # Step 1: Create the cluster
-        cl <- parallel::makeCluster(...)
-        # Step 2: Register the cluster
-        doParallel::registerDoParallel(cl)
-        # Step 3: Export variables (if provided)
-        if (!is.null(.export_vars)) {
-            parallel::clusterExport(cl, varlist = .export_vars)
-        }
-        # Step 4: Load .packages (if provided)
-        if (!is.null(.packages)) {
-            parallel::clusterCall(cl, function(pkgs) {
-                lapply(pkgs, function(pkg) {
-                    if (!requireNamespace(pkg, quietly = TRUE)) {
-                        stop(paste("Package", pkg, "is not installed."))
-                    }
-                    library(pkg, character.only = TRUE)
-                })
-            }, .packages)
-        }
-        # Step 5: Set the library paths for each worker
-        invisible(parallel::clusterCall(cl, function(x) .libPaths(x), .libPaths()))
+        stop_tracked_cluster()
 
-        # Track the cluster so parallel_stop() can close it
+        # Step 1: Create the cluster and track it at once, so parallel_stop()
+        #   can close it even when a later step fails
+        cl <- parallel::makeCluster(...)
         .modeltime_parallel$cluster <- cl
         .modeltime_parallel$created <- TRUE
+
+        tryCatch({
+            # Step 2: Set the library paths for each worker before loading packages
+            parallel::clusterCall(cl, worker_set_libpaths(), .libPaths())
+            # Step 3: Export variables (if provided)
+            if (!is.null(.export_vars)) {
+                parallel::clusterExport(cl, varlist = .export_vars)
+            }
+            # Step 4: Load .packages (if provided)
+            if (!is.null(.packages)) {
+                parallel::clusterCall(cl, function(pkgs) {
+                    lapply(pkgs, function(pkg) {
+                        if (!requireNamespace(pkg, quietly = TRUE)) {
+                            stop(paste("Package", pkg, "is not installed."))
+                        }
+                        library(pkg, character.only = TRUE)
+                    })
+                }, .packages)
+            }
+            # Step 5: Register the cluster with foreach, and with future for tune >= 2.0
+            doParallel::registerDoParallel(cl)
+            if (requireNamespace("future", quietly = TRUE)) {
+                future::plan(future::cluster, workers = cl)
+            }
+        }, error = function(e) {
+            stop_tracked_cluster()
+            foreach::registerDoSEQ()
+            rlang::abort("`parallel_start()` could not set up the cluster. The cluster was stopped.", parent = e)
+        })
+
         return(invisible(TRUE))
     }
 
@@ -128,24 +144,13 @@ parallel_start <- function(..., .method = c("parallel", "spark", "future"),
         if (!requireNamespace("sparklyr", quietly = TRUE)) {
             rlang::abort("The 'sparklyr' package is required for `.method = 'spark'`.")
         }
-        sparklyr::registerDoSpark(...)
         if (!is.null(.export_vars) || !is.null(.packages)) {
-            # Best effort: context broadcast
-            spark_apply_function <- function(partition, context) {
-                if (!is.null(context$packages)) {
-                    lapply(context$packages, function(pkg) {
-                        if (!requireNamespace(pkg, quietly = TRUE)) {
-                            stop(paste("Package", pkg, "is not installed."))
-                        }
-                        library(pkg, character.only = TRUE)
-                    })
-                }
-                context$export_vars
-                partition
-            }
-            context <- list(export_vars = .export_vars, packages = .packages)
-            sparklyr::spark_apply(sparklyr::spark_session, spark_apply_function, context = context)
+            rlang::warn(paste(
+                "`.export_vars` and `.packages` are ignored for `.method = 'spark'`.",
+                "Install the packages your models need on the Spark workers."
+            ))
         }
+        sparklyr::registerDoSpark(...)
         return(invisible(TRUE))
     }
 }
@@ -154,50 +159,70 @@ parallel_start <- function(..., .method = c("parallel", "spark", "future"),
 #' @export
 #' @rdname parallel_start
 parallel_stop <- function() {
-    # Stop any PSOCK cluster created by parallel_start(.method = "parallel")
-    if (isTRUE(.modeltime_parallel$created) && !is.null(.modeltime_parallel$cluster)) {
-        if (requireNamespace("parallel", quietly = TRUE)) {
-            try(parallel::stopCluster(.modeltime_parallel$cluster), silent = TRUE)
-        }
-        .modeltime_parallel$cluster <- NULL
-        .modeltime_parallel$created <- FALSE
-    }
     if (requireNamespace("future", quietly = TRUE)) {
         # best-effort reset; ignore errors if no plan was set
         try(future::plan(future::sequential), silent = TRUE)
     }
+    # Stop any PSOCK cluster created by parallel_start(.method = "parallel")
+    stop_tracked_cluster()
     if (requireNamespace("foreach", quietly = TRUE)) {
         foreach::registerDoSEQ()
     }
     invisible(TRUE)
 }
 
+# A function to send to workers. Its environment is the global environment,
+# so serializing it does not also send the caller's frame.
+worker_set_libpaths <- function() {
+    f <- function(x) .libPaths(x)
+    environment(f) <- globalenv()
+    f
+}
+
+stop_tracked_cluster <- function() {
+    if (isTRUE(.modeltime_parallel$created) && !is.null(.modeltime_parallel$cluster)) {
+        try(parallel::stopCluster(.modeltime_parallel$cluster), silent = TRUE)
+    }
+    .modeltime_parallel$cluster <- NULL
+    .modeltime_parallel$created <- FALSE
+    invisible(NULL)
+}
+
 
 # USED TO SET UP THE PARALLEL BACKENDS IF NOT SET UP ALREADY
+# Returns a list with `teardown`, a function that stops the workers started
+# here and restores the foreach backend and future plan that were active
+# before. Callers register it with `on.exit(par_setup_info$teardown(), add = TRUE)`
+# right after setup. It runs at most once, so finish_parallel_processing()
+# can also call it.
 setup_parallel_processing <- function(control, is_par_setup, t1) {
 
     clusters_made <- FALSE
+    internal      <- FALSE
     cl            <- NULL
+    teardown      <- function() invisible(NULL)
 
     # already set up externally?
     if ((control$cores > 1) && control$allow_par && (!is_par_setup)) {
 
-        # Prefer future if present (no foreach-only warning in `tune`)
-        if (requireNamespace("future", quietly = TRUE)) {
+        internal   <- TRUE
+        old_dopar  <- get_foreach_backend()
+
+        if (use_future_backend()) {
 
             if (control$verbose) {
                 message(stringr::str_glue(" Starting future multisession backend with {control$cores} workers..."))
             }
 
-            # set plan
-            future::plan(future::multisession, workers = control$cores)
-            # bridge foreach -> future if available
-            if (requireNamespace("doFuture", quietly = TRUE)) {
-                doFuture::registerDoFuture()
+            old_plan <- future::plan(future::multisession, workers = control$cores)
+
+            teardown <- function() {
+                restore_step(set_foreach_backend(old_dopar), "foreach backend")
+                # Restoring the previous plan shuts down the multisession workers
+                restore_step(future::plan(old_plan), "future plan")
             }
 
-            # No clusters to track/close
-            clusters_made <- FALSE
+            setup_step(doFuture::registerDoFuture(), teardown)
 
             if (control$verbose) {
                 t <- Sys.time()
@@ -205,14 +230,22 @@ setup_parallel_processing <- function(control, is_par_setup, t1) {
             }
 
         } else {
-            # Fallback to legacy parallel backend
+            # Without doFuture a future plan is invisible to foreach, so use doParallel
             if (control$verbose) {
                 message(stringr::str_glue(" Starting parallel backend (doParallel) with {control$cores} clusters (cores)..."))
             }
             cl <- parallel::makeCluster(control$cores)
-            doParallel::registerDoParallel(cl)
-            parallel::clusterCall(cl, function(x) .libPaths(x), .libPaths())
             clusters_made <- TRUE
+
+            teardown <- function() {
+                restore_step(set_foreach_backend(old_dopar), "foreach backend")
+                restore_step(parallel::stopCluster(cl), "cluster")
+            }
+
+            setup_step({
+                parallel::clusterCall(cl, worker_set_libpaths(), .libPaths())
+                doParallel::registerDoParallel(cl)
+            }, teardown)
 
             if (control$verbose) {
                 t <- Sys.time()
@@ -223,30 +256,37 @@ setup_parallel_processing <- function(control, is_par_setup, t1) {
     } else if (!is_par_setup) {
         # sequential
         if (control$verbose) message("Running sequential backend. If parallel was intended, set `allow_par = TRUE` and `cores > 1`.")
-        if (requireNamespace("foreach", quietly = TRUE)) foreach::registerDoSEQ()
     } else {
         if (control$verbose) message(stringr::str_glue("Using existing parallel backend with {foreach::getDoParWorkers()} workers..."))
     }
 
     list(
         clusters_made = clusters_made,
-        cl            = cl
+        cl            = cl,
+        internal      = internal,
+        teardown      = run_once(teardown)
     )
 }
 
 
 # USED TO SHUT DOWN THE PARALLEL BACKENDS IF WE SET UP
-finish_parallel_processing <- function(control, clusters_made, cl, t1) {
+finish_parallel_processing <- function(control, clusters_made, cl, t1,
+                                       teardown = NULL, internal = clusters_made) {
 
     t <- Sys.time()
 
-    if (clusters_made) {
-        # We set up parallel processing internally. We should close.
-        doParallel::stopImplicitCluster()
+    if (is.function(teardown)) {
+        teardown()
+    } else if (clusters_made) {
+        # Callers that do not pass the teardown from setup_parallel_processing()
         parallel::stopCluster(cl)
         foreach::registerDoSEQ()
+    }
+
+    if (internal) {
+        # We set up parallel processing internally and closed it above.
         if (control$verbose) {
-            message(stringr::str_glue(" Finishing parallel backend. Closing clusters. | {round(t-t1, 3)} seconds)"))
+            message(stringr::str_glue(" Finishing parallel backend. Closing workers. | {round(t-t1, 3)} seconds"))
         }
     } else if ((control$cores > 1) && control$allow_par) {
         if (control$verbose) {
@@ -263,20 +303,96 @@ finish_parallel_processing <- function(control, clusters_made, cl, t1) {
 
 # USED TO SELECT EITHER SEQ OR PAR FOREACH OPERATOR
 get_operator <- function(allow_par = TRUE) {
-    is_par <- foreach::getDoParWorkers() > 1
-
-    cond <- allow_par && is_par
-    if (cond) {
+    if (use_dopar(allow_par)) {
         if (requireNamespace("doRNG", quietly = TRUE)) {
-            res <- doRNG::`%dorng%`
+            doRNG::`%dorng%`
         } else {
-            res <- foreach::`%dopar%`
+            foreach::`%dopar%`
         }
     } else {
-        res <- foreach::`%do%`
+        foreach::`%do%`
     }
-    return(res)
 }
+
+# Packages for foreach's `.packages`. Only workers need them: with `%do%`,
+# foreach would attach them to the user's session.
+get_foreach_packages <- function(control) {
+    if (use_dopar(control$allow_par)) control$packages else NULL
+}
+
+use_dopar <- function(allow_par = TRUE) {
+    isTRUE(allow_par) && foreach::getDoParWorkers() > 1
+}
+
+use_future_backend <- function() {
+    requireNamespace("future", quietly = TRUE) && requireNamespace("doFuture", quietly = TRUE)
+}
+
+# The registered foreach %dopar% backend, or NULL if none is registered
+get_foreach_backend <- function() {
+    globals <- foreach_globals()
+    if (!exists("fun", envir = globals, inherits = FALSE)) return(NULL)
+    list(
+        fun  = get("fun", envir = globals, inherits = FALSE),
+        data = if (exists("data", envir = globals, inherits = FALSE)) get("data", envir = globals, inherits = FALSE),
+        info = if (exists("info", envir = globals, inherits = FALSE)) get("info", envir = globals, inherits = FALSE)
+    )
+}
+
+set_foreach_backend <- function(backend) {
+    if (is.null(backend)) {
+        globals <- foreach_globals()
+        vars    <- intersect(c("fun", "data", "info"), ls(globals, all.names = TRUE))
+        rm(list = vars, envir = globals)
+    } else if (is.null(backend$info)) {
+        foreach::setDoPar(fun = backend$fun, data = backend$data)
+    } else {
+        foreach::setDoPar(fun = backend$fun, data = backend$data, info = backend$info)
+    }
+    invisible(NULL)
+}
+
+foreach_globals <- function() {
+    get(".foreachGlobals", envir = asNamespace("foreach"), inherits = FALSE)
+}
+
+run_once <- function(f) {
+    done <- FALSE
+    function() {
+        if (done) return(invisible(NULL))
+        done <<- TRUE
+        f()
+        invisible(NULL)
+    }
+}
+
+# Run a setup step; if it fails, undo what was set up so far and rethrow
+setup_step <- function(expr, teardown) {
+    tryCatch(expr, error = function(e) {
+        teardown()
+        rlang::abort("Could not set up the parallel backend.", parent = e)
+    })
+}
+
+restore_step <- function(expr, what) {
+    tryCatch(expr, error = function(e) {
+        rlang::warn(paste0("Could not restore the previous ", what, ": ", conditionMessage(e)))
+    })
+}
+
+# Reduce a requested number of cores to the number available
+limit_cores <- function(cores, where = NULL) {
+    available <- as.integer(parallelly::availableCores())
+    if (!is.na(available) && cores > available) {
+        rlang::warn(stringr::str_glue(
+            "{if (!is.null(where)) paste0(where, ': ') else ''}",
+            "{cores} cores were requested but only {available} are available. Using {available} cores."
+        ))
+        cores <- available
+    }
+    cores
+}
+
 
 
 # CONTROL REFIT ----
@@ -295,19 +411,31 @@ get_operator <- function(allow_par = TRUE) {
 #'
 #' @param allow_par Logical to allow parallel computation. Default: `FALSE` (single threaded).
 #' @param cores Number of cores for computation. If -1, uses all available physical cores.
+#'  A number above `parallelly::availableCores()` is reduced to that number with a warning.
 #'  Default: `1`.
 #' @param packages An optional character string of additional R package names that should be loaded
-#'  during parallel processing.
+#'  on the parallel workers. The packages must be installed; they are not attached to your session.
 #'
-#'  - Packages in your namespace are loaded by default
+#'  - Packages attached in your session are loaded by default, except R's base and default packages
 #'
-#'  - Key Packages are loaded by default: `modeltime`, `parsnip`, `workflows`, `dplyr`, `stats`, `lubridate`, `timetk`, `rsample`, `recipes` and `yardstick`.
+#'  - Key Packages are loaded by default: `modeltime`, `parsnip`, `workflows`, `dplyr`, `lubridate`, `timetk`, `rsample`, `recipes` and `yardstick`.
 #'
 #' @param verbose Logical to control printing.
 #'
 #' @return
 #' A List with the control settings.
 #'
+#' @details
+#'
+#' __Parallel backend__
+#'
+#' With `allow_par = TRUE` and `cores > 1`, the training functions use the foreach backend
+#' that is registered, for example with [parallel_start()]. If none with more than one worker
+#' is registered, they start one for the call: a `future::multisession` plan bridged with
+#' `doFuture` when `future` and `doFuture` are installed, otherwise a PSOCK cluster with
+#' `doParallel`. When the call ends, also on error, these workers are stopped and the
+#' previous foreach backend and future plan are restored. Backends started with
+#' [parallel_start()] stay open until [parallel_stop()].
 #'
 #' @seealso
 #' - Setting Up Parallel Processing: [parallel_start()], [parallel_stop())]
@@ -328,7 +456,9 @@ get_operator <- function(allow_par = TRUE) {
 #' # - This is useful if your namespace does not load all needed packages
 #' #   to run models.
 #' # - An example is if I use `temporal_hierarchy()`, which depends on the `thief` package
-#' control_refit(allow_par = TRUE, packages = "thief")
+#' if (requireNamespace("thief", quietly = TRUE)) {
+#'     control_refit(allow_par = TRUE, packages = "thief")
+#' }
 #'
 #' @name control_modeltime
 
@@ -500,17 +630,24 @@ control_modeltime_objects <- function(
     val_class_and_single(cores, "numeric", where)
 
     if (allow_par) {
-        required_pkgs <- c("modeltime", "parsnip", "workflows", "dplyr", "stats",
+        required_pkgs <- c("modeltime", "parsnip", "workflows", "dplyr",
                            "lubridate", "timetk",
                            "rsample", "recipes", "yardstick")
 
         namespace_pkgs <- search() %>%
-            stringr::str_subset(pattern = "^package") %>%
+            stringr::str_subset(pattern = "^package:") %>%
             stringr::str_remove("package:")
 
-        packages <- c(required_pkgs, namespace_pkgs, packages) %>% unique()
+        # Workers start with these attached
+        default_pkgs <- c("base", "stats", "graphics", "grDevices", "utils", "datasets", "methods")
 
-        load_namespace(packages, full_load = packages)
+        packages <- c(required_pkgs, namespace_pkgs, packages) %>%
+            unique() %>%
+            setdiff(default_pkgs)
+
+        # Only check that the packages can be loaded. The workers attach them
+        # through foreach's `.packages`; the user's search path is left alone.
+        load_namespace(packages, full_load = character(0))
 
     }
 
@@ -532,7 +669,6 @@ control_modeltime_objects <- function(
             if (!is.na(cores_available)) {
                 # NUMBER OF CORES DETERMINED
                 if (cores < 1) cores <- cores_available
-                # if (cores > cores_available) cores <- cores_available
             } else {
                 # UNKNOWN NUMBER OF CORES
                 if (cores < 1) {
@@ -543,6 +679,9 @@ control_modeltime_objects <- function(
                 }
 
             }
+
+            # parallelly refuses to start far more workers than cores
+            if (check_class_integer(cores)) cores <- limit_cores(cores, where = where)
         }
 
     }
