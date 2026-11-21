@@ -219,8 +219,9 @@ modeltime_fit_workflowset_parallel <- function(object, data, control, ...) {
 #' Helper to make `parsnip` model specs from a `dials` parameter grid
 #'
 #' @param grid A tibble that forms a grid of parameters to adjust
-#' @param f_model_spec A function name (quoted or unquoted) that
-#'  specifies a `parsnip` model specification function
+#' @param f_model_spec A `parsnip` model specification function. It can be
+#'  a function name (quoted or unquoted), a namespaced function such as
+#'  `parsnip::boost_tree`, or a function object, including one defined locally.
 #' @param engine_name A name of an engine to use. Gets passed to `parsnip::set_engine()`.
 #' @param ... Static parameters that get passed to the f_model_spec
 #' @param engine_params A `list` of additional parameters that can be passed to the
@@ -277,7 +278,7 @@ modeltime_fit_workflowset_parallel <- function(object, data, control, ...) {
 #' @export
 create_model_grid <- function(grid, f_model_spec, engine_name, ..., engine_params = list()) {
 
-    f_text <- rlang::as_name(substitute(f_model_spec))
+    f_model_fn <- find_model_spec_fn(rlang::enquo(f_model_spec))
 
     model_list <- seq_len(nrow(grid)) %>%
         purrr::map(.f = function(x) {
@@ -287,7 +288,7 @@ create_model_grid <- function(grid, f_model_spec, engine_name, ..., engine_param
                 as.list() %>%
                 append(list(...))
 
-            do.call(f_text, params)
+            do.call(f_model_fn, params)
         }) %>%
         purrr::map(.f = function(x) {
             x %>% parsnip::set_engine(engine = engine_name, !!! engine_params)
@@ -299,6 +300,38 @@ create_model_grid <- function(grid, f_model_spec, engine_name, ..., engine_param
 
 
 # HELPERS -----
+
+# Finds the model spec function given to create_model_grid(): a bare or quoted
+# name (looked up where the user called from, then in modeltime's namespace and
+# the search path), a namespaced call such as parsnip::boost_tree, or a function
+find_model_spec_fn <- function(f_quo, call = rlang::caller_env()) {
+
+    f_expr <- rlang::quo_get_expr(f_quo)
+    f_env  <- rlang::quo_get_env(f_quo)
+
+    lookup <- function(f_name) {
+        fn <- get0(f_name, envir = f_env, mode = "function")
+        if (is.null(fn)) fn <- get0(f_name, envir = topenv(), mode = "function")
+        fn
+    }
+
+    if (is.symbol(f_expr) || rlang::is_string(f_expr)) {
+        fn <- lookup(rlang::as_string(f_expr))
+        if (is.function(fn)) return(fn)
+    }
+
+    value <- rlang::eval_tidy(f_quo)
+    if (rlang::is_string(value)) value <- lookup(value)
+
+    if (!is.function(value)) {
+        cli::cli_abort(
+            "{.arg f_model_spec} must be a model specification function, such as {.fn parsnip::boost_tree}, or its name.",
+            call = call
+        )
+    }
+
+    value
+}
 
 as_modeltime_table_from_workflowset <- function(.l, .model_desc) {
 

@@ -121,6 +121,9 @@ check_unused_factor_levels <- function(data) {
 
 validate_no_overlapping_dates <- function(data, abort_message) {
 
+    # Nothing to check when no model has calibration data
+    if (!is.data.frame(data)) return(invisible(NULL))
+
     date_var_expr <- rlang::sym(timetk::tk_get_timeseries_variables(data)[1])
     idx <- data %>% dplyr::pull(!! date_var_expr)
     if (length(idx) != length(unique(idx)) ) {
@@ -397,6 +400,12 @@ validate_unused_factor_levels <- function(data) {
 }
 
 # HELPERS ----
+
+# The first calibration data frame in a Modeltime Table. Models that failed
+# calibration hold NA, so model 1 is not always usable. NULL when none is.
+first_calibration_data <- function(object) {
+    purrr::detect(object$.calibration_data, is.data.frame)
+}
 
 is_trained <- function(x) {
 

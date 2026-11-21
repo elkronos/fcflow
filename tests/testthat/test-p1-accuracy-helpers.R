@@ -64,3 +64,93 @@ test_that("update_modeltime_model() removes the replaced model's calibration", {
     )
     expect_identical(plain_tbl$.model[[1]], p1_fit_lm_month)
 })
+
+
+# P1-46: argument validation in helpers ----
+
+test_that("table helpers need a single .model_id that is in the table", {
+
+    model_tbl <- modeltime_table(p1_fit_lm, p1_fit_lm_month, p1_fit_lm)
+
+    expect_error(update_modeltime_model(model_tbl, 9, p1_fit_lm), "No model has")
+    expect_error(update_modeltime_model(model_tbl, c(1, 2), p1_fit_lm), "single number")
+    expect_error(update_modeltime_description(model_tbl, 9, "X"), "No model has")
+    expect_error(update_modeltime_description(model_tbl, c(1, 2), "X"), "single number")
+    expect_error(pluck_modeltime_model(model_tbl, 9), "No model has")
+    expect_error(pluck_modeltime_model(model_tbl, c(1, 2)), "single number")
+
+    expect_equal(update_modeltime_description(model_tbl, 2, "X")$.model_desc, c("LM", "X", "LM"))
+    expect_identical(pluck_modeltime_model(model_tbl, 2L), p1_fit_lm_month)
+})
+
+test_that("add_modeltime_model() rejects an unknown location", {
+
+    model_tbl <- modeltime_table(p1_fit_lm)
+
+    expect_error(
+        add_modeltime_model(model_tbl, p1_fit_lm_month, location = "Bottom"),
+        "must be one of"
+    )
+
+    top_tbl <- add_modeltime_model(model_tbl, p1_fit_lm_month, location = "top")
+    expect_identical(top_tbl$.model[[1]], p1_fit_lm_month)
+})
+
+test_that("create_model_grid() accepts namespaced, local and quoted functions", {
+
+    grid <- tibble::tibble(penalty = c(0.1, 0.2))
+
+    grid_ns <- create_model_grid(grid, parsnip::linear_reg, "glmnet")
+    expect_s3_class(grid_ns$.models[[1]], "linear_reg")
+
+    local_spec <- function(...) parsnip::linear_reg(...)
+    grid_local <- create_model_grid(grid, local_spec, "glmnet")
+    expect_equal(rlang::eval_tidy(grid_local$.models[[2]]$args$penalty), 0.2)
+
+    grid_quoted <- create_model_grid(grid, "linear_reg", "glmnet")
+    expect_s3_class(grid_quoted$.models[[1]], "linear_reg")
+
+    expect_error(create_model_grid(grid, 42, "glmnet"), "f_model_spec")
+})
+
+test_that("new_modeltime_bridge() needs a named models list", {
+
+    data <- tibble::tibble(
+        date = as.Date("2020-01-01") + 0:2, .actual = 1:3, .fitted = 1:3, .residuals = 0
+    )
+
+    expect_error(new_modeltime_bridge("x_impl", list(1), data), "list names")
+    expect_s3_class(new_modeltime_bridge("x_impl", list(model_1 = 1), data), "modeltime_bridge")
+})
+
+test_that("modeltime_calibrate() recalibrates a table that lost its .type column", {
+
+    calib_tbl <- modeltime_table(p1_fit_lm) %>%
+        modeltime_calibrate(p1_test)
+
+    recal_tbl <- modeltime_calibrate(dplyr::select(calib_tbl, -.type), p1_test)
+
+    expect_equal(
+        names(recal_tbl),
+        c(".model_id", ".model", ".model_desc", ".type", ".calibration_data")
+    )
+    expect_equal(recal_tbl$.calibration_data[[1]], calib_tbl$.calibration_data[[1]])
+})
+
+test_that("forecasting with h works when model 1 failed calibration", {
+
+    fit_x <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        fit(value ~ x, data = dplyr::mutate(p1_train, x = seq_len(dplyr::n())))
+
+    calib_tbl <- suppressWarnings(
+        modeltime_table(fit_x, p1_fit_lm) %>% modeltime_calibrate(p1_test)
+    )
+    expect_false(is.data.frame(calib_tbl$.calibration_data[[1]]))
+
+    forecast_tbl <- suppressWarnings(
+        modeltime_forecast(calib_tbl, h = "1 year", actual_data = p1_m750)
+    )
+
+    expect_equal(sum(forecast_tbl$.model_id %in% 2), 12)
+})

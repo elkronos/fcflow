@@ -15,7 +15,8 @@ pull_modeltime_model(object, .model_id)
 \arguments{
 \item{object}{A Modeltime Table}
 
-\item{.model_id}{A numeric value matching the .model_id that you want to update}
+\item{.model_id}{A single number matching the \code{.model_id} of the model to extract.
+An id that is not in the table is an error.}
 }
 \description{
 The \code{pull_modeltime_model()} and \code{pluck_modeltime_model()} functions are synonymns.

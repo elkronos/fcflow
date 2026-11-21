@@ -108,6 +108,7 @@ combine_modeltime_tables <- function(...) {
 #' @param object Multiple Modeltime Tables (class `mdl_time_tbl`)
 #' @param model A model of class `model_fit` or a fitted `workflow` object
 #' @param location Where to add the model. Either "top" or "bottom". Default: "bottom".
+#'  Any other value is an error.
 #'
 #' @seealso
 #' - [combine_modeltime_tables()]: Combine 2 or more Modeltime Tables together
@@ -131,6 +132,8 @@ combine_modeltime_tables <- function(...) {
 #'
 #' @export
 add_modeltime_model <- function(object, model, location = "bottom") {
+
+    location <- rlang::arg_match(location, c("bottom", "top"))
 
     object_1 <- object
     object_2 <- modeltime_table(model)
@@ -269,7 +272,8 @@ update_modeltime_model.mdl_time_tbl <- function(object, .model_id, .new_model) {
 #' are synonyms.
 #'
 #' @param object A Modeltime Table
-#' @param .model_id A numeric value matching the .model_id that you want to update
+#' @param .model_id A single number matching the `.model_id` of the model to update.
+#'  An id that is not in the table is an error.
 #' @param .new_model_desc Text describing the new model description
 #'
 #' @seealso
@@ -294,10 +298,15 @@ update_model_description <- function(object, .model_id, .new_model_desc) {
 #' @export
 update_model_description.mdl_time_tbl <- function(object, .model_id, .new_model_desc) {
 
-    .id <- .model_id
+    row <- validate_single_model_id(object, .model_id)
 
-    object %>%
-        dplyr::mutate(.model_desc = ifelse(.model_id == .id, .new_model_desc, .model_desc))
+    if (length(.new_model_desc) != 1) {
+        cli::cli_abort("{.arg .new_model_desc} must be a single description, not length {length(.new_model_desc)}.")
+    }
+
+    object$.model_desc[row] <- as.character(.new_model_desc)
+
+    object
 }
 
 #' @export
@@ -314,7 +323,8 @@ update_modeltime_description <- update_model_description
 #' The `pull_modeltime_model()` and `pluck_modeltime_model()` functions are synonymns.
 #'
 #' @param object A Modeltime Table
-#' @param .model_id A numeric value matching the .model_id that you want to update
+#' @param .model_id A single number matching the `.model_id` of the model to extract.
+#'  An id that is not in the table is an error.
 #'
 #' @seealso
 #' - [combine_modeltime_tables()]: Combine 2 or more Modeltime Tables together
@@ -341,11 +351,9 @@ pluck_modeltime_model <- function(object, .model_id) {
 #' @rdname pluck_modeltime_model
 pluck_modeltime_model.mdl_time_tbl <- function(object, .model_id) {
 
-    .id <- .model_id
+    row <- validate_single_model_id(object, .model_id)
 
-    object %>%
-        dplyr::filter(.model_id == .id) %>%
-        purrr::pluck(".model", 1)
+    object$.model[[row]]
 }
 
 #' @export

@@ -264,8 +264,7 @@ modeltime_forecast <- function(object, new_data = NULL, h = NULL, actual_data = 
                 abort_message = abort_msg
             )
         } else {
-            calib_data <- object %>%
-                purrr::pluck(".calibration_data", 1)
+            calib_data <- first_calibration_data(object)
 
             validate_no_overlapping_dates(
                 data          = calib_data,
