@@ -110,15 +110,15 @@ table_modeltime_accuracy <- function(.data, .round_digits = 2,
     }
 
     if (!all(c(".model_id", ".model_desc") %in% names(.data))) {
-        rlang::abort("Expecting the following names to be in the data frame: .model_id, .model_Desc. Try using 'modeltime_accuracy()' to return a data frame in the appropriate structure.")
+        rlang::abort("Expecting the following names to be in the data frame: .model_id, .model_desc. Try using 'modeltime_accuracy()' to return a data frame in the appropriate structure.")
     }
 
     # Data Preparation
     data_formatted <- .data
 
-    if (!is.null(round)) {
-            data_formatted <- data_formatted %>%
-                dplyr::mutate(dplyr::across(dplyr::where(is.double), .fns = ~ round(.x, digits = .round_digits)))
+    if (!is.null(.round_digits)) {
+        data_formatted <- data_formatted %>%
+            dplyr::mutate(dplyr::across(dplyr::where(is.double), .fns = ~ round(.x, digits = .round_digits)))
     }
 
     # Output either reactable() or gt()
