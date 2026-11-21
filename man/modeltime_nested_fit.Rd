@@ -41,7 +41,8 @@ Fits one or more \code{tidymodels} workflow objects to nested time series data u
 \item Models are iteratively fit to training splits.
 \item Accuracy is calculated on testing splits and is logged.
 Accuracy results can be retrieved with \code{\link[=extract_nested_test_accuracy]{extract_nested_test_accuracy()}}
-\item Any model that returns an error is logged.
+\item Any model that returns an error while fitting, calibrating or forecasting the
+testing split is logged with the stage that failed.
 Error logs can be retrieved with \code{\link[=extract_nested_error_report]{extract_nested_error_report()}}
 \item Forecast is predicted on testing splits and is logged.
 Forecast results can be retrieved with \code{\link[=extract_nested_test_forecast]{extract_nested_test_forecast()}}
@@ -62,6 +63,8 @@ Models must be in the form of \verb{tidymodels workflow} objects. The models can
 \item Using \code{...} (dots): The workflow objects can be provided as dots.
 \item Using \code{model_list} parameter: You can supply one or more workflow objects that are wrapped in a \code{list()}.
 }
+
+Supplying no models, or an object that is not a workflow, is an error.
 }
 
 \subsection{Controlling the fitting process}{

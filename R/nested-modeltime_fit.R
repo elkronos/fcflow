@@ -8,7 +8,8 @@
 #' 1. Models are iteratively fit to training splits.
 #' 2. Accuracy is calculated on testing splits and is logged.
 #'   Accuracy results can be retrieved with [extract_nested_test_accuracy()]
-#' 3. Any model that returns an error is logged.
+#' 3. Any model that returns an error while fitting, calibrating or forecasting the
+#'   testing split is logged with the stage that failed.
 #'   Error logs can be retrieved with [extract_nested_error_report()]
 #' 4. Forecast is predicted on testing splits and is logged.
 #'   Forecast results can be retrieved with [extract_nested_test_forecast()]
@@ -37,6 +38,8 @@
 #'
 #' 2. Using `model_list` parameter: You can supply one or more workflow objects that are wrapped in a `list()`.
 #'
+#' Supplying no models, or an object that is not a workflow, is an error.
+#'
 #' ## Controlling the fitting process
 #'
 #' A `control` object can be provided during fitting to adjust the verbosity and parallel processing.
@@ -55,7 +58,6 @@ modeltime_nested_fit <- function(nested_data, ...,
     # TODO:
     # - Nested Data Structure
     # - Requires .splits column
-    # - dots ... are all workflows
 
     # Check model_list
     if (!is.null(model_list)) {
@@ -65,11 +67,12 @@ modeltime_nested_fit <- function(nested_data, ...,
         }
     }
 
+    model_list <- check_nested_model_list(append(list(...), model_list))
+
     # Parallel or Sequential
     if ((control$cores > 1) && control$allow_par) {
         ret <- modeltime_nested_fit_parallel(
             nested_data,
-            ...,
             model_list    = model_list,
             metric_set    = metric_set,
             conf_interval = conf_interval,
@@ -79,7 +82,6 @@ modeltime_nested_fit <- function(nested_data, ...,
     } else {
         ret <- modeltime_nested_fit_sequential(
             nested_data,
-            ...,
             model_list    = model_list,
             metric_set    = metric_set,
             conf_interval = conf_interval,
@@ -92,8 +94,8 @@ modeltime_nested_fit <- function(nested_data, ...,
 
 }
 
-modeltime_nested_fit_parallel <- function(nested_data, ...,
-                                          model_list = NULL,
+modeltime_nested_fit_parallel <- function(nested_data,
+                                          model_list,
                                           metric_set = default_forecast_accuracy_metric_set(),
                                           conf_interval = 0.95,
                                           conf_method = "conformal_default",
@@ -101,6 +103,13 @@ modeltime_nested_fit_parallel <- function(nested_data, ...,
 
 
     t1 <- Sys.time()
+
+    # HANDLE INPUTS ----
+
+    nested_data <- nested_data %>%
+        dplyr::select(1, ".actual_data", ".future_data", ".splits")
+
+    id_text <- names(nested_data)[[1]]
 
     # Parallel Detection
     is_par_setup <- foreach::getDoParWorkers() > 1
@@ -113,35 +122,8 @@ modeltime_nested_fit_parallel <- function(nested_data, ...,
     # Setup Foreach
     `%op%` <- get_operator(allow_par = control$allow_par)
 
-    # HANDLE INPUTS ----
-
-    nested_data <- nested_data %>%
-        dplyr::select(1, ".actual_data", ".future_data", ".splits")
-
-
-    # SETUP EXPORTS ----
-
-    id_text <- names(nested_data)[[1]]
-
-    model_list <- append(list(...), model_list)
-    model_list_tbl <- tibble::tibble(
-        .model_id = 1:length(model_list),
-        .model    = model_list
-    )
-
-    n_ids   <- nrow(nested_data)
-
-    safe_fit <- purrr::safely(mdl_time_refit, otherwise = NULL, quiet = TRUE)
-
-
-    # SETUP ITERABLES ----
-
-    splits_list = nested_data$.splits
-
-    actual_list = nested_data$.actual_data
-
-    id_vec      = nested_data[[id_text]]
-
+    # foreach exports objects from this frame only, so bind the helper here
+    nested_fit_id <- nested_fit_id
 
     # BEGIN LOOP -----
     if (control$verbose) {
@@ -150,159 +132,26 @@ modeltime_nested_fit_parallel <- function(nested_data, ...,
     }
 
     ret <- foreach::foreach(
-        x                   = splits_list,
-        d                   = actual_list,
-        id                  = id_vec,
+        x                   = nested_data$.splits,
+        d                   = nested_data$.actual_data,
+        id                  = nested_data[[id_text]],
         .inorder            = TRUE,
         .packages           = get_foreach_packages(control),
-        # .export             = c("id_text", "model_list", "n_ids", "safe_fit"),
         .verbose            = FALSE
     ) %op% {
 
-        # Safe fitting for each workflow in model_list ----
-        .l <- model_list %>%
-            purrr::imap(.f = function (mod, i) {
-
-                suppressMessages({
-                    suppressWarnings({
-                        fit_list <- safe_fit(mod, data = dplyr::slice(d, x$idx_train))
-                    })
-                })
-
-                res <- fit_list %>% purrr::pluck("result")
-
-                err <- fit_list %>% purrr::pluck("error", 1)
-
-                error_tbl <- tibble::tibble(
-                    !! id_text := id,
-                    .model_id   = i,
-                    .model_desc = get_model_description(mod),
-                    .error_desc = ifelse(is.null(err), NA_character_, err)
-                )
-
-                return(list(
-                    res = res,
-                    err = error_tbl
-                ))
-            })
-
-        # * Extract models and errors ----
-        model_list_trained <- sapply(.l, function(l) l[1])
-        error_list         <- sapply(.l, function(l) l[2]) %>% dplyr::bind_rows()
-
-        # Convert to Modeltime Table -----
-        ret <- tibble::tibble(
-            .model = model_list_trained
-        ) %>%
-            tibble::rowid_to_column(var = ".model_id") %>%
-            dplyr::mutate(.model_desc = purrr::map_chr(.model, .f = get_model_description)) %>%
-
-            # Simplify Naming
-            dplyr::mutate(.model_desc = gsub("[[:punct:][:digit:][:cntrl:]]", "", .model_desc)) %>%
-            dplyr::mutate(.model_desc = gsub(" WITH.*$", "", .model_desc))
-
-        class(ret) <- c("mdl_time_tbl", class(ret))
-
-        # Calibration ----
-        suppressMessages({
-            suppressWarnings({
-                ret0 <- ret
-
-                tryCatch({
-                    co <- utils::capture.output({
-                        # Use invisible to suppress print when model fails
-                        ret <- ret %>%
-                            modeltime_calibrate(dplyr::slice(d, x$idx_test))
-                    })
-
-                }, error=function(e){
-                    # Return original modeltime table
-                    ret <- ret0
-                })
-            })
-        })
-
-        # Test Accuracy ----
-        acc_tbl <- NULL
-        suppressMessages({
-            suppressWarnings({
-
-                tryCatch({
-                    co <- utils::capture.output({
-                        # Use invisible to suppress print when model fails
-                        acc_tbl <- modeltime_accuracy(ret, metric_set = metric_set) %>%
-                            tibble::add_column(!! id_text := id, .before = 1)
-                    })
-
-                }, error=function(e) {
-
-                    # Do nothing
-
-                })
-            })
-        })
-
-        if (is.null(acc_tbl)) {
-            acc_tbl <- tibble::tibble(
-                !! id_text := id,
-                .model_id   = ret$.model_id,
-                .model_desc = "NULL"
-            )
-        }
-
-        # Test Forecast ----
-        fcast_tbl <- NULL
-        suppressMessages({
-            suppressWarnings({
-
-                tryCatch({
-                    fcast_tbl <- modeltime_forecast(
-                        object        = ret,
-                        new_data      = dplyr::slice(d, x$idx_test),
-                        actual_data   = d,
-                        conf_interval = conf_interval,
-                        conf_method   = conf_method
-                    ) %>%
-                        tibble::add_column(!! id_text := id, .before = 1)
-
-                }, error=function(e){
-
-                    # Return nothing
-                })
-
-            })
-        })
-
-        return(list(
-            mdl_time_tbl = ret,
-            error_list   = error_list,
-            acc_tbl      = acc_tbl,
-            fcast_tbl    = fcast_tbl
-        ))
+        nested_fit_id(
+            x             = x,
+            d             = d,
+            id            = id,
+            id_text       = id_text,
+            model_list    = model_list,
+            metric_set    = metric_set,
+            conf_interval = conf_interval,
+            conf_method   = conf_method
+        )
 
     } # END LOOP | returns ret
-
-    # CONSOLIDATE RESULTS
-
-    mdl_time_list <- ret %>% purrr::map(purrr::pluck("mdl_time_tbl"))
-    error_list    <- ret %>% purrr::map(purrr::pluck("error_list"))
-    acc_list      <- ret %>% purrr::map(purrr::pluck("acc_tbl"))
-    fcast_list    <- ret %>% purrr::map(purrr::pluck("fcast_tbl"))
-
-    # FORMAT RESULTS ----
-
-    modeltime_tbls   <- tibble::tibble(.modeltime_tables = mdl_time_list)
-    nested_modeltime <- nested_data %>% dplyr::bind_cols(modeltime_tbls)
-
-    error_tbl <- error_list %>% dplyr::bind_rows()
-
-    if (nrow(error_tbl) > 0) {
-        error_tbl <- error_tbl %>%
-            tidyr::drop_na(.error_desc)
-    }
-
-    acc_tbl   <- acc_list %>% dplyr::bind_rows()
-    fcast_tbl <- fcast_list %>% dplyr::bind_rows()
 
     # Finish Parallel Backend ----
     #   Close clusters if we set up internally.
@@ -310,6 +159,229 @@ modeltime_nested_fit_parallel <- function(nested_data, ...,
         control, par_setup_info$clusters_made, par_setup_info$cl, t1,
         teardown = par_setup_info$teardown, internal = par_setup_info$internal
     )
+
+    nested_fit_results(
+        nested_data   = nested_data,
+        results       = ret,
+        model_list    = model_list,
+        metric_set    = metric_set,
+        conf_interval = conf_interval,
+        conf_method   = conf_method,
+        control       = control,
+        t1            = t1
+    )
+
+}
+
+modeltime_nested_fit_sequential <- function(nested_data,
+                                            model_list,
+                                            metric_set = default_forecast_accuracy_metric_set(),
+                                            conf_interval = 0.95,
+                                            conf_method = "conformal_default",
+                                            control = control_nested_fit()) {
+
+    t1 <- Sys.time()
+
+    # HANDLE INPUTS ----
+
+    nested_data <- nested_data %>%
+        dplyr::select(1, ".actual_data", ".future_data", ".splits")
+
+    id_text <- names(nested_data)[[1]]
+
+    n_ids   <- nrow(nested_data)
+
+    # SETUP PROGRESS
+    progress_env <- rlang::env()
+
+    if (!control$verbose) cli::cli_progress_bar("Fitting models on training data...", total = n_ids, .envir = progress_env)
+
+    # LOOP LOGIC ----
+
+    ret <- purrr::map(seq_len(n_ids), function(i) {
+
+        id <- nested_data[[id_text]][i]
+
+        if (control$verbose) cli::cli_alert_info(stringr::str_glue("[{i}/{n_ids}] Starting Modeltime Table: ID {id}..."))
+
+        res <- nested_fit_id(
+            x             = nested_data$.splits[[i]],
+            d             = nested_data$.actual_data[[i]],
+            id            = id,
+            id_text       = id_text,
+            model_list    = model_list,
+            metric_set    = metric_set,
+            conf_interval = conf_interval,
+            conf_method   = conf_method,
+            verbose       = control$verbose
+        )
+
+        # Finish ----
+
+        if (control$verbose) cli::cli_alert_success(stringr::str_glue("[{i}/{n_ids}] Finished Modeltime Table: ID {id}"))
+        if (control$verbose) cat("\n")
+
+        if (!control$verbose) cli::cli_progress_update(.envir = progress_env)
+
+        res
+    })
+
+    if (!control$verbose) cli::cli_progress_done(.envir = progress_env)
+
+    nested_fit_results(
+        nested_data   = nested_data,
+        results       = ret,
+        model_list    = model_list,
+        metric_set    = metric_set,
+        conf_interval = conf_interval,
+        conf_method   = conf_method,
+        control       = control,
+        t1            = t1
+    )
+
+}
+
+# Fit, calibrate, measure and forecast all models for one id. Used by the
+# sequential and the parallel loop, so both log the same errors.
+nested_fit_id <- function(x, d, id, id_text, model_list, metric_set,
+                          conf_interval, conf_method, verbose = FALSE) {
+
+    log <- nested_error_log(id_text, id)
+
+    model_ids   <- seq_along(model_list)
+    model_descs <- purrr::map_chr(model_list, get_model_description)
+
+    # Fit ----
+    if (is.null(x)) {
+
+        fitted <- vector("list", length(model_list))
+
+        log$add(
+            model_ids, model_descs, "fit",
+            "This id has no train/test split. Check the warnings from `split_nested_timeseries()`."
+        )
+
+    } else {
+
+        safe_fit   <- purrr::safely(mdl_time_refit, otherwise = NULL, quiet = TRUE)
+        train_data <- dplyr::slice(d, x$idx_train)
+
+        fitted <- purrr::map(model_ids, function(i) {
+
+            fit_list <- suppressMessages(suppressWarnings(
+                safe_fit(model_list[[i]], data = train_data)
+            ))
+
+            if (!is.null(fit_list$error)) {
+                err <- nested_error_text(fit_list$error)
+                log$add(i, model_descs[[i]], "fit", err)
+                if (verbose) cli::cli_alert_danger("Model {i} Failed {model_descs[[i]]}: {err}")
+            } else if (verbose) {
+                cli::cli_alert_success("Model {i} Passed {model_descs[[i]]}.")
+            }
+
+            fit_list$result
+        })
+    }
+
+    is_fit <- !purrr::map_lgl(fitted, is.null)
+
+    # Convert to Modeltime Table -----
+    ret <- tibble::tibble(
+        .model = fitted
+    ) %>%
+        tibble::rowid_to_column(var = ".model_id") %>%
+        dplyr::mutate(.model_desc = purrr::map_chr(.model, .f = get_model_description)) %>%
+
+        # Simplify Naming
+        dplyr::mutate(.model_desc = gsub("[[:punct:][:digit:][:cntrl:]]", "", .model_desc)) %>%
+        dplyr::mutate(.model_desc = gsub(" WITH.*$", "", .model_desc))
+
+    class(ret) <- c("mdl_time_tbl", class(ret))
+
+    test_data <- if (is.null(x)) d[0, , drop = FALSE] else dplyr::slice(d, x$idx_test)
+
+    # Calibration ----
+    if (any(is_fit)) {
+
+        calibrated <- tryCatch(
+            run_quietly(modeltime_calibrate(ret, test_data)),
+            error = function(e) e
+        )
+
+        if (inherits(calibrated, "error")) {
+            log$add(ret$.model_id[is_fit], ret$.model_desc[is_fit], "calibration", nested_error_text(calibrated))
+        } else {
+            ret <- calibrated
+            log_failed_calibrations(log, ret, is_fit, test_data)
+        }
+    }
+
+    # Test Accuracy ----
+    acc_tbl <- tryCatch(
+        run_quietly(modeltime_accuracy(ret, metric_set = metric_set)) %>%
+            tibble::add_column(!! id_text := id, .before = 1),
+        error = function(e) NULL
+    )
+
+    if (is.null(acc_tbl)) {
+        acc_tbl <- tibble::tibble(
+            !! id_text := id,
+            .model_id   = ret$.model_id,
+            .model_desc = "NULL"
+        )
+    }
+
+    # Test Forecast ----
+    fcast_tbl <- NULL
+    if (any(is_fit)) {
+        fcast_tbl <- nested_forecast_and_log(
+            log           = log,
+            object        = ret,
+            is_fit        = is_fit,
+            stage         = "test_forecast",
+            id_text       = id_text,
+            id            = id,
+            new_data      = test_data,
+            actual_data   = d,
+            conf_interval = conf_interval,
+            conf_method   = conf_method
+        )
+    }
+
+    list(
+        mdl_time_tbl = ret,
+        error_list   = log$get(),
+        acc_tbl      = acc_tbl,
+        fcast_tbl    = fcast_tbl
+    )
+}
+
+nested_fit_results <- function(nested_data, results, model_list, metric_set,
+                               conf_interval, conf_method, control, t1) {
+
+    id_text <- names(nested_data)[[1]]
+
+    model_list_tbl <- tibble::tibble(
+        .model_id = seq_along(model_list),
+        .model    = model_list
+    )
+
+    # CONSOLIDATE RESULTS
+
+    mdl_time_list <- results %>% purrr::map(purrr::pluck("mdl_time_tbl"))
+    error_list    <- results %>% purrr::map(purrr::pluck("error_list"))
+    acc_list      <- results %>% purrr::map(purrr::pluck("acc_tbl"))
+    fcast_list    <- results %>% purrr::map(purrr::pluck("fcast_tbl"))
+
+    # FORMAT RESULTS ----
+
+    modeltime_tbls   <- tibble::tibble(.modeltime_tables = mdl_time_list)
+    nested_modeltime <- nested_data %>% dplyr::bind_cols(modeltime_tbls)
+
+    error_tbl <- bind_nested_errors(error_list, id_text, nested_data[[id_text]])
+    acc_tbl   <- acc_list %>% dplyr::bind_rows()
+    fcast_tbl <- fcast_list %>% dplyr::bind_rows()
 
     # FINISH TIMING ----
     t2 <- Sys.time()
@@ -337,253 +409,128 @@ modeltime_nested_fit_parallel <- function(nested_data, ...,
     attr(nested_modeltime, "fit_column")          <- ".splits"
     attr(nested_modeltime, "time_elapsed")        <- time_elapsed
 
-
-    if (nrow(attr(nested_modeltime, "error_tbl")) > 0) {
-        rlang::warn("Some models had errors during fitting. Use `extract_nested_error_report()` to review errors.")
-    }
-
+    warn_nested_errors(error_tbl)
 
     return(nested_modeltime)
 
 }
 
-modeltime_nested_fit_sequential <- function(nested_data, ...,
-                                            model_list = NULL,
-                                            metric_set = default_forecast_accuracy_metric_set(),
-                                            conf_interval = 0.95,
-                                            conf_method = "conformal_default",
-                                            control = control_nested_fit()) {
 
-    t1 <- Sys.time()
+# NESTED ERROR LOGGING ----
 
-    # HANDLE INPUTS ----
-
-    nested_data <- nested_data %>%
-        dplyr::select(1, ".actual_data", ".future_data", ".splits")
-
-    id_text <- names(nested_data)[[1]]
-
-    id_expr <- rlang::sym(id_text)
-
-    n_ids   <- nrow(nested_data)
-
-    x_expr  <- rlang::sym(".splits")
-
-    d_expr  <- rlang::sym(".actual_data")
-
-    model_list <- append(list(...), model_list)
-
-    model_list_tbl <- tibble::tibble(
-        .model_id = 1:length(model_list),
-        .model    = model_list
+# A small logger for one id. Rows have the id, .model_id, .model_desc,
+# .stage ("fit", "calibration", "test_forecast", "future_forecast" or
+# "forecast") and .error_desc.
+nested_error_log <- function(id_text, id) {
+    rows <- list()
+    list(
+        add = function(model_id, model_desc, stage, message) {
+            if (length(model_id) == 0) return(invisible(NULL))
+            rows[[length(rows) + 1]] <<- tibble::tibble(
+                !! id_text := id,
+                .model_id   = as.integer(model_id),
+                .model_desc = as.character(model_desc),
+                .stage      = stage,
+                .error_desc = as.character(message)
+            )
+            invisible(NULL)
+        },
+        get = function() dplyr::bind_rows(rows)
     )
+}
 
-
-    # SETUP LOGGING ENV ----
-    logging_env <- rlang::env(
-        acc_tbl   = list(),
-        fcast_tbl = list(),
-        error_tbl = list()
-
+bind_nested_errors <- function(error_list, id_text, id_values) {
+    empty <- tibble::tibble(
+        !! id_text := id_values[0],
+        .model_id   = integer(0),
+        .model_desc = character(0),
+        .stage      = character(0),
+        .error_desc = character(0)
     )
+    dplyr::bind_rows(c(list(empty), error_list))
+}
 
-    # SETUP PROGRESS
+nested_error_text <- function(e) {
+    cli::ansi_strip(conditionMessage(e))
+}
 
-    if (!control$verbose) cli::cli_progress_bar("Fitting models on training data...", total = nrow(nested_data), .envir = logging_env)
-
-    # LOOP LOGIC ----
-
-    nested_modeltime <- nested_data %>%
-        tibble::rowid_to_column(var = '..rowid') %>%
-        dplyr::mutate(
-            .modeltime_tables = purrr::pmap(.l = list(x = !! x_expr, d = !! d_expr, id = !! id_expr, i = ..rowid), .f = function(x, d, id, i) {
-
-
-                if (control$verbose) cli::cli_alert_info(stringr::str_glue("[{i}/{n_ids}] Starting Modeltime Table: ID {id}..."))
-
-                safe_fit <- purrr::safely(mdl_time_refit, otherwise = NULL, quiet = TRUE)
-
-                # Safe fitting for each workflow in model_list ----
-                .l <- model_list %>%
-                    purrr::imap(.f = function (mod, i) {
-
-                        suppressMessages({
-                            suppressWarnings({
-                                fit_list <- safe_fit(mod, data = dplyr::slice(d, x$idx_train))
-                            })
-                        })
-
-                        res <- fit_list %>% purrr::pluck("result")
-
-                        err <- fit_list %>% purrr::pluck("error", 1)
-
-                        error_tbl <- tibble::tibble(
-                            !! id_text := id,
-                            .model_id   = i,
-                            .model_desc = get_model_description(mod),
-                            .error_desc = ifelse(is.null(err), NA_character_, err)
-                        )
-
-                        if (control$verbose) {
-                            if (!is.null(err)) {
-                                cli::cli_alert_danger("Model {i} Failed {error_tbl$.model_desc}: {err}")
-                            } else {
-                                cli::cli_alert_success("Model {i} Passed {error_tbl$.model_desc}.")
-                            }
-                        }
-
-
-                        logging_env$error_tbl[[length(logging_env$error_tbl) + 1]] <- error_tbl
-
-                        return(res)
-                    })
-
-                # Convert to Modeltime Table -----
-                ret <- tibble::tibble(
-                    .model = .l
-                ) %>%
-                    tibble::rowid_to_column(var = ".model_id") %>%
-                    dplyr::mutate(.model_desc = purrr::map_chr(.model, .f = get_model_description)) %>%
-
-                    # Simplify Naming
-                    dplyr::mutate(.model_desc = gsub("[[:punct:][:digit:][:cntrl:]]", "", .model_desc)) %>%
-                    dplyr::mutate(.model_desc = gsub(" WITH.*$", "", .model_desc))
-
-                class(ret) <- c("mdl_time_tbl", class(ret))
-
-
-                # Calibration ----
-                suppressMessages({
-                    suppressWarnings({
-                        ret0 <- ret
-
-                        tryCatch({
-                            co <- utils::capture.output({
-                                # Use invisible to suppress print when model fails
-                                ret <- ret %>%
-                                    modeltime_calibrate(dplyr::slice(d, x$idx_test))
-                            })
-
-                        }, error=function(e){
-                            # Return original modeltime table
-                            ret <- ret0
-                        })
-
-
-                    })
-                })
-
-
-                # Test Accuracy ----
-                suppressMessages({
-                    suppressWarnings({
-
-                        tryCatch({
-                            co <- utils::capture.output({
-                                # Use invisible to suppress print when model fails
-                                acc_tbl <- modeltime_accuracy(ret, metric_set = metric_set) %>%
-                                    tibble::add_column(!! id_text := id, .before = 1)
-                            })
-
-                            logging_env$acc_tbl[[length(logging_env$acc_tbl) + 1]] <- acc_tbl
-
-                        }, error=function(e) {
-
-                            # Return just the id
-
-                            acc_tbl <- tibble::tibble(
-                                !! id_text := id,
-                                .model_id   = ret$.model_id,
-                                .model_desc = "NULL"
-                            )
-
-                            logging_env$acc_tbl[[length(logging_env$acc_tbl) + 1]] <- acc_tbl
-
-
-                        })
-
-
-                    })
-                })
-
-                # Test Forecast ----
-                suppressMessages({
-                    suppressWarnings({
-
-                        tryCatch({
-                            fcast_tbl <- modeltime_forecast(
-                                object        = ret,
-                                new_data      = d %>% dplyr::slice(x$idx_test),
-                                actual_data   = d,
-                                conf_interval = conf_interval,
-                                conf_method   = conf_method
-                            ) %>%
-                                tibble::add_column(!! id_text := id, .before = 1)
-
-                            logging_env$fcast_tbl[[length(logging_env$fcast_tbl) + 1]] <- fcast_tbl
-
-                        }, error=function(e){
-
-                            # Return nothing
-                        })
-
-
-                    })
-                })
-
-                # Finish ----
-
-                if (control$verbose) cli::cli_alert_success(stringr::str_glue("[{i}/{n_ids}] Finished Modeltime Table: ID {id}"))
-                if (control$verbose) cat("\n")
-
-
-                if (!control$verbose) cli::cli_progress_update(.envir = logging_env)
-
-                return(ret)
-            })
-        ) %>%
-        dplyr::select(-..rowid)
-
-    if (!control$verbose) cli::cli_progress_done(.envir = logging_env)
-
-    t2 <- Sys.time()
-
-    time_elapsed <- difftime(t2, t1, units = "auto") %>%
-        utils::capture.output() %>%
-        stringr::str_remove("Time difference of ")
-
-    if (control$verbose) cli::cli_inform(stringr::str_glue("Finished in: {time_elapsed}."))
-
-    # STRUCTURE ----
-
-    class(nested_modeltime) <- c("nested_mdl_time", class(nested_modeltime))
-
-    error_tbl <- dplyr::bind_rows(logging_env$error_tbl)
+warn_nested_errors <- function(error_tbl) {
     if (nrow(error_tbl) > 0) {
-        error_tbl <- error_tbl %>%
-            tidyr::drop_na(.error_desc)
+        stages <- paste(unique(error_tbl$.stage), collapse = ", ")
+        rlang::warn(stringr::str_glue(
+            "Some models had errors ({stages}). Use `extract_nested_error_report()` to review errors."
+        ))
+    }
+}
+
+# Evaluate without printing, messages or warnings
+run_quietly <- function(expr) {
+    res <- NULL
+    utils::capture.output({
+        res <- suppressMessages(suppressWarnings(expr))
+    })
+    res
+}
+
+# Calibration of single models can fail while others succeed. Their .type
+# is NA; predict again to recover the message.
+log_failed_calibrations <- function(log, object, is_fit, test_data) {
+    failed <- which(is_fit & is.na(object$.type))
+    for (k in failed) {
+        msg <- tryCatch({
+            run_quietly(calc_residuals(object$.model[[k]], test_data = test_data))
+            "Calibration returned no residuals."
+        }, error = function(e) nested_error_text(e))
+        log$add(object$.model_id[k], object$.model_desc[k], "calibration", msg)
+    }
+    invisible(NULL)
+}
+
+# Forecast, then log fitted models that failed or are missing from the output
+nested_forecast_and_log <- function(log, object, is_fit, stage, id_text, id, ...) {
+
+    fcast <- tryCatch(
+        suppressMessages(suppressWarnings(modeltime_forecast(object = object, ...))),
+        error = function(e) e
+    )
+
+    if (inherits(fcast, "error")) {
+        log$add(object$.model_id[is_fit], object$.model_desc[is_fit], stage, nested_error_text(fcast))
+        return(NULL)
     }
 
-    attr(nested_modeltime, "id")                  <- id_text
-    attr(nested_modeltime, "model_list_tbl")      <- model_list_tbl
-    attr(nested_modeltime, "conf_interval")       <- conf_interval
-    attr(nested_modeltime, "conf_method")         <- conf_method
-    attr(nested_modeltime, "metric_set")          <- metric_set
-    attr(nested_modeltime, "error_tbl")           <- error_tbl
-    attr(nested_modeltime, "accuracy_tbl")        <- dplyr::bind_rows(logging_env$acc_tbl)
-    attr(nested_modeltime, "test_forecast_tbl")   <- dplyr::bind_rows(logging_env$fcast_tbl)
-    attr(nested_modeltime, "best_selection_tbl")  <- NULL
-    attr(nested_modeltime, "future_forecast_tbl") <- NULL
-    attr(nested_modeltime, "fit_column")          <- ".splits"
-    attr(nested_modeltime, "time_elapsed")        <- time_elapsed
+    model_errors <- attr(fcast, "error_tbl")
+    missing      <- is_fit & !object$.model_id %in% fcast$.model_id
 
-
-    if (nrow(attr(nested_modeltime, "error_tbl")) > 0) {
-        rlang::warn("Some models had errors during fitting. Use `extract_nested_error_report()` to review errors.")
+    for (k in which(missing)) {
+        msg <- "The model is missing from the forecast output."
+        if (!is.null(model_errors) && object$.model_id[k] %in% model_errors$.model_id) {
+            msg <- model_errors$.error_desc[match(object$.model_id[k], model_errors$.model_id)]
+        }
+        log$add(object$.model_id[k], object$.model_desc[k], stage, msg)
     }
 
-    return(nested_modeltime)
+    fcast %>%
+        tibble::add_column(!! id_text := id, .before = 1)
+}
 
+# Nested fit takes tidymodels workflows (or fitted parsnip models)
+check_nested_model_list <- function(model_list) {
+
+    if (length(model_list) == 0) {
+        rlang::abort("No models were supplied. Pass tidymodels workflow objects in `...` or `model_list`.")
+    }
+
+    is_model <- purrr::map_lgl(model_list, function(m) inherits(m, c("workflow", "model_fit")))
+
+    if (!all(is_model)) {
+        bad <- paste(which(!is_model), collapse = ", ")
+        rlang::abort(stringr::str_glue(
+            "All models must be tidymodels workflow objects. These are not: {bad}."
+        ))
+    }
+
+    model_list
 }
 
 #' @export

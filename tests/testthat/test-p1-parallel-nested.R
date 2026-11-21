@@ -244,3 +244,224 @@ test_that("P1-41: parallel refit names failed models by .model_id", {
     expect_true(any(grepl("Model 3 Error", msgs)))
     expect_false(any(grepl("Model 2 Error", msgs)))
 })
+
+
+# NESTED FIXTURES ----
+
+make_nested_p1 <- function(n = 30, ids = c("a", "b", "c"), length_test = 6) {
+    set.seed(1)
+    tidyr::crossing(
+        id   = ids,
+        date = seq(as.Date("2020-01-05"), by = "week", length.out = n)
+    ) %>%
+        dplyr::group_by(id) %>%
+        dplyr::mutate(value = 100 + cumsum(stats::rnorm(dplyr::n()))) %>%
+        dplyr::ungroup() %>%
+        extend_timeseries(.id_var = id, .date_var = date, .length_future = length_test) %>%
+        nest_timeseries(.id_var = id, .length_future = length_test) %>%
+        split_nested_timeseries(.length_test = length_test)
+}
+
+lm_workflow_p1 <- function(train, date_fun = as.numeric) {
+    workflows::workflow() %>%
+        workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm")) %>%
+        workflows::add_recipe(
+            recipes::recipe(value ~ date, train) %>%
+                recipes::step_mutate(date_num = date_fun(date)) %>%
+                recipes::step_rm(date)
+        )
+}
+
+
+# P1-21: NESTED FIT AND REFIT LOG LATER STAGES ----
+
+test_that("P1-21: nested fit logs calibration and test forecast failures", {
+
+    skip_on_cran()
+
+    nested_data <- make_nested_p1()
+    train       <- extract_nested_train_split(nested_data)
+    cutoff      <- max(train$date)
+
+    # Fits on the training split, fails on the test split
+    fail_after <- function(x) {
+        if (any(x > cutoff)) stop("prediction failed on purpose")
+        as.numeric(x)
+    }
+
+    expect_warning(
+        fit_tbl <- modeltime_nested_fit(
+            nested_data,
+            lm_workflow_p1(train),
+            lm_workflow_p1(train, fail_after)
+        ),
+        "calibration, test_forecast"
+    )
+
+    err_tbl <- extract_nested_error_report(fit_tbl)
+
+    expect_equal(names(err_tbl), c("id", ".model_id", ".model_desc", ".stage", ".error_desc"))
+    expect_equal(nrow(err_tbl), 6)
+    expect_equal(unique(err_tbl$.model_id), 2L)
+    expect_setequal(err_tbl$.stage, c("calibration", "test_forecast"))
+    expect_true(all(grepl("prediction failed on purpose", err_tbl$.error_desc)))
+
+    # Model 1 is still forecast for every id
+    fcast <- extract_nested_test_forecast(fit_tbl)
+    expect_equal(sort(unique(stats::na.omit(fcast$.model_id))), 1L)
+})
+
+test_that("P1-21: nested refit logs future forecast failures", {
+
+    skip_on_cran()
+
+    nested_data <- make_nested_p1()
+    train       <- extract_nested_train_split(nested_data)
+    cutoff      <- max(nested_data$.actual_data[[1]]$date)
+
+    # Fits on all actual data, fails on the future data
+    fail_after <- function(x) {
+        if (any(x > cutoff)) stop("future prediction failed")
+        as.numeric(x)
+    }
+
+    fit_tbl <- modeltime_nested_fit(
+        nested_data,
+        lm_workflow_p1(train),
+        lm_workflow_p1(train, fail_after)
+    )
+
+    expect_warning(
+        refit_tbl <- modeltime_nested_refit(fit_tbl),
+        "future_forecast"
+    )
+
+    err_tbl <- extract_nested_error_report(refit_tbl)
+
+    expect_equal(nrow(err_tbl), 3)
+    expect_equal(unique(err_tbl$.stage), "future_forecast")
+    expect_equal(unique(err_tbl$.model_id), 2L)
+    expect_true(all(grepl("future prediction failed", err_tbl$.error_desc)))
+})
+
+
+test_that("P1-21: parallel nested fit, refit and forecast log the same errors as sequential", {
+
+    skip_on_cran()
+    skip_if_not_installed("future")
+    skip_if_not_installed("doFuture")
+
+    parallel_stop()
+    withr::defer(parallel_stop())
+
+    nested_data <- make_nested_p1()
+    train       <- extract_nested_train_split(nested_data)
+    cutoff      <- max(train$date)
+
+    fail_after <- function(x) {
+        if (any(x > cutoff)) stop("prediction failed on purpose")
+        as.numeric(x)
+    }
+    wflw_ok   <- lm_workflow_p1(train)
+    wflw_fail <- lm_workflow_p1(train, fail_after)
+
+    run_all <- function(cores) {
+        allow_par <- cores > 1
+        fit_tbl <- suppressWarnings(modeltime_nested_fit(
+            nested_data, wflw_ok, wflw_fail,
+            control = control_nested_fit(allow_par = allow_par, cores = cores)
+        ))
+        refit_tbl <- suppressWarnings(modeltime_nested_refit(
+            fit_tbl, control = control_nested_refit(allow_par = allow_par, cores = cores)
+        ))
+        fcast <- suppressWarnings(modeltime_nested_forecast(
+            refit_tbl, h = 3,
+            control = control_nested_forecast(allow_par = allow_par, cores = cores)
+        ))
+        list(
+            fit_errors    = extract_nested_error_report(fit_tbl),
+            test_fcast    = extract_nested_test_forecast(fit_tbl),
+            refit_errors  = extract_nested_error_report(refit_tbl),
+            future_fcast  = extract_nested_future_forecast(refit_tbl),
+            fcast         = fcast,
+            fcast_errors  = attr(fcast, "error_tbl")
+        )
+    }
+
+    res_seq <- run_all(1)
+    res_par <- run_all(2)
+
+    expect_equal(nrow(res_seq$fit_errors), 6)
+    expect_equal(nrow(res_seq$refit_errors), 3)
+    drop_time <- function(x) {
+        if (!is.null(x)) attr(x, "time_elapsed") <- NULL
+        x
+    }
+    for (nm in names(res_seq)) {
+        expect_equal(drop_time(res_par[[nm]]), drop_time(res_seq[[nm]]), info = nm)
+    }
+})
+
+# P1-23: ERROR TEXT ----
+
+test_that("P1-23: nested error reports keep the full condition message", {
+
+    skip_on_cran()
+
+    nested_data <- make_nested_p1()
+    train       <- extract_nested_train_split(nested_data)
+
+    abort_fit <- function(x) rlang::abort(c("Headline of the error", i = "Detail line"))
+
+    expect_warning(
+        fit_tbl <- modeltime_nested_fit(
+            nested_data,
+            lm_workflow_p1(train),
+            lm_workflow_p1(train, abort_fit)
+        )
+    )
+
+    err_tbl <- extract_nested_error_report(fit_tbl)
+    expect_equal(unique(err_tbl$.stage), "fit")
+    expect_true(all(grepl("Headline of the error", err_tbl$.error_desc)))
+    expect_true(all(grepl("Detail line", err_tbl$.error_desc)))
+
+    expect_warning(refit_tbl <- modeltime_nested_refit(fit_tbl))
+
+    expect_warning(
+        fcast <- modeltime_nested_forecast(refit_tbl, h = 3, conf_method = "not_a_method")
+    )
+    fcast_err <- attr(fcast, "error_tbl")
+    expect_equal(nrow(fcast_err), 3)
+    expect_true(all(grepl("^conf_method must be one of", fcast_err$.error_desc)))
+    expect_false(any(grepl("<error|Backtrace", fcast_err$.error_desc)))
+})
+
+
+# P1-48: ZERO-LENGTH INPUTS ----
+
+test_that("P1-48: nested functions handle zero-length inputs", {
+
+    nested_data <- make_nested_p1()
+
+    expect_error(modeltime_nested_fit(nested_data), "No models were supplied")
+    expect_error(
+        modeltime_nested_fit(nested_data, "not a model"),
+        "must be tidymodels workflow objects"
+    )
+
+    splits <- make_ts_splits(tibble::tibble(x = numeric(0)), .length_test = 2)
+    expect_equal(splits$idx_test, integer(0))
+    expect_equal(splits$idx_train, integer(0))
+
+    skip_on_cran()
+
+    fit_tbl <- modeltime_nested_fit(
+        nested_data,
+        lm_workflow_p1(extract_nested_train_split(nested_data))
+    )
+
+    refit_none <- modeltime_nested_refit(dplyr::filter(fit_tbl, FALSE))
+    expect_equal(nrow(refit_none), 0)
+    expect_equal(nrow(extract_nested_error_report(refit_none)), 0)
+})

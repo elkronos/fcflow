@@ -271,7 +271,7 @@ split_nested_timeseries <- function(.data, .length_test, .length_train = NULL, .
 #'
 make_ts_splits <- function(.data, .length_test, .length_train = NULL) {
 
-    idx <- seq(1, nrow(.data))
+    idx <- seq_len(nrow(.data))
 
     # print("idx")
     # print(idx)
@@ -281,7 +281,7 @@ make_ts_splits <- function(.data, .length_test, .length_train = NULL) {
     # print("idx_test")
     # print(idx_test)
 
-    idx_train <- seq_len(idx_test[1]-1)
+    idx_train <- seq_len(length(idx) - length(idx_test))
 
     # print("idx_train")
     # print(idx_train)

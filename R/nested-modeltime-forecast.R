@@ -136,128 +136,52 @@ modeltime_nested_forecast_sequential <- function(object, h, include_actual, conf
     object <- object %>%
         dplyr::select(dplyr::one_of(id_text), ".actual_data", ".future_data", ".splits", ".modeltime_tables")
 
-    id_expr <- rlang::sym(id_text)
-
     n_ids   <- nrow(object)
-
-    x_expr  <- rlang::sym(".modeltime_tables")
-
-    d_expr  <- rlang::sym(".actual_data")
-
-    f_expr  <- rlang::sym(".future_data")
-
 
     # SETUP PROGRESS
 
-    logging_env <- rlang::env(
-        error_tbl = list()
-    )
+    progress_env <- rlang::env()
 
-    if (!control$verbose) cli::cli_progress_bar("Forecast predictions...", total = nrow(object), .envir = logging_env)
+    if (!control$verbose) cli::cli_progress_bar("Forecast predictions...", total = n_ids, .envir = progress_env)
 
     # LOOP LOGIC ----
 
-    nested_modeltime <- object %>%
-        tibble::rowid_to_column(var = '..rowid') %>%
-        dplyr::mutate(
-            .forecast = purrr::pmap(.l = list(x = !! x_expr, d = !! d_expr, f = !! f_expr, id = !! id_expr, i = ..rowid), .f = function(x, d, f, id, i) {
+    ret <- purrr::map(seq_len(n_ids), function(i) {
 
+        id <- object[[id_text]][i]
 
-                if (control$verbose) cli::cli_alert_info(stringr::str_glue("[{i}/{n_ids}] Starting Forecast: ID {id}..."))
+        if (control$verbose) cli::cli_alert_info(stringr::str_glue("[{i}/{n_ids}] Starting Forecast: ID {id}..."))
 
-                # Future Forecast ----
-                fcast_tbl <- NULL
-                if (!include_actual) d <- NULL
-                suppressMessages({
-                    suppressWarnings({
+        res <- nested_forecast_id(
+            x             = object$.modeltime_tables[[i]],
+            d             = if (include_actual) object$.actual_data[[i]] else NULL,
+            id            = id,
+            id_text       = id_text,
+            h             = h,
+            conf_interval = conf_interval,
+            conf_method   = conf_method
+        )
 
-                        tryCatch({
+        # Finish ----
 
-                            # print(conf_interval)
+        if (control$verbose) {
+            if (!is.null(res$fcast_tbl)) {
+                cli::cli_alert_success(stringr::str_glue("[{i}/{n_ids}] Finished Forecasting: ID {id}"))
+            } else {
+                cli::cli_alert_danger(stringr::str_glue("[{i}/{n_ids}] Forecasting Failed: ID {id}"))
+            }
 
-                            fcast_tbl <- modeltime_forecast(
-                                object        = x,
-                                h             = h,
-                                # new_data      = f,
-                                actual_data   = d,
-                                conf_interval = conf_interval,
-                                conf_method   = conf_method
-                            ) %>%
-                                tibble::add_column(!! id_text := id, .before = 1)
+        }
+        if (control$verbose) cat("\n")
 
-                        }, error=function(e){
+        if (!control$verbose) cli::cli_progress_update(.envir = progress_env)
 
-                            err <- utils::capture.output(e)
+        res
+    })
 
-                            error_tbl <- tibble::tibble(
-                                !! id_text := id,
-                                .error_desc = ifelse(is.null(err), NA_character_, err)
-                            )
+    if (!control$verbose) cli::cli_progress_done(.envir = progress_env)
 
-                            logging_env$error_tbl[[length(logging_env$error_tbl) + 1]] <- error_tbl
-                        })
-
-
-                    })
-                })
-
-                # Finish ----
-
-                if (control$verbose) {
-                    if (!is.null(fcast_tbl)) {
-                        cli::cli_alert_success(stringr::str_glue("[{i}/{n_ids}] Finished Forecasting: ID {id}"))
-                    } else {
-                        cli::cli_alert_danger(stringr::str_glue("[{i}/{n_ids}] Forecasting Failed: ID {id}"))
-                    }
-
-                }
-                if (control$verbose) cat("\n")
-
-                if (!control$verbose) cli::cli_progress_update(.envir = logging_env)
-
-                return(fcast_tbl)
-            })
-        ) %>%
-        dplyr::select(-..rowid)
-
-    if (!control$verbose) cli::cli_progress_done(.envir = logging_env)
-
-    # FINALIZE RESULTS ----
-
-    ret <- nested_modeltime %>%
-        dplyr::select(.forecast) %>%
-        tidyr::unnest(.forecast)
-
-    # FINISH TIMING ----
-
-    t2 <- Sys.time()
-
-    time_elapsed <- difftime(t2, t1, units = "auto") %>%
-        utils::capture.output() %>%
-        stringr::str_remove("Time difference of ")
-
-    if (control$verbose) cli::cli_inform(stringr::str_glue("Finished in: {time_elapsed}."))
-
-    # STRUCTURE ----
-
-    error_tbl <- dplyr::bind_rows(logging_env$error_tbl)
-    if (nrow(error_tbl) > 1) {
-        error_tbl <- error_tbl %>%
-            tidyr::drop_na(.error_desc)
-    }
-
-    class(ret) <- c("mdl_nested_forecast_tbl", class(ret))
-
-    attr(ret, "conf_interval")       <- conf_interval
-    attr(ret, "conf_method")         <- conf_method
-    attr(ret, "error_tbl")           <- error_tbl
-    attr(ret, "time_elapsed")        <- time_elapsed
-
-    if (nrow(attr(ret, "error_tbl")) > 0) {
-        rlang::warn("Some .modeltime_tables had errors during forecasting. Use `extract_nested_error_report()` to review errors.")
-    }
-
-    return(ret)
+    nested_forecast_results(object, ret, id_text, conf_interval, conf_method, control, t1)
 
 }
 
@@ -266,6 +190,16 @@ modeltime_nested_forecast_parallel <- function(object, h, include_actual, conf_i
                                                control) {
 
     t1 <- Sys.time()
+
+    # HANDLE INPUTS ----
+
+    id_text <- attr(object, "id")
+
+    object <- object %>%
+        dplyr::select(dplyr::one_of(id_text), ".actual_data", ".future_data", ".splits", ".modeltime_tables")
+
+    # Avoid shipping actual data to workers when it will be discarded
+    actual_list <- if (include_actual) object$.actual_data else vector("list", nrow(object))
 
     # Parallel Detection
     is_par_setup <- foreach::getDoParWorkers() > 1
@@ -278,26 +212,8 @@ modeltime_nested_forecast_parallel <- function(object, h, include_actual, conf_i
     # Setup Foreach
     `%op%` <- get_operator(allow_par = control$allow_par)
 
-
-    # HANDLE INPUTS ----
-
-    id_text <- attr(object, "id")
-
-    object <- object %>%
-        dplyr::select(dplyr::one_of(id_text), ".actual_data", ".future_data", ".splits", ".modeltime_tables")
-
-    n_ids   <- nrow(object)
-
-    # SETUP ITERABLES ----
-
-    model_list  = object$.modeltime_tables
-
-    splits_list = object$.splits
-
-    # Avoid shipping actual data to workers when it will be discarded
-    actual_list = if (include_actual) object$.actual_data else vector("list", nrow(object))
-
-    id_vec      = object[[id_text]]
+    # foreach exports objects from this frame only, so bind the helper here
+    nested_forecast_id <- nested_forecast_id
 
     # BEGIN LOOP -----
     if (control$verbose) {
@@ -306,76 +222,25 @@ modeltime_nested_forecast_parallel <- function(object, h, include_actual, conf_i
     }
 
     ret <- foreach::foreach(
-        x                   = model_list,
+        x                   = object$.modeltime_tables,
         d                   = actual_list,
-        id                  = id_vec,
+        id                  = object[[id_text]],
         .inorder            = TRUE,
         .packages           = get_foreach_packages(control),
-        # .export             = c("id_text", "model_list", "n_ids", "safe_fit"),
         .verbose            = FALSE
     ) %op% {
 
-        # Future Forecast ----
-        fcast_tbl <- NULL
-        error_tbl <- NULL
-        err       <- NULL
-        if (!include_actual) d <- NULL
-
-        suppressMessages({
-            suppressWarnings({
-
-                tryCatch({
-
-                    # print(conf_interval)
-
-                    fcast_tbl <- modeltime_forecast(
-                        object        = x,
-                        h             = h,
-                        # new_data      = f,
-                        actual_data   = d,
-                        conf_interval = conf_interval,
-                        conf_method   = conf_method
-                    ) %>%
-                        tibble::add_column(!! id_text := id, .before = 1)
-
-                }, error=function(e){
-
-                    err <<- paste(utils::capture.output(e), collapse = " ")
-
-                })
-            })
-        })
-
-        if (!is.null(fcast_tbl)) {
-            err <- NA_character_
-        } else if (is.null(err)) {
-            err <- "Forecast Failed"
-        }
-
-        error_tbl <- tibble::tibble(
-            !! id_text := id,
-            .error_desc = err
+        nested_forecast_id(
+            x             = x,
+            d             = d,
+            id            = id,
+            id_text       = id_text,
+            h             = h,
+            conf_interval = conf_interval,
+            conf_method   = conf_method
         )
 
-        return(list(fcast_tbl = fcast_tbl, error_list = error_tbl))
-
     } # END LOOP | returns ret
-
-    # CONSOLIDATE RESULTS
-
-    fcast_list    <- ret %>% purrr::map(purrr::pluck("fcast_tbl"))
-    error_list    <- ret %>% purrr::map(purrr::pluck("error_list"))
-
-
-    # FINALIZE RESULTS ----
-    fcast_tbl <- fcast_list %>% dplyr::bind_rows()
-
-    error_tbl <- error_list %>% dplyr::bind_rows()
-
-    if (nrow(error_tbl) > 0) {
-        error_tbl <- error_tbl %>%
-            tidyr::drop_na(.error_desc)
-    }
 
     # Finish Parallel Backend ----
     #   Close clusters if we set up internally.
@@ -383,6 +248,56 @@ modeltime_nested_forecast_parallel <- function(object, h, include_actual, conf_i
         control, par_setup_info$clusters_made, par_setup_info$cl, t1,
         teardown = par_setup_info$teardown, internal = par_setup_info$internal
     )
+
+    nested_forecast_results(object, ret, id_text, conf_interval, conf_method, control, t1)
+
+}
+
+# Forecast all models of one id. Used by the sequential and the parallel loop.
+nested_forecast_id <- function(x, d, id, id_text, h, conf_interval, conf_method) {
+
+    log <- nested_error_log(id_text, id)
+
+    is_fit <- !purrr::map_lgl(x$.model, is.null)
+
+    fcast_tbl <- NULL
+
+    if (!any(is_fit)) {
+        log$add(
+            if (length(x$.model_id) > 0) x$.model_id else NA_integer_,
+            if (length(x$.model_desc) > 0) x$.model_desc else NA_character_,
+            "forecast",
+            "There is no fitted model to forecast for this id."
+        )
+    } else {
+        fcast_tbl <- nested_forecast_and_log(
+            log           = log,
+            object        = x,
+            is_fit        = is_fit,
+            stage         = "forecast",
+            id_text       = id_text,
+            id            = id,
+            h             = h,
+            actual_data   = d,
+            conf_interval = conf_interval,
+            conf_method   = conf_method
+        )
+    }
+
+    list(fcast_tbl = fcast_tbl, error_list = log$get())
+}
+
+nested_forecast_results <- function(object, results, id_text, conf_interval, conf_method, control, t1) {
+
+    # CONSOLIDATE RESULTS
+
+    fcast_list <- results %>% purrr::map(purrr::pluck("fcast_tbl"))
+    error_list <- results %>% purrr::map(purrr::pluck("error_list"))
+
+    # FINALIZE RESULTS ----
+    ret <- fcast_list %>% dplyr::bind_rows()
+
+    error_tbl <- bind_nested_errors(error_list, id_text, object[[id_text]])
 
     # FINISH TIMING ----
 
@@ -395,8 +310,6 @@ modeltime_nested_forecast_parallel <- function(object, h, include_actual, conf_i
     if (control$verbose) cli::cli_inform(stringr::str_glue("Finished in: {time_elapsed}."))
 
     # STRUCTURE ----
-
-    ret <- fcast_tbl
 
     class(ret) <- c("mdl_nested_forecast_tbl", class(ret))
 

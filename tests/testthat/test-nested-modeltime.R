@@ -209,7 +209,8 @@ test_that("MODELTIME NESTED (ITERATIVE) FORECASTING", {
     err_tbl <- nested_modeltime_tbl %>% extract_nested_error_report()
 
     expect_equal(nrow(err_tbl), 3)
-    expect_equal(ncol(err_tbl), 4)
+    expect_equal(ncol(err_tbl), 5)
+    expect_equal(unique(err_tbl$.stage), "fit")
 
     fcast_tbl <- nested_modeltime_tbl %>%
         extract_nested_test_forecast()

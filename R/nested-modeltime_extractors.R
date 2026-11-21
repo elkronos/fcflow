@@ -13,6 +13,12 @@
 #'  rather than extracting all forecasts. If `NULL`, extracts forecasts for all id's.
 #' @param .row_id The row number to extract from the nested data.
 #'
+#' @details
+#' `extract_nested_error_report()` returns one row per failed model and stage with the
+#' columns: the id column, `.model_id`, `.model_desc`, `.stage` and `.error_desc`.
+#' The stage is `"fit"`, `"calibration"` or `"test_forecast"` after [modeltime_nested_fit()],
+#' `"fit"` or `"future_forecast"` after [modeltime_nested_refit()], and `"forecast"` in the
+#' `"error_tbl"` attribute of [modeltime_nested_forecast()] results.
 #'
 #' @name log_extractors
 
