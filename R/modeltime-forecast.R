@@ -274,15 +274,23 @@ modeltime_forecast <- function(object, new_data = NULL, h = NULL, actual_data = 
         }
     }
 
-    if (!conf_method %in% c("conformal_default", "conformal_split")) {
-        rlang::abort('conf_method must be one of "conformal_default", "conformal_split"')
+    # arg_match() alone accepts a permutation of the choices, so require one string
+    conf_methods <- c("conformal_default", "conformal_split")
+    if (!rlang::is_string(conf_method)) {
+        cli::cli_abort("{.arg conf_method} must be a single string, either {.or {.val {conf_methods}}}.")
     }
+    rlang::arg_match(conf_method, conf_methods)
 
     if (!is.null(conf_interval)) {
         valid_level <- is.numeric(conf_interval) && length(conf_interval) == 1 &&
             is.finite(conf_interval) && conf_interval > 0 && conf_interval < 1
         if (!valid_level) {
-            rlang::abort("`conf_interval` must be a single proportion between 0 and 1, such as 0.95.")
+            msg <- "`conf_interval` must be a single proportion between 0 and 1, such as 0.95."
+            if (is.numeric(conf_interval) && length(conf_interval) == 1 &&
+                isTRUE(conf_interval > 1 && conf_interval <= 100)) {
+                msg <- c(msg, i = paste0("Did you mean `conf_interval = ", conf_interval / 100, "`?"))
+            }
+            rlang::abort(msg)
         }
     }
 
@@ -914,14 +922,14 @@ mdl_time_forecast.model_fit <- function(object, calibration_data, new_data = NUL
                 # Suppress date selection
                 suppressMessages(new_data <- timetk::future_frame(calibration_data, .length_out = h, ...))
             }, error = function(e) {
-                rlang::abort("Attempt to extend '.calibration_data' into the future using 'h' has failed.")
+                rlang::abort("Attempt to extend '.calibration_data' into the future using 'h' has failed.", parent = e)
             })
         } else if (is.data.frame(actual_data)) {
             tryCatch({
                 # Suppress date selection
                 suppressMessages(new_data <- timetk::future_frame(actual_data, .length_out = h, ...))
             }, error = function(e) {
-                rlang::abort("Attempt to extend 'actual_data' into the future using 'h' has failed.")
+                rlang::abort("Attempt to extend 'actual_data' into the future using 'h' has failed.", parent = e)
             })
         } else {
             rlang::abort("Forecast requires 'new_data', '.calibration_data', or 'actual_data'.")
@@ -968,9 +976,12 @@ mdl_time_forecast.model_fit <- function(object, calibration_data, new_data = NUL
     }, error = function(e) {
         if (any(c(h_provided, calib_provided))) {
             # Most likely issue: need to provide external regressors
-            cli::cli_abort("Problem occurred during prediction. Most likely cause is missing external regressors. Try using 'new_data' and supply a dataset containing all required columns. {e}")
+            rlang::abort(c(
+                "Problem occurred during prediction.",
+                i = "Most likely cause is missing external regressors. Try using 'new_data' and supply a dataset containing all required columns."
+            ), parent = e)
         } else {
-            cli::cli_abort("Problem occurred during prediction. {e}")
+            rlang::abort("Problem occurred during prediction.", parent = e)
         }
     })
 
@@ -1146,14 +1157,14 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
                 # Suppress date selection
                 suppressMessages(new_data <- timetk::future_frame(calibration_data, .length_out = h, ...))
             }, error = function(e) {
-                rlang::abort("Attempt to extend '.calibration_data' into the future using 'h' has failed.")
+                rlang::abort("Attempt to extend '.calibration_data' into the future using 'h' has failed.", parent = e)
             })
         } else if (is.data.frame(actual_data)) {
             tryCatch({
                 # Suppress date selection
                 suppressMessages(new_data <- timetk::future_frame(actual_data, .length_out = h, ...))
             }, error = function(e) {
-                rlang::abort("Attempt to extend 'actual_data' into the future using 'h' has failed.")
+                rlang::abort("Attempt to extend 'actual_data' into the future using 'h' has failed.", parent = e)
             })
         } else {
             rlang::abort("Forecast requires 'new_data', '.calibration_data', or 'actual_data'.")
@@ -1181,9 +1192,12 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
     }, error = function(e) {
         if (any(c(h_provided, calib_provided))) {
             # Most likely issue: need to provide external regressors
-            cli::cli_abort("Problem occurred in getting predictors from new data. Most likely cause is missing external regressors. Try using 'new_data' and supply a dataset containing all required columns. {e}")
+            rlang::abort(c(
+                "Problem occurred in getting predictors from new data.",
+                i = "Most likely cause is missing external regressors. Try using 'new_data' and supply a dataset containing all required columns."
+            ), parent = e)
         } else {
-            cli::cli_abort("Problem occurred getting predictors from new data. {e}")
+            rlang::abort("Problem occurred getting predictors from new data.", parent = e)
         }
     })
 

@@ -99,18 +99,21 @@ modeltime_calibrate <- function(object, new_data, id = NULL,
         cli::cli_abort("Missing 'new_data'. Try adding a test data set using rsample::testing(splits). See help for more info: {.help modeltime::modeltime_calibrate}.")
     }
 
-    # Check `id` is in `new_data` names
+    # Check `id` is one column name of `new_data`. Evaluating `id` fails for an
+    # unquoted name, so catch that first.
+    id_msg <- "`id` must be a quoted character string that is the name of an identifier column."
+    id <- tryCatch(id, error = function(e) rlang::abort(id_msg, parent = e))
+
     if (!is.null(id)) {
 
-        tryCatch({
-            id
-        }, error = function(e) {
-            rlang::abort("`id` must be a quoted character string that is the name of an identifier column.")
-        })
+        if (!rlang::is_string(id)) rlang::abort(id_msg)
 
-        if (!is.character(id)) rlang::abort("`id` must be a quoted character string that is the name of an identifier column.")
-
-        if (!id %in% names(new_data)) cli::cli_abort("`id` is not a valid column name in `new_data`. Please review column names: {(names(new_data)}.")
+        if (!id %in% names(new_data)) {
+            cli::cli_abort(c(
+                "`id` is not a valid column name in `new_data`: {.val {id}}.",
+                i = "The columns of `new_data` are {.val {names(new_data)}}."
+            ))
+        }
 
     }
 
