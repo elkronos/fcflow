@@ -193,8 +193,16 @@ drop_modeltime_model <- function(object, .model_id) {
 #'
 #'
 #' @param object A Modeltime Table
-#' @param .model_id A numeric value matching the .model_id that you want to update
+#' @param .model_id A single number matching the `.model_id` of the model to update.
+#'  An id that is not in the table is an error.
 #' @param .new_model A fitted workflow, model_fit, or mdl_time_ensmble object
+#'
+#' @details
+#' If the Modeltime Table is calibrated, the calibration of the replaced model
+#' belongs to the old model. Its `.type` and `.calibration_data` are set to `NA`
+#' and a message asks you to run [modeltime_calibrate()] again. Until then,
+#' [modeltime_accuracy()] returns `NA` for that model and
+#' [modeltime_forecast()] has no residuals to build its intervals from.
 #'
 #' @seealso
 #' - [combine_modeltime_tables()]: Combine 2 or more Modeltime Tables together
@@ -230,13 +238,24 @@ update_modeltime_model.mdl_time_tbl <- function(object, .model_id, .new_model) {
         rlang::abort("Could not update the Modeltime Model. The '.new_model' is not a trained model of class 'workflow', 'model_fit', or 'mdl_time_ensemble'.")
     }
 
-    .id <- .model_id
+    row <- validate_single_model_id(object, .model_id)
 
-    .desc <- get_model_description(.new_model)
+    object$.model[[row]]    <- .new_model
+    object$.model_desc[row] <- get_model_description(.new_model)
 
-    object %>%
-        dplyr::mutate(.model = ifelse(.model_id == .id, list(.new_model), .model)) %>%
-        update_model_description(.model_id = .id, .new_model_desc = .desc)
+    # The stored residuals belong to the replaced model
+    has_type        <- ".type" %in% names(object)
+    has_calibration <- ".calibration_data" %in% names(object)
+    if (has_type) object$.type[row] <- NA_character_
+    if (has_calibration) object$.calibration_data[row] <- list(NA)
+    if (has_type || has_calibration) {
+        cli::cli_inform(c(
+            "i" = "Model {(.model_id)} was replaced, so its calibration was removed.",
+            "i" = "Run {.fn modeltime_calibrate} again before computing accuracy or forecast intervals."
+        ))
+    }
+
+    object
 
 }
 

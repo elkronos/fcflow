@@ -129,6 +129,35 @@ validate_no_overlapping_dates <- function(data, abort_message) {
 
 }
 
+# Returns the row of the single model that `.model_id` names in a Modeltime Table
+validate_single_model_id <- function(object, .model_id, call = rlang::caller_env()) {
+
+    if (!rlang::is_bare_numeric(.model_id) || length(.model_id) != 1 || is.na(.model_id)) {
+        cli::cli_abort(
+            "{.arg .model_id} must be a single number, not {.obj_type_friendly {(.model_id)}}.",
+            call = call
+        )
+    }
+
+    row <- which(object$.model_id == .model_id)
+
+    if (length(row) == 0) {
+        cli::cli_abort(c(
+            "No model has {.code .model_id = {(.model_id)}}.",
+            "i" = "Available ids: {.val {object$.model_id}}."
+        ), call = call)
+    }
+
+    if (length(row) > 1) {
+        cli::cli_abort(
+            "{.code .model_id = {(.model_id)}} matches {length(row)} models. Ids in a Modeltime Table must be unique.",
+            call = call
+        )
+    }
+
+    row
+}
+
 validate_model_classes <- function(data, accept_classes = c("model_fit", "workflow")) {
 
     result_tbl <- check_classes(data, .model, accept_classes) %>%

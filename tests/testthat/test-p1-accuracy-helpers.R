@@ -35,3 +35,32 @@ test_that("table_modeltime_accuracy() skips rounding when .round_digits is NULL"
         ".model_id, .model_desc.", fixed = TRUE
     )
 })
+
+
+# P1-7: update_modeltime_model() and calibration ----
+
+test_that("update_modeltime_model() removes the replaced model's calibration", {
+
+    calib_tbl <- modeltime_table(p1_fit_lm, p1_fit_lm_month) %>%
+        modeltime_calibrate(p1_test)
+
+    expect_message(
+        updated_tbl <- update_modeltime_model(calib_tbl, 1, p1_fit_lm_month),
+        "calibration was removed"
+    )
+
+    expect_s3_class(updated_tbl, "mdl_time_tbl")
+    expect_identical(updated_tbl$.model[[1]], p1_fit_lm_month)
+    expect_true(is.na(updated_tbl$.type[1]))
+    expect_false(is.data.frame(updated_tbl$.calibration_data[[1]]))
+
+    # The other model keeps its calibration
+    expect_equal(updated_tbl$.type[2], "Test")
+    expect_identical(updated_tbl$.calibration_data[[2]], calib_tbl$.calibration_data[[2]])
+
+    # An uncalibrated table is updated without a message
+    expect_no_message(
+        plain_tbl <- update_modeltime_model(modeltime_table(p1_fit_lm), 1, p1_fit_lm_month)
+    )
+    expect_identical(plain_tbl$.model[[1]], p1_fit_lm_month)
+})
