@@ -1,58 +1,46 @@
+# FORECASTS FROM STORED VALUES (SNAIVE AND WINDOW) ----
+# The stored values of a series are repeated over its new_data rows in date
+# order: the earliest date gets the first stored value, whatever the row order
+# of new_data. Predictions come back in the row order of new_data.
 
+# Position (1, 2, ...) of each row within its id when rows are counted in date
+# order. Rows with the same date keep their row order. Without the index
+# column, rows are counted in row order.
+date_order_position <- function(new_data, idx_col, id = NULL) {
+    n   <- nrow(new_data)
+    idx <- if (!is.null(idx_col) && idx_col %in% names(new_data)) new_data[[idx_col]] else seq_len(n)
+    s   <- baseline_sorted_values(seq_len(n), idx, id)
+    pos <- integer(n)
+    pos[s$ord] <- s$pos
+    pos
+}
 
+# Ungrouped models: one set of stored values
+recycle_in_date_order <- function(values, new_data, idx_col) {
+    if (length(values) == 0) {
+        return(rep(NA_real_, nrow(new_data)))
+    }
+    pos <- date_order_position(new_data, idx_col)
+    values[(pos - 1L) %% length(values) + 1L]
+}
+
+# Grouped models: `model` has one or more rows per id with the stored values in
+# column `value`. Ids that are not in the model get NA.
 make_grouped_predictions <- function(model, new_data, id_col, idx_col) {
 
-    # print("Start")
+    new_id <- new_data[[id_col]]
+    pos    <- date_order_position(new_data, idx_col, new_id)
 
-    nested_tbl <- model %>%
-        dplyr::group_by(!! rlang::sym(id_col)) %>%
-        tidyr::nest(.pred_values = value) %>%
-        dplyr::ungroup()
+    # Stored values grouped by id, keeping their stored order within each id
+    model_id <- model[[id_col]]
+    ids      <- unique(model_id)
+    grp      <- match(model_id, ids)
+    values   <- model$value[order(grp, method = "radix")]
+    n_values <- tabulate(grp, nbins = length(ids))
+    offset   <- c(0L, cumsum(n_values))[seq_along(ids)]
 
-    # print("Nested")
-    # print(nested_tbl)
-
-    new_data_nested_tbl <- new_data %>%
-
-        tibble::rowid_to_column(var = ".row_id") %>%
-        dplyr::select(.row_id, !! rlang::sym(id_col), !! rlang::sym(idx_col)) %>%
-        dplyr::group_by(!! rlang::sym(id_col)) %>%
-        tidyr::nest(.idx_values = c(.row_id, !! rlang::sym(idx_col))) %>%
-        dplyr::ungroup()
-
-    # print("Data Nested")
-    # print(new_data_nested_tbl)
-
-    data_joined_tbl <- new_data_nested_tbl %>%
-        dplyr::left_join(nested_tbl, by = id_col)
-
-    # print("Data Joined")
-    # print(data_joined_tbl)
-
-    data_joined_tbl <- data_joined_tbl %>%
-        dplyr::mutate(.final_values = purrr::map2(
-            .x = .idx_values, .y = .pred_values, .f = function(x, y) {
-
-                ret <- tryCatch({
-                    tibble::tibble(value = rep_len(y$value, length.out = nrow(x)))
-                }, error = function(e) {
-                    tibble::tibble(value = rep_len(NA, length.out = nrow(x)))
-                })
-
-                return(ret)
-
-            })) %>%
-        dplyr::select(-.pred_values) %>%
-        tidyr::unnest(cols = c(.idx_values, .final_values)) %>%
-
-        dplyr::arrange(.row_id)
-
-    # print(data_joined_tbl)
-
-    preds <- data_joined_tbl$value
-
-    return(preds)
-
+    k <- match(new_id, ids)
+    values[offset[k] + (pos - 1L) %% n_values[k] + 1L]
 }
 
 

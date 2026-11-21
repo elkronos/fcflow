@@ -490,14 +490,14 @@ snaive_predict_impl <- function(object, new_data) {
     # PREPARE INPUTS
     model           <- object$models$model_1
     id              <- object$extras$id
-    idx_col         <- object$extras$idx_col
+    idx_col         <- object$extras$idx_column
     is_grouped      <- object$extras$is_grouped
 
+    # The stored season is assigned in date order within each id, so the
+    # forecast does not depend on the row order of new_data
     if (!is_grouped) {
-        h     <- nrow(new_data)
-        preds <- rep_len(model$value, length.out = h)
+        preds <- recycle_in_date_order(model$value, new_data, idx_col)
     } else {
-        model <- model %>% dplyr::select(- (!! idx_col))
         preds <- make_grouped_predictions(model, new_data, id_col = id, idx_col = idx_col)
     }
 
