@@ -285,3 +285,37 @@ test_that("modeltime_residuals_test returns NA instead of failing", {
     expect_true(is.na(res$ljung_box[2]))
 
 })
+
+
+# PROPHET ROW ORDER ----
+
+test_that("prophet predictions stay on their own rows when data is not sorted by date", {
+
+    skip_on_cran()
+
+    train_tbl <- rsample::training(splits)
+    test_tbl  <- rsample::testing(splits)
+
+    fit_sorted <- prophet_reg() %>%
+        parsnip::set_engine("prophet") %>%
+        parsnip::fit(value ~ date, data = train_tbl)
+
+    shuffled_tbl <- test_tbl[c(seq(2, nrow(test_tbl), 2), seq(1, nrow(test_tbl), 2)), ]
+
+    pred_sorted   <- dplyr::bind_cols(test_tbl, predict(fit_sorted, test_tbl))
+    pred_shuffled <- dplyr::bind_cols(shuffled_tbl, predict(fit_sorted, shuffled_tbl)) %>%
+        dplyr::arrange(date)
+
+    expect_equal(pred_shuffled$.pred, pred_sorted$.pred)
+
+    # In-sample fitted values line up with their own dates
+    fit_reversed <- prophet_reg() %>%
+        parsnip::set_engine("prophet") %>%
+        parsnip::fit(value ~ date, data = train_tbl[rev(seq_len(nrow(train_tbl))), ])
+
+    fitted_sorted   <- dplyr::arrange(fit_sorted$fit$data, date)
+    fitted_reversed <- dplyr::arrange(fit_reversed$fit$data, date)
+
+    expect_equal(fitted_reversed$.fitted, fitted_sorted$.fitted, tolerance = 1e-6)
+
+})

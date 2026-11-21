@@ -444,7 +444,7 @@ prophet_fit_impl <- function(x, y,
     m_fit <- prophet::fit.prophet(m, df)
 
     # In-sample Predictions
-    fitted <- stats::predict(m_fit, df) %>% dplyr::pull(yhat)
+    fitted <- prophet_predict_yhat(m_fit, df)
 
     # Description
     desc <- "PROPHET"
@@ -530,6 +530,16 @@ print.prophet_fit_impl <- function(x, ...) {
 
 # PREDICT ----
 
+# predict.prophet() sorts its input by date and returns yhat in date order.
+# Predict on date-sorted rows and put each value back on its own row, so
+# panel data or unsorted new_data keeps its row order.
+prophet_predict_yhat <- function(model, df) {
+    ord  <- order(df$ds, method = "radix")
+    yhat <- numeric(nrow(df))
+    yhat[ord] <- stats::predict(model, df[ord, , drop = FALSE])$yhat
+    yhat
+}
+
 #' @export
 predict.prophet_fit_impl <- function(object, new_data, ...) {
     prophet_predict_impl(object, new_data, ...)
@@ -571,10 +581,7 @@ prophet_predict_impl <- function(object, new_data, ...) {
 
 
     # PREDICTIONS
-    preds_forecast <- stats::predict(model, df)
-
-    # Return predictions as numeric vector
-    preds <- preds_forecast %>% dplyr::pull(yhat)
+    preds <- prophet_predict_yhat(model, df)
 
     return(preds)
 
