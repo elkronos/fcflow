@@ -7,9 +7,10 @@ Fixes for results that were wrong without any warning:
 - `adam_reg()` ignored `seasonal_period` and the seasonal ARIMA orders. Both ADAM engines now pass `lags = c(1, seasonal_period)` to smooth, rounding a non-integer period such as 52.18 to the nearest whole number, so seasonal ADAM forecasts change.
 - `arima_boost()` with a Box-Cox `lambda` trained XGBoost on transformed-scale residuals. XGBoost now learns data-scale errors.
 - In-sample (`.type = "Fitted"`) calibration reused residuals stored on a relative or Box-Cox scale for multiplicative ETS, smooth/ADAM, stlm and ARIMA with `lambda`, which made intervals about 300 times too narrow. Calibration now uses actual minus prediction.
-- `naive_reg()` and `window_reg()` models store one-step-ahead in-sample fitted values, so calibrating them in-sample or after a refit no longer returns NA residuals, accuracy and intervals. Grouped models match calibration rows to their series by id and date. Other panel models calibrated on training dates are predicted, unless the calibration data holds the training rows in their original order, instead of reusing stored rows matched by position.
+- `naive_reg()` and `window_reg()` models store one-step-ahead in-sample fitted values, so calibrating them in-sample or after a refit no longer returns NA residuals, accuracy and intervals. Grouped models match calibration rows to their series by id and date. Other panel models calibrated on training dates are predicted instead of reusing stored rows matched by position; stored rows are only reused when the calibration dates follow the training rows and no `id` is requested.
 - `conformal_split` used the `ceiling(level * n)` rank and under-covered. It now uses `ceiling(level * (n + 1))` as in Lei et al. (2018) and `probably`, and warns when the calibration set is too small for the requested level.
 - One `NA` calibration residual made every interval for that model `NA`. Both interval methods drop `NA` and infinite residuals and warn when they do.
+- `modeltime_forecast()` errors when `conf_interval` is not a single proportion between 0 and 1. A percentage such as 95 used to give `NA` or infinite intervals.
 
 Fixes for errors and lost output:
 
