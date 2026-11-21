@@ -239,3 +239,55 @@ test_that("engines fit without xreg when every regressor is constant", {
     }
 
 })
+
+
+# P1-12: SMOOTH_ES ENGINE ARGUMENTS ----
+
+test_that("smooth_es accepts model and phi engine arguments", {
+
+    model_fit <- exp_smoothing() %>%
+        parsnip::set_engine("smooth_es", model = "MAdM") %>%
+        parsnip::fit(value ~ date, data = air_train)
+
+    expect_equal(model_fit$fit$models$model_1$model, "ETS(MAdM)")
+
+    model_fit <- exp_smoothing(error = "additive", trend = "additive_damped", season = "additive") %>%
+        parsnip::set_engine("smooth_es", phi = 0.9) %>%
+        parsnip::fit(value ~ date, data = air_train)
+
+    expect_equal(unname(model_fit$fit$models$model_1$phi), 0.9)
+    expect_length(predict(model_fit, air_test)$.pred, 24)
+
+})
+
+test_that("smooth_es assigns smoothing parameters by name", {
+
+    # beta on a model without trend must not become alpha
+    model_fit <- exp_smoothing(error = "additive", trend = "none", season = "none", smooth_trend = 0.1) %>%
+        parsnip::set_engine("smooth_es") %>%
+        parsnip::fit(value ~ date, data = air_train)
+
+    persistence <- model_fit$fit$models$model_1$persistence
+    expect_false(isTRUE(all.equal(unname(persistence[["alpha"]]), 0.1)))
+
+    # gamma without beta stays on the seasonal component
+    model_fit <- exp_smoothing(
+        error = "additive", trend = "additive", season = "additive",
+        smooth_level = 0.3, smooth_seasonal = 0.1
+    ) %>%
+        parsnip::set_engine("smooth_es") %>%
+        parsnip::fit(value ~ date, data = air_train)
+
+    persistence <- model_fit$fit$models$model_1$persistence
+    expect_equal(unname(persistence[["alpha"]]), 0.3)
+    expect_equal(unname(persistence[["gamma"]]), 0.1)
+
+    # With automatic components the parameters cannot be used
+    expect_warning(
+        exp_smoothing(smooth_level = 0.3) %>%
+            parsnip::set_engine("smooth_es") %>%
+            parsnip::fit(value ~ date, data = air_train),
+        "Smoothing parameters are ignored"
+    )
+
+})

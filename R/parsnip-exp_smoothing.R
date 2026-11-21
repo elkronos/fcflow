@@ -129,11 +129,15 @@
 #' - `damping()` - Value of damping parameter. If NULL, then it is estimated.
 #' - `smooth_level()`, `smooth_trend()`, and `smooth_seasonal()` are
 #'    automatically determined if not provided. They are mapped to "persistence"("alpha", "beta" and "gamma", respectively).
+#'    Each one is passed by name, so the ones not provided are estimated. They are only used with a
+#'    fixed model: when any of `error()`, `trend()` or `season()` is "auto", `smooth::es()` selects
+#'    the model and the smoothing parameters are ignored with a warning.
 #'
 #' By default, all arguments are set to "auto" to perform automated Exponential Smoothing using
 #' _in-sample data_ following the underlying `smooth::es()` automation routine.
 #'
-#' Other options and argument can be set using `set_engine()`.
+#' Other options and argument can be set using `set_engine()`. Engine arguments
+#' `model`, `persistence` and `phi` replace the values built from the main arguments.
 #'
 #' Parameter Notes:
 #' - `xreg` - This is supplied via the parsnip / modeltime `fit()` interface
@@ -634,24 +638,42 @@ smooth_fit_impl <- function(x, y, period = "auto",
         args$model <- NULL
     }
 
-    persistence <- c(alpha, beta, gamma)
+    # Name each smoothing parameter so a missing one does not shift the
+    # others into its place
+    persistence <- purrr::compact(list(level = alpha, trend = beta, seasonal = gamma))
+    if (length(persistence) == 0) {
+        persistence <- NULL
+    }
+
+    # smooth::es() discards fixed smoothing parameters while it selects the
+    # model, so say which settings are needed to use them
+    selecting <- length(model_ets) > 1 || grepl("[^ANMd]", model_ets[1])
+    if (!is.null(persistence) && selecting) {
+        cli::cli_warn(c(
+            "Smoothing parameters are ignored while {.fn smooth::es} selects the model ({.val {model_ets}}).",
+            i = "Set {.arg error}, {.arg trend} and {.arg season} (or the {.arg model} engine argument) to fixed components to use them."
+        ))
+        persistence <- NULL
+    }
+
+    # Engine arguments from set_engine() take precedence over main arguments
+    if (!any(names(args) == "persistence")) {
+        args$persistence <- persistence
+    }
+    if (!any(names(args) == "phi")) {
+        args$phi <- damping
+    }
+    if (!is.null(xreg_matrix)) {
+        args$xreg <- xreg_matrix
+    }
 
     # FIT
-
-    if (!is.null(xreg_matrix)){
-        fit_ets <- smooth::es(outcome,
-                              model = model_ets,
-                              persistence = persistence,
-                              phi = damping,
-                              xreg = xreg_matrix,
-                              ...)
-    } else {
-        fit_ets <- smooth::es(outcome,
-                              model = model_ets,
-                              persistence = persistence,
-                              phi = damping,
-                              ...)
-    }
+    fit_call <- parsnip::make_call(
+        fun  = "es",
+        ns   = "smooth",
+        args = c(list(outcome, model = model_ets), args)
+    )
+    fit_ets <- rlang::eval_tidy(fit_call)
 
     # RETURN
     new_modeltime_bridge(

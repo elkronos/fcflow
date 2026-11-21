@@ -176,12 +176,16 @@ The main arguments \code{model} and \code{phi} are defined using:
 \item \code{damping()} - Value of damping parameter. If NULL, then it is estimated.
 \item \code{smooth_level()}, \code{smooth_trend()}, and \code{smooth_seasonal()} are
 automatically determined if not provided. They are mapped to "persistence"("alpha", "beta" and "gamma", respectively).
+Each one is passed by name, so the ones not provided are estimated. They are only used with a
+fixed model: when any of \code{error()}, \code{trend()} or \code{season()} is "auto", \code{smooth::es()} selects
+the model and the smoothing parameters are ignored with a warning.
 }
 
 By default, all arguments are set to "auto" to perform automated Exponential Smoothing using
 \emph{in-sample data} following the underlying \code{smooth::es()} automation routine.
 
-Other options and argument can be set using \code{set_engine()}.
+Other options and argument can be set using \code{set_engine()}. Engine arguments
+\code{model}, \code{persistence} and \code{phi} replace the values built from the main arguments.
 
 Parameter Notes:
 \itemize{
