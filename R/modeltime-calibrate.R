@@ -320,9 +320,22 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ...) {
             if (all(idx_test %in% idx_resid)) {
                 # Can use Stored Residuals
 
-                # TODO - Add id variable
+                # Recompute residuals on the data scale. Some bridges store
+                # residuals on a relative or Box-Cox scale (multiplicative ETS,
+                # smooth/ADAM, stlm, ARIMA with lambda), which made the intervals
+                # far too narrow.
                 residual_tbl <- residual_tbl %>%
-                    dplyr::filter(!! sym(idx_var_text) %in% idx_test)
+                    dplyr::filter(!! sym(idx_var_text) %in% idx_test) %>%
+                    dplyr::mutate(.residuals = .actual - .prediction)
+
+                if (nrow(residual_tbl) > 0 && all(is.na(residual_tbl$.prediction))) {
+                    model_desc <- tryCatch(get_model_description(object), error = function(e) "A model")
+                    rlang::warn(paste0(
+                        model_desc, " has no in-sample fitted values for the calibration dates, ",
+                        "so its residuals, accuracy and intervals are NA. Calibrate on data the ",
+                        "model was not trained on."
+                    ))
+                }
 
                 if (!is.null(id)) {
                     residual_tbl <- residual_tbl %>%

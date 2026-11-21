@@ -375,10 +375,15 @@ window_function_fit_impl <- function(x, y, id = NULL,
     )
 
     # Data - Start with index tbl and add .actual, .fitted, and .residuals columns
+    # In-sample fitted value: the window function applied to the values before each row
+    fitted_values <- baseline_window_fitted(
+        y, idx, id = id_tbl[[id]], window = period, fun = window_function, ...
+    )
+
     data <- index_tbl %>%
         dplyr::mutate(
             .actual    =  y,
-            .fitted    =  NA,
+            .fitted    =  fitted_values,
             .residuals = .actual - .fitted
         )
 

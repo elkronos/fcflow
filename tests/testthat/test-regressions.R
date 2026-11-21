@@ -389,3 +389,81 @@ test_that("arima_boost with lambda trains XGBoost on data-scale residuals", {
     expect_lt(rmse_boosted, 0.8 * rmse_arima)
 
 })
+
+
+# IN-SAMPLE ("FITTED") CALIBRATION ----
+
+test_that("in-sample calibration uses data-scale residuals for multiplicative ETS", {
+
+    skip_on_cran()
+
+    train_tbl <- rsample::training(splits)
+
+    model_fit <- exp_smoothing(
+        seasonal_period = 12,
+        error           = "multiplicative",
+        trend           = "additive",
+        season          = "multiplicative"
+    ) %>%
+        parsnip::set_engine("ets") %>%
+        parsnip::fit(value ~ date, data = train_tbl)
+
+    calib_tbl <- suppressMessages(modeltime_calibrate(model_fit, new_data = train_tbl))
+    cal       <- calib_tbl$.calibration_data[[1]]
+
+    expect_equal(calib_tbl$.type, "Fitted")
+    expect_equal(cal$.residuals, cal$.actual - cal$.prediction)
+
+    # ets() stores relative errors (about 0.03 here); data-scale errors are in the hundreds
+    expect_gt(stats::sd(cal$.residuals, na.rm = TRUE), 10)
+
+})
+
+test_that("naive, snaive and window models have in-sample fitted values", {
+
+    skip_on_cran()
+
+    train_tbl <- rsample::training(splits)
+    n         <- nrow(train_tbl)
+
+    fit_naive <- naive_reg() %>%
+        parsnip::set_engine("naive") %>%
+        parsnip::fit(value ~ date, data = train_tbl)
+
+    fit_snaive <- naive_reg(seasonal_period = 12) %>%
+        parsnip::set_engine("snaive") %>%
+        parsnip::fit(value ~ date, data = train_tbl)
+
+    fit_window <- suppressMessages(
+        window_reg(window_size = 12) %>%
+            parsnip::set_engine("window_function", window_function = mean) %>%
+            parsnip::fit(value ~ date, data = train_tbl)
+    )
+
+    cal_naive  <- suppressMessages(modeltime_calibrate(fit_naive, train_tbl))$.calibration_data[[1]]
+    cal_snaive <- suppressMessages(modeltime_calibrate(fit_snaive, train_tbl))$.calibration_data[[1]]
+    cal_window <- suppressMessages(modeltime_calibrate(fit_window, train_tbl))$.calibration_data[[1]]
+
+    expect_equal(cal_naive$.prediction[-1], train_tbl$value[-n])
+    expect_true(is.na(cal_naive$.prediction[1]))
+
+    expect_equal(cal_snaive$.prediction[13:n], train_tbl$value[1:(n - 12)])
+    expect_true(all(is.na(cal_snaive$.prediction[1:12])))
+
+    expect_equal(cal_window$.prediction[13], mean(train_tbl$value[1:12]))
+    expect_equal(cal_window$.prediction[n], mean(train_tbl$value[(n - 12):(n - 1)]))
+
+})
+
+test_that("grouped naive fitted values follow each series in date order", {
+
+    fitted <- modeltime:::baseline_lag_fitted(
+        value = c(1, 10, 2, 20, 3, 30),
+        idx   = as.Date("2020-01-01") + c(0, 0, 1, 1, 2, 2),
+        id    = c("a", "b", "a", "b", "a", "b"),
+        lag   = 1
+    )
+
+    expect_equal(fitted, c(NA, NA, 1, 10, 2, 20))
+
+})

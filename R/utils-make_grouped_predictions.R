@@ -54,3 +54,58 @@ make_grouped_predictions <- function(model, new_data, id_col, idx_col) {
     return(preds)
 
 }
+
+
+# IN-SAMPLE FITTED VALUES FOR BASELINE MODELS ----
+# One-step-ahead fitted values, computed on rows in date order within each id
+# and returned in the input row order. calc_residuals() reuses these when a
+# calibration window falls inside the training data.
+
+baseline_sorted_values <- function(value, idx, id = NULL) {
+    n   <- length(value)
+    grp <- if (is.null(id)) rep(1L, n) else id
+    ord <- order(grp, idx, method = "radix")
+    g   <- grp[ord]
+    start <- cummax(ifelse(!duplicated(g), seq_len(n), 0L))
+    list(
+        ord = ord,
+        v   = as.numeric(value)[ord],
+        pos = seq_len(n) - start + 1L
+    )
+}
+
+baseline_unsort <- function(fitted_sorted, ord) {
+    out <- rep(NA_real_, length(ord))
+    out[ord] <- fitted_sorted
+    out
+}
+
+# NAIVE (lag = 1) and SNAIVE (lag = seasonal period)
+baseline_lag_fitted <- function(value, idx, id = NULL, lag = 1) {
+    lag    <- as.integer(lag)
+    s      <- baseline_sorted_values(value, idx, id)
+    fitted <- rep(NA_real_, length(s$v))
+    ok     <- s$pos > lag
+    fitted[ok] <- s$v[which(ok) - lag]
+    baseline_unsort(fitted, s$ord)
+}
+
+# WINDOW: the window function applied to the `window` values before each row
+# (all earlier values when window is Inf). Only the first returned value is
+# used, which is the one-step-ahead forecast.
+baseline_window_fitted <- function(value, idx, id = NULL, window = Inf, fun = mean, ...) {
+    s      <- baseline_sorted_values(value, idx, id)
+    fitted <- rep(NA_real_, length(s$v))
+    min_history <- if (is.finite(window)) window else 1
+
+    for (i in which(s$pos > min_history)) {
+        first <- if (is.finite(window)) i - window else i - s$pos[i] + 1L
+        res <- tryCatch(
+            suppressWarnings(fun(s$v[first:(i - 1L)], ...)),
+            error = function(e) NA_real_
+        )
+        fitted[i] <- if (length(res) >= 1) suppressWarnings(as.numeric(res[[1]])) else NA_real_
+    }
+
+    baseline_unsort(fitted, s$ord)
+}
