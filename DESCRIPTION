@@ -61,6 +61,7 @@ Suggests:
     tune (>= 0.2.0),
     lubridate,
     testthat,
+    withr,
     kernlab,
     glmnet,
     thief,

@@ -400,6 +400,25 @@ test_that("P1-20: nested fit, refit and forecast match sequentially and in paral
 })
 
 
+# P1-19: OMP_THREAD_LIMIT ----
+
+test_that("P1-19: loading modeltime leaves OMP_THREAD_LIMIT alone", {
+
+    # Run .onLoad() without registering the models a second time
+    makers <- unique(grep("^make_", all.names(body(.onLoad)), value = TRUE))
+    mocks  <- rep(list(function() invisible(NULL)), length(makers))
+    names(mocks) <- makers
+    do.call(local_mocked_bindings, c(mocks, list(.env = environment())))
+
+    withr::local_envvar(OMP_THREAD_LIMIT = NA)
+    .onLoad(libname = "", pkgname = "modeltime")
+    expect_equal(Sys.getenv("OMP_THREAD_LIMIT"), "")
+
+    withr::local_envvar(OMP_THREAD_LIMIT = "3")
+    .onLoad(libname = "", pkgname = "modeltime")
+    expect_equal(Sys.getenv("OMP_THREAD_LIMIT"), "3")
+})
+
 # P1-21: NESTED FIT AND REFIT LOG LATER STAGES ----
 
 test_that("P1-21: nested fit logs calibration and test forecast failures", {
