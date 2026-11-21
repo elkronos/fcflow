@@ -203,11 +203,17 @@ plot_modeltime_forecast_multi <- function(
     data_prepared <- .data %>%
         dplyr::ungroup() %>%
         dplyr::filter(!(.key == "actual" & is.na(.value))) %>%
-        dplyr::arrange(.key, .model_id, .index) %>%
-        dplyr::mutate(.model_failed = all(is.na(.value)), .by = c(.key, .model_id)) %>%
+        dplyr::arrange(.key, .model_id, .index)
+
+    model_failed <- stats::ave(
+        is.na(data_prepared$.value),
+        paste(data_prepared$.key, data_prepared$.model_id),
+        FUN = all
+    )
+
+    data_prepared <- data_prepared %>%
         dplyr::mutate(.model_desc = ifelse(!is.na(.model_id), stringr::str_c(.model_id, "_", .model_desc), .model_desc)) %>%
-        dplyr::mutate(.model_desc = ifelse(.model_failed, stringr::str_c("(ERROR) ", .model_desc), .model_desc)) %>%
-        dplyr::select(-.model_failed) %>%
+        dplyr::mutate(.model_desc = ifelse(model_failed, stringr::str_c("(ERROR) ", .model_desc), .model_desc)) %>%
         dplyr::mutate(.model_desc = .model_desc %>% stringr::str_trunc(width = .legend_max_width)) %>%
         dplyr::mutate(.model_desc = forcats::as_factor(.model_desc)) %>%
         dplyr::group_by(!!! rlang::syms(group_names))
