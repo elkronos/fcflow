@@ -53,7 +53,7 @@
 #'   from iteration-to-iteration.
 #'  - `loss_reduction`: The reduction in the loss function required
 #'   to split further.
-#'  - `sample_size`: The amount of data exposed to the fitting routine.
+#'  - `sample_size`: The proportion of rows exposed to the fitting routine.
 #'  - `stop_iter`: The number of iterations without improvement before
 #'   stopping.
 #'

@@ -144,7 +144,7 @@ make_prophet_boost <- function() {
         parsnip      = "trees",
         original     = "nrounds",
         func         = list(pkg = "dials", fun = "trees"),
-        has_submodel = TRUE
+        has_submodel = FALSE
     )
     parsnip::set_model_arg(
         model        = "prophet_boost",
@@ -183,7 +183,7 @@ make_prophet_boost <- function() {
         eng          = "prophet_xgboost",
         parsnip      = "sample_size",
         original     = "subsample",
-        func         = list(pkg = "dials", fun = "sample_size"),
+        func         = list(pkg = "dials", fun = "sample_prop", range = c(0.5, 1)),
         has_submodel = FALSE
     )
     parsnip::set_model_arg(
