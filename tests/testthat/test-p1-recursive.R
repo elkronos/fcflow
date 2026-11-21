@@ -78,3 +78,92 @@ test_that("snaive and window forecasts follow each row's date within its id", {
     )
 })
 
+
+# RECURSIVE: SHARED TEST DATA ----
+
+# y_t = t, so a model of value on its lag 2 recovers value = lag_2 + 2 exactly
+p1_linear_series <- function(n = 30) {
+    tibble::tibble(date = as.Date("2020-01-01") + 0:(n - 1), value = as.numeric(1:n))
+}
+
+p1_lag2 <- function(data) {
+    data %>% timetk::tk_augment_lags(value, .lags = 2)
+}
+
+p1_lag2_panel <- function(data) {
+    data %>%
+        dplyr::group_by(id) %>%
+        timetk::tk_augment_lags(value, .lags = 2) %>%
+        dplyr::ungroup()
+}
+
+p1_linear_panel <- function(n = 30) {
+    dplyr::bind_rows(
+        p1_linear_series(n) %>% dplyr::mutate(id = "A"),
+        p1_linear_series(n) %>% dplyr::mutate(id = "B", value = value + 100),
+        p1_linear_series(n) %>% dplyr::mutate(id = "C", value = value + 200)
+    ) %>%
+        dplyr::select(id, dplyr::everything())
+}
+
+# RECURSIVE: CLASSES AND DESCRIPTIONS (P1-39) ----
+
+test_that("refitting a recursive workflow keeps one recursive class and the label", {
+
+    skip_on_cran()
+
+    train <- p1_linear_series() %>% p1_lag2() %>% tidyr::drop_na()
+
+    wflw <- workflows::workflow() %>%
+        workflows::add_recipe(recipes::recipe(value ~ value_lag2, train)) %>%
+        workflows::add_model(linear_reg() %>% parsnip::set_engine("lm")) %>%
+        fit(train)
+
+    wflw_rec <- wflw %>% recursive(transform = p1_lag2, train_tail = tail(train, 4))
+
+    tbl <- modeltime_table(wflw_rec) %>% update_model_description(1, "MY LM")
+
+    refit_1 <- modeltime_refit(tbl, train)
+    refit_2 <- modeltime_refit(refit_1, train)
+
+    expect_equal(class(refit_2$.model[[1]]), c("recursive", "workflow"))
+    expect_equal(refit_2$.model_desc, "MY LM")
+    expect_equal(get_model_description(refit_2$.model[[1]]), "RECURSIVE LM")
+
+    # Panel workflows
+    train_panel <- p1_linear_panel() %>% p1_lag2_panel() %>% tidyr::drop_na()
+
+    wflw_panel <- workflows::workflow() %>%
+        workflows::add_recipe(recipes::recipe(value ~ value_lag2 + id, train_panel)) %>%
+        workflows::add_model(linear_reg() %>% parsnip::set_engine("lm")) %>%
+        fit(train_panel) %>%
+        recursive(
+            id         = "id",
+            transform  = p1_lag2_panel,
+            train_tail = panel_tail(train_panel, id, 4)
+        )
+
+    refit_panel <- modeltime_table(wflw_panel) %>%
+        modeltime_refit(train_panel) %>%
+        modeltime_refit(train_panel)
+
+    expect_equal(class(refit_panel$.model[[1]]), c("recursive_panel", "workflow"))
+    expect_equal(refit_panel$.model_desc, "RECURSIVE LM")
+
+    # indicate_training is passed on
+    expect_equal(
+        get_model_description(wflw_rec, indicate_training = TRUE),
+        "RECURSIVE LM (TRAINED)"
+    )
+    expect_equal(get_model_description(wflw_rec, upper_case = FALSE), "recursive lm")
+
+    # Calling recursive() again on a model fit keeps the model_fit class
+    fit_rec <- linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        fit(value ~ value_lag2, data = train) %>%
+        recursive(transform = p1_lag2, train_tail = tail(train, 4))
+
+    fit_rec_2 <- recursive(fit_rec, transform = p1_lag2, train_tail = tail(train, 4))
+    expect_equal(class(fit_rec_2), c("_lm", "recursive", "model_fit"))
+    expect_equal(get_model_description(fit_rec_2), "RECURSIVE LM")
+})

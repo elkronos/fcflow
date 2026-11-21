@@ -213,6 +213,9 @@ recursive <- function(object, transform, train_tail, id = NULL, chunk_size = 1, 
     UseMethod("recursive")
 }
 
+# Classes that recursive() adds
+recursive_classes <- c("recursive", "recursive_panel")
+
 #' @export
 recursive.model_fit <- function(object, transform, train_tail, id = NULL, chunk_size = 1, ...) {
 
@@ -233,9 +236,10 @@ recursive.model_fit <- function(object, transform, train_tail, id = NULL, chunk_
     # Workflow: Need to pass in the y_var
     object$spec[["y_var"]]      <- dot_list$y_var # Could be NULL or provided by workflow
 
-    .class <- class(object)
+    # Drop a recursive class from an earlier call so classes do not stack up
+    .class <- setdiff(class(object), recursive_classes)
 
-    class(object) <- c(.class[1], .class_obj, .class[2])
+    class(object) <- c(.class[1], .class_obj, .class[-1])
 
     object
 }
@@ -263,8 +267,8 @@ recursive.workflow <- function(object, transform, train_tail, id = NULL, chunk_s
             chunk_size = as.integer(chunk_size),
             y_var      = y_var
         )
-        .class <- class(object)
-        class(object) <- c("recursive", .class)
+        # Refitting calls recursive() again, so drop any earlier recursive class
+        class(object) <- c("recursive", setdiff(class(object), recursive_classes))
     } else {
 
         object$fit$fit <- recursive(
@@ -275,8 +279,7 @@ recursive.workflow <- function(object, transform, train_tail, id = NULL, chunk_s
             chunk_size = as.integer(chunk_size),
             y_var      = y_var
         )
-        .class        <- class(object)
-        class(object) <- c("recursive_panel", .class)
+        class(object) <- c("recursive_panel", setdiff(class(object), recursive_classes))
 
     }
 
