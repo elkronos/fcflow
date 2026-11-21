@@ -28,11 +28,11 @@ damping(values = c("none", "damped"))
 
 damping_smooth(range = c(0, 2), trans = NULL)
 
-smooth_level(range = c(0, 1), trans = NULL)
+smooth_level(range = c(0.001, 0.999), trans = NULL)
 
-smooth_trend(range = c(0, 1), trans = NULL)
+smooth_trend(range = c(0.001, 0.999), trans = NULL)
 
-smooth_seasonal(range = c(0, 1), trans = NULL)
+smooth_seasonal(range = c(0.001, 0.999), trans = NULL)
 }
 \arguments{
 \item{values}{A character string of possible values.}
@@ -61,6 +61,13 @@ If the error is multiplicative, the data must be non-negative.
 \item \code{smooth_trend}: This is often called the "beta" parameter used as the trend smoothing factor for exponential smoothing models.
 \item \code{smooth_seasonal}: This is often called the "gamma" parameter used as the seasonal smoothing factor for exponential smoothing models.
 }
+
+The smoothing parameters default to a range of 0.001 to 0.999 because
+\code{forecast::ets()} rejects 0 and 1. \code{forecast::ets()} also needs
+\code{smooth_trend <= smooth_level} and \code{smooth_seasonal <= 1 - smooth_level}.
+A grid that tunes several of them together contains candidates that break
+these constraints, and those candidates fail to fit. Narrow the ranges with
+\code{update()} (for example \code{smooth_trend(c(0.001, 0.2))}) to avoid them.
 }
 \examples{
 

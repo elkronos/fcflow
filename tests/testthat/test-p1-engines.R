@@ -483,3 +483,29 @@ test_that("prophet engines require logistic_cap for logistic growth", {
     expect_length(predict(model_fit, m750[201:212, ])$.pred, 12)
 
 })
+
+
+# P1-43: ETS SMOOTHING PARAMETER RANGES ----
+
+test_that("default smoothing parameter ranges give candidates ets can fit", {
+
+    for (param in list(smooth_level(), smooth_trend(), smooth_seasonal())) {
+        range <- unlist(param$range)
+        expect_gt(range[["lower"]], 0)
+        expect_lt(range[["upper"]], 1)
+    }
+
+    # The extremes of a regular grid on alpha must fit
+    grid <- dials::grid_regular(smooth_level(), levels = 3)
+
+    for (alpha in grid$smooth_level) {
+        model_fit <- exp_smoothing(
+            error = "additive", trend = "none", season = "none", smooth_level = alpha
+        ) %>%
+            parsnip::set_engine("ets") %>%
+            parsnip::fit(value ~ date, data = air_train)
+
+        expect_equal(unname(model_fit$fit$models$model_1$par[["alpha"]]), alpha)
+    }
+
+})
