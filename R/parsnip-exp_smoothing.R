@@ -805,18 +805,18 @@ croston_predict_impl <- function(object, new_data, ...) {
 
     h_horizon      <- nrow(new_data)
 
-    preds <- tryCatch({
-
+    # The stored fit forecasts length(outcome) steps. Longer horizons refit
+    # with the same engine arguments so the forecast comes from the same model.
+    if (h_horizon <= length(model$mean)) {
         pred_forecast <- forecast::forecast(model, h = h_horizon)
+    } else {
+        others$h <- NULL
+        pred_forecast <- rlang::exec(
+            forecast::croston, y = outcome, h = h_horizon, alpha = alpha, !!!others
+        )
+    }
 
-        as.numeric(pred_forecast$mean)
-
-    }, error = function(e) {
-        fit <- forecast::croston(y = outcome, h = h_horizon, alpha = alpha)
-
-        as.numeric(fit$mean)
-
-    })
+    preds <- as.numeric(pred_forecast$mean)
 
     return(preds)
 }
@@ -904,18 +904,18 @@ theta_predict_impl <- function(object, new_data, ...) {
 
     h_horizon      <- nrow(new_data)
 
-    preds <- tryCatch({
-
+    # The stored fit forecasts length(outcome) steps. Longer horizons refit
+    # with the same engine arguments so the forecast comes from the same model.
+    if (h_horizon <= length(model$mean)) {
         pred_forecast <- forecast::forecast(model, h = h_horizon)
+    } else {
+        others$h <- NULL
+        pred_forecast <- rlang::exec(
+            forecast::thetaf, y = outcome, h = h_horizon, !!!others
+        )
+    }
 
-        as.numeric(pred_forecast$mean)
-
-    }, error = function(e) {
-        fit <- forecast::thetaf(y = outcome, h = h_horizon)
-
-        as.numeric(fit$mean)
-
-    })
+    preds <- as.numeric(pred_forecast$mean)
 
     return(preds)
 }

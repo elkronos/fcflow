@@ -135,3 +135,71 @@ test_that("theta engine models seasonality at the seasonal period", {
     expect_equal(predict(model_fit_ns, air_test)$.pred, as.numeric(expected_ns$mean))
 
 })
+
+
+# P1-14: LONG-HORIZON REFITS KEEP ENGINE ARGUMENTS ----
+
+test_that("thief keeps engine arguments for horizons beyond the stored forecast", {
+
+    train  <- m750[1:120, ]
+    future <- timetk::future_frame(train, .date_var = date, .length_out = 30)
+
+    model_fit <- temporal_hierarchy() %>%
+        parsnip::set_engine("thief", aggregatelist = c(1, 3, 12)) %>%
+        parsnip::fit(value ~ date, data = train)
+
+    expected <- thief::thief(
+        stats::ts(train$value, frequency = 12), h = 30, aggregatelist = c(1, 3, 12)
+    )
+
+    # 30 steps is longer than the 24 stored at fit time
+    expect_equal(predict(model_fit, future)$.pred, as.numeric(expected$mean))
+    expect_equal(predict(model_fit, future[1:24, ])$.pred, as.numeric(expected$mean)[1:24])
+
+})
+
+test_that("croston and theta keep engine arguments for horizons beyond the stored forecast", {
+
+    train  <- m750[1:24, ]
+    future <- timetk::future_frame(train, .date_var = date, .length_out = 30)
+
+    # Record the arguments of each call. The extra arguments mirror forecast
+    # >= 9 (croston type, thetaf lambda), so the check runs on any version.
+    calls         <- list()
+    croston_orig  <- forecast::croston
+    thetaf_orig   <- forecast::thetaf
+    testthat::local_mocked_bindings(
+        croston = function(y, h = 10, alpha = 0.1, x = y, type = "croston") {
+            calls[[length(calls) + 1]] <<- list(fun = "croston", h = h, type = type)
+            croston_orig(y = y, h = h, alpha = alpha)
+        },
+        thetaf = function(y, h = 10, level = c(80, 95), fan = FALSE, x = y, lambda = NULL) {
+            calls[[length(calls) + 1]] <<- list(fun = "thetaf", h = h, lambda = lambda)
+            thetaf_orig(y = y, h = h)
+        },
+        .package = "forecast"
+    )
+
+    model_fit <- exp_smoothing(smooth_level = 0.2) %>%
+        parsnip::set_engine("croston", type = "sba") %>%
+        parsnip::fit(value ~ date, data = train)
+    preds <- predict(model_fit, future)$.pred
+
+    last_call <- calls[[length(calls)]]
+    expect_equal(last_call$fun, "croston")
+    expect_equal(last_call$h, 30)
+    expect_equal(last_call$type, "sba")
+    expect_equal(preds, as.numeric(croston_orig(train$value, h = 30, alpha = 0.2)$mean))
+
+    model_fit <- exp_smoothing() %>%
+        parsnip::set_engine("theta", lambda = 0) %>%
+        parsnip::fit(value ~ date, data = train)
+    preds <- predict(model_fit, future)$.pred
+
+    last_call <- calls[[length(calls)]]
+    expect_equal(last_call$fun, "thetaf")
+    expect_equal(last_call$h, 30)
+    expect_equal(last_call$lambda, 0)
+    expect_length(preds, 30)
+
+})
