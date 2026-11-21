@@ -414,12 +414,19 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
             # Find the id column by name in the first calibrated model
             id_col <- find_calibration_id(data_calibration$.calibration_data)
 
-            if (!is.null(id_col) && !id_col %in% names(ret)) {
-                rlang::warn(paste0(
-                    "The forecast has no '", id_col, "' column (for example when using `h`), ",
-                    "so intervals cannot be computed by id."
-                ))
-                id_col <- NULL
+            # The prediction rows need id values. Actual rows can carry the id
+            # when the forecast rows do not (for example with `h`).
+            id_missing_in_forecast <- FALSE
+            if (!is.null(id_col)) {
+                pred_ids <- if (id_col %in% names(ret)) ret[[id_col]][ret$.key %in% "prediction"] else NULL
+                if (length(pred_ids) == 0 || all(is.na(pred_ids))) {
+                    rlang::warn(paste0(
+                        "The forecast rows have no '", id_col, "' values (for example when using `h`), ",
+                        "so intervals cannot be computed by id. Global Confidence Interval is being returned."
+                    ))
+                    id_col <- NULL
+                    id_missing_in_forecast <- TRUE
+                }
             }
 
             # Apply CI by ID if possible
@@ -443,7 +450,12 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
 
             } else {
 
-                rlang::warn("The 'id' column in calibration data was not detected. Global Confidence Interval is being returned.")
+                if (!id_missing_in_forecast) {
+                    rlang::warn("The 'id' column in calibration data was not detected. Global Confidence Interval is being returned.")
+                }
+
+                # Record what was computed, so print() shows GLOBAL CONFIDENCE
+                conf_by_id <- FALSE
 
                 ret <- ret %>%
                     safe_conf_interval_map(
@@ -612,7 +624,9 @@ safe_conf_interval_map <- function(data, data_calibration, conf_interval, conf_m
         )
     }
 
-    used_calibration <- data_calibration[data_calibration$.model_id %in% unique(data$.model_id), ]
+    # Only models that forecast (failed models leave an NA placeholder row)
+    pred_model_ids   <- if (".key" %in% names(data)) unique(data$.model_id[data$.key %in% "prediction"]) else unique(data$.model_id)
+    used_calibration <- data_calibration[data_calibration$.model_id %in% pred_model_ids, ]
     warn_conf_interval_residuals(
         calibration_list = used_calibration$.calibration_data,
         labels           = paste("model", used_calibration$.model_id),
@@ -667,10 +681,17 @@ safe_conf_interval_map_by_id <- function(data, data_calibration, conf_interval, 
         tidyr::nest() %>%
         dplyr::rename(.calibration_data = data)
 
+    # Only (model, id) groups with prediction rows. A failed calibration unnests
+    # to an NA id, which must not match a failed model's NA placeholder row.
+    group_cols  <- names(forecast_nested_tbl)[1:2]
+    pred_groups <- data %>%
+        dplyr::filter(.key %in% "prediction") %>%
+        dplyr::distinct(dplyr::across(dplyr::all_of(group_cols)))
     used_calibration <- dplyr::semi_join(
         calibration_nested_tbl,
-        forecast_nested_tbl,
-        by = names(forecast_nested_tbl)[1:2]
+        pred_groups,
+        by         = group_cols,
+        na_matches = "never"
     )
     warn_conf_interval_residuals(
         calibration_list = used_calibration$.calibration_data,
@@ -733,19 +754,31 @@ warn_conf_interval_residuals <- function(calibration_list, labels, conf_interval
         ))
     }
 
-    too_few <- is_df & n_total > 0 & n_finite < 2
-    if (any(too_few)) {
+    no_residuals <- is_df & n_total > 0 & n_finite == 0
+    if (any(no_residuals)) {
         rlang::warn(paste0(
-            "Fewer than 2 finite calibration residuals, so intervals are NA for: ",
-            paste(labels[too_few], collapse = ", "), "."
+            "No finite calibration residuals, so intervals are NA for: ",
+            paste(labels[no_residuals], collapse = ", "), "."
         ))
     }
 
-    if (conf_method == "conformal_split") {
+    one_residual <- is_df & n_finite == 1
+    if (any(one_residual)) {
+        rlang::warn(paste0(
+            "Only 1 finite calibration residual, so the interval width comes from a single value for: ",
+            paste(labels[one_residual], collapse = ", "), "."
+        ))
+    }
+
+    # Smallest n with ceiling(level * (n + 1)) <= n. Only defined for 0 < level < 1;
+    # other levels must not reach this formula.
+    valid_level <- is.numeric(conf_interval) && length(conf_interval) == 1 &&
+        isTRUE(conf_interval > 0 && conf_interval < 1)
+
+    if (conf_method == "conformal_split" && valid_level) {
         small <- is_df & n_finite >= 2 & conformal_split_rank(conf_interval, n_finite) > n_finite
         if (any(small)) {
-            n_min <- n_finite[small][1]
-            while (conformal_split_rank(conf_interval, n_min) > n_min) n_min <- n_min + 1L
+            n_min <- as.integer(ceiling(conf_interval / (1 - conf_interval) - 1e-8))
             rlang::warn(paste0(
                 "conformal_split needs at least ", n_min, " calibration residuals for a ",
                 conf_interval * 100, "% interval. These intervals use the largest residual ",
