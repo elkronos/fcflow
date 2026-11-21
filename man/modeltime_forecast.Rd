@@ -31,7 +31,8 @@ Cannot be combined with \code{new_data}.}
 \item{actual_data}{Reference data that is combined with the output tibble and given a \code{.key = "actual"}}
 
 \item{conf_interval}{An estimated confidence interval based on the calibration data.
-This is designed to estimate future confidence from \emph{out-of-sample prediction error}.}
+This is designed to estimate future confidence from \emph{out-of-sample prediction error}.
+A single proportion between 0 and 1, such as 0.95.}
 
 \item{conf_by_id}{Whether or not to produce confidence interval estimates by an ID feature.
 \itemize{
@@ -41,10 +42,12 @@ To enable local confidence interval, an \code{id} must be provided during \code{
 Has no effect when the table is not calibrated, because no intervals are computed.
 }}
 
-\item{conf_method}{Algorithm used to produce confidence intervals. All CI's are Conformal Predictions. Choose one of:
+\item{conf_method}{Algorithm used to produce confidence intervals. Choose one of:
 \itemize{
-\item \code{conformal_default}: Uses \code{qnorm()} to compute quantiles from out-of-sample (test set) residuals.
-\item \code{conformal_split}: Uses the split method split conformal inference method described by Lei \emph{et al} (2018)
+\item \code{conformal_default}: A normal approximation. Uses \code{qnorm()} with a standard deviation
+estimated from the out-of-sample (test set) residuals. Despite the name, it is not a
+conformal method.
+\item \code{conformal_split}: Uses the split conformal inference method described by Lei \emph{et al} (2018)
 }}
 
 \item{keep_data}{Whether or not to keep the \code{new_data} and \code{actual_data} as extra columns in the results.
@@ -162,27 +165,37 @@ set \code{skip = TRUE} on them so that only the training data is processed.
 
 \strong{Confidence Interval Estimation}
 
-Confidence intervals (\code{.conf_lo}, \code{.conf_hi}) are estimated based on the normal estimation of
-the testing errors (out of sample) from \code{\link[=modeltime_calibrate]{modeltime_calibrate()}}.
-The out-of-sample error estimates are then carried through and
-applied to applied to any future forecasts.
+Confidence intervals (\code{.conf_lo}, \code{.conf_hi}) are estimated from the testing errors
+(out-of-sample residuals) stored by \code{\link[=modeltime_calibrate]{modeltime_calibrate()}}.
+Each model (or each series, with \code{conf_by_id = TRUE}) gets one interval width, which is
+applied to every forecast row, whatever the horizon.
+
+The intervals rest on two assumptions:
+\itemize{
+\item The calibration residuals behave like the future forecast errors: they come from data
+the model was not trained on, and the size of the errors does not change over time.
+\item The forecast horizon is no longer than the calibration window. Residuals from a
+12-period test set describe errors up to 12 steps ahead. Errors usually grow with the
+horizon, so intervals for later steps are likely too narrow. A message is shown when a
+forecast covers more dates than its calibration data.
+}
 
 The confidence interval can be adjusted with the \code{conf_interval} parameter. The algorithm used
 to produce confidence intervals can be changed with the \code{conf_method} parameter.
 
 \emph{Conformal Default Method:}
 
-When \code{conf_method = "conformal_default"} (default), this method uses \code{qnorm()}
-to produce a 95\% confidence interval by default. It estimates a normal (Gaussian distribution)
-based on the out-of-sample errors (residuals).
+When \code{conf_method = "conformal_default"} (default), the interval is a normal approximation:
+\code{qnorm()} with a standard deviation estimated from the out-of-sample errors (residuals).
+Despite its name, this method is not conformal and has no distribution-free coverage guarantee.
 
-The confidence interval is \emph{mean-adjusted}, meaning that if the mean of the residuals
-is non-zero, the confidence interval is adjusted to widen the interval to capture
-the difference in means.
+The interval is symmetric around the prediction. The standard deviation is computed from
+the residuals together with their negatives, which gives the root mean squared error:
+if the mean of the residuals is non-zero, the interval is widened instead of shifted.
 
 \emph{Conformal Split Method:}
 
-When \verb{conf_method = "conformal_split}, this method uses the split conformal inference method
+When \code{conf_method = "conformal_split"}, this method uses the split conformal inference method
 described by Lei \emph{et al} (2018). This is also implemented in the \code{probably} R package's
 \code{int_conformal_split()} function. The interval half-width is the
 \code{ceiling(conf_interval * (n + 1))}-th smallest absolute calibration residual. A 95\% interval
@@ -192,9 +205,10 @@ Both methods drop \code{NA} and infinite calibration residuals and warn when the
 
 \emph{What happens to the confidence interval after refitting models?}
 
-Refitting has no affect on the confidence interval since this is calculated independently of
-the refitted model. New observations typically improve
-future accuracy, which in most cases makes the out-of-sample confidence intervals conservative.
+Refitting does not change the intervals: they still come from the calibration residuals of
+the models before the refit (see \code{\link[=modeltime_refit]{modeltime_refit()}}). Do not assume that they are
+conservative. For a trending series, or a horizon longer than the calibration window, they
+can be too narrow. To update them, calibrate the refit models on data the refit did not use.
 
 \strong{Keep Data}
 

@@ -423,3 +423,43 @@ test_that("business day data does not count weekends as gaps", {
         "skip periods"
     )
 })
+
+
+# P1-16: horizons longer than the calibration window ----
+
+test_that("a message notes forecasts that reach further than the calibration data", {
+
+    rlang::local_options(rlib_message_verbosity = "verbose")
+
+    calib_tbl <- modeltime_table(p1_fit_lm) %>%
+        modeltime_calibrate(dplyr::filter(p1_test, date <= as.Date("1959-12-01")))
+
+    expect_message(
+        modeltime_forecast(calib_tbl, new_data = p1_test),
+        "Model 1 is forecast for 24 dates and was calibrated on 12"
+    )
+
+    # Same horizon as the calibration window, or no intervals: no message
+    expect_message(modeltime_forecast(calib_tbl, new_data = p1_test[1:12, ]), NA)
+    expect_message(modeltime_forecast(calib_tbl, new_data = p1_test, conf_interval = NULL), NA)
+
+    # By id, each series is compared with its own calibration rows
+    panel_tbl <- dplyr::bind_rows(
+        dplyr::mutate(p1_tbl, id = "a"),
+        dplyr::mutate(p1_tbl, id = "b", value = value * 2)
+    )
+    panel_train <- dplyr::filter(panel_tbl, date <= as.Date("1958-12-01"))
+    panel_test  <- dplyr::filter(panel_tbl, date >= as.Date("1959-01-01")) %>%
+        dplyr::filter(id == "a" | date <= as.Date("1959-12-01"))
+    fit_panel <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        parsnip::fit(value ~ as.numeric(date) + id, data = panel_train)
+
+    calib_panel <- modeltime_table(fit_panel) %>% modeltime_calibrate(panel_test, id = "id")
+    future_panel <- dplyr::filter(panel_tbl, date >= as.Date("1959-01-01"))
+
+    expect_message(
+        modeltime_forecast(calib_panel, new_data = future_panel, conf_by_id = TRUE),
+        "Model 1 \\(id b\\) is forecast for 24 dates and was calibrated on 12"
+    )
+})

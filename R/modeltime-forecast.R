@@ -15,6 +15,7 @@
 #' @param actual_data Reference data that is combined with the output tibble and given a `.key = "actual"`
 #' @param conf_interval An estimated confidence interval based on the calibration data.
 #'  This is designed to estimate future confidence from _out-of-sample prediction error_.
+#'  A single proportion between 0 and 1, such as 0.95.
 #' @param conf_by_id Whether or not to produce confidence interval estimates by an ID feature.
 #'
 #'  - When `FALSE`, a global model confidence interval is provided.
@@ -23,11 +24,13 @@
 #'    To enable local confidence interval, an `id` must be provided during `modeltime_calibrate()`.
 #'    Has no effect when the table is not calibrated, because no intervals are computed.
 #'
-#' @param conf_method Algorithm used to produce confidence intervals. All CI's are Conformal Predictions. Choose one of:
+#' @param conf_method Algorithm used to produce confidence intervals. Choose one of:
 #'
-#'  - `conformal_default`: Uses `qnorm()` to compute quantiles from out-of-sample (test set) residuals.
+#'  - `conformal_default`: A normal approximation. Uses `qnorm()` with a standard deviation
+#'    estimated from the out-of-sample (test set) residuals. Despite the name, it is not a
+#'    conformal method.
 #'
-#'  - `conformal_split`: Uses the split method split conformal inference method described by Lei _et al_ (2018)
+#'  - `conformal_split`: Uses the split conformal inference method described by Lei _et al_ (2018)
 #'
 #' @param keep_data Whether or not to keep the `new_data` and `actual_data` as extra columns in the results.
 #'  This can be useful if there is an important feature in the `new_data` and `actual_data` needed
@@ -132,27 +135,36 @@
 #'
 #' __Confidence Interval Estimation__
 #'
-#' Confidence intervals (`.conf_lo`, `.conf_hi`) are estimated based on the normal estimation of
-#' the testing errors (out of sample) from [modeltime_calibrate()].
-#' The out-of-sample error estimates are then carried through and
-#' applied to applied to any future forecasts.
+#' Confidence intervals (`.conf_lo`, `.conf_hi`) are estimated from the testing errors
+#' (out-of-sample residuals) stored by [modeltime_calibrate()].
+#' Each model (or each series, with `conf_by_id = TRUE`) gets one interval width, which is
+#' applied to every forecast row, whatever the horizon.
+#'
+#' The intervals rest on two assumptions:
+#'
+#' - The calibration residuals behave like the future forecast errors: they come from data
+#'   the model was not trained on, and the size of the errors does not change over time.
+#' - The forecast horizon is no longer than the calibration window. Residuals from a
+#'   12-period test set describe errors up to 12 steps ahead. Errors usually grow with the
+#'   horizon, so intervals for later steps are likely too narrow. A message is shown when a
+#'   forecast covers more dates than its calibration data.
 #'
 #' The confidence interval can be adjusted with the `conf_interval` parameter. The algorithm used
 #' to produce confidence intervals can be changed with the `conf_method` parameter.
 #'
 #' _Conformal Default Method:_
 #'
-#' When `conf_method = "conformal_default"` (default), this method uses `qnorm()`
-#' to produce a 95% confidence interval by default. It estimates a normal (Gaussian distribution)
-#' based on the out-of-sample errors (residuals).
+#' When `conf_method = "conformal_default"` (default), the interval is a normal approximation:
+#' `qnorm()` with a standard deviation estimated from the out-of-sample errors (residuals).
+#' Despite its name, this method is not conformal and has no distribution-free coverage guarantee.
 #'
-#' The confidence interval is _mean-adjusted_, meaning that if the mean of the residuals
-#' is non-zero, the confidence interval is adjusted to widen the interval to capture
-#' the difference in means.
+#' The interval is symmetric around the prediction. The standard deviation is computed from
+#' the residuals together with their negatives, which gives the root mean squared error:
+#' if the mean of the residuals is non-zero, the interval is widened instead of shifted.
 #'
 #' _Conformal Split Method:_
 #'
-#' When `conf_method = "conformal_split`, this method uses the split conformal inference method
+#' When `conf_method = "conformal_split"`, this method uses the split conformal inference method
 #' described by Lei _et al_ (2018). This is also implemented in the `probably` R package's
 #' `int_conformal_split()` function. The interval half-width is the
 #' `ceiling(conf_interval * (n + 1))`-th smallest absolute calibration residual. A 95% interval
@@ -162,9 +174,10 @@
 #'
 #' _What happens to the confidence interval after refitting models?_
 #'
-#' Refitting has no affect on the confidence interval since this is calculated independently of
-#' the refitted model. New observations typically improve
-#' future accuracy, which in most cases makes the out-of-sample confidence intervals conservative.
+#' Refitting does not change the intervals: they still come from the calibration residuals of
+#' the models before the refit (see [modeltime_refit()]). Do not assume that they are
+#' conservative. For a trending series, or a horizon longer than the calibration window, they
+#' can be too narrow. To update them, calibrate the refit models on data the refit did not use.
 #'
 #' __Keep Data__
 #'
@@ -494,6 +507,7 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
     }
 
     # ADD CONF INTERVALS ----
+    ci_id_col <- NULL
     if (!is.null(conf_interval)) {
 
         if (conf_by_id) {
@@ -518,6 +532,8 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
 
             # Apply CI by ID if possible
             if (!is.null(id_col)) {
+
+                ci_id_col <- id_col
 
                 ret <- ret %>%
                     safe_conf_interval_map_by_id(
@@ -577,6 +593,10 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
             }
         }
 
+        # One interval width covers every horizon: say so when the forecast
+        # reaches further than the calibration data
+        inform_horizon_beyond_calibration(ret, data_calibration, id_col = ci_id_col)
+
     }
 
     # REMOVE ANY EXTRA-ACTUAL DATA ----
@@ -595,6 +615,77 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
     attr(ret, "error_tbl")     <- forecast_errors
 
     return(ret)
+}
+
+# Message when a model (or a series, with conf_by_id) is forecast for more
+# dates than it has calibration rows. The interval width is the same at every
+# horizon and comes from errors within the calibration window, so intervals
+# further out are likely too narrow. Shown at most once every 8 hours, since
+# nested forecasts call modeltime_forecast() once per series.
+inform_horizon_beyond_calibration <- function(forecast, data_calibration, id_col = NULL) {
+
+    pred <- forecast[forecast$.key %in% "prediction", , drop = FALSE]
+    if (nrow(pred) == 0) return(invisible(NULL))
+
+    over <- list()
+    for (i in seq_len(nrow(data_calibration))) {
+
+        cal <- data_calibration$.calibration_data[[i]]
+        if (!is.data.frame(cal) || nrow(cal) == 0) next
+
+        model_id <- data_calibration$.model_id[i]
+        pred_i   <- pred[pred$.model_id %in% model_id, , drop = FALSE]
+        if (nrow(pred_i) == 0) next
+
+        if (!is.null(id_col) && id_col %in% names(pred_i) && id_col %in% names(cal)) {
+            # Per series: forecast rows against calibration rows of the same id
+            n_pred <- table(as.character(pred_i[[id_col]]))
+            n_cal  <- table(as.character(cal[[id_col]]))[names(n_pred)]
+            n_cal[is.na(n_cal)] <- 0
+            hit <- which(n_cal > 0 & n_pred > n_cal)
+            for (j in hit) {
+                over[[length(over) + 1]] <- list(
+                    model = model_id, id = names(n_pred)[j],
+                    n_pred = as.integer(n_pred[j]), n_cal = as.integer(n_cal[j])
+                )
+            }
+        } else {
+            # Global: distinct dates, so that panel data counts one series' horizon
+            n_pred <- length(unique(pred_i$.index))
+            n_cal  <- length(unique(cal[[1]]))
+            if (n_pred > n_cal) {
+                over[[length(over) + 1]] <- list(model = model_id, id = NULL, n_pred = n_pred, n_cal = n_cal)
+            }
+        }
+    }
+
+    if (length(over) == 0) return(invisible(NULL))
+
+    first <- over[[1]]
+    example <- paste0(
+        "Model ", first$model,
+        if (!is.null(first$id)) paste0(" (", id_col, " ", first$id, ")") else "",
+        " is forecast for ", first$n_pred, " dates and was calibrated on ", first$n_cal, "."
+    )
+    if (length(over) > 1) {
+        what <- if (!is.null(id_col)) "model and series pair(s)" else "model(s)"
+        example <- paste0(example, " ", length(over) - 1, " more ", what, " as well.")
+    }
+
+    rlang::inform(
+        c(
+            "Some forecasts reach further than their calibration data.",
+            "*" = example,
+            i = paste0(
+                "The interval width is the same at every horizon and comes from errors within the ",
+                "calibration window, so intervals beyond it are likely too narrow."
+            )
+        ),
+        .frequency    = "regularly",
+        .frequency_id = "modeltime_horizon_beyond_calibration"
+    )
+
+    invisible(NULL)
 }
 
 # Message when the forecast from `h` starts before the end of `actual_data` or
