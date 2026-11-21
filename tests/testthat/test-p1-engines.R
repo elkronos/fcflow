@@ -418,3 +418,68 @@ test_that("outliers_ci, logistic_cap and logistic_floor can be tuned", {
     }
 
 })
+
+
+# P1-42: PROPHET STAN ARGUMENTS AND LOGISTIC CAP ----
+
+test_that("prophet engines pass Stan arguments to fit.prophet", {
+
+    train <- m750[1:200, ]
+
+    stan_dots <- NULL
+    fit_prophet_orig <- prophet::fit.prophet
+    testthat::local_mocked_bindings(
+        fit.prophet = function(m, df, ...) {
+            stan_dots <<- list(...)
+            fit_prophet_orig(m, df, ...)
+        },
+        .package = "prophet"
+    )
+
+    model_fit <- prophet_reg() %>%
+        parsnip::set_engine("prophet", algorithm = "Newton", iter = 500, holidays = NULL) %>%
+        parsnip::fit(value ~ date, data = train)
+
+    expect_equal(stan_dots, list(algorithm = "Newton", iter = 500))
+
+    model_fit <- prophet_boost() %>%
+        parsnip::set_engine("prophet_xgboost", stan_args = list(algorithm = "Newton")) %>%
+        parsnip::fit(value ~ date, data = train)
+
+    expect_equal(stan_dots, list(algorithm = "Newton"))
+
+    expect_error(
+        prophet_boost() %>%
+            parsnip::set_engine("prophet_xgboost", stan_args = "Newton") %>%
+            parsnip::fit(value ~ date, data = train),
+        "stan_args"
+    )
+
+})
+
+test_that("prophet engines require logistic_cap for logistic growth", {
+
+    train <- m750[1:200, ]
+
+    expect_error(
+        prophet_reg(growth = "logistic", logistic_floor = 0) %>%
+            parsnip::set_engine("prophet") %>%
+            parsnip::fit(value ~ date, data = train),
+        "logistic_cap"
+    )
+
+    expect_error(
+        prophet_boost(growth = "logistic", logistic_floor = 0) %>%
+            parsnip::set_engine("prophet_xgboost") %>%
+            parsnip::fit(value ~ date, data = train),
+        "logistic_cap"
+    )
+
+    # A cap alone is enough
+    model_fit <- prophet_reg(growth = "logistic", logistic_cap = 12000) %>%
+        parsnip::set_engine("prophet") %>%
+        parsnip::fit(value ~ date, data = train)
+
+    expect_length(predict(model_fit, m750[201:212, ])$.pred, 12)
+
+})

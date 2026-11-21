@@ -211,6 +211,10 @@ Parameter Notes:
 \item \code{df}: This is supplied via the parsnip / modeltime \code{fit()} interface
 (so don't provide this manually). See Fit Details (below).
 \item \code{holidays}: A data.frame of holidays can be supplied via \code{set_engine()}
+\item \code{stan_args}: A named list of arguments passed to Stan through
+\code{prophet::fit.prophet()}, for example
+\code{set_engine("prophet_xgboost", stan_args = list(seed = 123))}. Other
+\code{set_engine()} arguments go to XGBoost.
 \item \code{uncertainty.samples}: The default is set to 0 because the prophet
 uncertainty intervals are not used as part of the Modeltime Workflow.
 You can override this setting if you plan to use prophet's uncertainty tools.
@@ -218,9 +222,9 @@ You can override this setting if you plan to use prophet's uncertainty tools.
 
 Logistic Growth and Saturation Levels:
 \itemize{
-\item For \code{growth = "logistic"}, simply add numeric values for \code{logistic_cap} and / or
-\code{logistic_floor}. There is \emph{no need} to add additional columns
-for "cap" and "floor" to your data frame.
+\item For \code{growth = "logistic"}, add a numeric value for \code{logistic_cap} and,
+optionally, \code{logistic_floor}. prophet requires the cap. There is \emph{no need}
+to add additional columns for "cap" and "floor" to your data frame.
 }
 
 Limitations:

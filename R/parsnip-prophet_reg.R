@@ -110,6 +110,9 @@
 #' - `df`: This is supplied via the parsnip / modeltime `fit()` interface
 #'  (so don't provide this manually). See Fit Details (below).
 #' - `holidays`: A data.frame of holidays can be supplied via `set_engine()`
+#' - Stan settings: `set_engine()` arguments that `prophet::prophet()` does not
+#'  take, such as `seed`, `iter`, `algorithm` or `chains`, are passed to Stan
+#'  through `prophet::fit.prophet()`.
 #' - `uncertainty.samples`: The default is set to 0 because the prophet
 #'  uncertainty intervals are not used as part of the Modeltime Workflow.
 #'  You can override this setting if you plan to use prophet's uncertainty tools.
@@ -123,9 +126,9 @@
 #'   the `prophet` implementation (defaults to holidays.prior.scale)
 #'
 #' Logistic Growth and Saturation Levels:
-#' - For `growth = "logistic"`, simply add numeric values for `logistic_cap` and / or
-#'   `logistic_floor`. There is _no need_ to add additional columns
-#'   for "cap" and "floor" to your data frame.
+#' - For `growth = "logistic"`, add a numeric value for `logistic_cap` and,
+#'   optionally, `logistic_floor`. prophet requires the cap. There is _no need_
+#'   to add additional columns for "cap" and "floor" to your data frame.
 #'
 #' Limitations:
 #' - `prophet::add_seasonality()` is not currently implemented. It's used to
@@ -337,7 +340,8 @@ translate.prophet_reg <- function(x, engine = x$engine, ...) {
 #'  Gets passed to `prophet::add_regressor(standardize)`.
 #' @param regressors.mode Optional, 'additive' or 'multiplicative'.
 #'  Defaults to `seasonality.mode`.
-#' @param ... Additional arguments passed to `prophet::prophet`
+#' @param ... Additional arguments passed to `prophet::prophet`. Arguments that
+#'  `prophet::prophet()` does not take are passed to Stan through `prophet::fit.prophet()`.
 #'
 #' @keywords internal
 #' @export
@@ -377,10 +381,9 @@ prophet_fit_impl <- function(x, y,
         seasonality.mode <- 'additive'
     }
 
-    if (growth == "logistic") {
-        if (all(c(is.null(logistic_cap), is.null(logistic_floor)))) {
-            cli::cli_abort("Capacities must be supplied for `growth = 'logistic'`. Try specifying at least one of 'logistic_cap' or 'logistic_floor'")
-        }
+    # prophet needs a cap for logistic growth; the floor is optional
+    if (growth == "logistic" && is.null(logistic_cap)) {
+        cli::cli_abort("{.arg logistic_cap} must be supplied for {.code growth = 'logistic'}. {.arg logistic_floor} is optional.")
     }
 
     # INDEX & PERIOD
@@ -404,8 +407,16 @@ prophet_fit_impl <- function(x, y,
     ) %>%
         dplyr::bind_cols(xreg_tbl)
 
+    # Engine arguments that prophet() does not take (chains, seed, iter,
+    # algorithm, ...) go to fit.prophet(), which passes them to Stan.
+    # prophet() is called without data, so it would drop them.
+    dots          <- list(...)
+    is_model_arg  <- names(dots) %in% names(formals(prophet::prophet))
+    model_dots    <- dots[is_model_arg]
+    stan_dots     <- dots[!is_model_arg]
+
     # Construct model
-    m <- prophet::prophet(
+    m <- rlang::inject(prophet::prophet(
         growth = growth,
         n.changepoints = n.changepoints,
         changepoint.range = changepoint.range,
@@ -416,8 +427,8 @@ prophet_fit_impl <- function(x, y,
         changepoint.prior.scale = changepoint.prior.scale,
         seasonality.prior.scale = seasonality.prior.scale,
         holidays.prior.scale = holidays.prior.scale,
-        ...
-    )
+        !!!model_dots
+    ))
 
     # Add regressors
     xreg_nms <- names(xreg_tbl)
@@ -441,7 +452,7 @@ prophet_fit_impl <- function(x, y,
     }
 
     # Fit model
-    m_fit <- prophet::fit.prophet(m, df)
+    m_fit <- rlang::inject(prophet::fit.prophet(m, df, !!!stan_dots))
 
     # In-sample Predictions
     fitted <- prophet_predict_yhat(m_fit, df)
