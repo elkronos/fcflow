@@ -203,3 +203,39 @@ test_that("croston and theta keep engine arguments for horizons beyond the store
     expect_length(preds, 30)
 
 })
+
+
+# P1-5: ALL-CONSTANT REGRESSORS ----
+
+test_that("engines fit without xreg when every regressor is constant", {
+
+    data_tbl <- m750 %>% dplyr::mutate(event = 0)
+    train    <- data_tbl[1:300, ]
+    test     <- data_tbl[301:306, ]
+
+    specs <- list(
+        arima      = arima_reg(seasonal_period = 12, non_seasonal_ar = 1) %>%
+            parsnip::set_engine("arima"),
+        auto_arima = arima_reg(seasonal_period = 12) %>%
+            parsnip::set_engine("auto_arima"),
+        stlm_arima = seasonal_reg(seasonal_period_1 = 12) %>%
+            parsnip::set_engine("stlm_arima"),
+        arima_xgb  = arima_boost(
+            seasonal_period = 12, non_seasonal_ar = 1, non_seasonal_differences = 0,
+            non_seasonal_ma = 0, seasonal_ar = 0, seasonal_differences = 1, seasonal_ma = 0
+        ) %>%
+            parsnip::set_engine("arima_xgboost")
+    )
+
+    for (spec in specs) {
+        expect_warning(
+            model_fit <- parsnip::fit(spec, value ~ date + event, data = train),
+            "No valid external regressors"
+        )
+        expect_null(model_fit$fit$extras$xreg_recipe)
+        preds <- predict(model_fit, test)$.pred
+        expect_length(preds, 6)
+        expect_true(all(is.finite(preds)))
+    }
+
+})

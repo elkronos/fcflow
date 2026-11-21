@@ -13,7 +13,9 @@
 #' @param one_hot If `dummy_encode = TRUE`, should the encoding return
 #'  one column for each feature or one less column than each feature. Default is `FALSE`.
 #'
-#' @return A `recipe` in either prepared or un-prepared format.
+#' @return A `recipe` in either prepared or un-prepared format. A prepared
+#'  recipe that leaves no regressors (for example when every column has zero
+#'  variance) returns `NULL` with a warning.
 #'
 #' @details
 #'
@@ -88,7 +90,9 @@ create_xreg_recipe.data.frame <- function(data, prepare = TRUE,
 #'  - `tbl`: Returns a tibble (data.frame)
 #'  - `matrix`: Returns a matrix
 #'
-#' @return Data in either the `tbl` (data.frame) or `matrix` formats
+#' @return Data in either the `tbl` (data.frame) or `matrix` formats. When the
+#'  recipe leaves no columns, both functions return `NULL`, and
+#'  `juice_xreg_recipe()` warns.
 #'
 #'
 #' @examples
@@ -128,10 +132,21 @@ juice_xreg_recipe <- function(recipe, format = c("tbl", "matrix")) {
         xreg_juiced <- tryCatch({
             xreg_juiced <- xreg_recipe %>% recipes::juice()
         }, error = function(e) {
-            warning(call. = FALSE, "Failed to process regressors. Proceeding without regressors.")
+            warning(
+                call. = FALSE,
+                "Failed to process regressors. Proceeding without regressors.\n",
+                conditionMessage(e)
+            )
             xreg_juiced <- NULL
             return(xreg_juiced)
         })
+
+        # A recipe that removed every regressor gives an n x 0 table, which
+        # the forecast engines reject as xreg
+        if (!is.null(xreg_juiced) && ncol(xreg_juiced) == 0) {
+            warn_no_xregs()
+            xreg_juiced <- NULL
+        }
 
     } else {
         xreg_juiced <- NULL
@@ -158,6 +173,12 @@ bake_xreg_recipe <- function(recipe, new_data, format = c("tbl", "matrix")) {
 
     if (!is.null(xreg_recipe)) {
         xreg_baked <- xreg_recipe %>% recipes::bake(new_data)
+
+        # No regressors left: match juice_xreg_recipe(), which returned NULL
+        # (and warned) when the model was fit
+        if (ncol(xreg_baked) == 0) {
+            return(NULL)
+        }
 
         if (format == "tbl") {
             xreg_baked <- tibble::as_tibble(xreg_baked)
@@ -245,16 +266,23 @@ prepare_xreg_recipe_from_predictors <- function(data, prepare = TRUE,
                     recipes::prep()
             }
 
+            recipe_spec
+
         }, error = function(e) {
+            msg <- conditionMessage(e)
             cli::cli_warn(c(
                 "Failed to return valid external regressors. Proceeding without regressors.",
-                "---",
-                "What most likely happened:",
-                i = "If all of the regressors have zero variance (meaning they add no predictive value to the model), they are removed leaving no valid regressors."
-                ))
-            # recipe_spec
+                x = "{msg}"
+            ))
             return(NULL)
         })
+
+        # Every regressor removed (for example all constant in the training
+        # window): return NULL so the engines fit without xreg
+        if (prepare && !is.null(recipe_spec) && ncol(recipes::juice(recipe_spec)) == 0) {
+            warn_no_xregs()
+            recipe_spec <- NULL
+        }
 
     } else {
         recipe_spec <- NULL
@@ -262,6 +290,13 @@ prepare_xreg_recipe_from_predictors <- function(data, prepare = TRUE,
 
     return(recipe_spec)
 
+}
+
+warn_no_xregs <- function() {
+    cli::cli_warn(c(
+        "No valid external regressors remain. Proceeding without regressors.",
+        i = "Regressors with zero variance (for example a column that is constant in the training data) are removed, and none were left."
+    ))
 }
 
 

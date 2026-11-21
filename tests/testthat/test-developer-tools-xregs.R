@@ -2,24 +2,45 @@ context("TEST DEVELOPER TOOLS - XREG TOOLS")
 
 # CREATE XREG RECIPE ----
 
-# test_that("create_xreg_recipe: recipe with no compliant features returns a warning and NULL value", {
-#
-#     # Recipe returns no features
-#     # - id is removed because of zero variance
-#     # - date is removed
-#     expect_warning({
-#         null_recipe <- timetk::m4_monthly %>%
-#             dplyr::filter(id == "M750") %>%
-#             dplyr::select(-value) %>%
-#             create_xreg_recipe(prepare = TRUE, one_hot = TRUE)
-#
-#     })
-#
-#     # Return is NULL
-#     expect_null(null_recipe)
-#
-#
-# })
+test_that("create_xreg_recipe: recipe with no compliant features returns a warning and NULL value", {
+
+    # Recipe returns no features
+    # - id is removed because of zero variance
+    # - date is removed
+    expect_warning({
+        null_recipe <- timetk::m4_monthly %>%
+            dplyr::filter(id == "M750") %>%
+            dplyr::select(-value) %>%
+            create_xreg_recipe(prepare = TRUE, one_hot = TRUE)
+
+    }, "No valid external regressors")
+
+    # Return is NULL
+    expect_null(null_recipe)
+
+})
+
+test_that("juice and bake return NULL when a recipe leaves no columns", {
+
+    predictors <- timetk::m4_monthly %>%
+        dplyr::filter(id == "M750") %>%
+        dplyr::select(-value) %>%
+        dplyr::mutate(event = 0)
+
+    # prepare = FALSE returns the recipe, so the developer can prep it later
+    xreg_recipe_spec <- create_xreg_recipe(predictors, prepare = FALSE)
+    expect_s3_class(xreg_recipe_spec, "recipe")
+
+    xreg_recipe_spec <- recipes::prep(xreg_recipe_spec)
+
+    expect_warning(
+        juiced <- juice_xreg_recipe(xreg_recipe_spec, format = "matrix"),
+        "No valid external regressors"
+    )
+    expect_null(juiced)
+    expect_null(bake_xreg_recipe(xreg_recipe_spec, predictors, format = "matrix"))
+
+})
 
 test_that("create_xreg_recipe: dummy_encode = FALSE returns factors", {
 

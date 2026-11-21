@@ -22,7 +22,9 @@ bake_xreg_recipe(recipe, new_data, format = c("tbl", "matrix"))
 \item{new_data}{Data to be processed by a recipe}
 }
 \value{
-Data in either the \code{tbl} (data.frame) or \code{matrix} formats
+Data in either the \code{tbl} (data.frame) or \code{matrix} formats. When the
+recipe leaves no columns, both functions return \code{NULL}, and
+\code{juice_xreg_recipe()} warns.
 }
 \description{
 Wrappers for using \code{recipes::bake} and \code{recipes::juice} to process data
