@@ -102,3 +102,36 @@ test_that("arima_reg uses auto_arima when no engine is set", {
     }
 
 })
+
+
+# P1-4: THETA SEASONALITY ----
+
+air_tbl <- tibble::tibble(
+    date  = seq(as.Date("1949-01-01"), by = "month", length.out = 144),
+    value = as.numeric(datasets::AirPassengers)
+)
+air_train <- air_tbl[1:120, ]
+air_test  <- air_tbl[121:144, ]
+
+test_that("theta engine models seasonality at the seasonal period", {
+
+    model_fit <- exp_smoothing() %>%
+        parsnip::set_engine("theta") %>%
+        parsnip::fit(value ~ date, data = air_train)
+
+    expected <- forecast::thetaf(stats::ts(air_train$value, frequency = 12), h = 24)
+    expect_equal(predict(model_fit, air_test)$.pred, as.numeric(expected$mean))
+
+    # Residuals are on the data scale
+    fit_data <- model_fit$fit$data
+    expect_equal(fit_data$.residuals, fit_data$.actual - fit_data$.fitted)
+
+    # seasonal_period = "none" keeps the non-seasonal model
+    model_fit_ns <- exp_smoothing(seasonal_period = "none") %>%
+        parsnip::set_engine("theta") %>%
+        parsnip::fit(value ~ date, data = air_train)
+
+    expected_ns <- forecast::thetaf(air_train$value, h = 24)
+    expect_equal(predict(model_fit_ns, air_test)$.pred, as.numeric(expected_ns$mean))
+
+})

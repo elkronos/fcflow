@@ -70,7 +70,7 @@ Models can be created using the following \emph{engines}:
 The standardized parameter names in \code{modeltime} can be mapped to their original
 names in each engine:\tabular{lllll}{
    modeltime \tab forecast::ets \tab forecast::croston() \tab forecast::thetaf() \tab smooth::es() \cr
-   seasonal_period() \tab ts(frequency) \tab ts(frequency) \tab ts(frequency) \tab ts(frequency) \cr
+   seasonal_period() \tab ts(frequency) \tab NA \tab ts(frequency) \tab ts(frequency) \cr
    error(), trend(), season() \tab model ('ZZZ') \tab NA \tab NA \tab model('ZZZ') \cr
    damping() \tab damped (NULL) \tab NA \tab NA \tab phi \cr
    smooth_level() \tab alpha (NULL) \tab alpha (0.1) \tab NA \tab persistence(alpha) \cr
@@ -140,6 +140,13 @@ models will be fit.
 \strong{theta}
 
 The engine uses \code{\link[forecast:thetaf]{forecast::thetaf()}}
+
+The main arguments are defined using:
+\itemize{
+\item \code{seasonal_period()}: The frequency of the series. \code{thetaf()} tests the
+series for seasonality at this frequency and, when the test is significant,
+removes it with a multiplicative decomposition before fitting.
+}
 
 Parameter Notes:
 \itemize{

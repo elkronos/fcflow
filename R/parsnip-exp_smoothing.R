@@ -49,7 +49,7 @@
 #' # parsnip::convert_args("exp_smoothing")
 #'tibble::tribble(
 #'    ~ "modeltime", ~ "forecast::ets", ~ "forecast::croston()", ~ "forecast::thetaf()", ~ "smooth::es()",
-#'    "seasonal_period()", "ts(frequency)", "ts(frequency)", "ts(frequency)", "ts(frequency)",
+#'    "seasonal_period()", "ts(frequency)", "NA", "ts(frequency)", "ts(frequency)",
 #'    "error(), trend(), season()", "model ('ZZZ')", "NA", "NA", "model('ZZZ')",
 #'    "damping()", "damped (NULL)", "NA", "NA", "phi",
 #'    "smooth_level()", "alpha (NULL)", "alpha (0.1)", "NA", "persistence(alpha)",
@@ -103,6 +103,11 @@
 #' __theta__
 #'
 #' The engine uses [forecast::thetaf()]
+#'
+#' The main arguments are defined using:
+#' - `seasonal_period()`: The frequency of the series. `thetaf()` tests the
+#'   series for seasonality at this frequency and, when the test is significant,
+#'   removes it with a multiplicative decomposition before fitting.
 #'
 #' Parameter Notes:
 #' - `xreg` - This model is not set up to use exogenous regressors. Only univariate
@@ -823,23 +828,30 @@ croston_predict_impl <- function(object, new_data, ...) {
 #'
 #' @param x A dataframe of xreg (exogenous regressors)
 #' @param y A numeric vector of values to fit
-#' @param ... Additional arguments passed to `forecast::ets`
+#' @param period A seasonal frequency. Uses "auto" by default. A character phrase
+#'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
+#'  `thetaf()` removes the seasonality with a multiplicative decomposition when
+#'  a seasonality test on the series is significant.
+#' @param ... Additional arguments passed to `forecast::thetaf`
 #'
 #' @keywords internal
 #' @export
-theta_fit_impl <- function(x, y, ...){
+theta_fit_impl <- function(x, y, period = "auto", ...){
 
     others <- list(...)
 
     outcome    <- y # Comes in as a vector
     predictors <- x # Comes in as a data.frame (dates and possible xregs)
 
-    fit_theta <- forecast::thetaf(y = outcome, h = length(outcome), ...)
-
-    # 2. Predictors - Handle Dates
+    # 1. Index and period
     index_tbl <- modeltime::parse_index_from_data(predictors)
+    period    <- modeltime::parse_period_from_index(index_tbl, period)
     idx_col   <- names(index_tbl)
     idx       <- timetk::tk_index(index_tbl)
+
+    outcome   <- stats::ts(outcome, frequency = period)
+
+    fit_theta <- forecast::thetaf(y = outcome, h = length(outcome), ...)
 
     modeltime::new_modeltime_bridge(
 
@@ -851,7 +863,9 @@ theta_fit_impl <- function(x, y, ...){
             !! idx_col := idx,
             .actual    = as.numeric(fit_theta$x),
             .fitted    = as.numeric(fit_theta$fitted),
-            .residuals = as.numeric(fit_theta$residuals)
+            # Some forecast versions return residuals on the seasonally
+            # adjusted scale, so compute them from the fitted values
+            .residuals = .actual - .fitted
         ),
 
         extras = list(
