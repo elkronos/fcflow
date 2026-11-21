@@ -446,8 +446,10 @@ adam_fit_impl <- function(x, y, period = "auto", p = 0, d = 0, q = 0, P = 0, D =
 
     # smooth defaults to lags = frequency(data), which is 1 for the data.frame
     # passed below, so the seasonal period and seasonal orders were ignored.
+    # smooth needs whole-number lags; timetk can return 51.5 or 52.18 for weekly data.
     if (!any(names(args) == "lags")) {
-        args[["lags"]] <- if (period > 1) c(1, period) else 1
+        period_lag <- round(period)
+        args[["lags"]] <- if (period_lag > 1) c(1, period_lag) else 1
     }
 
     # # XREGS
@@ -653,8 +655,10 @@ auto_adam_fit_impl <- function(
 
     # smooth defaults to lags = frequency(data), which is 1 for the data.frame
     # passed below, so the seasonal period and seasonal orders were ignored.
+    # smooth needs whole-number lags; timetk can return 51.5 or 52.18 for weekly data.
     if (!any(names(args) == "lags")) {
-        args[["lags"]] <- if (period > 1) c(1, period) else 1
+        period_lag <- round(period)
+        args[["lags"]] <- if (period_lag > 1) c(1, period_lag) else 1
     }
 
     # # XREGS
