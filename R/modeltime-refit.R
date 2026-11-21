@@ -412,10 +412,9 @@ mdl_time_refit.recursive_panel <- function(object, data, ..., control = NULL) {
         # Swap out train_tail
         train_tail_old <- object$spec$train_tail
 
-        n <- object$spec$train_tail %>%
-            dplyr::count(!! rlang::sym(object$spec$id)) %>%
-            dplyr::pull(n) %>%
-            stats::median(na.rm = TRUE)
+        # Keep as many rows per id as the longest stored tail. Predict uses
+        # the same size, and a shorter tail leaves lags of long series NA.
+        n <- as.integer(max(table(train_tail_old[[object$spec$id]])))
 
         object$spec$train_tail <- data %>%
             panel_tail(
@@ -442,10 +441,8 @@ mdl_time_refit.recursive_panel <- function(object, data, ..., control = NULL) {
         # print("Spec ID")
         # print(object$fit$fit$spec$id)
 
-        n <- object$fit$fit$spec$train_tail %>%
-            dplyr::count(!! rlang::sym(object$fit$fit$spec$id)) %>%
-            dplyr::pull(n) %>%
-            stats::median(na.rm = TRUE)
+        # Keep as many rows per id as the longest stored tail (see above)
+        n <- as.integer(max(table(train_tail_old[[object$fit$fit$spec$id]])))
 
         train_tail_new <- data %>%
             panel_tail(

@@ -167,3 +167,70 @@ test_that("refitting a recursive workflow keeps one recursive class and the labe
     expect_equal(class(fit_rec_2), c("_lm", "recursive", "model_fit"))
     expect_equal(get_model_description(fit_rec_2), "RECURSIVE LM")
 })
+
+# RECURSIVE: REFIT TAIL SIZE (P1-8) ----
+
+test_that("refitting a recursive panel model keeps the longest tail for every id", {
+
+    skip_on_cran()
+
+    full       <- p1_linear_panel() %>% p1_lag2_panel()
+    train      <- full %>% dplyr::filter(date <= as.Date("2020-01-20")) %>% tidyr::drop_na()
+    refit_data <- full %>% dplyr::filter(date <= as.Date("2020-01-25")) %>% tidyr::drop_na()
+    future     <- p1_linear_panel() %>%
+        dplyr::mutate(value = ifelse(date > as.Date("2020-01-25"), NA, value)) %>%
+        p1_lag2_panel() %>%
+        dplyr::filter(date > as.Date("2020-01-25"))
+    expected   <- c(26:30, 126:130, 226:230)
+
+    tail_uneven <- dplyr::bind_rows(
+        train %>% dplyr::filter(id == "A") %>% tail(6),
+        train %>% dplyr::filter(id == "B") %>% tail(2),
+        train %>% dplyr::filter(id == "C") %>% tail(3)
+    )
+
+    fit_rec <- linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        fit(value ~ value_lag2, data = train) %>%
+        recursive(id = "id", transform = p1_lag2_panel, train_tail = tail_uneven)
+
+    wflw_rec <- workflows::workflow() %>%
+        workflows::add_recipe(recipes::recipe(value ~ value_lag2 + id, train)) %>%
+        workflows::add_model(linear_reg() %>% parsnip::set_engine("lm")) %>%
+        fit(train) %>%
+        recursive(id = "id", transform = p1_lag2_panel, train_tail = tail_uneven)
+
+    refit_tbl <- modeltime_table(fit_rec, wflw_rec) %>%
+        modeltime_refit(refit_data)
+
+    expect_false(any(purrr::map_lgl(refit_tbl$.model, is.null)))
+
+    tail_fit  <- refit_tbl$.model[[1]]$spec$train_tail
+    tail_wflw <- refit_tbl$.model[[2]]$fit$fit$spec$train_tail
+
+    for (tail_new in list(tail_fit, tail_wflw)) {
+        expect_equal(as.vector(table(tail_new$id)), c(6L, 6L, 6L))
+        expect_equal(max(tail_new$date), as.Date("2020-01-25"))
+    }
+
+    for (model in refit_tbl$.model) {
+        expect_equal(predict(model, future)$.pred, expected)
+    }
+
+    # Tails of 5 and 2 rows have a median of 3.5, which made slice_tail()
+    # fail and dropped the model
+    tail_ab <- dplyr::bind_rows(
+        train %>% dplyr::filter(id == "A") %>% tail(5),
+        train %>% dplyr::filter(id == "B") %>% tail(2)
+    )
+    fit_ab <- linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        fit(value ~ value_lag2, data = train) %>%
+        recursive(id = "id", transform = p1_lag2_panel, train_tail = tail_ab)
+
+    refit_ab <- modeltime_table(fit_ab) %>%
+        modeltime_refit(refit_data %>% dplyr::filter(id != "C"))
+
+    expect_s3_class(refit_ab$.model[[1]], "recursive_panel")
+    expect_equal(as.vector(table(refit_ab$.model[[1]]$spec$train_tail$id)), c(5L, 5L))
+})
