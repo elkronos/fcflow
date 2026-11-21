@@ -305,6 +305,7 @@ naive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
         id                = id,
         idx_column        = idx_col,
         value_column      = "value",
+        id_values         = if (is_grouped) id_tbl[[id]] else NULL,  # matches stored rows to ids in calibration
         is_grouped        = is_grouped
     )
 
@@ -449,6 +450,7 @@ snaive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
         id                = id,
         idx_column        = idx_col,
         value_column      = "value",
+        id_values         = if (is_grouped) id_tbl[[id]] else NULL,  # matches stored rows to ids in calibration
         is_grouped        = is_grouped,
         period            = period
     )

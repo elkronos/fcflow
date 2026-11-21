@@ -392,6 +392,7 @@ window_function_fit_impl <- function(x, y, id = NULL,
         id                = id,
         idx_column        = idx_col,
         value_column      = "value",
+        id_values         = if (is_grouped) id_tbl[[id]] else NULL,  # matches stored rows to ids in calibration
         is_grouped        = is_grouped,
         period            = period
     )

@@ -283,6 +283,14 @@ mdl_time_forecast_to_residuals <- function(forecast_data, test_data, idx_var_tex
 
 }
 
+# Id column and per-row ids saved by grouped baseline bridges, or NULL
+stored_bridge_id <- function(object) {
+    fit_obj <- if (inherits(object, "workflow")) object$fit$fit else object
+    extras  <- fit_obj$fit$extras
+    if (is.null(extras$id) || is.null(extras$id_values)) return(NULL)
+    list(col = extras$id, values = extras$id_values)
+}
+
 mdl_time_residuals_to_calibration <- function(residuals_data, .type = "Test") {
 
     # Return nested calibration tbl
@@ -317,15 +325,43 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ...) {
             idx_resid <- timetk::tk_index(residual_tbl)
             idx_test  <- timetk::tk_index(test_data)
 
-            if (all(idx_test %in% idx_resid)) {
+            # Panel models store one row per (id, date). Those rows can be
+            # matched to test_data through the ids saved at fit time (grouped
+            # naive, snaive and window models), or by position when test_data
+            # has the training dates in the training order (calibrating on the
+            # training data itself). Other panel models are predicted.
+            is_panel  <- anyDuplicated(idx_resid) > 0
+            same_rows <- length(idx_test) == length(idx_resid) && isTRUE(all(idx_test == idx_resid))
+            bridge_id <- stored_bridge_id(object)
+            id_match  <- !is.null(bridge_id) &&
+                bridge_id$col %in% names(test_data) &&
+                length(bridge_id$values) == nrow(residual_tbl)
+            panel_ok  <- !is_panel || id_match || same_rows
+
+            if (all(idx_test %in% idx_resid) && panel_ok) {
                 # Can use Stored Residuals
+
+                if (is_panel && id_match) {
+                    # One row per test_data row, matched on date and id
+                    residual_tbl[[".bridge_id"]] <- as.character(bridge_id$values)
+                    key_tbl <- tibble::tibble(
+                        !! idx_var_text := idx_test,
+                        .bridge_id       = as.character(test_data[[bridge_id$col]])
+                    )
+                    residual_tbl <- key_tbl %>%
+                        dplyr::left_join(residual_tbl, by = c(idx_var_text, ".bridge_id")) %>%
+                        dplyr::select(-dplyr::all_of(".bridge_id"))
+                } else if (!is_panel) {
+                    residual_tbl <- residual_tbl %>%
+                        dplyr::filter(!! sym(idx_var_text) %in% idx_test)
+                }
+                # (panel data with same_rows keeps every stored row in order)
 
                 # Recompute residuals on the data scale. Some bridges store
                 # residuals on a relative or Box-Cox scale (multiplicative ETS,
                 # smooth/ADAM, stlm, ARIMA with lambda), which made the intervals
                 # far too narrow.
                 residual_tbl <- residual_tbl %>%
-                    dplyr::filter(!! sym(idx_var_text) %in% idx_test) %>%
                     dplyr::mutate(.residuals = .actual - .prediction)
 
                 if (nrow(residual_tbl) > 0 && all(is.na(residual_tbl$.prediction))) {
