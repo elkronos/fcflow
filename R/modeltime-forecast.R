@@ -278,6 +278,14 @@ modeltime_forecast <- function(object, new_data = NULL, h = NULL, actual_data = 
         rlang::abort('conf_method must be one of "conformal_default", "conformal_split"')
     }
 
+    if (!is.null(conf_interval)) {
+        valid_level <- is.numeric(conf_interval) && length(conf_interval) == 1 &&
+            is.finite(conf_interval) && conf_interval > 0 && conf_interval < 1
+        if (!valid_level) {
+            rlang::abort("`conf_interval` must be a single proportion between 0 and 1, such as 0.95.")
+        }
+    }
+
     UseMethod("modeltime_forecast")
 }
 
