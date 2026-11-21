@@ -786,6 +786,74 @@ test_that("in-sample calibration of grouped models handles unmatched, ragged and
 
 })
 
+test_that("grouped baseline calibration decides in-sample rows per series", {
+
+    skip_on_cran()
+
+    panel_tbl <- timetk::m4_monthly %>%
+        dplyr::filter(id %in% c("M1", "M750")) %>%
+        dplyr::filter(date >= as.Date("2000-01-01"), date <= as.Date("2010-12-01")) %>%
+        dplyr::mutate(id = as.character(id))
+
+    prev_tbl <- panel_tbl %>%
+        dplyr::group_by(id) %>%
+        dplyr::arrange(date, .by_group = TRUE) %>%
+        dplyr::mutate(prev = dplyr::lag(value)) %>%
+        dplyr::ungroup() %>%
+        dplyr::select(id, date, prev)
+
+    # A recipe that transforms a numeric id: rows are matched through the recipe
+    store_tbl <- panel_tbl %>% dplyr::mutate(store = ifelse(id == "M1", 10, 20))
+    rec <- recipes::recipe(value ~ date + store, data = store_tbl) %>%
+        recipes::step_normalize(store)
+    wflw_fit <- workflows::workflow() %>%
+        workflows::add_recipe(rec) %>%
+        workflows::add_model(naive_reg(id = "store") %>% parsnip::set_engine("naive")) %>%
+        parsnip::fit(store_tbl)
+
+    calib_rows <- store_tbl %>%
+        dplyr::filter(date >= as.Date("2010-01-01")) %>%
+        dplyr::arrange(date, store)
+    calib_tbl <- suppressMessages(modeltime_calibrate(wflw_fit, new_data = calib_rows, id = "store"))
+    expected  <- dplyr::left_join(calib_rows, prev_tbl, by = c("id", "date"))
+
+    expect_equal(calib_tbl$.type, "Fitted")
+    expect_equal(calib_tbl$.calibration_data[[1]]$.prediction, expected$prev)
+
+    # A row dropped at fit (NA outcome) leaves the other rows in-sample
+    gap_tbl <- panel_tbl %>% dplyr::mutate(value = ifelse(id == "M1" & date == as.Date("2010-03-01"), NA, value))
+    gap_fit <- naive_reg(id = "id") %>%
+        parsnip::set_engine("naive") %>%
+        parsnip::fit(value ~ date + id, data = gap_tbl)
+    gap_rows  <- gap_tbl %>% dplyr::filter(date >= as.Date("2010-06-01"))
+    calib_gap <- suppressMessages(modeltime_calibrate(gap_fit, new_data = gap_rows, id = "id"))
+    expected_gap <- dplyr::left_join(gap_rows, prev_tbl, by = c("id", "date"))
+
+    expect_equal(calib_gap$.type, "Fitted")
+    expect_equal(calib_gap$.calibration_data[[1]]$.prediction, expected_gap$prev)
+
+    # An older fit without saved ids on a ragged panel: in-sample rows are NA,
+    # rows after their own series' training data are predicted
+    ragged_tbl <- panel_tbl %>% dplyr::filter(!(id == "M750" & date >= as.Date("2010-01-01")))
+    old_fit <- naive_reg(id = "id") %>%
+        parsnip::set_engine("naive") %>%
+        parsnip::fit(value ~ date + id, data = ragged_tbl)
+    old_fit$fit$extras$id_values <- NULL
+
+    mixed_rows <- panel_tbl %>% dplyr::filter(date >= as.Date("2010-01-01"))
+    expect_warning(
+        calib_mixed <- suppressMessages(modeltime_calibrate(old_fit, new_data = mixed_rows, id = "id")),
+        "could not be matched"
+    )
+    cal_mixed <- calib_mixed$.calibration_data[[1]]
+    last_m750 <- ragged_tbl %>% dplyr::filter(id == "M750") %>% dplyr::slice_tail(n = 1) %>% dplyr::pull(value)
+
+    expect_equal(calib_mixed$.type, "Test")
+    expect_true(all(is.na(cal_mixed$.prediction[cal_mixed$id == "M1"])))
+    expect_equal(cal_mixed$.prediction[cal_mixed$id == "M750"], rep(last_m750, 12))
+
+})
+
 test_that("panel models without saved ids are predicted when ids are requested", {
 
     skip_on_cran()
