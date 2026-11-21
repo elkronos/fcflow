@@ -457,3 +457,46 @@ test_that("plot_modeltime_residuals() hides the legend when .legend_show = FALSE
         expect_equal(g$theme$legend.position, "none")
     }
 })
+
+
+# P1-38: formula lookup helpers ----
+
+test_that("the formula of glm and gam fits is found, so actual data is transformed", {
+
+    fit_glm <- parsnip::linear_reg() %>%
+        parsnip::set_engine("glm") %>%
+        fit(log(value) ~ as.numeric(date), data = p1_train)
+
+    expect_equal(find_formula_lhs(fit_glm$fit), quote(log(value)))
+
+    expect_no_warning(
+        forecast_tbl <- modeltime_table(fit_glm) %>%
+            modeltime_forecast(new_data = p1_test, actual_data = p1_m750)
+    )
+    expect_equal(forecast_tbl$.value[forecast_tbl$.key == "actual"], log(p1_m750$value))
+
+    skip_if_not_installed("mgcv")
+
+    fit_gam <- parsnip::gen_additive_mod() %>%
+        parsnip::set_engine("mgcv") %>%
+        parsnip::set_mode("regression") %>%
+        fit(log(value) ~ s(as.numeric(date)), data = p1_train)
+
+    expect_equal(find_formula_lhs(fit_gam$fit), quote(log(value)))
+})
+
+test_that("find_parsnip_formula_form() uses exact names and returns NULL without a formula", {
+
+    no_formula <- structure(list(fit = list(a = 1, b = "x")), class = "model_fit")
+    expect_null(find_parsnip_formula_form(no_formula))
+
+    nested <- structure(list(fit = list(a = 1, formula = list(f = y ~ x))), class = "model_fit")
+    expect_equal(deparse(find_parsnip_formula_form(nested)), "y ~ x")
+
+    # `$` would partially match "formulas"
+    partial <- structure(list(fit = list(a = 1, formulas = list(f = y ~ x))), class = "model_fit")
+    expect_null(find_parsnip_formula_form(partial))
+
+    # One-sided formula: no left-hand side
+    expect_null(find_formula_lhs(list(f = ~ x)))
+})
