@@ -8,8 +8,8 @@ modeltime_nested_forecast(
   object,
   h = NULL,
   include_actual = TRUE,
-  conf_interval = 0.95,
-  conf_method = "conformal_default",
+  conf_interval = attr(object, "conf_interval") \%||\% 0.95,
+  conf_method = attr(object, "conf_method") \%||\% "conformal_default",
   id_subset = NULL,
   control = control_nested_forecast()
 )
@@ -24,13 +24,12 @@ into the future.}
 If FALSE, just returns the forecast predictions.}
 
 \item{conf_interval}{An estimated confidence interval based on the calibration data.
-This is designed to estimate future confidence from \emph{out-of-sample prediction error}.}
+Defaults to the value logged by \code{\link[=modeltime_nested_fit]{modeltime_nested_fit()}} (0.95 if none was logged).
+\code{NULL} returns forecasts without intervals.}
 
-\item{conf_method}{Algorithm used to produce confidence intervals. All CI's are Conformal Predictions. Choose one of:
-\itemize{
-\item \code{conformal_default}: Uses \code{qnorm()} to compute quantiles from out-of-sample (test set) residuals.
-\item \code{conformal_split}: Uses the split method split conformal inference method described by Lei \emph{et al} (2018)
-}}
+\item{conf_method}{Algorithm used to produce confidence intervals, \code{"conformal_default"} or
+\code{"conformal_split"} (see \code{\link[=modeltime_forecast]{modeltime_forecast()}}). Defaults to the method logged by
+\code{\link[=modeltime_nested_fit]{modeltime_nested_fit()}} (\code{"conformal_default"} if none was logged).}
 
 \item{id_subset}{A sequence of ID's from the modeltime table to subset the forecasting process.
 This can speed forecasts up.}
@@ -61,16 +60,19 @@ a new forecast without retraining any models.
 The main arguments is
 \code{h}, which is a horizon that specifies how far into the future to make the new forecast.
 \itemize{
-\item If \code{h = NULL}, a logged forecast will be returned
+\item If \code{h = NULL}, the logged future forecast is returned. If \code{conf_interval} or \code{conf_method}
+differ from the logged settings, the forecast is made again on each id's \code{.future_data}
+with the new settings.
 \item If \code{h = 12}, a new forecast will be generated that extends each series 12-periods into the future.
 \item If \code{h = "2 years"}, a new forecast will be generated that extends each series 2-years into the future.
 }
 
+A forecast with \code{h} does not use \code{.future_data}, so models that need external regressors
+fail and are listed in the \code{"error_tbl"} attribute. Use \code{h = NULL} to forecast them.
+
 Use the \code{id_subset} to filter the Nested Modeltime Table \code{object} to just the time series of interest.
 
-Use the \code{conf_interval} to override the logged confidence interval.
-Note that this will have no effect if \code{h = NULL} as logged forecasts are returned.
-So be sure to provide \code{h} if you want to update the confidence interval.
+The \code{conf_interval} and \code{conf_method} default to the settings used in \code{\link[=modeltime_nested_fit]{modeltime_nested_fit()}}.
 
 Use the \code{control} argument to apply verbosity during the forecasting process and to run forecasts in parallel.
 Generally, parallel is better if many forecasts are being generated.

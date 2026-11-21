@@ -607,3 +607,94 @@ test_that("P1-48: nested functions handle zero-length inputs", {
     expect_equal(nrow(refit_none), 0)
     expect_equal(nrow(extract_nested_error_report(refit_none)), 0)
 })
+
+
+# P1-22: NESTED FORECAST SETTINGS AND FUTURE DATA ----
+
+test_that("P1-22: nested forecast defaults to the logged interval settings", {
+
+    skip_on_cran()
+
+    nested_data <- make_nested_p1()
+    wflw        <- lm_workflow_p1(extract_nested_train_split(nested_data))
+
+    fit_tbl   <- modeltime_nested_fit(nested_data, wflw, conf_interval = 0.5)
+    refit_tbl <- modeltime_nested_refit(fit_tbl)
+
+    # With h, the logged 0.5 is used unless another level is given
+    fc_default <- modeltime_nested_forecast(refit_tbl, h = 3)
+    fc_50      <- modeltime_nested_forecast(refit_tbl, h = 3, conf_interval = 0.5)
+    fc_95      <- modeltime_nested_forecast(refit_tbl, h = 3, conf_interval = 0.95)
+
+    expect_equal(attr(fc_default, "conf_interval"), 0.5)
+    expect_equal(drop_time(fc_default), drop_time(fc_50))
+    expect_true(all(fc_95$.conf_hi > fc_default$.conf_hi, na.rm = TRUE))
+
+    # Without h, the logged forecast is returned for the logged settings ...
+    logged <- modeltime_nested_forecast(refit_tbl)
+    expect_equal(drop_time(logged), drop_time(extract_nested_future_forecast(refit_tbl)))
+
+    # ... and made again on .future_data for new settings
+    wide <- modeltime_nested_forecast(refit_tbl, conf_interval = 0.95)
+    expect_equal(attr(wide, "conf_interval"), 0.95)
+    expect_equal(wide$.value, logged$.value)
+    expect_equal(wide$.index, logged$.index)
+    is_pred <- wide$.key == "prediction"
+    expect_true(all(wide$.conf_hi[is_pred] > logged$.conf_hi[is_pred]))
+
+    # An explicit NULL means no intervals
+    no_ci <- modeltime_nested_forecast(refit_tbl, h = 3, conf_interval = NULL)
+    expect_false(".conf_lo" %in% names(no_ci))
+})
+
+test_that("P1-22: models with regressors are forecast again on .future_data", {
+
+    skip_on_cran()
+
+    set.seed(2)
+    nested_data <- tidyr::crossing(
+        id   = c("a", "b"),
+        date = seq(as.Date("2020-01-05"), by = "week", length.out = 30)
+    ) %>%
+        dplyr::mutate(value = 50 + stats::rnorm(dplyr::n())) %>%
+        extend_timeseries(.id_var = id, .date_var = date, .length_future = 4) %>%
+        # A regressor known in the future
+        dplyr::mutate(xreg = as.numeric(date) %% 7 + seq_along(date) / 10) %>%
+        nest_timeseries(.id_var = id, .length_future = 4) %>%
+        split_nested_timeseries(.length_test = 4)
+
+    wflw_xreg <- workflows::workflow() %>%
+        workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm")) %>%
+        workflows::add_recipe(
+            recipes::recipe(value ~ date + xreg, extract_nested_train_split(nested_data)) %>%
+                recipes::step_rm(date)
+        )
+
+    refit_tbl <- modeltime_nested_fit(nested_data, wflw_xreg) %>%
+        modeltime_nested_refit()
+
+    fc <- modeltime_nested_forecast(refit_tbl, conf_interval = 0.8, include_actual = FALSE)
+
+    expect_equal(nrow(attr(fc, "error_tbl")), 0)
+    expect_equal(nrow(fc), 8)
+    expect_equal(attr(fc, "conf_interval"), 0.8)
+
+    # The same forecast in parallel
+    skip_if_not_installed("future")
+    skip_if_not_installed("doFuture")
+    parallel_stop()
+    withr::defer(parallel_stop())
+
+    fc_par <- modeltime_nested_forecast(
+        refit_tbl, conf_interval = 0.8, include_actual = FALSE,
+        control = control_nested_forecast(allow_par = TRUE, cores = 2)
+    )
+    expect_equal(drop_time(fc_par), drop_time(fc))
+
+    # With h the regressor is unknown, so the model fails and is reported
+    expect_warning(
+        fc_h <- modeltime_nested_forecast(refit_tbl, h = 2),
+        "errors during forecasting"
+    )
+    expect_equal(nrow(attr(fc_h, "error_tbl")), 2)
+})

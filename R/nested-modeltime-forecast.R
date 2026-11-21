@@ -10,6 +10,12 @@
 #'  into the future.
 #' @param include_actual Whether or not to include the ".actual_data" as part of the forecast.
 #'  If FALSE, just returns the forecast predictions.
+#' @param conf_interval An estimated confidence interval based on the calibration data.
+#'  Defaults to the value logged by [modeltime_nested_fit()] (0.95 if none was logged).
+#'  `NULL` returns forecasts without intervals.
+#' @param conf_method Algorithm used to produce confidence intervals, `"conformal_default"` or
+#'  `"conformal_split"` (see [modeltime_forecast()]). Defaults to the method logged by
+#'  [modeltime_nested_fit()] (`"conformal_default"` if none was logged).
 #' @param id_subset A sequence of ID's from the modeltime table to subset the forecasting process.
 #'  This can speed forecasts up.
 #' @param control Used to control verbosity and parallel processing. See [control_nested_forecast()].
@@ -35,22 +41,26 @@
 #' The main arguments is
 #' `h`, which is a horizon that specifies how far into the future to make the new forecast.
 #'
-#' - If `h = NULL`, a logged forecast will be returned
+#' - If `h = NULL`, the logged future forecast is returned. If `conf_interval` or `conf_method`
+#'   differ from the logged settings, the forecast is made again on each id's `.future_data`
+#'   with the new settings.
 #' - If `h = 12`, a new forecast will be generated that extends each series 12-periods into the future.
 #' - If `h = "2 years"`, a new forecast will be generated that extends each series 2-years into the future.
 #'
+#' A forecast with `h` does not use `.future_data`, so models that need external regressors
+#' fail and are listed in the `"error_tbl"` attribute. Use `h = NULL` to forecast them.
+#'
 #' Use the `id_subset` to filter the Nested Modeltime Table `object` to just the time series of interest.
 #'
-#' Use the `conf_interval` to override the logged confidence interval.
-#' Note that this will have no effect if `h = NULL` as logged forecasts are returned.
-#' So be sure to provide `h` if you want to update the confidence interval.
+#' The `conf_interval` and `conf_method` default to the settings used in [modeltime_nested_fit()].
 #'
 #' Use the `control` argument to apply verbosity during the forecasting process and to run forecasts in parallel.
 #' Generally, parallel is better if many forecasts are being generated.
 #'
 #' @export
 modeltime_nested_forecast <- function(object, h = NULL, include_actual = TRUE,
-                                      conf_interval = 0.95, conf_method = "conformal_default",
+                                      conf_interval = attr(object, "conf_interval") %||% 0.95,
+                                      conf_method = attr(object, "conf_method") %||% "conformal_default",
                                       id_subset = NULL,
                                       control = control_nested_forecast()) {
 
@@ -66,13 +76,20 @@ modeltime_nested_forecast <- function(object, h = NULL, include_actual = TRUE,
 
 #' @export
 modeltime_nested_forecast.nested_mdl_time <- function(object, h = NULL, include_actual = TRUE,
-                                                      conf_interval = 0.95, conf_method = "conformal_default",
+                                                      conf_interval = attr(object, "conf_interval") %||% 0.95,
+                                                      conf_method = attr(object, "conf_method") %||% "conformal_default",
                                                       id_subset = NULL,
                                                       control = control_nested_forecast()) {
 
+    # Evaluate the defaults before `object` is subset
+    force(conf_interval)
+    force(conf_method)
 
-    # New h is not used, return logged forecasts
-    if (is.null(h)) {
+    logged_settings <- isTRUE(all.equal(conf_interval, attr(object, "conf_interval") %||% 0.95)) &&
+        identical(conf_method, attr(object, "conf_method") %||% "conformal_default")
+
+    # New h is not used and the interval settings are the logged ones: return logged forecasts
+    if (is.null(h) && logged_settings) {
 
         if (control$verbose) message("Returning logged future forecast. If new predictions are needed, set `h` for horizon.")
         return(extract_nested_future_forecast(object, .include_actual = include_actual, .id_subset = id_subset))
@@ -159,6 +176,7 @@ modeltime_nested_forecast_sequential <- function(object, h, include_actual, conf
         res <- with_task_seed(seeds[[i]], rng_kind = rng_kind, nested_forecast_id(
             x             = object$.modeltime_tables[[i]],
             d             = if (include_actual) object$.actual_data[[i]] else NULL,
+            f             = object$.future_data[[i]],
             id            = id,
             id_text       = id_text,
             h             = h,
@@ -202,8 +220,9 @@ modeltime_nested_forecast_parallel <- function(object, h, include_actual, conf_i
     object <- object %>%
         dplyr::select(dplyr::one_of(id_text), ".actual_data", ".future_data", ".splits", ".modeltime_tables")
 
-    # Avoid shipping actual data to workers when it will be discarded
+    # Avoid shipping data to workers when it will be discarded
     actual_list <- if (include_actual) object$.actual_data else vector("list", nrow(object))
+    future_list <- if (is.null(h)) object$.future_data else vector("list", nrow(object))
 
     # One seed per id, drawn before the backend starts as in the sequential path
     seeds    <- draw_task_seeds(nrow(object))
@@ -233,6 +252,7 @@ modeltime_nested_forecast_parallel <- function(object, h, include_actual, conf_i
     ret <- foreach::foreach(
         x                   = object$.modeltime_tables,
         d                   = actual_list,
+        f                   = future_list,
         id                  = object[[id_text]],
         seed                = seeds,
         .inorder            = TRUE,
@@ -243,6 +263,7 @@ modeltime_nested_forecast_parallel <- function(object, h, include_actual, conf_i
         with_task_seed(seed, rng_kind = rng_kind, nested_forecast_id(
             x             = x,
             d             = d,
+            f             = f,
             id            = id,
             id_text       = id_text,
             h             = h,
@@ -264,20 +285,24 @@ modeltime_nested_forecast_parallel <- function(object, h, include_actual, conf_i
 }
 
 # Forecast all models of one id. Used by the sequential and the parallel loop.
-nested_forecast_id <- function(x, d, id, id_text, h, conf_interval, conf_method) {
+# Without `h`, the id's .future_data (`f`) is forecast.
+nested_forecast_id <- function(x, d, f, id, id_text, h, conf_interval, conf_method) {
 
     log <- nested_error_log(id_text, id)
 
     is_fit <- !purrr::map_lgl(x$.model, is.null)
 
+    model_ids   <- if (length(x$.model_id) > 0) x$.model_id else NA_integer_
+    model_descs <- if (length(x$.model_desc) > 0) x$.model_desc else NA_character_
+
     fcast_tbl <- NULL
 
     if (!any(is_fit)) {
+        log$add(model_ids, model_descs, "forecast", "There is no fitted model to forecast for this id.")
+    } else if (is.null(h) && (is.null(f) || nrow(f) == 0)) {
         log$add(
-            if (length(x$.model_id) > 0) x$.model_id else NA_integer_,
-            if (length(x$.model_desc) > 0) x$.model_desc else NA_character_,
-            "forecast",
-            "There is no fitted model to forecast for this id."
+            x$.model_id[is_fit], x$.model_desc[is_fit], "forecast",
+            "This id has no `.future_data` to forecast. Set `h` for a new horizon."
         )
     } else {
         fcast_tbl <- nested_forecast_and_log(
@@ -288,6 +313,7 @@ nested_forecast_id <- function(x, d, id, id_text, h, conf_interval, conf_method)
             id_text       = id_text,
             id            = id,
             h             = h,
+            new_data      = if (is.null(h)) f else NULL,
             actual_data   = d,
             conf_interval = conf_interval,
             conf_method   = conf_method
