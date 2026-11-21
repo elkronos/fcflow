@@ -430,7 +430,7 @@ calc_residuals_by_prediction <- function(object, test_data, idx_var_text, id) {
 grouped_baseline_test_ids <- function(object, test_data, id_col) {
     if (inherits(object, "workflow")) {
         forged <- tryCatch(
-            hardhat::forge(test_data, workflows::extract_mold(object)$blueprint)$predictors,
+            hardhat::forge(test_data, workflows::extract_mold(object)$blueprint, outcomes = TRUE)$predictors,
             error = function(e) NULL
         )
         if (!is.null(forged) && id_col %in% names(forged) && nrow(forged) == nrow(test_data)) {
@@ -459,7 +459,7 @@ grouped_baseline_last_dates <- function(object, residual_tbl) {
         dates  <- m1[[extras$idx_column]]
     }
 
-    last <- tapply(seq_along(series), series, function(i) i[which.max(dates[i])])
+    last <- tapply(seq_along(series), factor(series, exclude = NULL), function(i) i[which.max(dates[i])])
     tibble::tibble(.series = names(last), .last = dates[unlist(last)])
 }
 
@@ -475,11 +475,9 @@ calibrate_grouped_baseline <- function(object, test_data, id, idx_var_text, resi
     extras   <- stored_bridge_extras(object)
     idx_test <- timetk::tk_index(test_data)
 
-    cal_tbl  <- calc_residuals_by_prediction(object, test_data, idx_var_text, id)
-    cal_data <- cal_tbl$.calibration_data[[1]]
-
     test_ids <- grouped_baseline_test_ids(object, test_data, extras$id)
     last_tbl <- grouped_baseline_last_dates(object, residual_tbl)
+    has_ids  <- !is.null(extras$id_values) && length(extras$id_values) == nrow(residual_tbl)
 
     unmatched_msg <- paste0(
         "The series ids in new_data could not be matched to the stored fitted values of ",
@@ -488,14 +486,13 @@ calibrate_grouped_baseline <- function(object, test_data, id, idx_var_text, resi
 
     known <- !is.null(test_ids) && !is.null(last_tbl) &&
         identical(class(idx_test), class(last_tbl$.last)) &&
-        any(test_ids %in% last_tbl$.series) &&
-        nrow(cal_data) == length(idx_test)
+        any(test_ids %in% last_tbl$.series)
 
     if (!known) {
-        # Rows cannot be tied to their series: blank any row on a training date
+        cal_tbl <- calc_residuals_by_prediction(object, test_data, idx_var_text, id)
         if (in_dates) {
             rlang::warn(paste0(unmatched_msg, "Refit the model with this version."))
-            cal_tbl$.calibration_data[[1]] <- cal_data %>%
+            cal_tbl$.calibration_data[[1]] <- cal_tbl$.calibration_data[[1]] %>%
                 dplyr::mutate(.prediction = NA_real_, .residuals = NA_real_)
         }
         return(cal_tbl)
@@ -504,31 +501,47 @@ calibrate_grouped_baseline <- function(object, test_data, id, idx_var_text, resi
     last_by_row <- last_tbl$.last[match(test_ids, last_tbl$.series)]
     in_sample   <- !is.na(last_by_row) & idx_test <= last_by_row
 
-    if (any(in_sample)) {
-        has_ids <- !is.null(extras$id_values) && length(extras$id_values) == nrow(residual_tbl)
+    if (!any(in_sample)) return(calc_residuals_by_prediction(object, test_data, idx_var_text, id))
 
-        if (has_ids) {
-            key_tbl <- tibble::tibble(.date = idx_test, .series = test_ids)
-            stored_tbl <- tibble::tibble(
-                .date       = residual_tbl[[1]],
-                .series     = as.character(extras$id_values),
-                .stored     = residual_tbl$.prediction
-            )
-            stored_pred <- key_tbl %>%
-                dplyr::left_join(stored_tbl, by = c(".date", ".series"), multiple = "first") %>%
-                dplyr::pull(".stored")
-        } else {
-            rlang::warn(paste0(unmatched_msg, "The model was fit before ids were saved; refit it."))
-            stored_pred <- rep(NA_real_, length(idx_test))
-        }
-
-        cal_data$.prediction[in_sample] <- stored_pred[in_sample]
-        cal_data$.residuals <- cal_data$.actual - cal_data$.prediction
-        cal_tbl$.calibration_data[[1]] <- cal_data
+    if (has_ids) {
+        key_tbl <- tibble::tibble(.date = idx_test, .series = test_ids)
+        stored_tbl <- tibble::tibble(
+            .date       = residual_tbl[[1]],
+            .series     = as.character(extras$id_values),
+            .stored_act = residual_tbl$.actual,
+            .stored     = residual_tbl$.prediction
+        )
+        stored <- key_tbl %>%
+            dplyr::left_join(stored_tbl, by = c(".date", ".series"), multiple = "first")
+    } else {
+        rlang::warn(paste0(unmatched_msg, "The model was fit before ids were saved; refit it."))
+        stored <- NULL
     }
+
+    if (all(in_sample) && has_ids) {
+        cal_data <- tibble::tibble(
+            !! idx_var_text := idx_test,
+            .actual          = stored$.stored_act,
+            .prediction      = stored$.stored
+        ) %>%
+            dplyr::mutate(.residuals = .actual - .prediction)
+        if (!is.null(id)) cal_data[[id]] <- test_data[[id]]
+        return(mdl_time_residuals_to_calibration(cal_data, .type = "Fitted"))
+    }
+
+    cal_tbl  <- calc_residuals_by_prediction(object, test_data, idx_var_text, id)
+    cal_data <- cal_tbl$.calibration_data[[1]]
+
+    cal_data$.prediction[in_sample] <- if (is.null(stored)) NA_real_ else stored$.stored[in_sample]
+    if (any(!in_sample)) {
+        # Positional (seasonal) forecasts must start at the first out-of-sample row
+        oos_tbl <- calc_residuals_by_prediction(object, test_data[!in_sample, , drop = FALSE], idx_var_text, NULL)
+        cal_data$.prediction[!in_sample] <- oos_tbl$.calibration_data[[1]]$.prediction
+    }
+    cal_data$.residuals <- cal_data$.actual - cal_data$.prediction
+    cal_tbl$.calibration_data[[1]] <- cal_data
 
     if (all(in_sample)) cal_tbl$.type <- "Fitted"
 
     cal_tbl
 }
-
