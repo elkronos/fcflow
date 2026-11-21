@@ -37,6 +37,12 @@
 #'        calculated from `new_data` (Test Data)
 #'      - If `id` is provided, will contain a 5th column that is the identifier variable.
 #'
+#' __Calibrating After a Refit__
+#'
+#' A table returned by [modeltime_refit()] records the first and last date of the refit data.
+#' `modeltime_calibrate()` warns when `new_data` has dates in that range, because the refit
+#' models were trained on those rows and the residuals are in-sample.
+#'
 #'
 #' @examples
 #' library(dplyr)
@@ -136,6 +142,10 @@ modeltime_calibrate.mdl_time_tbl <- function(object, new_data, id = NULL,
                                              quiet = TRUE, ...) {
     data <- object
 
+    # After modeltime_refit(), warn when new_data overlaps the refit data
+    refit_info <- attr(object, "modeltime_refit")
+    warn_calibration_in_refit_data(new_data, refit_info$index_range)
+
     # If object has already been calibrated, remove calibration
     if (is_calibrated(data)) {
         data <- data %>%
@@ -193,6 +203,14 @@ modeltime_calibrate.mdl_time_tbl <- function(object, new_data, id = NULL,
 
     if (!"mdl_time_tbl" %in% class(ret)) {
         class(ret) <- c("mdl_time_tbl", class(ret))
+    }
+
+    # Keep the refit dates for later calibrations. This calibration is
+    # newer than the refit.
+    attr(ret, "modeltime_refit") <- NULL
+    if (!is.null(refit_info)) {
+        refit_info$calibration_before_refit <- FALSE
+        attr(ret, "modeltime_refit") <- refit_info
     }
 
     return(ret)

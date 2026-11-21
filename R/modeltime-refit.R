@@ -44,6 +44,19 @@
 #'
 #' The XY format is not supported at this time.
 #'
+#' __Calibration After Refitting__
+#'
+#' Refitting replaces the models but keeps the calibration data, so
+#' [modeltime_accuracy()], [modeltime_residuals()] and the intervals from
+#' [modeltime_forecast()] still come from the models as they were before the refit.
+#' `modeltime_accuracy()` and `modeltime_residuals()` show a note about this once per session.
+#'
+#' The refit table records the first and last date of `data`. When the table is
+#' calibrated again, [modeltime_calibrate()] warns if `new_data` has dates in that range:
+#' the refit models were trained on those rows, so the residuals are in-sample,
+#' accuracy looks better than it is and intervals are too narrow. Calibrate on data
+#' that the refit did not use.
+#'
 #' @seealso
 #' [control_refit()]
 #'
@@ -140,9 +153,72 @@ modeltime_refit.mdl_time_tbl <- function(object, data, ..., control = control_re
         # Clean up columns
         dplyr::select(-.model_desc_user, -.model_desc_old, -.model_desc_new)
 
+    # Record the dates of the refit data, and whether the calibration in the
+    # table was made before this refit. modeltime_calibrate() warns when its
+    # new_data falls inside these dates, and modeltime_accuracy() and
+    # modeltime_residuals() note results that predate the refit.
+    attr(ret, "modeltime_refit") <- list(
+        index_range              = refit_index_range(new_data),
+        calibration_before_refit = is_calibrated(ret)
+    )
 
     return(ret)
 
+}
+
+# REFIT INFO HELPERS ----
+
+# First and last date of the refit data, or NULL when it has no date column
+refit_index_range <- function(data) {
+    idx <- tryCatch(timetk::tk_index(data), error = function(e) NULL)
+    if (length(idx) == 0 || all(is.na(idx))) return(NULL)
+    range(idx, na.rm = TRUE)
+}
+
+# Warn when calibration data falls inside the dates the models were refit on
+warn_calibration_in_refit_data <- function(new_data, index_range) {
+
+    if (is.null(index_range)) return(invisible(NULL))
+
+    idx <- tryCatch(timetk::tk_index(new_data), error = function(e) NULL)
+    if (length(idx) == 0 || !identical(class(idx), class(index_range))) return(invisible(NULL))
+
+    inside <- !is.na(idx) & idx >= index_range[1] & idx <= index_range[2]
+
+    if (any(inside)) {
+        rlang::warn(c(
+            paste0(
+                sum(inside), " of ", length(idx), " rows of `new_data` fall within the data passed to ",
+                "modeltime_refit() (", format(index_range[1]), " to ", format(index_range[2]), ")."
+            ),
+            i = paste0(
+                "The refit models were trained on these rows, so the calibration residuals are ",
+                "in-sample: accuracy looks better than it is and intervals are too narrow."
+            ),
+            i = "Calibrate on data that the refit did not use."
+        ))
+    }
+
+    invisible(NULL)
+}
+
+# Shown by modeltime_accuracy() and modeltime_residuals() when the calibration
+# in the table was made before modeltime_refit(). Shown once per session.
+inform_calibration_before_refit <- function(object) {
+    if (isTRUE(attr(object, "modeltime_refit")$calibration_before_refit)) {
+        rlang::inform(
+            c(
+                paste0(
+                    "The calibration data was made before modeltime_refit(), so these results ",
+                    "describe the models before the refit, under the refit model descriptions."
+                ),
+                i = "To evaluate the refit models, calibrate them on data the refit did not use."
+            ),
+            .frequency    = "once",
+            .frequency_id = "modeltime_calibration_before_refit"
+        )
+    }
+    invisible(NULL)
 }
 
 modeltime_refit_sequential <- function(object, data, ..., control) {

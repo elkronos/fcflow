@@ -66,3 +66,51 @@ test_that("forecast errors keep the underlying error", {
     expect_false(is.null(err$parent))
     expect_match(conditionMessage(err), "has failed")
 })
+
+
+# P1-24: recalibrating a refit table ----
+
+test_that("modeltime_calibrate() warns when new_data was used by modeltime_refit()", {
+
+    calib_tbl <- modeltime_table(p1_fit_lm) %>% modeltime_calibrate(p1_test)
+    refit_tbl <- calib_tbl %>% modeltime_refit(p1_tbl)
+
+    refit_info <- attr(refit_tbl, "modeltime_refit")
+    expect_equal(refit_info$index_range, range(p1_tbl$date))
+    expect_true(refit_info$calibration_before_refit)
+
+    # The test split is now inside the refit data
+    expect_warning(
+        recal_tbl <- modeltime_calibrate(refit_tbl, p1_test),
+        "24 of 24 rows of `new_data` fall within the data passed to modeltime_refit"
+    )
+    expect_false(attr(recal_tbl, "modeltime_refit")$calibration_before_refit)
+
+    # Data after the refit data is fine
+    later_tbl <- tibble::tibble(
+        date  = seq(as.Date("1961-01-01"), by = "month", length.out = 6),
+        value = c(420, 400, 450, 470, 480, 520)
+    )
+    expect_warning(modeltime_calibrate(refit_tbl, later_tbl), NA)
+
+    # A refit on the training data only does not warn about the test data
+    train_refit_tbl <- calib_tbl %>% modeltime_refit(p1_train)
+    expect_warning(modeltime_calibrate(train_refit_tbl, p1_test), NA)
+})
+
+test_that("accuracy and residuals note a calibration made before the refit", {
+
+    rlang::local_options(rlib_message_verbosity = "verbose")
+
+    calib_tbl <- modeltime_table(p1_fit_lm) %>% modeltime_calibrate(p1_test)
+    refit_tbl <- calib_tbl %>% modeltime_refit(p1_tbl)
+
+    expect_message(modeltime_accuracy(refit_tbl), "made before modeltime_refit")
+    expect_message(modeltime_residuals(refit_tbl), "made before modeltime_refit")
+
+    # No note before a refit, or once the refit table is calibrated again
+    expect_message(modeltime_accuracy(calib_tbl), NA)
+    recal_tbl <- suppressWarnings(modeltime_calibrate(refit_tbl, p1_test))
+    expect_message(modeltime_accuracy(recal_tbl), NA)
+    expect_message(modeltime_residuals(recal_tbl), NA)
+})

@@ -51,6 +51,19 @@ The \code{modeltime_refit()} function is used to retrain models trained with \co
 \strong{Refit XY}
 
 The XY format is not supported at this time.
+
+\strong{Calibration After Refitting}
+
+Refitting replaces the models but keeps the calibration data, so
+\code{\link[=modeltime_accuracy]{modeltime_accuracy()}}, \code{\link[=modeltime_residuals]{modeltime_residuals()}} and the intervals from
+\code{\link[=modeltime_forecast]{modeltime_forecast()}} still come from the models as they were before the refit.
+\code{modeltime_accuracy()} and \code{modeltime_residuals()} show a note about this once per session.
+
+The refit table records the first and last date of \code{data}. When the table is
+calibrated again, \code{\link[=modeltime_calibrate]{modeltime_calibrate()}} warns if \code{new_data} has dates in that range:
+the refit models were trained on those rows, so the residuals are in-sample,
+accuracy looks better than it is and intervals are too narrow. Calibrate on data
+that the refit did not use.
 }
 \examples{
 library(dplyr)

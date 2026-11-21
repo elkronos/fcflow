@@ -56,6 +56,12 @@ calculated from \code{new_data} (Test Data)
 \item If \code{id} is provided, will contain a 5th column that is the identifier variable.
 }
 }
+
+\strong{Calibrating After a Refit}
+
+A table returned by \code{\link[=modeltime_refit]{modeltime_refit()}} records the first and last date of the refit data.
+\code{modeltime_calibrate()} warns when \code{new_data} has dates in that range, because the refit
+models were trained on those rows and the residuals are in-sample.
 }
 \examples{
 library(dplyr)
