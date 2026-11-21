@@ -444,6 +444,12 @@ adam_fit_impl <- function(x, y, period = "auto", p = 0, d = 0, q = 0, P = 0, D =
     idx_col   <- names(index_tbl)
     idx       <- timetk::tk_index(index_tbl)
 
+    # smooth defaults to lags = frequency(data), which is 1 for the data.frame
+    # passed below, so the seasonal period and seasonal orders were ignored.
+    if (!any(names(args) == "lags")) {
+        args[["lags"]] <- if (period > 1) c(1, period) else 1
+    }
+
     # # XREGS
     # # Clean names, get xreg recipe, process predictors
 
@@ -644,6 +650,12 @@ auto_adam_fit_impl <- function(
     period    <- parse_period_from_index(index_tbl, period)
     idx_col   <- names(index_tbl)
     idx       <- timetk::tk_index(index_tbl)
+
+    # smooth defaults to lags = frequency(data), which is 1 for the data.frame
+    # passed below, so the seasonal period and seasonal orders were ignored.
+    if (!any(names(args) == "lags")) {
+        args[["lags"]] <- if (period > 1) c(1, period) else 1
+    }
 
     # # XREGS
     # # Clean names, get xreg recipe, process predictors

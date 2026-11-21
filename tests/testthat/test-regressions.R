@@ -319,3 +319,36 @@ test_that("prophet predictions stay on their own rows when data is not sorted by
     expect_equal(fitted_reversed$.fitted, fitted_sorted$.fitted, tolerance = 1e-6)
 
 })
+
+
+# ADAM SEASONAL PERIOD ----
+
+test_that("adam_reg passes seasonal_period to smooth as lags", {
+
+    skip_on_cran()
+    skip_if_not_installed("smooth")
+
+    model_fit <- adam_reg(
+        seasonal_period          = 12,
+        non_seasonal_ar          = 1,
+        non_seasonal_differences = 1,
+        non_seasonal_ma          = 1,
+        seasonal_ar              = 1,
+        seasonal_differences     = 0,
+        seasonal_ma              = 1
+    ) %>%
+        parsnip::set_engine("adam") %>%
+        parsnip::fit(value ~ date, data = rsample::training(splits))
+
+    adam_model <- model_fit$fit$models$model_1
+
+    expect_true(12 %in% adam_model$lags)
+
+    # A user supplied lags argument still wins
+    model_fit_user <- adam_reg(seasonal_period = 12) %>%
+        parsnip::set_engine("adam", lags = 1, model = "ANN") %>%
+        parsnip::fit(value ~ date, data = rsample::training(splits))
+
+    expect_false(12 %in% model_fit_user$fit$models$model_1$lags)
+
+})
