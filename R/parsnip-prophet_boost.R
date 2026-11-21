@@ -536,7 +536,7 @@ prophet_xgboost_fit_impl <- function(x, y,
 
 
     # In-sample Predictions
-    prophet_fitted    <- stats::predict(fit_prophet, df) %>% dplyr::pull(yhat)
+    prophet_fitted    <- prophet_predict_yhat(fit_prophet, df)
     prophet_residuals <- outcome - prophet_fitted
 
 
@@ -689,10 +689,7 @@ prophet_xgboost_predict_impl <- function(object, new_data, ...) {
     }
 
     # PREDICTIONS
-    preds_prophet_df <- stats::predict(prophet_model, df)
-
-    # Return predictions as numeric vector
-    preds_prophet <- preds_prophet_df %>% dplyr::pull(yhat)
+    preds_prophet <- prophet_predict_yhat(prophet_model, df)
 
     # XREG
     xreg_tbl <- bake_xreg_recipe(xreg_recipe, new_data, format = "tbl")

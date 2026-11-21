@@ -160,20 +160,32 @@ modeltime_residuals_test.tbl_df <- function(object,
 
     # Residuals  Tests Extraction ----
 
+    # Each test returns NA instead of stopping the whole table when a model's
+    # residuals are unusable (failed model, too few or too many values).
     ret <- data %>%
         dplyr::group_by(.model_id) %>%
         dplyr::select(.model_id, .residuals) %>%
         tidyr::nest() %>%
         dplyr::mutate(
-            shapiro_wilk  = purrr::map(data, ~stats::shapiro.test(.x$.residuals)$p.value),
-            box_pierce    = purrr::map(data, ~stats::Box.test(.x$.residuals, lag = lag, type = 'Box-Pierce', fitdf = fitdf)$p.value),
-            ljung_box     = purrr::map(data, ~stats::Box.test(.x$.residuals, lag = lag,  type = 'Ljung-Box',  fitdf = fitdf)$p.value),
+            n_finite      = purrr::map_int(data, ~sum(is.finite(.x$.residuals))),
+            shapiro_wilk  = purrr::map_dbl(data, ~shapiro_p_value(.x$.residuals)),
+            box_pierce    = purrr::map_dbl(data, ~box_p_value(.x$.residuals, lag = lag, fitdf = fitdf, type = "Box-Pierce")),
+            ljung_box     = purrr::map_dbl(data, ~box_p_value(.x$.residuals, lag = lag, fitdf = fitdf, type = "Ljung-Box")),
             durbin_watson = purrr::map_dbl(data, ~durbin_watson_test(.x$.residuals, lag = lag))
 
         ) %>%
         dplyr::select(-data) %>%
-        tidyr::unnest(shapiro_wilk:durbin_watson) %>%
         dplyr::ungroup()
+
+    no_shapiro <- ret$n_finite < 3 | ret$n_finite > 5000
+    if (any(no_shapiro)) {
+        rlang::inform(paste0(
+            "shapiro_wilk is NA for model(s) ", paste(ret$.model_id[no_shapiro], collapse = ", "),
+            ": shapiro.test() accepts 3 to 5000 residuals."
+        ))
+    }
+
+    ret <- dplyr::select(ret, -n_finite)
 
     # Recombine Description ----
 
@@ -183,6 +195,26 @@ modeltime_residuals_test.tbl_df <- function(object,
 
 
     return(ret)
+}
+
+
+# SAFE TEST P-VALUES ----
+
+shapiro_p_value <- function(x) {
+    x <- as.numeric(x)
+    x <- x[is.finite(x)]
+    if (length(x) < 3 || length(x) > 5000) return(NA_real_)
+    tryCatch(stats::shapiro.test(x)$p.value, error = function(e) NA_real_)
+}
+
+box_p_value <- function(x, lag, fitdf, type) {
+    x <- as.numeric(x)
+    x[!is.finite(x)] <- NA
+    if (sum(!is.na(x)) <= lag) return(NA_real_)
+    tryCatch(
+        stats::Box.test(x, lag = lag, type = type, fitdf = fitdf)$p.value,
+        error = function(e) NA_real_
+    )
 }
 
 

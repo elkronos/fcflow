@@ -131,7 +131,11 @@
 #'
 #' When `conf_method = "conformal_split`, this method uses the split conformal inference method
 #' described by Lei _et al_ (2018). This is also implemented in the `probably` R package's
-#' `int_conformal_split()` function.
+#' `int_conformal_split()` function. The interval half-width is the
+#' `ceiling(conf_interval * (n + 1))`-th smallest absolute calibration residual. A 95% interval
+#' needs at least 19 residuals; with fewer, the method uses the largest residual and warns.
+#'
+#' Both methods drop `NA` and infinite calibration residuals and warn when they do.
 #'
 #' _What happens to the confidence interval after refitting models?_
 #'
@@ -274,6 +278,14 @@ modeltime_forecast <- function(object, new_data = NULL, h = NULL, actual_data = 
         rlang::abort('conf_method must be one of "conformal_default", "conformal_split"')
     }
 
+    if (!is.null(conf_interval)) {
+        valid_level <- is.numeric(conf_interval) && length(conf_interval) == 1 &&
+            is.finite(conf_interval) && conf_interval > 0 && conf_interval < 1
+        if (!valid_level) {
+            rlang::abort("`conf_interval` must be a single proportion between 0 and 1, such as 0.95.")
+        }
+    }
+
     UseMethod("modeltime_forecast")
 }
 
@@ -292,8 +304,6 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
                                             keep_data = FALSE, arrange_index = FALSE, ...) {
 
     data <- object
-
-    n_models <- data$.model_id %>% unique() %>% length()
 
     # HANDLE CALIBRATION DATA
     if (!all(c(".type", ".calibration_data") %in% names(data))) {
@@ -324,16 +334,14 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
             bind_actual   = TRUE # Rowwise binds the actual data during the forecast
         )
 
-    if ("actual" %in% unique(ret_1$.key)) {
-        ret_1 <- ret_1 %>%
-            dplyr::mutate(.model_desc = ifelse(.key == "actual", "ACTUAL", .model_desc)) %>%
-            dplyr::mutate(.model_id   = ifelse(.key == "actual", NA_integer_, .model_id))
-    }
+    forecast_errors <- attr(ret_1, "forecast_errors")
+
+    ret_1 <- label_actual_rows(ret_1)
 
     # Compute subsequent models without actual data
     ret_2 <- tibble::tibble()
 
-    if (n_models > 1) {
+    if (nrow(data) > 1) {
 
         ret_2 <- data %>%
             dplyr::ungroup() %>%
@@ -347,6 +355,50 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
                 bind_actual   = FALSE # Skips iterative rowwise binding of actual_data
             )
 
+        forecast_errors <- dplyr::bind_rows(forecast_errors, attr(ret_2, "forecast_errors"))
+    }
+
+    # Only the first model binds the actual data. When it fails, take the
+    # actual rows from the first model that forecasts successfully.
+    if (nrow(attr(ret_1, "forecast_errors")) > 0 && !is.null(actual_data) && nrow(data) > 1) {
+
+        ok_rows <- which(!data$.model_id %in% forecast_errors$.model_id)
+
+        for (k in ok_rows) {
+            ret_k <- data %>%
+                dplyr::ungroup() %>%
+                dplyr::slice(k) %>%
+                safe_modeltime_forecast_map(
+                    new_data      = new_data,
+                    h             = h,
+                    actual_data   = actual_data,
+                    keep_data     = if (conf_by_id) TRUE else keep_data,
+                    arrange_index = arrange_index,
+                    bind_actual   = TRUE
+                )
+
+            if (nrow(attr(ret_k, "forecast_errors")) == 0 && ".key" %in% names(ret_k)) {
+                actual_rows <- label_actual_rows(ret_k) %>%
+                    dplyr::filter(.key == "actual")
+                ret_1 <- dplyr::bind_rows(actual_rows, ret_1)
+                break
+            }
+        }
+    }
+
+    # Report models that failed instead of dropping them silently
+    if (nrow(forecast_errors) > 0) {
+        error_lines <- paste0(
+            "Model ", forecast_errors$.model_id, " (", forecast_errors$.model_desc, "): ",
+            forecast_errors$.error_desc
+        )
+        error_lines <- stats::setNames(error_lines, rep("x", length(error_lines)))
+
+        if (nrow(forecast_errors) == nrow(data)) {
+            rlang::abort(c("All models failed to forecast.", error_lines))
+        }
+
+        rlang::warn(c("Some models failed to forecast and are not in the results:", error_lines))
     }
 
     # If errors occur, .nested.col remains - needs removed
@@ -367,13 +419,26 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
 
         if (conf_by_id) {
 
-            # Check 5th column exists
-            id_col_found <- data_calibration$.calibration_data[[1]] %>% names() %>% length() == 5
+            # Find the id column by name in the first calibrated model
+            id_col <- find_calibration_id(data_calibration$.calibration_data)
+
+            # The prediction rows need id values. Actual rows can carry the id
+            # when the forecast rows do not (for example with `h`).
+            id_missing_in_forecast <- FALSE
+            if (!is.null(id_col)) {
+                pred_ids <- if (id_col %in% names(ret)) ret[[id_col]][ret$.key %in% "prediction"] else NULL
+                if (length(pred_ids) == 0 || all(is.na(pred_ids))) {
+                    rlang::warn(paste0(
+                        "The forecast rows have no '", id_col, "' values (for example when using `h`), ",
+                        "so intervals cannot be computed by id. Global Confidence Interval is being returned."
+                    ))
+                    id_col <- NULL
+                    id_missing_in_forecast <- TRUE
+                }
+            }
 
             # Apply CI by ID if possible
-            if (id_col_found) {
-
-                id_col <- data_calibration$.calibration_data[[1]] %>% names() %>% purrr::pluck(5)
+            if (!is.null(id_col)) {
 
                 ret <- ret %>%
                     safe_conf_interval_map_by_id(
@@ -381,21 +446,31 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
                         conf_interval = conf_interval,
                         conf_method   = conf_method,
                         id            = !! id_col
-                    ) %>%
-                    dplyr::select(".model_id", ".model_desc", ".key", ".index", ".value", ".conf_lo", ".conf_hi", dplyr::all_of(names(new_data)))
+                    )
 
-                # Remove unnecessary columns if `keep_data = FALSE`. Required to keep the id column.
-                if (!keep_data) {
-                    ret <- ret %>%
-                        dplyr::select(.model_id:.conf_hi, dplyr::all_of(id_col))
-                }
+                # Keep the id column, plus the forecast data when `keep_data = TRUE`
+                std_cols  <- c(".model_id", ".model_desc", ".key", ".index", ".value", ".conf_lo", ".conf_hi")
+                data_cols <- if (!is.null(new_data)) names(new_data) else setdiff(names(ret), std_cols)
+                keep_cols <- if (keep_data) unique(c(id_col, data_cols)) else id_col
+
+                ret <- ret %>%
+                    dplyr::select(dplyr::all_of(std_cols), dplyr::any_of(keep_cols))
 
             } else {
 
-                rlang::warn("The 'id' column in calibration data was not detected. Global Confidence Interval is being returned.")
+                if (!id_missing_in_forecast) {
+                    rlang::warn("The 'id' column in calibration data was not detected. Global Confidence Interval is being returned.")
+                }
+
+                # Record what was computed, so print() shows GLOBAL CONFIDENCE
+                conf_by_id <- FALSE
 
                 ret <- ret %>%
-                    safe_conf_interval_map(data_calibration, conf_interval = conf_interval) %>%
+                    safe_conf_interval_map(
+                        data_calibration,
+                        conf_interval = conf_interval,
+                        conf_method   = conf_method
+                    ) %>%
                     dplyr::relocate(dplyr::starts_with(".conf_"), .after = .value)
 
                 # Remove unnecessary columns if `keep_data = FALSE`
@@ -438,8 +513,32 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
     attr(ret, "conf_interval") <- conf_interval
     attr(ret, "conf_method")   <- conf_method
     attr(ret, "conf_by_id")    <- conf_by_id
+    attr(ret, "error_tbl")     <- forecast_errors
 
     return(ret)
+}
+
+# Relabel actual rows bound by the first model
+label_actual_rows <- function(x) {
+    if (".key" %in% names(x) && "actual" %in% x$.key) {
+        x <- x %>%
+            dplyr::mutate(.model_desc = ifelse(.key == "actual", "ACTUAL", .model_desc)) %>%
+            dplyr::mutate(.model_id   = ifelse(.key == "actual", NA_integer_, .model_id))
+    }
+    x
+}
+
+# Name of the id column in calibration data, or NULL. Calibration data holds the
+# index, .actual, .prediction and .residuals, plus the id when calibrated with `id`.
+# Failed calibrations are NA, so use the first element that is a data frame.
+find_calibration_id <- function(calibration_list) {
+    for (cal in calibration_list) {
+        if (is.data.frame(cal)) {
+            extra <- setdiff(names(cal)[-1], c(".actual", ".prediction", ".residuals"))
+            return(if (length(extra) == 1) extra else NULL)
+        }
+    }
+    NULL
 }
 
 #' @export
@@ -469,36 +568,43 @@ print.mdl_forecast_tbl <- function(x, ...) {
 
 safe_modeltime_forecast_map <- function(data, new_data = NULL, h = NULL, actual_data = NULL, bind_actual = TRUE, keep_data = FALSE, arrange_index = FALSE, ...) {
 
-    safe_modeltime_forecast <- purrr::safely(mdl_time_forecast, otherwise = NA, quiet = FALSE)
+    safe_modeltime_forecast <- purrr::safely(mdl_time_forecast, otherwise = NA, quiet = TRUE)
 
-    data %>%
-        dplyr::mutate(.nested.col = purrr::map2(
-            .x         = .model,
-            .y         = .calibration_data,
-            .f         = function(obj, cal) {
+    results <- purrr::map2(
+        .x = data$.model,
+        .y = data$.calibration_data,
+        .f = function(obj, cal) {
+            safe_modeltime_forecast(
+                obj, cal,
+                new_data      = new_data,
+                h             = h,
+                actual_data   = actual_data,
+                bind_actual   = bind_actual,
+                keep_data     = keep_data,
+                arrange_index = arrange_index
+            )
+        }
+    )
 
-                ret <- safe_modeltime_forecast(
-                    obj, cal,
-                    new_data      = new_data,
-                    h             = h,
-                    actual_data   = actual_data,
-                    bind_actual   = bind_actual,
-                    keep_data     = keep_data,
-                    arrange_index = arrange_index
-                )
+    failed <- purrr::map_lgl(results, function(r) !is.null(r$error))
 
-                err <- ret$error
-
-                ret <- ret$result
-
-                # if (!is.null(error)) warning(err)
-
-                return(ret)
-            })
-        ) %>%
+    ret <- data %>%
+        dplyr::mutate(.nested.col = purrr::map(results, "result")) %>%
         # Drop unnecessary columns
         dplyr::select(-.model, -.type, -.calibration_data) %>%
         tidyr::unnest(cols = .nested.col)
+
+    # Keep the errors so modeltime_forecast() can report them
+    attr(ret, "forecast_errors") <- tibble::tibble(
+        .model_id   = data$.model_id[failed],
+        .model_desc = data$.model_desc[failed],
+        .error_desc = purrr::map_chr(results[failed], function(r) {
+            msg <- cli::ansi_strip(conditionMessage(r$error))
+            gsub("\\s*\n\\s*", " ", msg)
+        })
+    )
+
+    ret
 }
 
 
@@ -525,6 +631,16 @@ safe_conf_interval_map <- function(data, data_calibration, conf_interval, conf_m
             quiet = FALSE
         )
     }
+
+    # Only models that forecast (failed models leave an NA placeholder row)
+    pred_model_ids   <- if (".key" %in% names(data)) unique(data$.model_id[data$.key %in% "prediction"]) else unique(data$.model_id)
+    used_calibration <- data_calibration[data_calibration$.model_id %in% pred_model_ids, ]
+    warn_conf_interval_residuals(
+        calibration_list = used_calibration$.calibration_data,
+        labels           = paste("model", used_calibration$.model_id),
+        conf_interval    = conf_interval,
+        conf_method      = conf_method
+    )
 
     data %>%
         dplyr::group_by(.model_id) %>%
@@ -573,8 +689,24 @@ safe_conf_interval_map_by_id <- function(data, data_calibration, conf_interval, 
         tidyr::nest() %>%
         dplyr::rename(.calibration_data = data)
 
-    # print(forecast_nested_tbl)
-    # print(calibration_nested_tbl)
+    # Only (model, id) groups with prediction rows. A failed calibration unnests
+    # to an NA id, which must not match a failed model's NA placeholder row.
+    group_cols  <- names(forecast_nested_tbl)[1:2]
+    pred_groups <- data %>%
+        dplyr::filter(.key %in% "prediction") %>%
+        dplyr::distinct(dplyr::across(dplyr::all_of(group_cols)))
+    used_calibration <- dplyr::semi_join(
+        calibration_nested_tbl,
+        pred_groups,
+        by         = group_cols,
+        na_matches = "never"
+    )
+    warn_conf_interval_residuals(
+        calibration_list = used_calibration$.calibration_data,
+        labels           = paste0("model ", used_calibration$.model_id, " (", used_calibration[[2]], ")"),
+        conf_interval    = conf_interval,
+        conf_method      = conf_method
+    )
 
     forecast_nested_tbl %>%
         dplyr::left_join(
@@ -597,14 +729,84 @@ safe_conf_interval_map_by_id <- function(data, data_calibration, conf_interval, 
         )
 }
 
+# * CONF INTERVAL HELPERS ----
+
+# Calibration residuals used for intervals: NA, NaN and Inf are dropped
+finite_residuals <- function(x) {
+    x <- as.numeric(x)
+    x[is.finite(x)]
+}
+
+# Rank of the split conformal quantile. The small offset keeps floating point
+# error (for example 0.9 * 10) from pushing the ceiling up by one.
+conformal_split_rank <- function(conf_interval, n) {
+    ceiling(conf_interval * (n + 1) - 1e-8)
+}
+
+# Warn about calibration residuals that change or blank the intervals.
+# `labels` names each calibration set (model id, plus series id when by id).
+warn_conf_interval_residuals <- function(calibration_list, labels, conf_interval, conf_method) {
+
+    is_df    <- purrr::map_lgl(calibration_list, is.data.frame)
+    n_total  <- purrr::map_int(calibration_list, function(x) if (is.data.frame(x)) nrow(x) else 0L)
+    n_finite <- purrr::map_int(calibration_list, function(x) {
+        if (is.data.frame(x)) length(finite_residuals(x$.residuals)) else 0L
+    })
+
+    dropped <- is_df & n_finite < n_total & n_finite >= 2
+    if (any(dropped)) {
+        rlang::warn(paste0(
+            "Dropped ", sum(n_total[dropped] - n_finite[dropped]),
+            " NA or infinite calibration residual(s) before computing intervals for: ",
+            paste(labels[dropped], collapse = ", "), "."
+        ))
+    }
+
+    no_residuals <- is_df & n_total > 0 & n_finite == 0
+    if (any(no_residuals)) {
+        rlang::warn(paste0(
+            "No finite calibration residuals, so intervals are NA for: ",
+            paste(labels[no_residuals], collapse = ", "), "."
+        ))
+    }
+
+    one_residual <- is_df & n_finite == 1
+    if (any(one_residual)) {
+        rlang::warn(paste0(
+            "Only 1 finite calibration residual, so the interval width comes from a single value for: ",
+            paste(labels[one_residual], collapse = ", "), "."
+        ))
+    }
+
+    # Smallest n with ceiling(level * (n + 1)) <= n. Only defined for 0 < level < 1;
+    # other levels must not reach this formula.
+    valid_level <- is.numeric(conf_interval) && length(conf_interval) == 1 &&
+        isTRUE(conf_interval > 0 && conf_interval < 1)
+
+    if (conf_method == "conformal_split" && valid_level) {
+        small <- is_df & n_finite >= 2 & conformal_split_rank(conf_interval, n_finite) > n_finite
+        if (any(small)) {
+            n_min <- as.integer(ceiling(conf_interval / (1 - conf_interval) - 1e-8))
+            rlang::warn(paste0(
+                "conformal_split needs at least ", n_min, " calibration residuals for a ",
+                conf_interval * 100, "% interval. These intervals use the largest residual ",
+                "and cover less than ", conf_interval * 100, "%: ",
+                paste(labels[small], collapse = ", "), "."
+            ))
+        }
+    }
+
+    invisible(NULL)
+}
+
 # * DEFAULT CI METHOD: QUANTILE OF NORMAL DISTRIBUTION AROUND PREDICTIONS ----
 conformal_default_func <- function(data_1, data_2, conf_interval) {
 
     # Collect absolute residuals
     ret <- tryCatch({
 
-        residuals <- c(data_2$.residuals, -data_2$.residuals)
-        s <- stats::sd(residuals)
+        residuals <- finite_residuals(data_2$.residuals)
+        s <- stats::sd(c(residuals, -residuals))
 
         ci_tbl <- data_1 %>%
             dplyr::mutate(
@@ -633,13 +835,15 @@ conformal_split_func <- function(data_1, data_2, conf_interval) {
     # Collect absolute residuals
     ret <- tryCatch({
 
-        residuals        <- data_2$.residuals
-        residuals_sorted <- residuals %>%
+        residuals_sorted <- finite_residuals(data_2$.residuals) %>%
             abs() %>%
             sort(decreasing = FALSE)
 
-        n     <- nrow(data_2)
-        q_ind <- ceiling(conf_interval * n)
+        # Split conformal quantile (Lei et al. 2018): the ceiling(level * (n + 1))-th
+        # smallest absolute residual. With too few residuals that rank exceeds n,
+        # and the largest residual is the best available value.
+        n     <- length(residuals_sorted)
+        q_ind <- min(conformal_split_rank(conf_interval, n), n)
         q_val <- residuals_sorted[q_ind]
 
         ci_tbl <- data_1 %>%
@@ -1212,32 +1416,12 @@ detect_net <- function(object){
 
 # WORKFLOW MOLD HELPER ----
 
-# Returns the mold stored in a trained workflow. This is the blueprint the
-# model was trained with, so it does not need to re-prep the recipe.
-# Falls back to re-molding on the preprocessor template when the stored
-# blueprint cannot forge, e.g. for workflows built with hardhat < 1.0.0
+# Returns the mold stored in a trained workflow. Requires hardhat >= 1.1.0,
+# which fixed stored blueprints that could not forge
 # (https://github.com/tidymodels/hardhat/issues/200).
 get_workflow_mold <- function(object) {
-
-    mld <- tryCatch({
-        mld <- workflows::extract_mold(object)
-        bp  <- mld$blueprint
-
-        # Zero-row probe: cheap check that the stored blueprint can forge
-        probe <- dplyr::bind_cols(
-            bp$ptypes$predictors,
-            bp$ptypes$outcomes,
-            !!! unname(bp$extra_role_ptypes)
-        )
-        hardhat::forge(probe, bp, outcomes = TRUE)
-
-        mld
-    }, error = function(e) NULL)
-
-    if (is.null(mld)) {
-        preprocessor <- workflows::extract_preprocessor(object)
-        mld          <- hardhat::mold(preprocessor, preprocessor$template)
-    }
-
-    mld
+    # The fitted workflow stores the mold built from its training data, so
+    # forging with its blueprint applies the preprocessing the model trained
+    # with. Re-molding the recipe template could prep it on other data.
+    workflows::extract_mold(object)
 }

@@ -161,7 +161,11 @@ the difference in means.
 
 When \verb{conf_method = "conformal_split}, this method uses the split conformal inference method
 described by Lei \emph{et al} (2018). This is also implemented in the \code{probably} R package's
-\code{int_conformal_split()} function.
+\code{int_conformal_split()} function. The interval half-width is the
+\code{ceiling(conf_interval * (n + 1))}-th smallest absolute calibration residual. A 95\% interval
+needs at least 19 residuals; with fewer, the method uses the largest residual and warns.
+
+Both methods drop \code{NA} and infinite calibration residuals and warn when they do.
 
 \emph{What happens to the confidence interval after refitting models?}
 

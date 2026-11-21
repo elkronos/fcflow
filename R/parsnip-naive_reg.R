@@ -290,10 +290,13 @@ naive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
     )
 
     # Data - Start with index tbl and add .actual, .fitted, and .residuals columns
+    # In-sample fitted value: the previous value of the same series
+    fitted_values <- baseline_lag_fitted(y, idx, id = id_tbl[[id]], lag = 1)
+
     data <- index_tbl %>%
         dplyr::mutate(
             .actual    =  y,
-            .fitted    =  NA,
+            .fitted    =  fitted_values,
             .residuals = .actual - .fitted
         )
 
@@ -302,6 +305,7 @@ naive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
         id                = id,
         idx_column        = idx_col,
         value_column      = "value",
+        id_values         = if (is_grouped) id_tbl[[id]] else NULL,  # matches stored rows to ids in calibration
         is_grouped        = is_grouped
     )
 
@@ -431,10 +435,13 @@ snaive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
     )
 
     # Data - Start with index tbl and add .actual, .fitted, and .residuals columns
+    # In-sample fitted value: the value one seasonal period earlier in the same series
+    fitted_values <- baseline_lag_fitted(y, idx, id = id_tbl[[id]], lag = period)
+
     data <- index_tbl %>%
         dplyr::mutate(
             .actual    =  y,
-            .fitted    =  NA,
+            .fitted    =  fitted_values,
             .residuals = .actual - .fitted
         )
 
@@ -443,6 +450,7 @@ snaive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
         id                = id,
         idx_column        = idx_col,
         value_column      = "value",
+        id_values         = if (is_grouped) id_tbl[[id]] else NULL,  # matches stored rows to ids in calibration
         is_grouped        = is_grouped,
         period            = period
     )

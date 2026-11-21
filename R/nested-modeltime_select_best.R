@@ -145,7 +145,15 @@ modeltime_nested_select_best <- function(object, metric = "rmse", minimize = TRU
             x
         }))
 
-    object$.modeltime_tables <- modeltime_tables_tbl$.modeltime_tables
+    # Assign by id. right_join() moves ids without a best model to the end,
+    # so assigning by position gave later ids their neighbour's model.
+    object$.modeltime_tables <- modeltime_tables_tbl$.modeltime_tables[
+        match(object[[id_text]], modeltime_tables_tbl[[id_text]])
+    ]
+
+    # Ids without a best model must not match the NA .model_id of ACTUAL rows
+    best_model_by_id_tbl <- best_model_by_id_tbl %>%
+        dplyr::filter(!is.na(.model_id))
 
 
     # Filter Forecasts ----
@@ -162,7 +170,7 @@ modeltime_nested_select_best <- function(object, metric = "rmse", minimize = TRU
                 dplyr::filter(.model_desc == "ACTUAL")
 
             test_forecast <- test_forecast_tbl %>%
-                dplyr::right_join(best_model_by_id_tbl, by = c(id_text, ".model_id"))
+                dplyr::inner_join(best_model_by_id_tbl, by = c(id_text, ".model_id"))
 
             test_forecast_tbl <- dplyr::bind_rows(
                 test_actual,
@@ -183,7 +191,7 @@ modeltime_nested_select_best <- function(object, metric = "rmse", minimize = TRU
                 dplyr::filter(.model_desc == "ACTUAL")
 
             future_forecast <- future_forecast_tbl %>%
-                dplyr::right_join(best_model_by_id_tbl, by = c(id_text, ".model_id"))
+                dplyr::inner_join(best_model_by_id_tbl, by = c(id_text, ".model_id"))
 
             future_forecast_tbl <- dplyr::bind_rows(
                 future_actual,
