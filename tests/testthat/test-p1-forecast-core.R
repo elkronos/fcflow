@@ -55,10 +55,11 @@ test_that("forecast errors keep the underlying error", {
 
     calib_tbl <- modeltime_table(p1_fit_lm) %>% modeltime_calibrate(p1_test)
 
-    # The cause from future_frame() is kept instead of a generic message
+    # The cause from future_frame() is kept instead of a generic message.
+    # Calibration data without a date column cannot be extended.
     err <- tryCatch(
         suppressWarnings(mdl_time_forecast(
-            calib_tbl$.model[[1]], calib_tbl$.calibration_data[[1]], h = "3 bananas"
+            calib_tbl$.model[[1]], tibble::tibble(x = 1:3), h = 3
         )),
         error = function(e) e
     )
@@ -216,7 +217,7 @@ test_that("keep_data matches rows that a recipe dropped or reordered", {
     wflw_arrange <- workflows::workflow() %>%
         workflows::add_recipe(
             recipes::recipe(value ~ date + x, train_tbl) %>%
-                recipes::step_arrange(dplyr::desc(date))
+                recipes::step_arrange(dplyr::desc(date), skip = FALSE)
         ) %>%
         workflows::add_model(lm_spec) %>%
         parsnip::fit(train_tbl)
@@ -241,7 +242,7 @@ test_that("predictors computed from a missing outcome stop the forecast", {
         workflows::add_recipe(
             recipes::recipe(value ~ date, p1_tbl) %>%
                 recipes::step_lag(value, lag = 1) %>%
-                recipes::step_naomit(lag_1_value) %>%
+                recipes::step_naomit(lag_1_value, skip = TRUE) %>%
                 recipes::step_rm(date)
         ) %>%
         workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm")) %>%
