@@ -102,7 +102,7 @@ plot_modeltime_residuals <- function(.data,
 
 
     if (.type == "timeplot") {
-        timetk::plot_time_series(
+        g <- timetk::plot_time_series(
             .data          = data_prepared,
             .date_var      = .index,
             .value         = .residuals,
@@ -112,6 +112,7 @@ plot_modeltime_residuals <- function(.data,
             # .y_intercept       = .y_intercept,
             # .y_intercept_color = .y_intercept_color,
 
+            .legend_show   = .legend_show,
             .title         = .title,
             .x_lab         = .x_lab,
             .y_lab         = .y_lab,
@@ -128,7 +129,7 @@ plot_modeltime_residuals <- function(.data,
             arrange_residuals_by_index(id_cols) %>%
             group_residual_series(id_cols)
 
-        timetk::plot_acf_diagnostics(
+        g <- timetk::plot_acf_diagnostics(
             .data          = data_acf,
             .date_var      = .index,
             .value         = .residuals,
@@ -142,7 +143,7 @@ plot_modeltime_residuals <- function(.data,
 
     } else if (.type == "seasonality") {
 
-        timetk::plot_seasonal_diagnostics(
+        g <- timetk::plot_seasonal_diagnostics(
             .data          = group_residual_series(data_prepared, id_cols),
             .date_var      = .index,
             .value         = .residuals,
@@ -155,7 +156,22 @@ plot_modeltime_residuals <- function(.data,
         )
     }
 
+    if (!.legend_show) {
+        g <- hide_plot_legend(g)
+    }
 
+    g
+
+}
+
+# Hides the legend of a ggplot or plotly plot
+hide_plot_legend <- function(g) {
+    if (inherits(g, "ggplot")) {
+        g <- g + ggplot2::theme(legend.position = "none")
+    } else if (inherits(g, "plotly")) {
+        g <- plotly::layout(g, showlegend = FALSE)
+    }
+    g
 }
 
 # Groups residuals by model and series. timetk's diagnostic plots take one

@@ -194,13 +194,23 @@ plot_modeltime_forecast_multi <- function(
 
 
     # Data prep
+    # - Missing actual values are gaps in the data, so those rows are dropped.
+    # - A model is labeled "(ERROR)" only when every one of its values is NA.
+    #   A few NA predictions leave gaps in its line instead of splitting it
+    #   into a second series.
+    group_names <- dplyr::group_vars(.data)
+
     data_prepared <- .data %>%
+        dplyr::ungroup() %>%
+        dplyr::filter(!(.key == "actual" & is.na(.value))) %>%
         dplyr::arrange(.key, .model_id, .index) %>%
-        # dplyr::ungroup() %>%
+        dplyr::mutate(.model_failed = all(is.na(.value)), .by = c(.key, .model_id)) %>%
         dplyr::mutate(.model_desc = ifelse(!is.na(.model_id), stringr::str_c(.model_id, "_", .model_desc), .model_desc)) %>%
-        dplyr::mutate(.model_desc = ifelse(is.na(.value), stringr::str_c("(ERROR) ", .model_desc), .model_desc)) %>%
+        dplyr::mutate(.model_desc = ifelse(.model_failed, stringr::str_c("(ERROR) ", .model_desc), .model_desc)) %>%
+        dplyr::select(-.model_failed) %>%
         dplyr::mutate(.model_desc = .model_desc %>% stringr::str_trunc(width = .legend_max_width)) %>%
-        dplyr::mutate(.model_desc = forcats::as_factor(.model_desc))
+        dplyr::mutate(.model_desc = forcats::as_factor(.model_desc)) %>%
+        dplyr::group_by(!!! rlang::syms(group_names))
 
     # Isolate just the forecast data
     data_prepared_forecast_only <- data_prepared %>%
@@ -264,11 +274,10 @@ plot_modeltime_forecast_multi <- function(
                 )
 
 
-            # Reorder Ribbon to 1st level
-            layers_start <- g$layers
-
-            g$layers[[1]] <- layers_start[[2]]
-            g$layers[[2]] <- layers_start[[1]]
+            # Draw the ribbon first (it was added last), so the lines,
+            # smoother and intercept layers stay on top of it
+            n_layers <- length(g$layers)
+            g$layers <- c(g$layers[n_layers], g$layers[-n_layers])
 
         }
 

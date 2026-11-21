@@ -399,3 +399,61 @@ test_that("ACF and seasonality residual plots have one panel per id", {
         "repeated timestamps"
     )
 })
+
+
+# P1-37: plot fixes ----
+
+p1_forecast_tbl <- function() {
+    modeltime_table(p1_fit_lm, p1_fit_lm_month) %>%
+        modeltime_calibrate(p1_test) %>%
+        modeltime_forecast(new_data = p1_test, actual_data = p1_m750)
+}
+
+test_that("plot_modeltime_forecast() draws the ribbon below the other layers", {
+
+    forecast_tbl <- p1_forecast_tbl()
+
+    for (smooth in c(FALSE, TRUE)) {
+        g <- suppressMessages(
+            plot_modeltime_forecast(forecast_tbl, .smooth = smooth, .interactive = FALSE)
+        )
+        is_ribbon <- vapply(g$layers, function(l) inherits(l$geom, "GeomRibbon"), logical(1))
+        expect_equal(which(is_ribbon), 1L)
+        expect_true(length(g$layers) >= 2 + smooth)
+    }
+})
+
+test_that("plot_modeltime_forecast() marks a model as failed only when all its values are NA", {
+
+    forecast_tbl <- p1_forecast_tbl()
+
+    # A missing actual value and one missing prediction
+    na_tbl <- forecast_tbl
+    na_tbl$.value[which(na_tbl$.key == "actual")[5]] <- NA
+    na_tbl$.value[which(na_tbl$.model_id %in% 1)[3]] <- NA
+
+    g <- plot_modeltime_forecast(na_tbl, .interactive = FALSE)
+    expect_equal(levels(g$data$.model_desc), c("ACTUAL", "1_LM", "2_LM"))
+    expect_false(any(g$data$.key == "actual" & is.na(g$data$.value)))
+
+    # Every prediction of model 2 is missing
+    fail_tbl <- forecast_tbl
+    fail_tbl$.value[fail_tbl$.model_id %in% 2] <- NA
+
+    g_fail <- plot_modeltime_forecast(fail_tbl, .interactive = FALSE, .conf_interval_show = FALSE)
+    expect_equal(levels(g_fail$data$.model_desc), c("ACTUAL", "1_LM", "(ERROR) 2_LM"))
+})
+
+test_that("plot_modeltime_residuals() hides the legend when .legend_show = FALSE", {
+
+    resid_tbl <- modeltime_table(p1_fit_lm, p1_fit_lm_month) %>%
+        modeltime_calibrate(p1_test) %>%
+        modeltime_residuals()
+
+    for (type in c("timeplot", "acf", "seasonality")) {
+        g <- suppressMessages(
+            plot_modeltime_residuals(resid_tbl, .type = type, .legend_show = FALSE, .interactive = FALSE)
+        )
+        expect_equal(g$theme$legend.position, "none")
+    }
+})
