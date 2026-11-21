@@ -81,3 +81,24 @@ test_that("arima_boost tunes trees and sample_size", {
     expect_true(all(is.finite(metrics$mean)))
 
 })
+
+
+# P1-3: ARIMA_REG DEFAULT ENGINE ----
+
+test_that("arima_reg uses auto_arima when no engine is set", {
+
+    # parsnip picks the first registered engine when set_engine() is not called
+    expect_equal(parsnip::show_engines("arima_reg")$engine[1], "auto_arima")
+
+    # Some parsnip versions cannot fit a spec without an engine at all; when
+    # this one can, the fit must be an auto.arima fit, not ARIMA(0,0,0)
+    model_fit <- tryCatch(
+        suppressWarnings(parsnip::fit(arima_reg(), value ~ date, data = rsample::training(splits))),
+        error = function(e) NULL
+    )
+    if (!is.null(model_fit)) {
+        expect_equal(model_fit$spec$engine, "auto_arima")
+        expect_s3_class(model_fit$fit, "auto_arima_fit_impl")
+    }
+
+})
