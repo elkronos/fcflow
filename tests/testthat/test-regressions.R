@@ -257,3 +257,31 @@ test_that("conformal interval warnings report dropped residuals", {
 
 })
 
+
+# RESIDUAL TESTS ----
+
+test_that("modeltime_residuals_test returns NA instead of failing", {
+
+    set.seed(1)
+    resid_tbl <- tibble::tibble(
+        .model_id   = rep(1:2, c(6000, 1)),
+        .model_desc = rep(c("BIG", "FAILED"), c(6000, 1)),
+        .type       = "Test",
+        .index      = c(seq.Date(as.Date("2000-01-01"), by = "day", length.out = 6000), as.Date(NA)),
+        .actual     = c(stats::rnorm(6000), NA),
+        .prediction = c(stats::rnorm(6000), NA),
+        .residuals  = c(stats::rnorm(6000), NA)
+    )
+    class(resid_tbl) <- c("mdl_time_residuals", class(resid_tbl))
+
+    expect_message(
+        res <- modeltime_residuals_test(resid_tbl),
+        "shapiro_wilk is NA"
+    )
+
+    expect_equal(nrow(res), 2)
+    expect_true(all(is.na(res$shapiro_wilk)))
+    expect_false(is.na(res$ljung_box[1]))
+    expect_true(is.na(res$ljung_box[2]))
+
+})
