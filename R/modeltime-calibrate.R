@@ -283,12 +283,24 @@ mdl_time_forecast_to_residuals <- function(forecast_data, test_data, idx_var_tex
 
 }
 
+# Extras of a modeltime bridge inside a model_fit or a workflow
+stored_bridge_extras <- function(object) {
+    fit_obj <- if (inherits(object, "workflow")) object$fit$fit else object
+    fit_obj$fit$extras
+}
+
 # Id column and per-row ids saved by grouped baseline bridges, or NULL
 stored_bridge_id <- function(object) {
-    fit_obj <- if (inherits(object, "workflow")) object$fit$fit else object
-    extras  <- fit_obj$fit$extras
+    extras <- stored_bridge_extras(object)
     if (is.null(extras$id) || is.null(extras$id_values)) return(NULL)
     list(col = extras$id, values = extras$id_values)
+}
+
+# Grouped naive, snaive or window model
+is_grouped_baseline <- function(object) {
+    fit_obj <- if (inherits(object, "workflow")) object$fit$fit else object
+    inherits(fit_obj$fit, c("naive_fit_impl", "snaive_fit_impl", "window_function_fit_impl")) &&
+        isTRUE(stored_bridge_extras(object)$is_grouped)
 }
 
 mdl_time_residuals_to_calibration <- function(residuals_data, .type = "Test") {
@@ -325,37 +337,69 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ...) {
             idx_resid <- timetk::tk_index(residual_tbl)
             idx_test  <- timetk::tk_index(test_data)
 
-            # Panel models store one row per (id, date). Those rows can be
-            # matched to test_data through the ids saved at fit time (grouped
-            # naive, snaive and window models), or by position when test_data
-            # has the training dates in the training order (calibrating on the
-            # training data itself). Other panel models are predicted.
+            # Stored fitted values stand in for predictions only when every
+            # test_data row maps to the stored row of the same series and date:
+            # - grouped naive, snaive and window models save each training
+            #   row's id, so rows are matched on (date, id);
+            # - a single series is matched on date;
+            # - other panel models (stored dates repeat) are predicted, unless
+            #   test_data has the training dates in training order and no `id`
+            #   is requested. The residuals are then the stored ones, and no id
+            #   has to be attached to them by position.
             is_panel  <- anyDuplicated(idx_resid) > 0
             same_rows <- length(idx_test) == length(idx_resid) && isTRUE(all(idx_test == idx_resid))
+            in_dates  <- all(idx_test %in% idx_resid)
+
             bridge_id <- stored_bridge_id(object)
-            id_match  <- !is.null(bridge_id) &&
+            can_join  <- !is.null(bridge_id) &&
                 bridge_id$col %in% names(test_data) &&
                 length(bridge_id$values) == nrow(residual_tbl)
-            panel_ok  <- !is_panel || id_match || same_rows
 
-            if (all(idx_test %in% idx_resid) && panel_ok) {
+            if (can_join) {
+                # Joins compare dates by value, so time zones do not matter
+                key_tbl <- tibble::tibble(
+                    !! idx_var_text := idx_test,
+                    .bridge_id       = as.character(test_data[[bridge_id$col]])
+                )
+                stored_key_tbl <- tibble::tibble(
+                    !! idx_var_text := idx_resid,
+                    .bridge_id       = as.character(bridge_id$values)
+                )
+                join_by    <- c(idx_var_text, ".bridge_id")
+                n_matched  <- nrow(dplyr::semi_join(key_tbl, stored_key_tbl, by = join_by))
+                use_stored <- n_matched == nrow(key_tbl)
+
+                if (!use_stored && n_matched > 0) {
+                    rlang::warn(paste0(
+                        "Some calibration rows fall inside the training data of their series and others do not. ",
+                        "The in-sample rows are predicted from the end of the training data. ",
+                        "Calibrate on rows that are all in-sample or all out-of-sample."
+                    ))
+                }
+            } else {
+                use_stored <- in_dates && (!is_panel || (same_rows && is.null(id)))
+            }
+
+            # Grouped baseline models forecast from the end of the training data
+            # whatever the date, so predicting in-sample dates would look ahead.
+            grouped_unmatched <- !use_stored && in_dates && !can_join && is_grouped_baseline(object)
+
+            if (use_stored) {
                 # Can use Stored Residuals
 
-                if (is_panel && id_match) {
+                if (can_join) {
                     # One row per test_data row, matched on date and id
                     residual_tbl[[".bridge_id"]] <- as.character(bridge_id$values)
-                    key_tbl <- tibble::tibble(
-                        !! idx_var_text := idx_test,
-                        .bridge_id       = as.character(test_data[[bridge_id$col]])
-                    )
                     residual_tbl <- key_tbl %>%
-                        dplyr::left_join(residual_tbl, by = c(idx_var_text, ".bridge_id")) %>%
+                        dplyr::left_join(residual_tbl, by = c(idx_var_text, ".bridge_id"), multiple = "first") %>%
                         dplyr::select(-dplyr::all_of(".bridge_id"))
                 } else if (!is_panel) {
-                    residual_tbl <- residual_tbl %>%
-                        dplyr::filter(!! sym(idx_var_text) %in% idx_test)
+                    # One row per test_data row, matched on date
+                    key_tbl <- tibble::tibble(!! idx_var_text := idx_test)
+                    residual_tbl <- key_tbl %>%
+                        dplyr::left_join(residual_tbl, by = idx_var_text, multiple = "first")
                 }
-                # (panel data with same_rows keeps every stored row in order)
+                # (a panel with same_rows keeps every stored row in training order)
 
                 # Recompute residuals on the data scale. Some bridges store
                 # residuals on a relative or Box-Cox scale (multiplicative ETS,
@@ -393,6 +437,16 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ...) {
                         id_var_text  = id
                     ) %>%
                     mdl_time_residuals_to_calibration(.type = "Test")
+
+                if (grouped_unmatched) {
+                    rlang::warn(paste0(
+                        "The series ids in new_data could not be matched to the stored fitted values of ",
+                        "this grouped naive or window model, so its in-sample predictions are NA. ",
+                        "Refit the model with this version, and keep the id column name in any recipe."
+                    ))
+                    test_metrics_tbl$.calibration_data[[1]] <- test_metrics_tbl$.calibration_data[[1]] %>%
+                        dplyr::mutate(.prediction = NA_real_, .residuals = NA_real_)
+                }
             }
         } else {
             # Not modeltime object
