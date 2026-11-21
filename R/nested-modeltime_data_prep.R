@@ -52,6 +52,10 @@
 #'
 #'   The result is a "nested data frame".
 #'
+#'   It warns when rows of `.future_data` have no missing values, which happens when
+#'   `.length_future` is larger than the extension and moves actual data into `.future_data`,
+#'   and when ids have no rows left for `.actual_data`. Those ids are dropped.
+#'
 #' ### Step 3: Split the Actual Data into Train/Test Splits
 #'
 #' `split_nested_timeseries()`: A wrapper for [timetk::time_series_split()] that generates
@@ -61,6 +65,10 @@
 #'     testing sample. This is typically the same size as the `.future_data`.
 #'   - The `.length_train` is an optional size of the training data.
 #'   - The `...` (dots) are additional arguments that can be passed to [timetk::time_series_split()].
+#'
+#'   An id whose `.actual_data` has no more than `.length_test` rows, or whose training split
+#'   has fewer than 2 rows, gets a `NULL` split and a warning. [modeltime_nested_fit()] logs
+#'   an error for each model of that id.
 #'
 #' ### Helpers
 #'
@@ -192,6 +200,35 @@ nest_timeseries <- function(.data, .id_var, .length_future, .length_actual = NUL
         rlang::warn("Future Data is `NULL`. Try using `extend_timeseries()` to add future data.")
     }
 
+    id_col_text <- names(dplyr::select(future_data_tbl[0, ], !! id_var_expr))[[1]]
+
+    # Rows added by extend_timeseries() have a missing target. Future rows
+    # without any missing value are actual data taken by a `.length_future`
+    # larger than the extension.
+    future_values   <- future_data_tbl[, setdiff(names(future_data_tbl), id_col_text), drop = FALSE]
+    complete_future <- stats::complete.cases(future_values)
+    if (ncol(future_values) > 0 && any(complete_future)) {
+        ids <- unique(future_data_tbl[[id_col_text]][complete_future])
+        rlang::warn(c(
+            stringr::str_glue("{sum(complete_future)} rows of `.future_data` have no missing values, so they look like actual data."),
+            i = stringr::str_glue("`.length_future` ({.length_future}) may be larger than the number of rows added by `extend_timeseries()`."),
+            i = stringr::str_glue("Ids affected: {paste(utils::head(ids, 10), collapse = ', ')}{if (length(ids) > 10) ', ...' else ''}.")
+        ))
+    }
+
+    # Ids whose rows all went to .future_data are dropped by the join below
+    ids_without_actual <- setdiff(
+        unique(future_data_tbl[[id_col_text]]),
+        unique(actual_data_tbl[[id_col_text]])
+    )
+    if (length(ids_without_actual) > 0) {
+        rlang::warn(c(
+            stringr::str_glue("{length(ids_without_actual)} ids have no rows left for `.actual_data` and are dropped."),
+            i = stringr::str_glue("They have `.length_future` ({.length_future}) rows or fewer."),
+            i = stringr::str_glue("Ids dropped: {paste(utils::head(ids_without_actual, 10), collapse = ', ')}{if (length(ids_without_actual) > 10) ', ...' else ''}.")
+        ))
+    }
+
     # NEST
 
     ret_1 <- actual_data_tbl %>%
@@ -239,7 +276,7 @@ split_nested_timeseries <- function(.data, .length_test, .length_train = NULL, .
 
                 }, error = function(e) {
                     # rlang::warn("Problem with: {as.character(i)}")
-                    error_msg = stringr::str_c(as.character(e), collapse = '. ')
+                    error_msg = conditionMessage(e)
 
                     rlang::warn(stringr::str_glue("Problem Splitting ID: {i} | Returing <NULL> split | {error_msg}"))
                     NULL
@@ -281,6 +318,13 @@ make_ts_splits <- function(.data, .length_test, .length_train = NULL) {
     # print("idx_test")
     # print(idx_test)
 
+    if (length(idx) <= .length_test) {
+        rlang::abort(stringr::str_glue(
+            "The data has {length(idx)} rows, so no rows are left for training ",
+            "after the last {.length_test} rows (`.length_test`) are used for testing."
+        ))
+    }
+
     idx_train <- seq_len(length(idx) - length(idx_test))
 
     # print("idx_train")
@@ -288,6 +332,12 @@ make_ts_splits <- function(.data, .length_test, .length_train = NULL) {
 
     if (!is.null(.length_train)) {
         idx_train <- utils::tail(idx_train, n = .length_train)
+    }
+
+    if (length(idx_train) < 2) {
+        rlang::abort(stringr::str_glue(
+            "The training split has {length(idx_train)} row, and at least 2 are needed."
+        ))
     }
 
     ret <- list(

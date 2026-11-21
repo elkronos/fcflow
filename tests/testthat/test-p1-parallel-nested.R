@@ -592,9 +592,11 @@ test_that("P1-48: nested functions handle zero-length inputs", {
         "must be tidymodels workflow objects"
     )
 
-    splits <- make_ts_splits(tibble::tibble(x = numeric(0)), .length_test = 2)
-    expect_equal(splits$idx_test, integer(0))
-    expect_equal(splits$idx_train, integer(0))
+    # Zero rows used to give idx_test = c(1, 0); now there is nothing to split
+    expect_error(
+        make_ts_splits(tibble::tibble(x = numeric(0)), .length_test = 2),
+        "has 0 rows"
+    )
 
     skip_on_cran()
 
@@ -745,4 +747,61 @@ test_that("P1-31: modeltime_nested_select_best() follows the metric's direction"
 
     expect_error(modeltime_nested_select_best(fit_tbl, minimize = NA), "minimize")
     expect_error(modeltime_nested_select_best(fit_tbl, minimize = c(TRUE, FALSE)), "minimize")
+})
+
+
+# P1-33: NESTED DATA PREP CHECKS ----
+
+test_that("P1-33: make_ts_splits() rejects series without a usable training split", {
+
+    expect_error(make_ts_splits(tibble::tibble(x = 1:5), .length_test = 5), "no rows are left for training")
+    expect_error(make_ts_splits(tibble::tibble(x = 1:6), .length_test = 5), "at least 2")
+    expect_error(
+        make_ts_splits(tibble::tibble(x = 1:20), .length_test = 5, .length_train = 1),
+        "at least 2"
+    )
+
+    splits <- make_ts_splits(tibble::tibble(x = 1:7), .length_test = 5)
+    expect_equal(splits$idx_train, 1:2)
+    expect_equal(splits$idx_test, 3:7)
+})
+
+test_that("P1-33: data prep warns about short series and a mismatched future length", {
+
+    raw <- tidyr::crossing(
+        id   = c("a", "b"),
+        date = seq(as.Date("2020-01-05"), by = "week", length.out = 20)
+    ) %>%
+        dplyr::mutate(value = seq_len(dplyr::n())) %>%
+        dplyr::bind_rows(tibble::tibble(
+            id    = "short",
+            date  = seq(as.Date("2020-01-05"), by = "week", length.out = 3),
+            value = 1:3
+        )) %>%
+        extend_timeseries(.id_var = id, .date_var = date, .length_future = 4)
+
+    # Matching lengths: no warning
+    expect_silent(nested <- nest_timeseries(raw, .id_var = id, .length_future = 4))
+
+    # A longer .length_future moves actual rows into .future_data
+    expect_warning(
+        nest_timeseries(raw, .id_var = id, .length_future = 6),
+        "look like actual data"
+    )
+
+    # An id with no actual rows left is dropped with a warning
+    warnings_8 <- capture_warnings(
+        nested_8 <- nest_timeseries(raw, .id_var = id, .length_future = 8)
+    )
+    expect_true(any(grepl("Ids dropped: short", warnings_8)))
+    expect_true(any(grepl("look like actual data", warnings_8)))
+    expect_equal(nested_8$id, c("a", "b"))
+
+    # A series too short for the test split gets a NULL split and a warning
+    expect_warning(
+        split_tbl <- split_nested_timeseries(nested, .length_test = 3),
+        "Problem Splitting ID: short"
+    )
+    expect_null(split_tbl$.splits[[3]])
+    expect_false(is.null(split_tbl$.splits[[1]]))
 })

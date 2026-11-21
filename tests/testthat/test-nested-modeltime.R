@@ -34,25 +34,30 @@ test_that("MODELTIME NESTED (ITERATIVE) FORECASTING", {
 
     # NESTED DATA ----
 
-    nested_data_tbl <- data_start_tbl %>%
+    # Id 1_8 has 10 rows, too few for a 52-row test split
+    expect_warning(
+        nested_data_tbl <- data_start_tbl %>%
 
-        extend_timeseries(
-            .id_var        = id,
-            .date_var      = date,
-            .length_future = 52
-        ) %>%
+            extend_timeseries(
+                .id_var        = id,
+                .date_var      = date,
+                .length_future = 52
+            ) %>%
 
-        # >> Can add xregs in here <<
+            # >> Can add xregs in here <<
 
-        nest_timeseries(
-            .id_var        = id,
-            .length_future = 52,
-            .length_actual = 52*2
-        ) %>%
+            nest_timeseries(
+                .id_var        = id,
+                .length_future = 52,
+                .length_actual = 52*2
+            ) %>%
 
-        split_nested_timeseries(
-            .length_test = 52
-        )
+            split_nested_timeseries(
+                .length_test = 52
+            ),
+        "Problem Splitting ID: 1_8"
+    )
+    expect_null(nested_data_tbl$.splits[[3]])
 
 
     # MODELING ----

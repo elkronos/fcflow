@@ -69,6 +69,10 @@ group-wise into the future.
 }
 
 The result is a "nested data frame".
+
+It warns when rows of \code{.future_data} have no missing values, which happens when
+\code{.length_future} is larger than the extension and moves actual data into \code{.future_data},
+and when ids have no rows left for \code{.actual_data}. Those ids are dropped.
 }
 
 \subsection{Step 3: Split the Actual Data into Train/Test Splits}{
@@ -81,6 +85,10 @@ testing sample. This is typically the same size as the \code{.future_data}.
 \item The \code{.length_train} is an optional size of the training data.
 \item The \code{...} (dots) are additional arguments that can be passed to \code{\link[timetk:time_series_split]{timetk::time_series_split()}}.
 }
+
+An id whose \code{.actual_data} has no more than \code{.length_test} rows, or whose training split
+has fewer than 2 rows, gets a \code{NULL} split and a warning. \code{\link[=modeltime_nested_fit]{modeltime_nested_fit()}} logs
+an error for each model of that id.
 }
 
 \subsection{Helpers}{
