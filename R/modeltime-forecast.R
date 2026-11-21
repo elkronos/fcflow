@@ -131,7 +131,11 @@
 #'
 #' When `conf_method = "conformal_split`, this method uses the split conformal inference method
 #' described by Lei _et al_ (2018). This is also implemented in the `probably` R package's
-#' `int_conformal_split()` function.
+#' `int_conformal_split()` function. The interval half-width is the
+#' `ceiling(conf_interval * (n + 1))`-th smallest absolute calibration residual. A 95% interval
+#' needs at least 19 residuals; with fewer, the method uses the largest residual and warns.
+#'
+#' Both methods drop `NA` and infinite calibration residuals and warn when they do.
 #'
 #' _What happens to the confidence interval after refitting models?_
 #'
@@ -526,6 +530,14 @@ safe_conf_interval_map <- function(data, data_calibration, conf_interval, conf_m
         )
     }
 
+    used_calibration <- data_calibration[data_calibration$.model_id %in% unique(data$.model_id), ]
+    warn_conf_interval_residuals(
+        calibration_list = used_calibration$.calibration_data,
+        labels           = paste("model", used_calibration$.model_id),
+        conf_interval    = conf_interval,
+        conf_method      = conf_method
+    )
+
     data %>%
         dplyr::group_by(.model_id) %>%
         tidyr::nest() %>%
@@ -573,8 +585,17 @@ safe_conf_interval_map_by_id <- function(data, data_calibration, conf_interval, 
         tidyr::nest() %>%
         dplyr::rename(.calibration_data = data)
 
-    # print(forecast_nested_tbl)
-    # print(calibration_nested_tbl)
+    used_calibration <- dplyr::semi_join(
+        calibration_nested_tbl,
+        forecast_nested_tbl,
+        by = names(forecast_nested_tbl)[1:2]
+    )
+    warn_conf_interval_residuals(
+        calibration_list = used_calibration$.calibration_data,
+        labels           = paste0("model ", used_calibration$.model_id, " (", used_calibration[[2]], ")"),
+        conf_interval    = conf_interval,
+        conf_method      = conf_method
+    )
 
     forecast_nested_tbl %>%
         dplyr::left_join(
@@ -597,14 +618,72 @@ safe_conf_interval_map_by_id <- function(data, data_calibration, conf_interval, 
         )
 }
 
+# * CONF INTERVAL HELPERS ----
+
+# Calibration residuals used for intervals: NA, NaN and Inf are dropped
+finite_residuals <- function(x) {
+    x <- as.numeric(x)
+    x[is.finite(x)]
+}
+
+# Rank of the split conformal quantile. The small offset keeps floating point
+# error (for example 0.9 * 10) from pushing the ceiling up by one.
+conformal_split_rank <- function(conf_interval, n) {
+    ceiling(conf_interval * (n + 1) - 1e-8)
+}
+
+# Warn about calibration residuals that change or blank the intervals.
+# `labels` names each calibration set (model id, plus series id when by id).
+warn_conf_interval_residuals <- function(calibration_list, labels, conf_interval, conf_method) {
+
+    is_df    <- purrr::map_lgl(calibration_list, is.data.frame)
+    n_total  <- purrr::map_int(calibration_list, function(x) if (is.data.frame(x)) nrow(x) else 0L)
+    n_finite <- purrr::map_int(calibration_list, function(x) {
+        if (is.data.frame(x)) length(finite_residuals(x$.residuals)) else 0L
+    })
+
+    dropped <- is_df & n_finite < n_total & n_finite >= 2
+    if (any(dropped)) {
+        rlang::warn(paste0(
+            "Dropped ", sum(n_total[dropped] - n_finite[dropped]),
+            " NA or infinite calibration residual(s) before computing intervals for: ",
+            paste(labels[dropped], collapse = ", "), "."
+        ))
+    }
+
+    too_few <- is_df & n_total > 0 & n_finite < 2
+    if (any(too_few)) {
+        rlang::warn(paste0(
+            "Fewer than 2 finite calibration residuals, so intervals are NA for: ",
+            paste(labels[too_few], collapse = ", "), "."
+        ))
+    }
+
+    if (conf_method == "conformal_split") {
+        small <- is_df & n_finite >= 2 & conformal_split_rank(conf_interval, n_finite) > n_finite
+        if (any(small)) {
+            n_min <- n_finite[small][1]
+            while (conformal_split_rank(conf_interval, n_min) > n_min) n_min <- n_min + 1L
+            rlang::warn(paste0(
+                "conformal_split needs at least ", n_min, " calibration residuals for a ",
+                conf_interval * 100, "% interval. These intervals use the largest residual ",
+                "and cover less than ", conf_interval * 100, "%: ",
+                paste(labels[small], collapse = ", "), "."
+            ))
+        }
+    }
+
+    invisible(NULL)
+}
+
 # * DEFAULT CI METHOD: QUANTILE OF NORMAL DISTRIBUTION AROUND PREDICTIONS ----
 conformal_default_func <- function(data_1, data_2, conf_interval) {
 
     # Collect absolute residuals
     ret <- tryCatch({
 
-        residuals <- c(data_2$.residuals, -data_2$.residuals)
-        s <- stats::sd(residuals)
+        residuals <- finite_residuals(data_2$.residuals)
+        s <- stats::sd(c(residuals, -residuals))
 
         ci_tbl <- data_1 %>%
             dplyr::mutate(
@@ -633,13 +712,15 @@ conformal_split_func <- function(data_1, data_2, conf_interval) {
     # Collect absolute residuals
     ret <- tryCatch({
 
-        residuals        <- data_2$.residuals
-        residuals_sorted <- residuals %>%
+        residuals_sorted <- finite_residuals(data_2$.residuals) %>%
             abs() %>%
             sort(decreasing = FALSE)
 
-        n     <- nrow(data_2)
-        q_ind <- ceiling(conf_interval * n)
+        # Split conformal quantile (Lei et al. 2018): the ceiling(level * (n + 1))-th
+        # smallest absolute residual. With too few residuals that rank exceeds n,
+        # and the largest residual is the best available value.
+        n     <- length(residuals_sorted)
+        q_ind <- min(conformal_split_rank(conf_interval, n), n)
         q_val <- residuals_sorted[q_ind]
 
         ci_tbl <- data_1 %>%

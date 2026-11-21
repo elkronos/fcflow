@@ -204,3 +204,56 @@ test_that("modeltime_nested_select_best assigns each id its own best model", {
     expect_true(all(is.na(best$.modeltime_tables[[1]]$.model_id)))
 
 })
+
+
+# CONFORMAL INTERVALS ----
+
+test_that("conformal intervals ignore NA residuals", {
+
+    fcst  <- tibble::tibble(.value = c(10, 20))
+    calib <- tibble::tibble(.residuals = c(stats::rnorm(24), NA))
+
+    ci_default <- modeltime:::conformal_default_func(fcst, calib, conf_interval = 0.95)
+    ci_split   <- modeltime:::conformal_split_func(fcst, calib, conf_interval = 0.95)
+
+    expect_false(anyNA(ci_default$.conf_lo))
+    expect_false(anyNA(ci_split$.conf_hi))
+
+})
+
+test_that("conformal_split uses the ceiling(level * (n + 1)) rank", {
+
+    fcst  <- tibble::tibble(.value = 0)
+    calib <- tibble::tibble(.residuals = 1:24)
+
+    # ceiling(0.8 * 25) = 20, so the half-width is the 20th smallest |residual|
+    ci <- modeltime:::conformal_split_func(fcst, calib, conf_interval = 0.8)
+    expect_equal(ci$.conf_hi, 20)
+
+    # 0.95 with 12 residuals asks for rank 13: use the largest residual
+    calib_small <- tibble::tibble(.residuals = 1:12)
+    ci_small <- modeltime:::conformal_split_func(fcst, calib_small, conf_interval = 0.95)
+    expect_equal(ci_small$.conf_hi, 12)
+
+    expect_warning(
+        modeltime:::warn_conf_interval_residuals(
+            list(calib_small), "model 1", conf_interval = 0.95, conf_method = "conformal_split"
+        ),
+        "at least 19"
+    )
+
+})
+
+test_that("conformal interval warnings report dropped residuals", {
+
+    calib <- tibble::tibble(.residuals = c(1:10, NA, Inf))
+
+    expect_warning(
+        modeltime:::warn_conf_interval_residuals(
+            list(calib), "model 2", conf_interval = 0.8, conf_method = "conformal_default"
+        ),
+        "Dropped 2"
+    )
+
+})
+
