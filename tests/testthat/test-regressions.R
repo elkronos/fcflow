@@ -854,6 +854,86 @@ test_that("grouped baseline calibration decides in-sample rows per series", {
 
 })
 
+test_that("grouped baseline calibration handles outcome steps, NA ids, fit_xy and snaive phase", {
+
+    skip_on_cran()
+
+    panel_tbl <- timetk::m4_monthly %>%
+        dplyr::filter(id %in% c("M1", "M2", "M750")) %>%
+        dplyr::filter(date >= as.Date("2000-01-01"), date <= as.Date("2010-12-01")) %>%
+        dplyr::mutate(id = as.character(id))
+
+    lag_check <- function(cal, id_col) {
+        cal %>%
+            dplyr::group_by(.data[[id_col]]) %>%
+            dplyr::arrange(.index, .by_group = TRUE) %>%
+            dplyr::mutate(prev_actual = dplyr::lag(.actual)) %>%
+            dplyr::ungroup() %>%
+            dplyr::filter(!is.na(prev_actual))
+    }
+
+    # A recipe that changes the outcome and the id: step_integer() maps the
+    # string ids "1", "10", "2" to 1, 2, 3, so raw and processed ids overlap
+    store_tbl <- panel_tbl %>%
+        dplyr::mutate(store = c(M1 = "1", M2 = "10", M750 = "2")[id])
+    rec <- recipes::recipe(value ~ date + store, data = store_tbl) %>%
+        recipes::step_log(value) %>%
+        recipes::step_integer(store)
+    wflw_fit <- workflows::workflow() %>%
+        workflows::add_recipe(rec) %>%
+        workflows::add_model(naive_reg(id = "store") %>% parsnip::set_engine("naive")) %>%
+        parsnip::fit(store_tbl)
+
+    calib_rows <- store_tbl %>% dplyr::filter(date >= as.Date("2010-01-01"))
+    calib_tbl  <- suppressMessages(modeltime_calibrate(wflw_fit, new_data = calib_rows, id = "store"))
+    cal <- calib_tbl$.calibration_data[[1]] %>% dplyr::rename(.index = date)
+
+    expect_equal(calib_tbl$.type, "Fitted")
+    checked <- lag_check(cal, "store")
+    expect_equal(checked$.prediction, checked$prev_actual)
+
+    # An NA id is its own series
+    na_tbl <- panel_tbl %>% dplyr::mutate(id = ifelse(id == "M750", NA_character_, id))
+    na_fit <- workflows::workflow() %>%
+        workflows::add_recipe(recipes::recipe(value ~ date + id, data = na_tbl)) %>%
+        workflows::add_model(naive_reg(id = "id") %>% parsnip::set_engine("naive")) %>%
+        parsnip::fit(na_tbl)
+    calib_na <- suppressMessages(
+        modeltime_calibrate(na_fit, new_data = dplyr::filter(na_tbl, date >= as.Date("2010-01-01")), id = "id")
+    )
+    expect_equal(calib_na$.type, "Fitted")
+    expect_false(anyNA(calib_na$.calibration_data[[1]]$.prediction))
+
+    # fit_xy() fits calibrate in-sample without the prediction path
+    xy_fit <- naive_reg(id = "id") %>%
+        parsnip::set_engine("naive") %>%
+        parsnip::fit_xy(x = panel_tbl[, c("date", "id")], y = panel_tbl$value)
+    calib_xy <- suppressMessages(
+        modeltime_calibrate(xy_fit, new_data = dplyr::filter(panel_tbl, date >= as.Date("2010-01-01")), id = "id")
+    )
+    expect_equal(calib_xy$.type, "Fitted")
+
+    # snaive rows after the training data keep their seasonal phase when mixed
+    # with in-sample rows
+    train_tbl <- panel_tbl %>% dplyr::filter(date <= as.Date("2010-06-01"))
+    snaive_fit <- naive_reg(id = "id", seasonal_period = 12) %>%
+        parsnip::set_engine("snaive") %>%
+        parsnip::fit(value ~ date + id, data = train_tbl)
+    mixed_rows <- panel_tbl %>% dplyr::filter(date >= as.Date("2010-01-01"))
+    calib_snaive <- suppressMessages(modeltime_calibrate(snaive_fit, new_data = mixed_rows, id = "id"))
+    cal_snaive   <- calib_snaive$.calibration_data[[1]]
+
+    expected <- mixed_rows %>%
+        dplyr::select(id, date) %>%
+        dplyr::mutate(date_ago = as.Date(paste0(as.integer(format(date, "%Y")) - 1L, format(date, "-%m-%d")))) %>%
+        dplyr::left_join(
+            dplyr::select(panel_tbl, id, date_ago = date, expected = value),
+            by = c("id", "date_ago")
+        )
+    expect_equal(cal_snaive$.prediction, expected$expected)
+
+})
+
 test_that("panel models without saved ids are predicted when ids are requested", {
 
     skip_on_cran()
