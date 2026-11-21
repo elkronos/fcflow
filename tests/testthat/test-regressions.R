@@ -416,7 +416,8 @@ test_that("adam_reg passes seasonal_period to smooth as lags", {
         parsnip::set_engine("adam", lags = 1) %>%
         parsnip::fit(value ~ date, data = rsample::training(splits))
 
-    expect_false(12 %in% model_fit_user$fit$models$model_1$lags)
+    # smooth reports lags = 1 for any non-seasonal model, so check the call
+    expect_equal(eval(model_fit_user$fit$models$model_1$call$lags), 1)
 
     # auto_adam gets the same lags
     model_fit_auto <- adam_reg(seasonal_period = 12) %>%
@@ -699,19 +700,138 @@ test_that("in-sample calibration of grouped naive models matches rows by id and 
 test_that("the window_reg mean fast path matches the general loop", {
 
     set.seed(1)
-    v   <- stats::rnorm(300)
-    v[c(10, 150)] <- NA
-    idx <- rep(as.Date("2020-01-01") + 0:99, 3)
-    id  <- rep(c("a", "b", "c"), each = 100)
-    sh  <- sample(300)
+    v_full <- stats::rnorm(300)
+    v_na   <- replace(v_full, c(10, 150, 151, 260), NA)
+    v_inf  <- replace(v_full, c(20, 120), c(Inf, -Inf))
+    idx    <- rep(as.Date("2020-01-01") + 0:99, 3)
+    id     <- rep(c("a", "b", NA), each = 100)  # an NA id is its own series
+    sh     <- sample(300)
 
-    mean_wrapper <- function(x) mean(x)
+    mean_wrapper <- function(x, ...) mean(x, ...)
 
-    for (w in c(Inf, 1, 5, 24)) {
-        fast <- modeltime:::baseline_window_fitted(v[sh], idx[sh], id[sh], window = w, fun = mean)
-        slow <- modeltime:::baseline_window_fitted(v[sh], idx[sh], id[sh], window = w, fun = mean_wrapper)
-        expect_equal(fast, slow)
+    for (v in list(v_full, v_na, v_inf)) {
+        for (w in c(Inf, 1, 5, 24)) {
+            fast <- modeltime:::baseline_window_fitted(v[sh], idx[sh], id[sh], window = w, fun = mean)
+            slow <- modeltime:::baseline_window_fitted(v[sh], idx[sh], id[sh], window = w, fun = mean_wrapper)
+            expect_equal(fast, slow)
+
+            fast_rm <- modeltime:::baseline_window_fitted(v[sh], idx[sh], id[sh], window = w, fun = mean, na.rm = TRUE)
+            slow_rm <- modeltime:::baseline_window_fitted(v[sh], idx[sh], id[sh], window = w, fun = mean_wrapper, na.rm = TRUE)
+            expect_equal(fast_rm, slow_rm)
+        }
     }
+
+})
+
+test_that("in-sample calibration of grouped models handles unmatched, ragged and duplicated rows", {
+
+    skip_on_cran()
+
+    panel_tbl <- timetk::m4_monthly %>%
+        dplyr::filter(id %in% c("M1", "M750")) %>%
+        dplyr::filter(date >= as.Date("2000-01-01"), date <= as.Date("2010-12-01")) %>%
+        dplyr::mutate(id = as.character(id))
+
+    fit_naive <- function(data) {
+        naive_reg(id = "id") %>%
+            parsnip::set_engine("naive") %>%
+            parsnip::fit(value ~ date + id, data = data)
+    }
+
+    calib_rows <- panel_tbl %>%
+        dplyr::filter(date >= as.Date("2010-01-01")) %>%
+        dplyr::arrange(date, dplyr::desc(id))
+
+    # A fit without saved ids (as from an older version) must not get
+    # positional ids or look-ahead predictions
+    model_fit_old <- fit_naive(panel_tbl)
+    model_fit_old$fit$extras$id_values <- NULL
+    expect_warning(
+        calib_old <- suppressMessages(modeltime_calibrate(model_fit_old, new_data = calib_rows, id = "id")),
+        "could not be matched"
+    )
+    expect_true(all(is.na(calib_old$.calibration_data[[1]]$.prediction)))
+
+    # Ragged panel: rows outside their own series' training data are predicted
+    ragged_tbl <- panel_tbl %>% dplyr::filter(!(id == "M750" & date >= as.Date("2010-01-01")))
+    hold_tbl   <- panel_tbl %>% dplyr::filter(id == "M750", date >= as.Date("2010-01-01"))
+    calib_ragged <- suppressMessages(modeltime_calibrate(fit_naive(ragged_tbl), new_data = hold_tbl, id = "id"))
+    cal_ragged   <- calib_ragged$.calibration_data[[1]]
+    last_m750    <- ragged_tbl %>% dplyr::filter(id == "M750") %>% dplyr::slice_tail(n = 1) %>% dplyr::pull(value)
+
+    expect_equal(calib_ragged$.type, "Test")
+    expect_equal(cal_ragged$.prediction, rep(last_m750, nrow(hold_tbl)))
+    expect_equal(cal_ragged$.actual, hold_tbl$value)
+
+    # A duplicated training row does not break calibration
+    dup_tbl   <- dplyr::bind_rows(panel_tbl, panel_tbl[1, ])
+    calib_dup <- suppressMessages(modeltime_calibrate(fit_naive(dup_tbl), new_data = dup_tbl, id = "id"))
+    expect_equal(nrow(calib_dup$.calibration_data[[1]]), nrow(dup_tbl))
+
+    # Series with no shared dates are still matched by id
+    disjoint_tbl <- dplyr::bind_rows(
+        panel_tbl %>% dplyr::filter(id == "M1",   date <  as.Date("2005-01-01")),
+        panel_tbl %>% dplyr::filter(id == "M750", date >= as.Date("2005-01-01"))
+    )
+    set.seed(3)
+    disjoint_rows <- disjoint_tbl %>%
+        dplyr::filter(date >= as.Date("2004-07-01"), date <= as.Date("2005-06-01")) %>%
+        dplyr::slice_sample(prop = 1)
+    calib_disjoint <- suppressMessages(
+        modeltime_calibrate(fit_naive(disjoint_tbl), new_data = disjoint_rows, id = "id")
+    )
+    cal_disjoint <- calib_disjoint$.calibration_data[[1]]
+    expect_equal(cal_disjoint$id, disjoint_rows$id)
+    expect_equal(cal_disjoint$.actual, disjoint_rows$value)
+
+})
+
+test_that("panel models without saved ids are predicted when ids are requested", {
+
+    skip_on_cran()
+
+    panel_tbl <- timetk::m4_monthly %>%
+        dplyr::filter(id %in% c("M1", "M750")) %>%
+        dplyr::filter(date >= as.Date("2000-01-01"), date <= as.Date("2010-12-01")) %>%
+        dplyr::mutate(id = as.character(id)) %>%
+        dplyr::arrange(date, id)
+
+    model_fit <- prophet_reg() %>%
+        parsnip::set_engine("prophet") %>%
+        parsnip::fit(value ~ date + id, data = panel_tbl)
+
+    # Same dates in the same order, ids reversed within each date
+    calib_rows <- dplyr::arrange(panel_tbl, date, dplyr::desc(id))
+
+    calib_tbl <- suppressMessages(modeltime_calibrate(model_fit, new_data = calib_rows, id = "id"))
+    cal       <- calib_tbl$.calibration_data[[1]]
+
+    expect_equal(calib_tbl$.type, "Test")
+    expect_equal(cal$id, calib_rows$id)
+    expect_equal(cal$.actual, calib_rows$value)
+    expect_equal(cal$.prediction, predict(model_fit, calib_rows)$.pred)
+
+})
+
+
+test_that("modeltime_forecast rejects conf_interval outside (0, 1)", {
+
+    skip_on_cran()
+
+    calib_tbl <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        parsnip::fit(value ~ as.numeric(date), data = rsample::training(splits)) %>%
+        modeltime_table() %>%
+        modeltime_calibrate(rsample::testing(splits))
+
+    expect_error(
+        modeltime_forecast(calib_tbl, new_data = rsample::testing(splits), conf_interval = 95),
+        "proportion"
+    )
+    expect_error(
+        modeltime_forecast(calib_tbl, new_data = rsample::testing(splits), conf_interval = NA),
+        "proportion"
+    )
 
 })
 
