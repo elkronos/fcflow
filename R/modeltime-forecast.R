@@ -86,6 +86,11 @@
 #'      from the placeholder, so the model fails to forecast with an error. Add the outcome
 #'      to `new_data` or use [recursive()].
 #'    - __Postprocessors__: Workflows with a tailor postprocessor are not supported.
+#'    - __Single-Series Models__: ARIMA, ETS, TBATS, STLM, NNETAR, ADAM, Croston, Theta,
+#'      THIEF, naive and window models (without an id) forecast the rows of `new_data` in
+#'      order, as consecutive periods after the end of their training data, and do not use
+#'      the dates. A warning is shown when `new_data` has rows on or before the last training
+#'      date (as with an rsample split made with `lag`), skips periods, or is not in date order.
 #'
 #'
 #' __H (Horizon)__
@@ -1049,6 +1054,9 @@ mdl_time_forecast.model_fit <- function(object, calibration_data, new_data = NUL
         dplyr::select(!! rlang::sym(nms_time_stamp_predictors)) %>%
         dplyr::rename(.index = !! rlang::sym(nms_time_stamp_predictors))
 
+    # Single-series bridges ignore the dates of new_data
+    warn_positional_bridge_dates(object, time_stamp_predictors_tbl$.index)
+
     # PREDICTIONS ----
 
     # Comment this out ----
@@ -1382,6 +1390,9 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
         }
     }
 
+    # Single-series bridges ignore the dates of new_data
+    warn_positional_bridge_dates(fit, time_stamp_predictors_tbl$.index)
+
     # PREDICT
     if (detect_net(fit) && inherits(fit, "recursive")) {
         data_formatted <- fit %>% predict.recursive(new_data = df)
@@ -1556,6 +1567,81 @@ detect_net <- function(object){
         res <- FALSE
     }
     return(res)
+}
+
+# POSITIONAL BRIDGE CHECK ----
+
+# Bridges that forecast nrow(new_data) steps after the end of a single training
+# series and attach them to the rows of new_data in order, whatever the dates
+positional_bridge_classes <- c(
+    "Arima_fit_impl", "auto_arima_fit_impl",
+    "arima_xgboost_fit_impl", "auto_arima_xgboost_fit_impl",
+    "Adam_fit_impl", "Auto_adam_fit_impl",
+    "ets_fit_impl", "smooth_fit_impl", "croston_fit_impl", "theta_fit_impl",
+    "nnetar_fit_impl",
+    "tbats_fit_impl", "stlm_ets_fit_impl", "stlm_arima_fit_impl",
+    "temporal_hier_fit_impl",
+    "naive_fit_impl", "snaive_fit_impl", "window_function_fit_impl"
+)
+
+# Warn when the dates of new_data do not continue the training data of such a
+# bridge: rows on or before the last training date, rows out of date order, or
+# skipped periods. Splits made with `lag` in rsample add training rows to the
+# test data on purpose, so this warns instead of stopping.
+warn_positional_bridge_dates <- function(model_fit, idx_new) {
+
+    bridge <- model_fit$fit
+    if (!inherits(bridge, positional_bridge_classes)) return(invisible(NULL))
+    if (isTRUE(bridge$extras$is_grouped)) return(invisible(NULL))
+
+    idx_train <- tryCatch(timetk::tk_index(bridge$data), error = function(e) NULL)
+
+    checkable <- length(idx_train) >= 2 && length(idx_new) > 0 &&
+        inherits(idx_train, c("Date", "POSIXct")) &&
+        identical(class(idx_train), class(idx_new)) &&
+        !anyNA(idx_train) && !anyNA(idx_new) &&
+        !anyDuplicated(idx_train)
+    if (!checkable) return(invisible(NULL))
+
+    train_end <- max(idx_train)
+    problems  <- character(0)
+
+    n_inside <- sum(idx_new <= train_end)
+    if (n_inside > 0) {
+        problems <- c(problems, paste0(
+            n_inside, " of ", length(idx_new), " rows are on or before the last training date. ",
+            "(An rsample split made with `lag` adds training rows to the test data.)"
+        ))
+    }
+
+    if (is.unsorted(idx_new, strictly = TRUE)) {
+        problems <- c(problems, "The rows are not in date order, or dates repeat.")
+    } else if (n_inside == 0) {
+        # Largest spacing in the training dates, so that weekends in business
+        # day data do not count as gaps
+        step_max <- max(diff(as.numeric(sort(idx_train))))
+        gaps     <- diff(as.numeric(c(train_end, idx_new)))
+        if (any(gaps > 1.5 * step_max)) {
+            problems <- c(problems, "The dates skip periods after the training data, or between rows.")
+        }
+    }
+
+    if (length(problems) > 0) {
+        model_desc <- tryCatch(get_model_description(model_fit), error = function(e) "A model")
+        rlang::warn(c(
+            paste0(
+                model_desc, " forecasts the rows of `new_data` in order, as consecutive periods after ",
+                "its last training date (", format(train_end), "). It does not use their dates."
+            ),
+            stats::setNames(problems, rep("x", length(problems))),
+            i = paste0(
+                "These forecasts are attached to the wrong dates. Use `new_data` that starts right after ",
+                "the training data, in date order and without gaps, or refit the model with modeltime_refit()."
+            )
+        ))
+    }
+
+    invisible(NULL)
 }
 
 # WORKFLOW FORGE HELPERS ----

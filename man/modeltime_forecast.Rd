@@ -115,6 +115,11 @@ the outcome (for example \code{step_lag()} on the outcome), those predictors wou
 from the placeholder, so the model fails to forecast with an error. Add the outcome
 to \code{new_data} or use \code{\link[=recursive]{recursive()}}.
 \item \strong{Postprocessors}: Workflows with a tailor postprocessor are not supported.
+\item \strong{Single-Series Models}: ARIMA, ETS, TBATS, STLM, NNETAR, ADAM, Croston, Theta,
+THIEF, naive and window models (without an id) forecast the rows of \code{new_data} in
+order, as consecutive periods after the end of their training data, and do not use
+the dates. A warning is shown when \code{new_data} has rows on or before the last training
+date (as with an rsample split made with \code{lag}), skips periods, or is not in date order.
 }
 
 \strong{H (Horizon)}

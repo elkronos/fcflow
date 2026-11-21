@@ -347,3 +347,79 @@ test_that("recipe steps that clean the outcome of new data are reported", {
     expect_warning(modeltime_table(wflw_log) %>% modeltime_calibrate(test_spike), NA)
     expect_equal(outcome_cleaning_steps(wflw_log), character(0))
 })
+
+
+# P1-17: single-series bridges and the dates of new_data ----
+
+test_that("single-series bridges warn when new_data does not continue the training data", {
+
+    fit_arima <- arima_reg(
+        seasonal_period          = 12,
+        non_seasonal_ar          = 1,
+        non_seasonal_differences = 1,
+        seasonal_differences     = 1
+    ) %>%
+        parsnip::set_engine("arima") %>%
+        parsnip::fit(value ~ date, data = p1_train)
+
+    model_tbl <- modeltime_table(fit_arima)
+
+    # A calibration window that skips 1959
+    test_1960 <- dplyr::filter(p1_test, date >= as.Date("1960-01-01"))
+    expect_warning(
+        modeltime_calibrate(model_tbl, test_1960),
+        "skip periods after the training data"
+    )
+
+    # Rows out of date order
+    expect_warning(
+        modeltime_forecast(model_tbl, new_data = p1_test[nrow(p1_test):1, ]),
+        "not in date order"
+    )
+
+    # Rows inside the training data, as with an rsample split made with `lag`
+    lag_test <- dplyr::filter(p1_tbl, date >= as.Date("1958-01-01"))
+    expect_warning(
+        modeltime_forecast(model_tbl, new_data = lag_test),
+        "12 of 36 rows are on or before the last training date"
+    )
+
+    # The same check runs for a workflow
+    wflw_arima <- workflows::workflow() %>%
+        workflows::add_recipe(recipes::recipe(value ~ date, p1_train)) %>%
+        workflows::add_model(fit_arima$spec) %>%
+        parsnip::fit(p1_train)
+    expect_warning(
+        modeltime_table(wflw_arima) %>% modeltime_forecast(new_data = lag_test),
+        "on or before the last training date"
+    )
+
+    # new_data that continues the training data is fine
+    expect_warning(modeltime_forecast(model_tbl, new_data = p1_test), NA)
+    expect_warning(modeltime_calibrate(model_tbl, p1_test), NA)
+
+    # In-sample calibration uses the stored fitted values and does not warn
+    expect_warning(modeltime_calibrate(model_tbl, p1_train), NA)
+})
+
+test_that("business day data does not count weekends as gaps", {
+
+    days     <- seq(as.Date("2020-01-01"), by = "day", length.out = 120)
+    days     <- days[!weekdays(days) %in% c("Saturday", "Sunday")]
+    day_tbl  <- tibble::tibble(date = days, value = cumsum(rep(1, length(days))))
+    n_train  <- length(days) - 10
+    fit_naive <- naive_reg() %>%
+        parsnip::set_engine("naive") %>%
+        parsnip::fit(value ~ date, data = day_tbl[seq_len(n_train), ])
+
+    expect_warning(
+        modeltime_table(fit_naive) %>% modeltime_forecast(new_data = day_tbl[-seq_len(n_train), ]),
+        NA
+    )
+
+    # Skipping a whole week is a gap
+    expect_warning(
+        modeltime_table(fit_naive) %>% modeltime_forecast(new_data = day_tbl[-seq_len(n_train + 5), ]),
+        "skip periods"
+    )
+})
