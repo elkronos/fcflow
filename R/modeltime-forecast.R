@@ -5,7 +5,7 @@
 #' The goal of `modeltime_forecast()` is to simplify the process of
 #' forecasting future data.
 #'
-#' @param object A Modeltime Table
+#' @param object A Modeltime Table. Each model needs its own `.model_id`.
 #' @param new_data A `tibble` containing future information to forecast.
 #'  If `NULL`, forecasts the calibration data.
 #' @param h The forecast horizon (can be used instead of `new_data` for
@@ -21,6 +21,7 @@
 #'
 #'  - If `TRUE`, a local confidence interval is provided group-wise for each time series ID.
 #'    To enable local confidence interval, an `id` must be provided during `modeltime_calibrate()`.
+#'    Has no effect when the table is not calibrated, because no intervals are computed.
 #'
 #' @param conf_method Algorithm used to produce confidence intervals. All CI's are Conformal Predictions. Choose one of:
 #'
@@ -79,6 +80,12 @@
 #'      This is the equivalent of using `rsample::testing()` for getting test data sets.
 #'    - __Forecasting Future Data__: See `timetk::future_frame()` for creating future tibbles.
 #'    - __Xregs__: Can be used with this method
+#'    - __Outcome__: Workflows forecast `new_data` without an outcome column by filling in a
+#'      placeholder outcome so the recipe can run. When the recipe computes predictors from
+#'      the outcome (for example `step_lag()` on the outcome), those predictors would come
+#'      from the placeholder, so the model fails to forecast with an error. Add the outcome
+#'      to `new_data` or use [recursive()].
+#'    - __Postprocessors__: Workflows with a tailor postprocessor are not supported.
 #'
 #'
 #' __H (Horizon)__
@@ -154,6 +161,11 @@
 #' This can be helpful when the new data includes information useful to the forecasts.
 #' An example is when forecasting _Panel Data_ and the new data contains
 #' ID features related to the time series group that the forecast belongs to.
+#'
+#' A workflow's recipe can remove rows (for example `step_naomit()`) or reorder them
+#' (`step_arrange()`). The rows of `new_data` are then matched to the forecasts by their
+#' missing values or by date. When neither identifies the rows, `keep_data = TRUE` stops
+#' with an error.
 #'
 #' __Arrange Index__
 #'
@@ -334,6 +346,15 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
 
     data <- object
 
+    # Forecasts, actual rows and calibration data are matched on .model_id
+    dup_ids <- unique(data$.model_id[duplicated(data$.model_id)])
+    if (length(dup_ids) > 0) {
+        cli::cli_abort(c(
+            "Each model needs its own {.var .model_id}, but these ids are repeated: {.val {dup_ids}}.",
+            i = "Combine tables with {.fn combine_modeltime_tables}, or number the models again with {.code dplyr::mutate(.model_id = dplyr::row_number())}."
+        ))
+    }
+
     # HANDLE CALIBRATION DATA
     if (!all(c(".type", ".calibration_data") %in% names(data))) {
         # cli::cli_abort("Expecting columns '.type' and '.calibration_data'. Try running 'modeltime_calibrate()' before using 'modeltime_forecast()'.")
@@ -347,6 +368,10 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
         data_calibration <- data %>%
             dplyr::select(.model_id, .calibration_data)
     }
+
+    # Without intervals there is nothing to compute by id, so do not force
+    # keep_data or report LOCAL CONFIDENCE
+    if (is.null(conf_interval)) conf_by_id <- FALSE
 
     # CREATE FORECAST ----
 
@@ -1187,6 +1212,16 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
         rlang::abort("Workflow must be trained using the 'fit()' function.")
     }
 
+    # workflows >= 1.2.0 stores a tailor postprocessor in post$actions (older
+    # versions have no postprocessors). The forecast predicts with the parsnip
+    # fit, so the postprocessor would be skipped.
+    if ("tailor" %in% names(object$post$actions)) {
+        rlang::abort(c(
+            "Workflows with a tailor postprocessor are not supported.",
+            i = "The forecast would skip the postprocessor. Remove it with `workflows::remove_tailor()`."
+        ))
+    }
+
     # WORKFLOW MOLD
 
     # Contains $predictors, $outcomes, $blueprint
@@ -1238,7 +1273,8 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
 
     # Prep for Forge (Assign dummy y_var if needed)
     y_var <- names(mld$outcomes)
-    if (!any(y_var %in% names(new_data))) {
+    outcome_placeholder <- !any(y_var %in% names(new_data))
+    if (outcome_placeholder) {
         new_data[,y_var] <- 1000
     }
 
@@ -1257,9 +1293,18 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
         }
     })
 
+    # Predictors computed from the placeholder outcome are not valid
+    if (outcome_placeholder) {
+        abort_if_predictors_use_outcome(new_data, mld$blueprint, new_data_forged$predictors, y_var)
+    }
+
     # TIMESTAMP + PREDICTORS
 
     nms_time_stamp_predictors <- timetk::tk_get_timeseries_variables(new_data_forged$predictors)[1]
+
+    # Row of new_data behind each forged row (NULL if unknown). Recipes can
+    # drop rows (step_naomit) or reorder them (step_arrange).
+    row_map <- forged_row_map(new_data, new_data_forged$predictors, nms_time_stamp_predictors, mld$blueprint)
 
     if (!is.na(nms_time_stamp_predictors)) {
         time_stamp_predictors_tbl <- new_data_forged$predictors %>%
@@ -1269,24 +1314,12 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
         # Most ML algorithms won't have time stamp
         idx <- new_data %>% timetk::tk_index()
 
-        if (length(idx) == nrow(new_data_forged$predictors)) {
-            # IF index and predictors are same length, all good
-            time_stamp_predictors_tbl <- new_data_forged$predictors %>%
-                dplyr::mutate(.index = idx)
-        } else {
-            # Test to see if missing data is being dropped (happens with step_naomit)
-            new_data_missing_removed_tbl <- new_data %>%
-                tibble::rowid_to_column(var = "..id") %>%
-                tidyr::drop_na()
-
-            if (nrow(new_data_forged$predictors) == nrow(new_data_missing_removed_tbl)) {
-                # If row counts are identical, subset idx by retained rows
-                time_stamp_predictors_tbl <- new_data_forged$predictors %>%
-                    dplyr::mutate(.index = idx[new_data_missing_removed_tbl$..id])
-            } else {
-                cli::cli_abort("Problem occurred combining processed data with timestamps. Most likely cause is rows being added or removed during preprocessing. Try imputing missing values to retain the full number of rows.")
-            }
+        if (is.null(row_map)) {
+            cli::cli_abort("Problem occurred combining processed data with timestamps. Most likely cause is rows being added or removed during preprocessing. Try imputing missing values to retain the full number of rows.")
         }
+
+        time_stamp_predictors_tbl <- new_data_forged$predictors %>%
+            dplyr::mutate(.index = idx[row_map])
     }
 
     # FORGE NEW DATA -----
@@ -1296,6 +1329,7 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
     df_id <- NULL
     if (!is.null(id)) {
         df_id = new_data %>% dplyr::select(dplyr::all_of(id))
+        if (!is.null(row_map)) df_id <- df_id[row_map, , drop = FALSE]
     }
 
     # Issue - hardhat::forge defaults to outcomes = FALSE, which creates an error at predict.workflow()
@@ -1368,8 +1402,17 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
 
         if (nrow_after == nrow_before) {
 
+            # Rows can come back reordered (step_arrange)
+            actual_map <- forged_row_map(
+                actual_data, actual_data_forged$predictors,
+                timetk::tk_get_timeseries_variables(actual_data_forged$predictors)[1],
+                mld$blueprint
+            )
+            if (is.null(actual_map)) actual_map <- seq_len(nrow_before)
+
             actual_data_prepped <- actual_data_prepped %>%
-                dplyr::mutate(.index = idx_actual)
+                dplyr::mutate(.index = idx_actual[actual_map])
+            actual_data_unprocessed <- actual_data_unprocessed[actual_map, , drop = FALSE]
 
         } else if (nrow_after < nrow_before) {
             # message(stringr::str_glue("Transformations are resulting in a reduced number of rows in actual data.
@@ -1450,15 +1493,26 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
     pred_tbl <- NULL
     if (keep_data) {
 
+        if (is.null(row_map)) {
+            rlang::abort(c(
+                "`keep_data = TRUE` could not match the forecast rows to the rows of `new_data`.",
+                i = "The recipe removed or reordered rows of `new_data`. Remove rows with missing values from `new_data`, or use `keep_data = FALSE`."
+            ))
+        }
+
         if (!is.null(actual_data) && bind_actual) {
-            act_tbl <- ret %>%
-                dplyr::filter(.key == "actual") %>%
-                dplyr::bind_cols(actual_data_unprocessed)
+            act_rows <- ret %>%
+                dplyr::filter(.key == "actual")
+            # Actual rows are left out when they could not be reconciled
+            if (nrow(act_rows) == nrow(actual_data_unprocessed)) {
+                act_tbl <- act_rows %>%
+                    dplyr::bind_cols(actual_data_unprocessed)
+            }
         }
 
         pred_tbl <- ret %>%
             dplyr::filter(.key == "prediction") %>%
-            dplyr::bind_cols(new_data_unprocessed)
+            dplyr::bind_cols(new_data_unprocessed[row_map, , drop = FALSE])
 
         ret <- dplyr::bind_rows(act_tbl, pred_tbl)
 
@@ -1482,6 +1536,81 @@ detect_net <- function(object){
         res <- FALSE
     }
     return(res)
+}
+
+# WORKFLOW FORGE HELPERS ----
+
+# Positions in `new_data` of the rows a recipe returned, or NULL when they
+# cannot be told apart. Recipes can drop rows (step_naomit) or reorder them
+# (step_arrange), so forecasts cannot be matched to `new_data` by position.
+forged_row_map <- function(new_data, predictors, ts_col, blueprint) {
+
+    n_new <- nrow(new_data)
+    n_out <- nrow(predictors)
+
+    ts_new <- NULL
+    ts_out <- NULL
+    if (!is.na(ts_col) && ts_col %in% names(new_data) &&
+        identical(class(new_data[[ts_col]]), class(predictors[[ts_col]]))) {
+        ts_new <- new_data[[ts_col]]
+        ts_out <- predictors[[ts_col]]
+    }
+    dates_agree <- function(map) is.null(ts_new) || isTRUE(all(ts_new[map] == ts_out))
+
+    # Same rows in the same order
+    if (n_out == n_new && dates_agree(seq_len(n_new))) return(seq_len(n_new))
+
+    # Rows dropped for missing values (step_naomit): try the predictor columns,
+    # then the outcome as well, then every column
+    if (n_out < n_new) {
+        col_sets <- list(
+            names(blueprint$ptypes$predictors),
+            c(names(blueprint$ptypes$predictors), names(blueprint$ptypes$outcomes)),
+            names(new_data)
+        )
+        for (cols in col_sets) {
+            cols     <- intersect(cols, names(new_data))
+            complete <- which(stats::complete.cases(new_data[cols]))
+            if (length(complete) == n_out && dates_agree(complete)) return(complete)
+        }
+    }
+
+    # Rows dropped or reordered otherwise: match on dates when each is unique
+    if (!is.null(ts_new) && !anyNA(ts_new) && !anyDuplicated(ts_new)) {
+        map <- match(ts_out, ts_new)
+        if (!anyNA(map)) return(map)
+    }
+
+    NULL
+}
+
+# `new_data` without the outcome gets a placeholder outcome so the recipe can
+# run. Predictors computed from the outcome (for example step_lag(value)) would
+# then come from the placeholder, so forge again with another value and stop
+# when any predictor changes.
+abort_if_predictors_use_outcome <- function(new_data, blueprint, predictors, y_var) {
+
+    new_data[, y_var] <- 2000
+    alt <- tryCatch(
+        suppressWarnings(suppressMessages(
+            hardhat::forge(new_data, blueprint, outcomes = TRUE)$predictors
+        )),
+        error = function(e) NULL
+    )
+    if (is.null(alt) || identical(alt, predictors)) return(invisible(NULL))
+
+    common  <- intersect(names(predictors), names(alt))
+    changed <- common[!purrr::map2_lgl(predictors[common], alt[common], identical)]
+    changed <- c(changed, setdiff(union(names(predictors), names(alt)), common))
+
+    rlang::abort(c(
+        paste0(
+            "The recipe computes predictors from the outcome (", paste0("'", y_var, "'", collapse = ", "),
+            "), but `new_data` has no outcome column, so these predictors would come from a placeholder value."
+        ),
+        i = paste0("Predictors that depend on the outcome: ", paste(changed, collapse = ", "), "."),
+        i = "Add the outcome to `new_data`, or use `recursive()` for lagged outcome predictors."
+    ))
 }
 
 # WORKFLOW MOLD HELPER ----

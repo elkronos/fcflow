@@ -153,3 +153,137 @@ test_that("h tells the user when the forecast overlaps observed or refit data", 
         NA
     )
 })
+
+
+# P1-40: forecast edge cases ----
+
+test_that("modeltime_forecast() stops on repeated model ids", {
+
+    calib_tbl <- modeltime_table(p1_fit_lm) %>% modeltime_calibrate(p1_test)
+
+    expect_error(
+        modeltime_forecast(dplyr::bind_rows(calib_tbl, calib_tbl), new_data = p1_test),
+        "these ids are repeated"
+    )
+})
+
+test_that("keep_data matches rows that a recipe dropped or reordered", {
+
+    set.seed(123)
+    xreg_tbl  <- dplyr::mutate(p1_tbl, x = stats::rnorm(dplyr::n()))
+    train_tbl <- dplyr::filter(xreg_tbl, date <= as.Date("1958-12-01"))
+    test_tbl  <- dplyr::filter(xreg_tbl, date >= as.Date("1959-01-01")) %>%
+        dplyr::mutate(
+            x    = ifelse(dplyr::row_number() == 2, NA, x),
+            note = ifelse(dplyr::row_number() == 5, NA, "a")
+        )
+    lm_spec <- parsnip::linear_reg() %>% parsnip::set_engine("lm")
+
+    # Date kept as a predictor, row 2 dropped by step_naomit()
+    wflw_date <- workflows::workflow() %>%
+        workflows::add_recipe(
+            recipes::recipe(value ~ date + x, train_tbl) %>%
+                recipes::step_naomit(x, skip = FALSE)
+        ) %>%
+        workflows::add_model(lm_spec) %>%
+        parsnip::fit(train_tbl)
+
+    fcast_tbl <- modeltime_table(wflw_date) %>%
+        modeltime_forecast(new_data = test_tbl, keep_data = TRUE)
+
+    expect_equal(nrow(fcast_tbl), 23)
+    expect_equal(fcast_tbl$.index, fcast_tbl$date)
+    expect_false(as.Date("1959-02-01") %in% fcast_tbl$date)
+
+    # No date predictor, and NA in a column the recipe does not use
+    wflw_nodate <- workflows::workflow() %>%
+        workflows::add_recipe(
+            recipes::recipe(value ~ date + x, train_tbl) %>%
+                recipes::step_mutate(t = as.numeric(date)) %>%
+                recipes::step_naomit(x, skip = FALSE) %>%
+                recipes::step_rm(date)
+        ) %>%
+        workflows::add_model(lm_spec) %>%
+        parsnip::fit(train_tbl)
+
+    fcast_tbl <- modeltime_table(wflw_nodate) %>%
+        modeltime_forecast(new_data = test_tbl, keep_data = TRUE)
+
+    expect_equal(nrow(fcast_tbl), 23)
+    expect_equal(fcast_tbl$.index, fcast_tbl$date)
+
+    # Rows reordered by the recipe
+    wflw_arrange <- workflows::workflow() %>%
+        workflows::add_recipe(
+            recipes::recipe(value ~ date + x, train_tbl) %>%
+                recipes::step_arrange(dplyr::desc(date))
+        ) %>%
+        workflows::add_model(lm_spec) %>%
+        parsnip::fit(train_tbl)
+
+    test_full <- dplyr::filter(xreg_tbl, date >= as.Date("1959-01-01"))
+    fcast_tbl <- modeltime_table(wflw_arrange) %>%
+        modeltime_forecast(new_data = test_full, actual_data = test_full, keep_data = TRUE)
+
+    expect_equal(fcast_tbl$.index, fcast_tbl$date)
+    actual_tbl <- dplyr::filter(fcast_tbl, .key == "actual")
+    expect_equal(actual_tbl$.value, actual_tbl$value)
+    pred_tbl <- dplyr::filter(fcast_tbl, .key == "prediction")
+    expect_equal(
+        pred_tbl$.value,
+        unname(stats::predict(wflw_arrange, test_full)$.pred)[match(pred_tbl$date, rev(test_full$date))]
+    )
+})
+
+test_that("predictors computed from a missing outcome stop the forecast", {
+
+    wflw_lag <- workflows::workflow() %>%
+        workflows::add_recipe(
+            recipes::recipe(value ~ date, p1_tbl) %>%
+                recipes::step_lag(value, lag = 1) %>%
+                recipes::step_naomit(lag_1_value) %>%
+                recipes::step_rm(date)
+        ) %>%
+        workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm")) %>%
+        parsnip::fit(p1_tbl)
+
+    future_tbl <- timetk::future_frame(p1_tbl, .date_var = date, .length_out = 3)
+
+    expect_error(
+        modeltime_table(wflw_lag) %>% modeltime_forecast(new_data = future_tbl),
+        "computes predictors from the outcome"
+    )
+
+    # With the outcome in new_data the recipe runs as before
+    fcast_tbl <- modeltime_table(wflw_lag) %>% modeltime_forecast(new_data = p1_test)
+    expect_equal(nrow(fcast_tbl), nrow(p1_test))
+
+    # A recipe that does not use the outcome is unaffected
+    fcast_tbl <- modeltime_table(p1_fit_lm) %>% modeltime_forecast(new_data = future_tbl)
+    expect_equal(nrow(fcast_tbl), 3)
+})
+
+test_that("conf_by_id on an uncalibrated table returns plain forecasts", {
+
+    fcast_tbl <- modeltime_table(p1_fit_lm) %>%
+        modeltime_forecast(new_data = dplyr::mutate(p1_test, id = "a"), conf_by_id = TRUE)
+
+    expect_equal(names(fcast_tbl), c(".model_id", ".model_desc", ".key", ".index", ".value"))
+    expect_false(attr(fcast_tbl, "conf_by_id"))
+})
+
+test_that("workflows with a tailor postprocessor are rejected", {
+
+    wflw_fit <- workflows::workflow() %>%
+        workflows::add_formula(value ~ as.numeric(date)) %>%
+        workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm")) %>%
+        parsnip::fit(p1_train)
+
+    # Stand-in for workflows::add_tailor(), which needs workflows >= 1.2.0
+    wflw_fit$post$actions$tailor <- structure(list(tailor = NULL), class = c("action_tailor", "action_post", "action"))
+
+    expect_error(
+        modeltime_table(wflw_fit) %>% modeltime_forecast(new_data = p1_test),
+        "tailor postprocessor"
+    )
+})

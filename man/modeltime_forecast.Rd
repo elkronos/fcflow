@@ -18,7 +18,7 @@ modeltime_forecast(
 )
 }
 \arguments{
-\item{object}{A Modeltime Table}
+\item{object}{A Modeltime Table. Each model needs its own \code{.model_id}.}
 
 \item{new_data}{A \code{tibble} containing future information to forecast.
 If \code{NULL}, forecasts the calibration data.}
@@ -38,6 +38,7 @@ This is designed to estimate future confidence from \emph{out-of-sample predicti
 \item When \code{FALSE}, a global model confidence interval is provided.
 \item If \code{TRUE}, a local confidence interval is provided group-wise for each time series ID.
 To enable local confidence interval, an \code{id} must be provided during \code{modeltime_calibrate()}.
+Has no effect when the table is not calibrated, because no intervals are computed.
 }}
 
 \item{conf_method}{Algorithm used to produce confidence intervals. All CI's are Conformal Predictions. Choose one of:
@@ -108,6 +109,12 @@ if \code{new_data} is not provided.
 This is the equivalent of using \code{rsample::testing()} for getting test data sets.
 \item \strong{Forecasting Future Data}: See \code{timetk::future_frame()} for creating future tibbles.
 \item \strong{Xregs}: Can be used with this method
+\item \strong{Outcome}: Workflows forecast \code{new_data} without an outcome column by filling in a
+placeholder outcome so the recipe can run. When the recipe computes predictors from
+the outcome (for example \code{step_lag()} on the outcome), those predictors would come
+from the placeholder, so the model fails to forecast with an error. Add the outcome
+to \code{new_data} or use \code{\link[=recursive]{recursive()}}.
+\item \strong{Postprocessors}: Workflows with a tailor postprocessor are not supported.
 }
 
 \strong{H (Horizon)}
@@ -184,6 +191,11 @@ Include the new data (and actual data) as extra columns with the results of the 
 This can be helpful when the new data includes information useful to the forecasts.
 An example is when forecasting \emph{Panel Data} and the new data contains
 ID features related to the time series group that the forecast belongs to.
+
+A workflow's recipe can remove rows (for example \code{step_naomit()}) or reorder them
+(\code{step_arrange()}). The rows of \code{new_data} are then matched to the forecasts by their
+missing values or by date. When neither identifies the rows, \code{keep_data = TRUE} stops
+with an error.
 
 \strong{Arrange Index}
 
