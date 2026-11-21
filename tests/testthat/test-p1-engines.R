@@ -509,3 +509,50 @@ test_that("default smoothing parameter ranges give candidates ets can fit", {
     }
 
 })
+
+
+# P1-45: BOOSTED MODELS WITH GAPS IN THE OUTCOME ----
+
+test_that("boosted models train XGBoost on rows with finite residuals", {
+
+    data_tbl <- m750 %>%
+        dplyr::mutate(month = as.numeric(lubridate::month(date)))
+    train <- data_tbl[1:280, ]
+    test  <- data_tbl[281:306, ]
+    train$value[c(50, 51, 120)] <- NA
+
+    # A recipe keeps rows with a missing outcome
+    rec <- recipes::recipe(value ~ date + month, data = train)
+
+    specs <- list(
+        arima_boost(
+            seasonal_period = 12, non_seasonal_ar = 1, non_seasonal_differences = 0,
+            non_seasonal_ma = 0, seasonal_ar = 0, seasonal_differences = 1, seasonal_ma = 0
+        ) %>%
+            parsnip::set_engine("arima_xgboost"),
+        prophet_boost() %>%
+            parsnip::set_engine("prophet_xgboost")
+    )
+
+    for (spec in specs) {
+        wflw_fit <- workflows::workflow() %>%
+            workflows::add_recipe(rec) %>%
+            workflows::add_model(spec) %>%
+            parsnip::fit(train)
+
+        expect_false(is.null(wflw_fit$fit$fit$fit$models$model_2))
+
+        preds <- predict(wflw_fit, test)$.pred
+        expect_length(preds, 26)
+        expect_true(all(is.finite(preds)))
+    }
+
+    # The wrapper drops rows without a label
+    xgb <- xgboost_impl(
+        x = data.frame(a = c(1, 2, 3, 4, 5, 6)),
+        y = c(1, NA, 3, Inf, 5, 6),
+        nrounds = 2
+    )
+    expect_s3_class(xgb, "xgb.Booster")
+
+})
