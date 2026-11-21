@@ -75,7 +75,8 @@ can be used if a date or date-time variable is provided.
 See Fit Details below.}
 
 \item{select_order}{If \code{TRUE}, then the function will select the most appropriate order. The values list(ar=...,i=...,ma=...)
-specify the maximum orders to check in this case.}
+specify the maximum orders to check in this case. The "auto_adam" engine selects orders unless this is \code{FALSE};
+the "adam" engine selects them only when this is \code{TRUE}.}
 }
 \description{
 \code{adam_reg()} is a way to generate a \emph{specification} of an ADAM model
@@ -142,15 +143,22 @@ Function Parameters:
 #>         "adam"), ...)
 }\if{html}{\out{</div>}}
 
-The \emph{MAXIMUM} nonseasonal ARIMA terms (\code{max.p}, \code{max.d}, \code{max.q}) and
-seasonal ARIMA terms (\code{max.P}, \code{max.D}, \code{max.Q}) are provided to
-\code{\link[forecast:auto.arima]{forecast::auto.arima()}} via \code{arima_reg()} parameters.
+The \emph{MAXIMUM} nonseasonal ARIMA orders (p, d, q) and seasonal ARIMA
+orders (P, D, Q) are provided to \code{smooth::auto.adam()} as
+\code{orders = list(ar, i, ma, select = TRUE)} via \code{adam_reg()} parameters.
+Orders that are not set use the maximums of \code{smooth::auto.adam()}
+(\code{ar = c(3, 3)}, \code{i = c(2, 1)}, \code{ma = c(3, 3)} in current versions).
 Other options and argument can be set using \code{set_engine()}.
 
 Parameter Notes:
 \itemize{
 \item All values of nonseasonal pdq and seasonal PDQ are maximums.
 The \code{smooth::auto.adam()} model will select a value using these as an upper limit.
+With \code{select_order = FALSE} the orders are fixed, and orders that are not set are 0.
+\item \code{distribution} - When not set, \code{smooth::auto.adam()} selects the
+distribution from its default set. A vector of distributions is passed on in full.
+\item \code{use_constant} - Ignored, with a warning, while orders are selected,
+because \code{smooth::auto.adam()} chooses the constant itself.
 \item \code{xreg} - This is supplied via the parsnip / modeltime \code{fit()} interface
 (so don't provide this manually). See Fit Details (below).
 }

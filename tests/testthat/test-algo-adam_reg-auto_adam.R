@@ -75,8 +75,11 @@ test_that("adam_reg: Auto ADAM, (XREGS)", {
     splits <- rsample::initial_time_split(m750, prop = 0.8)
 
     # Model Spec
+    # One distribution keeps the fit short: with 11 regressors, selecting
+    # over every default distribution takes about two minutes
     model_spec <- adam_reg(
-        seasonal_period = 12
+        seasonal_period = 12,
+        distribution    = "dnorm"
     ) %>%
         parsnip::set_engine("auto_adam")
 

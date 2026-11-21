@@ -241,6 +241,76 @@ test_that("engines fit without xreg when every regressor is constant", {
 })
 
 
+# P1-11: AUTO_ADAM SELECTION ----
+
+test_that("auto_adam passes order maximums with selection and the full distribution set", {
+
+    train <- m750[1:72, ]
+
+    default_orders <- eval(formals(smooth::auto.adam)$orders)
+
+    # Record the arguments auto.adam() receives, then fit a cheap model so
+    # the bridge can finish. The mock keeps the real formals.
+    received  <- NULL
+    adam_orig <- smooth::adam
+    auto_adam_mock <- function() NULL
+    formals(auto_adam_mock) <- formals(smooth::auto.adam)
+    body(auto_adam_mock) <- quote({
+        received <<- as.list(match.call())[-1]
+        adam_orig(data, model = "ANN", lags = 1)
+    })
+    testthat::local_mocked_bindings(auto.adam = auto_adam_mock, .package = "smooth")
+
+    # Defaults: smooth's maximums with selection, no distribution or constant
+    adam_reg(seasonal_period = 12) %>%
+        parsnip::set_engine("auto_adam") %>%
+        parsnip::fit(value ~ date, data = train)
+
+    expect_true(received$orders$select)
+    expect_equal(received$orders$ar, default_orders$ar)
+    expect_equal(received$orders$i, default_orders$i)
+    expect_equal(received$orders$ma, default_orders$ma)
+    expect_false("distribution" %in% names(received))
+    expect_false("constant" %in% names(received))
+
+    # User orders are maximums; a distribution vector is kept whole
+    adam_reg(
+        seasonal_period = 12,
+        non_seasonal_ar = 1,
+        seasonal_ma     = 0,
+        distribution    = c("dnorm", "dlaplace")
+    ) %>%
+        parsnip::set_engine("auto_adam") %>%
+        parsnip::fit(value ~ date, data = train)
+
+    expect_true(received$orders$select)
+    expect_equal(received$orders$ar, c(1, default_orders$ar[2]))
+    expect_equal(received$orders$ma, c(default_orders$ma[1], 0))
+    expect_equal(received$distribution, c("dnorm", "dlaplace"))
+
+    # select_order = FALSE fixes the orders, unset ones at 0
+    adam_reg(seasonal_period = 12, non_seasonal_ar = 1, select_order = FALSE, use_constant = TRUE) %>%
+        parsnip::set_engine("auto_adam") %>%
+        parsnip::fit(value ~ date, data = train)
+
+    expect_false(received$orders$select)
+    expect_equal(received$orders$ar, c(1, 0))
+    expect_equal(received$orders$i, c(0, 0))
+    expect_equal(received$orders$ma, c(0, 0))
+    expect_true(received$constant)
+
+    # A constant cannot be passed on while auto.adam() selects orders
+    expect_warning(
+        adam_reg(seasonal_period = 12, use_constant = TRUE) %>%
+            parsnip::set_engine("auto_adam") %>%
+            parsnip::fit(value ~ date, data = train),
+        "use_constant"
+    )
+    expect_false("constant" %in% names(received))
+
+})
+
+
 # P1-12: SMOOTH_ES ENGINE ARGUMENTS ----
 
 test_that("smooth_es accepts model and phi engine arguments", {
