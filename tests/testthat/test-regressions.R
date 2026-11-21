@@ -554,3 +554,43 @@ test_that("modeltime_forecast reports failed models and keeps the actual data", 
 
 })
 
+
+# STORED WORKFLOW MOLD ----
+
+test_that("workflow forecasts use the stored mold, including formula workflows", {
+
+    skip_on_cran()
+
+    train_tbl <- rsample::training(splits)
+    test_tbl  <- rsample::testing(splits)
+
+    # Inline factor() could not forge a zero-row probe, which sent formula
+    # workflows to a fallback that failed
+    wflw_fit <- workflows::workflow() %>%
+        workflows::add_formula(value ~ as.numeric(date) + factor(format(date, "%m"))) %>%
+        workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm")) %>%
+        parsnip::fit(train_tbl)
+
+    fcast_tbl <- modeltime_table(wflw_fit) %>%
+        modeltime_forecast(new_data = test_tbl)
+
+    expect_equal(fcast_tbl$.value, unname(predict(wflw_fit, test_tbl)$.pred))
+
+    # A recipe defined on more data than the workflow is fit on: forecasts
+    # must use the statistics from the fit data
+    rec <- recipes::recipe(value ~ date, data = train_tbl) %>%
+        recipes::step_mutate(t = as.numeric(date)) %>%
+        recipes::step_normalize(t) %>%
+        recipes::step_rm(date)
+
+    wflw_rec_fit <- workflows::workflow() %>%
+        workflows::add_recipe(rec) %>%
+        workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm")) %>%
+        parsnip::fit(dplyr::filter(train_tbl, date >= as.Date("2005-01-01")))
+
+    fcast_rec_tbl <- modeltime_table(wflw_rec_fit) %>%
+        modeltime_forecast(new_data = test_tbl)
+
+    expect_equal(fcast_rec_tbl$.value, unname(predict(wflw_rec_fit, test_tbl)$.pred))
+
+})

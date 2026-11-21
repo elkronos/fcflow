@@ -1375,32 +1375,12 @@ detect_net <- function(object){
 
 # WORKFLOW MOLD HELPER ----
 
-# Returns the mold stored in a trained workflow. This is the blueprint the
-# model was trained with, so it does not need to re-prep the recipe.
-# Falls back to re-molding on the preprocessor template when the stored
-# blueprint cannot forge, e.g. for workflows built with hardhat < 1.0.0
+# Returns the mold stored in a trained workflow. Requires hardhat >= 1.1.0,
+# which fixed stored blueprints that could not forge
 # (https://github.com/tidymodels/hardhat/issues/200).
 get_workflow_mold <- function(object) {
-
-    mld <- tryCatch({
-        mld <- workflows::extract_mold(object)
-        bp  <- mld$blueprint
-
-        # Zero-row probe: cheap check that the stored blueprint can forge
-        probe <- dplyr::bind_cols(
-            bp$ptypes$predictors,
-            bp$ptypes$outcomes,
-            !!! unname(bp$extra_role_ptypes)
-        )
-        hardhat::forge(probe, bp, outcomes = TRUE)
-
-        mld
-    }, error = function(e) NULL)
-
-    if (is.null(mld)) {
-        preprocessor <- workflows::extract_preprocessor(object)
-        mld          <- hardhat::mold(preprocessor, preprocessor$template)
-    }
-
-    mld
+    # The fitted workflow stores the mold built from its training data, so
+    # forging with its blueprint applies the preprocessing the model trained
+    # with. Re-molding the recipe template could prep it on other data.
+    workflows::extract_mold(object)
 }
