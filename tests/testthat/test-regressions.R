@@ -139,3 +139,22 @@ test_that("recursive panel forecasts do not depend on the row order of new_data"
     expect_equal(preds_by_date, preds_by_id)
 
 })
+
+
+# CONTROL VALIDATION ----
+
+test_that("control functions accept integer core counts", {
+
+    expect_s3_class(control_refit(cores = 2L), "control_refit")
+    expect_s3_class(control_nested_fit(cores = parallel::detectCores()), "control_nested_fit")
+
+})
+
+test_that("control functions reject NA and vectors and name the caller", {
+
+    expect_error(control_nested_fit(verbose = NA), "control_nested_fit()", fixed = TRUE)
+    expect_error(control_fit_workflowset(allow_par = NA), "control_fit_workflowset()", fixed = TRUE)
+    expect_error(control_refit(cores = c(1, 2)), "single numeric")
+
+})
+

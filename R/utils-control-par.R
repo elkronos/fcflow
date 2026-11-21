@@ -493,9 +493,11 @@ control_modeltime_objects <- function(
     func = NULL
 ) {
 
-    val_class_and_single(verbose, "logical", "control_refit()")
-    val_class_and_single(allow_par, "logical", "control_refit()")
-    val_class_and_single(cores, "numeric", "control_refit()")
+    where <- if (is.null(func)) NULL else paste0(func, "()")
+
+    val_class_and_single(verbose, "logical", where)
+    val_class_and_single(allow_par, "logical", where)
+    val_class_and_single(cores, "numeric", where)
 
     if (allow_par) {
         required_pkgs <- c("modeltime", "parsnip", "workflows", "dplyr", "stats",
@@ -585,12 +587,15 @@ val_class_and_single <- function (x, cls = "numeric", where = NULL) {
 
 
 check_class_and_single <- function (x, cls = "numeric") {
-    isTRUE(inherits(x, cls) & length(x) == 1)
+    if (length(x) != 1 || !is.atomic(x) || is.na(x)) return(FALSE)
+    # parallel::detectCores() and parallelly::availableCores() return integers
+    if ("numeric" %in% cls && is.numeric(x)) return(TRUE)
+    inherits(x, cls)
 }
 
 
 check_class_integer <- function(x){
-    if (x %% 1 == 0) TRUE else FALSE
+    is.finite(x) && x %% 1 == 0
 }
 
 
