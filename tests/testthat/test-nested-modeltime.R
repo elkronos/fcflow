@@ -157,7 +157,8 @@ test_that("MODELTIME NESTED (ITERATIVE) FORECASTING", {
 
     # fcast_tbl %>% group_by(id) %>% plot_modeltime_forecast()
 
-    expect_equal(nrow(fcast_tbl), 313)
+    expect_equal(nrow(fcast_tbl), 312)
+    expect_false(any(is.na(fcast_tbl$.model_desc)))
     expect_equal(ncol(fcast_tbl), 8)
 
     # ** Refit ----

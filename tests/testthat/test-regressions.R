@@ -158,3 +158,49 @@ test_that("control functions reject NA and vectors and name the caller", {
 
 })
 
+
+# NESTED SELECT BEST ----
+
+test_that("modeltime_nested_select_best assigns each id its own best model", {
+
+    make_tbl <- function(id) {
+        tbl <- tibble::tibble(
+            .model_id         = 1:2,
+            .model            = list(paste0("m1_", id), paste0("m2_", id)),
+            .model_desc       = c("M1", "M2"),
+            .type             = "Test",
+            .calibration_data = list(paste0("c1_", id), paste0("c2_", id))
+        )
+        class(tbl) <- c("mdl_time_tbl", class(tbl))
+        tbl
+    }
+
+    # "A" has no usable metric and sorts first
+    ids <- c("A", "B", "C")
+    obj <- tibble::tibble(id = ids, .modeltime_tables = lapply(ids, make_tbl))
+    attr(obj, "id") <- "id"
+    attr(obj, "accuracy_tbl") <- tibble::tibble(
+        id          = rep(ids, each = 2),
+        .model_id   = rep(1:2, 3),
+        .model_desc = rep(c("M1", "M2"), 3),
+        .type       = "Test",
+        rmse        = c(NA, NA, 2, 1, 1, 3)
+    )
+    class(obj) <- c("nested_mdl_time", class(obj))
+
+    expect_warning(
+        best <- modeltime_nested_select_best(obj, metric = "rmse", filter_test_forecasts = FALSE),
+        "did not have a best local model"
+    )
+
+    tbl_b <- best$.modeltime_tables[[2]]
+    tbl_c <- best$.modeltime_tables[[3]]
+
+    expect_equal(tbl_b$.model_id, 2L)
+    expect_equal(tbl_b$.model[[1]], "m2_B")
+    expect_equal(tbl_b$.calibration_data[[1]], "c2_B")
+    expect_equal(tbl_c$.model_id, 1L)
+    expect_equal(tbl_c$.model[[1]], "m1_C")
+    expect_true(all(is.na(best$.modeltime_tables[[1]]$.model_id)))
+
+})
