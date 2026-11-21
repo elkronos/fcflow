@@ -214,10 +214,12 @@ test_that("conformal intervals ignore NA residuals", {
     calib <- tibble::tibble(.residuals = c(stats::rnorm(24), NA))
 
     ci_default <- modeltime:::conformal_default_func(fcst, calib, conf_interval = 0.95)
-    ci_split   <- modeltime:::conformal_split_func(fcst, calib, conf_interval = 0.95)
-
     expect_false(anyNA(ci_default$.conf_lo))
-    expect_false(anyNA(ci_split$.conf_hi))
+
+    # Counting NA rows in n asked for rank 25 of 24 sorted values, which is NA
+    calib_split <- tibble::tibble(.residuals = c(1:24, NA, NA))
+    ci_split    <- modeltime:::conformal_split_func(fcst, calib_split, conf_interval = 0.95)
+    expect_equal(ci_split$.conf_hi - fcst$.value, c(24, 24))
 
 })
 
@@ -230,6 +232,10 @@ test_that("conformal_split uses the ceiling(level * (n + 1)) rank", {
     ci <- modeltime:::conformal_split_func(fcst, calib, conf_interval = 0.8)
     expect_equal(ci$.conf_hi, 20)
 
+    # ceiling(0.95 * 25) = 24, where the old ceiling(0.95 * 24) rule gave 23
+    ci_95 <- modeltime:::conformal_split_func(fcst, calib, conf_interval = 0.95)
+    expect_equal(ci_95$.conf_hi, 24)
+
     # 0.95 with 12 residuals asks for rank 13: use the largest residual
     calib_small <- tibble::tibble(.residuals = 1:12)
     ci_small <- modeltime:::conformal_split_func(fcst, calib_small, conf_interval = 0.95)
@@ -240,6 +246,38 @@ test_that("conformal_split uses the ceiling(level * (n + 1)) rank", {
             list(calib_small), "model 1", conf_interval = 0.95, conf_method = "conformal_split"
         ),
         "at least 19"
+    )
+
+    # Levels outside (0, 1) skip the sample size check instead of looping forever
+    expect_silent(
+        modeltime:::warn_conf_interval_residuals(
+            list(calib_small), "model 1", conf_interval = 1, conf_method = "conformal_split"
+        )
+    )
+    expect_silent(
+        modeltime:::warn_conf_interval_residuals(
+            list(calib_small), "model 1", conf_interval = NA_real_, conf_method = "conformal_split"
+        )
+    )
+
+})
+
+test_that("conformal interval warnings describe one or zero residuals correctly", {
+
+    expect_warning(
+        modeltime:::warn_conf_interval_residuals(
+            list(tibble::tibble(.residuals = c(3, NA, NA))), "model 1",
+            conf_interval = 0.95, conf_method = "conformal_default"
+        ),
+        "Only 1 finite"
+    )
+
+    expect_warning(
+        modeltime:::warn_conf_interval_residuals(
+            list(tibble::tibble(.residuals = c(NA_real_, NA_real_))), "model 1",
+            conf_interval = 0.95, conf_method = "conformal_default"
+        ),
+        "No finite"
     )
 
 })
@@ -320,6 +358,35 @@ test_that("prophet predictions stay on their own rows when data is not sorted by
 
 })
 
+test_that("prophet_boost predictions and fitted values stay on their own rows", {
+
+    skip_on_cran()
+
+    train_tbl    <- rsample::training(splits)
+    test_tbl     <- rsample::testing(splits)
+    reversed_tbl <- train_tbl[rev(seq_len(nrow(train_tbl))), ]
+    shuffled_tbl <- test_tbl[c(seq(2, nrow(test_tbl), 2), seq(1, nrow(test_tbl), 2)), ]
+
+    set.seed(123)
+    fit_reversed <- prophet_boost(trees = 20) %>%
+        parsnip::set_engine("prophet_xgboost") %>%
+        parsnip::fit(value ~ date + as.numeric(date), data = reversed_tbl)
+
+    # Fitted values stored at fit time match row-wise predictions of the same rows
+    expect_equal(
+        fit_reversed$fit$data$.fitted,
+        predict(fit_reversed, reversed_tbl)$.pred
+    )
+
+    # New data in any row order gets the same per-row predictions
+    pred_sorted   <- dplyr::bind_cols(test_tbl, predict(fit_reversed, test_tbl))
+    pred_shuffled <- dplyr::bind_cols(shuffled_tbl, predict(fit_reversed, shuffled_tbl)) %>%
+        dplyr::arrange(date)
+
+    expect_equal(pred_shuffled$.pred, pred_sorted$.pred)
+
+})
+
 
 # ADAM SEASONAL PERIOD ----
 
@@ -345,11 +412,37 @@ test_that("adam_reg passes seasonal_period to smooth as lags", {
     expect_true(12 %in% adam_model$lags)
 
     # A user supplied lags argument still wins
-    model_fit_user <- adam_reg(seasonal_period = 12) %>%
-        parsnip::set_engine("adam", lags = 1, model = "ANN") %>%
+    model_fit_user <- adam_reg(seasonal_period = 12, ets_model = "ANN") %>%
+        parsnip::set_engine("adam", lags = 1) %>%
         parsnip::fit(value ~ date, data = rsample::training(splits))
 
     expect_false(12 %in% model_fit_user$fit$models$model_1$lags)
+
+    # auto_adam gets the same lags
+    model_fit_auto <- adam_reg(seasonal_period = 12) %>%
+        parsnip::set_engine("auto_adam") %>%
+        parsnip::fit(value ~ date, data = rsample::training(splits))
+
+    expect_true(12 %in% model_fit_auto$fit$models$model_1$lags)
+
+})
+
+test_that("adam_reg rounds a non-integer seasonal period", {
+
+    skip_on_cran()
+    skip_if_not_installed("smooth")
+
+    set.seed(1)
+    weekly_tbl <- tibble::tibble(
+        date  = seq(as.Date("2010-01-07"), by = "week", length.out = 156),
+        value = 100 + 10 * sin(2 * pi * seq_len(156) / 52.18) + stats::rnorm(156)
+    )
+
+    model_fit <- adam_reg(seasonal_period = 52.18, ets_model = "ANA") %>%
+        parsnip::set_engine("adam") %>%
+        parsnip::fit(value ~ date, data = weekly_tbl)
+
+    expect_true(52 %in% model_fit$fit$models$model_1$lags)
 
 })
 
@@ -387,6 +480,20 @@ test_that("arima_boost with lambda trains XGBoost on data-scale residuals", {
 
     # Before the fix XGBoost learned log-scale errors and barely moved the fit
     expect_lt(rmse_boosted, 0.8 * rmse_arima)
+
+    # Same for the auto_arima_xgboost engine
+    model_fit_auto <- arima_boost(
+        seasonal_period = 12,
+        trees           = 50,
+        learn_rate      = 0.3
+    ) %>%
+        parsnip::set_engine("auto_arima_xgboost", lambda = 0) %>%
+        parsnip::fit(value ~ date + promo, data = train_tbl)
+
+    rmse_arima_auto   <- sqrt(mean((train_tbl$value - as.numeric(model_fit_auto$fit$models$model_1$fitted))^2, na.rm = TRUE))
+    rmse_boosted_auto <- sqrt(mean(model_fit_auto$fit$data$.residuals^2, na.rm = TRUE))
+
+    expect_lt(rmse_boosted_auto, 0.8 * rmse_arima_auto)
 
 })
 
@@ -490,6 +597,14 @@ test_that("calibrating a fitted model with id gives per-series intervals", {
     calib_tbl <- suppressMessages(modeltime_calibrate(model_fit, new_data = test_tbl, id = "id"))
     expect_true("id" %in% names(calib_tbl$.calibration_data[[1]]))
 
+    # ... and from the workflow method
+    wflw_fit <- workflows::workflow() %>%
+        workflows::add_formula(value ~ as.numeric(date) + id) %>%
+        workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm")) %>%
+        parsnip::fit(train_tbl)
+    calib_wflw_tbl <- suppressMessages(modeltime_calibrate(wflw_fit, new_data = test_tbl, id = "id"))
+    expect_true("id" %in% names(calib_wflw_tbl$.calibration_data[[1]]))
+
     fcast_tbl <- modeltime_forecast(calib_tbl, new_data = test_tbl, conf_by_id = TRUE)
     expect_true("id" %in% names(fcast_tbl))
 
@@ -514,6 +629,89 @@ test_that("calibrating a fitted model with id gives per-series intervals", {
         "not detected"
     )
     expect_false(anyNA(fcast_global_tbl$.conf_lo))
+
+})
+
+
+test_that("conf_by_id falls back to global intervals when forecast rows have no id", {
+
+    skip_on_cran()
+
+    model_fit <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        parsnip::fit(value ~ as.numeric(date), data = rsample::training(splits))
+
+    calib_tbl <- suppressMessages(
+        modeltime_calibrate(model_fit, new_data = rsample::testing(splits), id = "id")
+    )
+
+    # With h, the forecast rows have no id; the actual rows from actual_data do
+    warnings <- testthat::capture_warnings(
+        fcast_tbl <- modeltime_forecast(calib_tbl, h = 6, actual_data = m750, conf_by_id = TRUE)
+    )
+
+    expect_length(warnings, 1)
+    expect_match(warnings, "no 'id' values")
+
+    pred_tbl <- dplyr::filter(fcast_tbl, .key == "prediction")
+    expect_equal(nrow(pred_tbl), 6)
+    expect_false(anyNA(pred_tbl$.conf_lo))
+    expect_false(attr(fcast_tbl, "conf_by_id"))
+
+})
+
+test_that("in-sample calibration of grouped naive models matches rows by id and date", {
+
+    skip_on_cran()
+
+    panel_tbl <- timetk::m4_monthly %>%
+        dplyr::filter(id %in% c("M1", "M750")) %>%
+        dplyr::filter(date >= as.Date("2000-01-01"), date <= as.Date("2010-12-01")) %>%
+        dplyr::mutate(id = as.character(id))
+
+    model_fit <- naive_reg(id = "id") %>%
+        parsnip::set_engine("naive") %>%
+        parsnip::fit(value ~ date + id, data = panel_tbl)
+
+    # Calibration rows in date-then-id order, unlike the id-then-date training order
+    calib_rows <- panel_tbl %>%
+        dplyr::filter(date >= as.Date("2010-01-01")) %>%
+        dplyr::arrange(date, id)
+
+    calib_tbl <- suppressMessages(modeltime_calibrate(model_fit, new_data = calib_rows, id = "id"))
+    cal       <- calib_tbl$.calibration_data[[1]]
+
+    expected <- panel_tbl %>%
+        dplyr::group_by(id) %>%
+        dplyr::arrange(date, .by_group = TRUE) %>%
+        dplyr::mutate(prev = dplyr::lag(value)) %>%
+        dplyr::ungroup() %>%
+        dplyr::select(id, date, prev)
+    expected <- dplyr::left_join(calib_rows, expected, by = c("id", "date"))
+
+    expect_equal(calib_tbl$.type, "Fitted")
+    expect_equal(cal$id, calib_rows$id)
+    expect_equal(cal$.actual, calib_rows$value)
+    expect_equal(cal$.prediction, expected$prev)
+
+})
+
+test_that("the window_reg mean fast path matches the general loop", {
+
+    set.seed(1)
+    v   <- stats::rnorm(300)
+    v[c(10, 150)] <- NA
+    idx <- rep(as.Date("2020-01-01") + 0:99, 3)
+    id  <- rep(c("a", "b", "c"), each = 100)
+    sh  <- sample(300)
+
+    mean_wrapper <- function(x) mean(x)
+
+    for (w in c(Inf, 1, 5, 24)) {
+        fast <- modeltime:::baseline_window_fitted(v[sh], idx[sh], id[sh], window = w, fun = mean)
+        slow <- modeltime:::baseline_window_fitted(v[sh], idx[sh], id[sh], window = w, fun = mean_wrapper)
+        expect_equal(fast, slow)
+    }
 
 })
 
@@ -578,8 +776,11 @@ test_that("workflow forecasts use the stored mold, including formula workflows",
 
     # A recipe defined on more data than the workflow is fit on: forecasts
     # must use the statistics from the fit data
+    # step_ts_clean() cannot bake zero rows, which sent the old code to the
+    # fallback that re-prepped the recipe on its template
     rec <- recipes::recipe(value ~ date, data = train_tbl) %>%
         recipes::step_mutate(t = as.numeric(date)) %>%
+        timetk::step_ts_clean(t, period = 12) %>%
         recipes::step_normalize(t) %>%
         recipes::step_rm(date)
 
@@ -592,5 +793,16 @@ test_that("workflow forecasts use the stored mold, including formula workflows",
         modeltime_forecast(new_data = test_tbl)
 
     expect_equal(fcast_rec_tbl$.value, unname(predict(wflw_rec_fit, test_tbl)$.pred))
+
+    # add_variables() workflows
+    wflw_var_fit <- workflows::workflow() %>%
+        workflows::add_variables(outcomes = value, predictors = date) %>%
+        workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm")) %>%
+        parsnip::fit(train_tbl)
+
+    fcast_var_tbl <- modeltime_table(wflw_var_fit) %>%
+        modeltime_forecast(new_data = test_tbl)
+
+    expect_equal(fcast_var_tbl$.value, unname(predict(wflw_var_fit, test_tbl)$.pred))
 
 })
