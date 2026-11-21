@@ -9,6 +9,9 @@
 #' @inheritParams timetk::plot_time_series
 #' @param .data A `tibble` that is the output of [modeltime_residuals()]
 #' @param .type One of "timeplot", "acf", or "seasonality". The default is "timeplot".
+#'  When the residuals have an id column (from `modeltime_calibrate(id = ...)`), the
+#'  "acf" and "seasonality" plots have one panel per model and id. Without an id,
+#'  the "acf" plot warns when repeated timestamps show that several series are pooled.
 #' @param .legend_show Logical. Whether or not to show the legend.
 #'  Can save space with long model descriptions.
 #' @param .legend_max_width Numeric. The width of truncation to apply to the legend text.
@@ -93,6 +96,10 @@ plot_modeltime_residuals <- function(.data,
         dplyr::mutate(.model_desc = .model_desc %>% stringr::str_trunc(width = .legend_max_width)) %>%
         dplyr::mutate(.model_desc = forcats::as_factor(.model_desc))
 
+    # ACF and seasonality plots use one panel per model and series (id column
+    # from calibration with `id`), with residuals in time order
+    id_cols <- residuals_id_cols(data_prepared)
+
 
     if (.type == "timeplot") {
         timetk::plot_time_series(
@@ -115,8 +122,14 @@ plot_modeltime_residuals <- function(.data,
 
     } else if (.type == "acf") {
 
+        warn_pooled_residuals(data_prepared, id_cols, "plot_modeltime_residuals()")
+
+        data_acf <- data_prepared %>%
+            arrange_residuals_by_index(id_cols) %>%
+            group_residual_series(id_cols)
+
         timetk::plot_acf_diagnostics(
-            .data          = dplyr::group_by(data_prepared, .model_desc),
+            .data          = data_acf,
             .date_var      = .index,
             .value         = .residuals,
 
@@ -130,7 +143,7 @@ plot_modeltime_residuals <- function(.data,
     } else if (.type == "seasonality") {
 
         timetk::plot_seasonal_diagnostics(
-            .data          = dplyr::group_by(data_prepared, .model_desc),
+            .data          = group_residual_series(data_prepared, id_cols),
             .date_var      = .index,
             .value         = .residuals,
 
@@ -145,3 +158,16 @@ plot_modeltime_residuals <- function(.data,
 
 }
 
+# Groups residuals by model and series. timetk's diagnostic plots take one
+# group column reliably, so the id values are added to the model label.
+group_residual_series <- function(data, id_cols = character()) {
+    if (length(id_cols) > 0) {
+        labels <- do.call(paste, c(
+            list(as.character(data$.model_desc)),
+            lapply(data[id_cols], as.character),
+            sep = " | "
+        ))
+        data$.model_desc <- forcats::as_factor(labels)
+    }
+    dplyr::group_by(data, .model_desc)
+}

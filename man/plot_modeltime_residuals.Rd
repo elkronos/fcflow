@@ -21,7 +21,10 @@ plot_modeltime_residuals(
 \arguments{
 \item{.data}{A \code{tibble} that is the output of \code{\link[=modeltime_residuals]{modeltime_residuals()}}}
 
-\item{.type}{One of "timeplot", "acf", or "seasonality". The default is "timeplot".}
+\item{.type}{One of "timeplot", "acf", or "seasonality". The default is "timeplot".
+When the residuals have an id column (from \code{modeltime_calibrate(id = ...)}), the
+"acf" and "seasonality" plots have one panel per model and id. Without an id,
+the "acf" plot warns when repeated timestamps show that several series are pooled.}
 
 \item{.smooth}{Logical - Whether or not to include a trendline smoother.
 Uses See \code{\link[timetk:smooth_vec]{smooth_vec()}} to apply a LOESS smoother.}

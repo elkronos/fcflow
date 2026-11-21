@@ -304,3 +304,98 @@ test_that("modeltime_accuracy() warns when MASE pools several series", {
         modeltime_calibrate(p1_test)
     expect_no_warning(modeltime_accuracy(calib_single))
 })
+
+
+# P1-30: residual tests and plots per series, centered Durbin-Watson ----
+
+p1_panel_residuals <- function() {
+    set.seed(123)
+    n     <- 60
+    dates <- seq(as.Date("2020-01-01"), by = "day", length.out = n)
+    resid <- c(stats::rnorm(n, mean = 3), stats::rnorm(n, mean = -3))
+    tibble::tibble(
+        .model_id   = 1L,
+        .model_desc = "M",
+        .type       = "Test",
+        .index      = rep(dates, 2),
+        .actual     = resid,
+        .prediction = 0,
+        .residuals  = resid,
+        id          = rep(c("A", "B"), each = n)
+    )
+}
+
+p1_has_label <- function(df, label) {
+    any(vapply(df, function(col) any(as.character(col) == label), logical(1)))
+}
+
+test_that("modeltime_residuals_test() tests each series when the residuals have an id", {
+
+    resid_tbl <- p1_panel_residuals()
+
+    res_tbl <- modeltime_residuals_test(resid_tbl)
+
+    expect_equal(nrow(res_tbl), 2)
+    expect_equal(res_tbl$id, c("A", "B"))
+    for (i in c("A", "B")) {
+        x <- resid_tbl$.residuals[resid_tbl$id == i]
+        expect_equal(
+            res_tbl$ljung_box[res_tbl$id == i],
+            stats::Box.test(x, lag = 1, type = "Ljung-Box")$p.value
+        )
+    }
+
+    # Rows in date order (series interleaved) give the same result
+    interleaved_tbl <- resid_tbl[order(resid_tbl$.index), ]
+    expect_equal(modeltime_residuals_test(interleaved_tbl), res_tbl)
+
+    # Without the id the series are pooled, with a warning
+    expect_warning(
+        modeltime_residuals_test(dplyr::select(resid_tbl, -id)),
+        "repeated timestamps"
+    )
+})
+
+test_that("modeltime_residuals_test() centers residuals for Durbin-Watson", {
+
+    set.seed(1)
+    x <- stats::rnorm(200, mean = 2)
+
+    resid_tbl <- tibble::tibble(
+        .model_id   = 1L,
+        .model_desc = "M",
+        .type       = "Test",
+        .index      = seq(as.Date("2020-01-01"), by = "day", length.out = 200),
+        .actual     = x,
+        .prediction = 0,
+        .residuals  = x
+    )
+
+    x_centered <- x - mean(x)
+    expect_equal(
+        modeltime_residuals_test(resid_tbl)$durbin_watson,
+        sum(diff(x_centered)^2) / sum(x_centered^2)
+    )
+})
+
+test_that("ACF and seasonality residual plots have one panel per id", {
+
+    resid_tbl <- p1_panel_residuals()
+
+    g_acf <- suppressMessages(
+        plot_modeltime_residuals(resid_tbl, .type = "acf", .interactive = FALSE)
+    )
+    expect_true(p1_has_label(g_acf$data, "1_M | A"))
+    expect_true(p1_has_label(g_acf$data, "1_M | B"))
+
+    g_season <- plot_modeltime_residuals(resid_tbl, .type = "seasonality", .interactive = FALSE)
+    expect_true(p1_has_label(g_season$data, "1_M | A"))
+    expect_true(p1_has_label(g_season$data, "1_M | B"))
+
+    expect_warning(
+        suppressMessages(
+            plot_modeltime_residuals(dplyr::select(resid_tbl, -id), .type = "acf", .interactive = FALSE)
+        ),
+        "repeated timestamps"
+    )
+})
