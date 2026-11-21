@@ -69,6 +69,7 @@ baseline_sorted_values <- function(value, idx, id = NULL) {
     start <- cummax(ifelse(!duplicated(g), seq_len(n), 0L))
     list(
         ord = ord,
+        g   = g,
         v   = as.numeric(value)[ord],
         pos = seq_len(n) - start + 1L
     )
@@ -97,6 +98,25 @@ baseline_window_fitted <- function(value, idx, id = NULL, window = Inf, fun = me
     s      <- baseline_sorted_values(value, idx, id)
     fitted <- rep(NA_real_, length(s$v))
     min_history <- if (is.finite(window)) window else 1
+
+    # Fast path for the default mean(): sums of earlier values within each id.
+    # The loop below calls the function once per row, which is quadratic for
+    # window_size = "all" on long series.
+    if (identical(fun, base::mean) && ...length() == 0L && length(s$v) > 0) {
+        prev_sum <- stats::ave(s$v, s$g, FUN = function(x) c(0, cumsum(x)[-length(x)]))
+        if (!is.finite(window)) {
+            ok <- s$pos > 1
+            fitted[ok] <- prev_sum[ok] / (s$pos[ok] - 1)
+            return(baseline_unsort(fitted, s$ord))
+        }
+        # A moving window subtracts sums, which only works without NA values
+        if (!anyNA(s$v)) {
+            w  <- as.integer(window)
+            ok <- which(s$pos > w)
+            fitted[ok] <- (prev_sum[ok] - prev_sum[ok - w]) / w
+            return(baseline_unsort(fitted, s$ord))
+        }
+    }
 
     for (i in which(s$pos > min_history)) {
         first <- if (is.finite(window)) i - window else i - s$pos[i] + 1L
