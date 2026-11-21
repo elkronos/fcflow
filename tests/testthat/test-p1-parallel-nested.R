@@ -698,3 +698,51 @@ test_that("P1-22: models with regressors are forecast again on .future_data", {
     )
     expect_equal(nrow(attr(fc_h, "error_tbl")), 2)
 })
+
+
+# P1-31: METRIC DIRECTION IN SELECT BEST ----
+
+test_that("P1-31: modeltime_nested_select_best() follows the metric's direction", {
+
+    skip_on_cran()
+
+    nested_data <- make_nested_p1()
+    train       <- extract_nested_train_split(nested_data)
+
+    fit_tbl <- modeltime_nested_fit(
+        nested_data,
+        lm_workflow_p1(train),
+        lm_workflow_p1(train, function(x) sin(as.numeric(x)))
+    )
+
+    acc <- extract_nested_test_accuracy(fit_tbl)
+    pick <- function(f) {
+        acc %>%
+            dplyr::group_by(id) %>%
+            dplyr::filter(rsq == f(rsq)) %>%
+            dplyr::slice(1) %>%
+            dplyr::ungroup() %>%
+            dplyr::pull(.model_id)
+    }
+    highest_rsq <- pick(max)
+    expect_false(identical(highest_rsq, pick(min)))
+
+    best_tbl <- modeltime_nested_select_best(fit_tbl, metric = "rsq")
+    expect_equal(extract_nested_best_model_report(best_tbl)$.model_id, highest_rsq)
+
+    # An explicit value that agrees gives the same result without a warning
+    expect_silent(
+        best_max <- modeltime_nested_select_best(fit_tbl, metric = "rsq", minimize = FALSE)
+    )
+    expect_equal(extract_nested_best_model_report(best_max)$.model_id, highest_rsq)
+
+    # One that contradicts the metric is used with a warning
+    expect_warning(
+        best_min <- modeltime_nested_select_best(fit_tbl, metric = "rsq", minimize = TRUE),
+        "contradicts"
+    )
+    expect_equal(extract_nested_best_model_report(best_min)$.model_id, pick(min))
+
+    expect_error(modeltime_nested_select_best(fit_tbl, minimize = NA), "minimize")
+    expect_error(modeltime_nested_select_best(fit_tbl, minimize = c(TRUE, FALSE)), "minimize")
+})
