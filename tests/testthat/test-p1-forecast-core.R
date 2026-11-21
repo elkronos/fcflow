@@ -114,3 +114,42 @@ test_that("accuracy and residuals note a calibration made before the refit", {
     expect_message(modeltime_accuracy(recal_tbl), NA)
     expect_message(modeltime_residuals(recal_tbl), NA)
 })
+
+
+# P1-28: h after a refit, and h together with new_data ----
+
+test_that("modeltime_forecast() rejects new_data and h together", {
+
+    calib_tbl <- modeltime_table(p1_fit_lm) %>% modeltime_calibrate(p1_test)
+
+    expect_error(
+        modeltime_forecast(calib_tbl, new_data = p1_test, h = 12),
+        "either `new_data` or `h`, not both"
+    )
+})
+
+test_that("h tells the user when the forecast overlaps observed or refit data", {
+
+    # Calibrated on 1959 only, then refit on data through 1960
+    calib_tbl <- modeltime_table(p1_fit_lm) %>%
+        modeltime_calibrate(dplyr::filter(p1_test, date <= as.Date("1959-12-01")))
+    refit_tbl <- calib_tbl %>% modeltime_refit(p1_tbl)
+
+    expect_message(
+        fcast_tbl <- modeltime_forecast(refit_tbl, h = 3),
+        "calibration data, which ends on 1959-12-01"
+    )
+    expect_equal(fcast_tbl$.index[1], as.Date("1960-01-01"))
+    expect_message(modeltime_forecast(refit_tbl, h = 3), "The refit data ends on 1960-12-01")
+
+    expect_message(
+        modeltime_forecast(calib_tbl, h = 3, actual_data = p1_tbl),
+        "`actual_data` ends on 1960-12-01"
+    )
+
+    # No message when the data end with the calibration data
+    expect_message(
+        modeltime_forecast(calib_tbl, h = 3, actual_data = dplyr::filter(p1_tbl, date <= as.Date("1959-12-01"))),
+        NA
+    )
+})

@@ -25,7 +25,8 @@ If \code{NULL}, forecasts the calibration data.}
 
 \item{h}{The forecast horizon (can be used instead of \code{new_data} for
 time series with no exogenous regressors).
-Extends the calibration data \code{h} periods into the future.}
+Extends the calibration data \code{h} periods into the future.
+Cannot be combined with \code{new_data}.}
 
 \item{actual_data}{Reference data that is combined with the output tibble and given a \code{.key = "actual"}}
 
@@ -113,12 +114,16 @@ This is the equivalent of using \code{rsample::testing()} for getting test data 
 
 When forecasting, you can specify \code{h}. This is a phrase like "1 year",
 which extends the \code{.calibration_data} (1st priority) or the \code{actual_data} (2nd priority)
-into the future.
+into the future. \code{h} cannot be combined with \code{new_data}.
 \itemize{
 \item \strong{Forecasting Future Data}: All forecasts using \code{h} are
 \emph{\strong{extended after the calibration data or actual_data}}.
-\item Extending \code{.calibration_data} - Calibration data is given 1st priority, which is
-desirable \emph{after refitting} with \code{\link[=modeltime_refit]{modeltime_refit()}}.
+\item Extending \code{.calibration_data} - Calibration data is given 1st priority.
+The forecast starts right after the last calibration date, also after
+\code{\link[=modeltime_refit]{modeltime_refit()}}, which keeps the calibration data. When \code{actual_data} or
+the refit data end later than the calibration data, the forecast overlaps
+observed data and a message is shown. To forecast after the end of the data,
+pass \code{new_data = timetk::future_frame(<data>, .length_out = h)} instead.
 Internally, a call is made to \code{timetk::future_frame()} to
 expedite creating new data using the date feature.
 \item Extending \code{actual_data} - If \code{h} is provided, and the modeltime table has not been

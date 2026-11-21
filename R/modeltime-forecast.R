@@ -11,6 +11,7 @@
 #' @param h The forecast horizon (can be used instead of `new_data` for
 #'  time series with no exogenous regressors).
 #'  Extends the calibration data `h` periods into the future.
+#'  Cannot be combined with `new_data`.
 #' @param actual_data Reference data that is combined with the output tibble and given a `.key = "actual"`
 #' @param conf_interval An estimated confidence interval based on the calibration data.
 #'  This is designed to estimate future confidence from _out-of-sample prediction error_.
@@ -84,12 +85,16 @@
 #'
 #' When forecasting, you can specify `h`. This is a phrase like "1 year",
 #' which extends the `.calibration_data` (1st priority) or the `actual_data` (2nd priority)
-#' into the future.
+#' into the future. `h` cannot be combined with `new_data`.
 #'    - __Forecasting Future Data__: All forecasts using `h` are
 #'      ___extended after the calibration data or actual_data___.
 #'
-#'    - Extending `.calibration_data` - Calibration data is given 1st priority, which is
-#'      desirable _after refitting_ with [modeltime_refit()].
+#'    - Extending `.calibration_data` - Calibration data is given 1st priority.
+#'      The forecast starts right after the last calibration date, also after
+#'      [modeltime_refit()], which keeps the calibration data. When `actual_data` or
+#'      the refit data end later than the calibration data, the forecast overlaps
+#'      observed data and a message is shown. To forecast after the end of the data,
+#'      pass `new_data = timetk::future_frame(<data>, .length_out = h)` instead.
 #'      Internally, a call is made to `timetk::future_frame()` to
 #'      expedite creating new data using the date feature.
 #'    - Extending `actual_data` - If `h` is provided, and the modeltime table has not been
@@ -231,6 +236,14 @@ modeltime_forecast <- function(object, new_data = NULL, h = NULL, actual_data = 
                                conf_interval = 0.95, conf_by_id = FALSE, conf_method = "conformal_default",
                                keep_data = FALSE, arrange_index = FALSE, ...) {
 
+    # `h` builds its own new data, so new_data (and its regressors) would be ignored
+    if (!is.null(new_data) && !is.null(h)) {
+        rlang::abort(c(
+            "Supply either `new_data` or `h`, not both.",
+            i = "`h` extends the calibration data (or `actual_data`) and would ignore `new_data` and its regressors."
+        ))
+    }
+
     # Required arguments & messages
     if (is.null(new_data) && is.null(h)) {
         if (all(c(".type", ".calibration_data") %in% names(object))) {
@@ -270,6 +283,14 @@ modeltime_forecast <- function(object, new_data = NULL, h = NULL, actual_data = 
             validate_no_overlapping_dates(
                 data          = calib_data,
                 abort_message = abort_msg
+            )
+
+            # `h` starts after the calibration data, even when the observed or
+            # refit data go further
+            inform_h_inside_data(
+                calibration_data = calib_data,
+                actual_data      = actual_data,
+                refit_range      = attr(object, "modeltime_refit")$index_range
             )
         }
     }
@@ -524,6 +545,41 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
     attr(ret, "error_tbl")     <- forecast_errors
 
     return(ret)
+}
+
+# Message when the forecast from `h` starts before the end of `actual_data` or
+# of the refit data, so that it overlaps observed data
+inform_h_inside_data <- function(calibration_data, actual_data, refit_range) {
+
+    last_date <- function(x) {
+        idx <- tryCatch(timetk::tk_index(x), error = function(e) NULL)
+        if (length(idx) == 0 || all(is.na(idx))) NULL else max(idx, na.rm = TRUE)
+    }
+
+    calib_end <- if (is.data.frame(calibration_data)) last_date(calibration_data) else NULL
+    if (is.null(calib_end)) return(invisible(NULL))
+
+    ends <- list(
+        "`actual_data`"  = if (is.data.frame(actual_data)) last_date(actual_data) else NULL,
+        "The refit data" = if (length(refit_range) == 2) refit_range[2] else NULL
+    )
+    later <- purrr::map_lgl(ends, function(x) {
+        !is.null(x) && identical(class(x), class(calib_end)) && isTRUE(x > calib_end)
+    })
+
+    if (any(later)) {
+        lines <- purrr::map_chr(names(ends)[later], function(nm) paste0(nm, " ends on ", format(ends[[nm]]), "."))
+        rlang::inform(c(
+            paste0("`h` extends the calibration data, which ends on ", format(calib_end), "."),
+            stats::setNames(lines, rep("*", length(lines))),
+            i = paste0(
+                "The forecast therefore overlaps observed data. To forecast after the end of the data, ",
+                "use `new_data = timetk::future_frame(<data>, .length_out = h)`."
+            )
+        ))
+    }
+
+    invisible(NULL)
 }
 
 # Relabel actual rows bound by the first model
