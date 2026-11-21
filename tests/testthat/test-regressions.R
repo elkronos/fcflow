@@ -467,3 +467,90 @@ test_that("grouped naive fitted values follow each series in date order", {
     expect_equal(fitted, c(NA, NA, 1, 10, 2, 20))
 
 })
+
+
+# PER-SERIES INTERVALS ----
+
+test_that("calibrating a fitted model with id gives per-series intervals", {
+
+    skip_on_cran()
+
+    panel_tbl <- timetk::m4_monthly %>%
+        dplyr::filter(id %in% c("M1", "M750")) %>%
+        dplyr::mutate(id = as.character(id))
+
+    train_tbl <- panel_tbl %>% dplyr::filter(date <  as.Date("2013-01-01"))
+    test_tbl  <- panel_tbl %>% dplyr::filter(date >= as.Date("2013-01-01"))
+
+    model_fit <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        parsnip::fit(value ~ as.numeric(date) + id, data = train_tbl)
+
+    # id is forwarded from the model_fit method to the table method
+    calib_tbl <- suppressMessages(modeltime_calibrate(model_fit, new_data = test_tbl, id = "id"))
+    expect_true("id" %in% names(calib_tbl$.calibration_data[[1]]))
+
+    fcast_tbl <- modeltime_forecast(calib_tbl, new_data = test_tbl, conf_by_id = TRUE)
+    expect_true("id" %in% names(fcast_tbl))
+
+    width_tbl <- fcast_tbl %>%
+        dplyr::mutate(width = .conf_hi - .conf_lo) %>%
+        dplyr::group_by(id) %>%
+        dplyr::summarise(width = mean(width))
+    expect_false(isTRUE(all.equal(width_tbl$width[1], width_tbl$width[2])))
+
+    # Forecasting the calibration data (new_data = NULL) keeps the id
+    fcast_null_tbl <- suppressMessages(modeltime_forecast(calib_tbl, conf_by_id = TRUE))
+    expect_true("id" %in% names(fcast_null_tbl))
+    expect_false(anyNA(fcast_null_tbl$.conf_lo))
+
+    # Without an id in the calibration data, fall back to global intervals
+    calib_global_tbl <- suppressMessages(modeltime_calibrate(model_fit, new_data = test_tbl))
+    expect_warning(
+        fcast_global_tbl <- modeltime_forecast(
+            calib_global_tbl, new_data = test_tbl,
+            conf_by_id = TRUE, conf_method = "conformal_split"
+        ),
+        "not detected"
+    )
+    expect_false(anyNA(fcast_global_tbl$.conf_lo))
+
+})
+
+
+# FAILED MODELS ----
+
+test_that("modeltime_forecast reports failed models and keeps the actual data", {
+
+    skip_on_cran()
+
+    set.seed(1)
+    train_tbl <- rsample::training(splits) %>% dplyr::mutate(x = stats::rnorm(dplyr::n()))
+    test_tbl  <- rsample::testing(splits)
+
+    # Model 1 needs a column that test_tbl does not have
+    fit_bad <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        parsnip::fit(value ~ x, data = train_tbl)
+
+    fit_good <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        parsnip::fit(value ~ as.numeric(date), data = train_tbl)
+
+    expect_warning(
+        fcast_tbl <- modeltime_table(fit_bad, fit_good) %>%
+            modeltime_forecast(new_data = test_tbl, actual_data = test_tbl),
+        "Model 1"
+    )
+
+    expect_equal(sum(fcast_tbl$.model_desc == "ACTUAL"), nrow(test_tbl))
+    expect_equal(sum(fcast_tbl$.model_id == 2, na.rm = TRUE), nrow(test_tbl))
+    expect_equal(attr(fcast_tbl, "error_tbl")$.model_id, 1L)
+
+    expect_error(
+        modeltime_table(fit_bad) %>% modeltime_forecast(new_data = test_tbl),
+        "All models failed"
+    )
+
+})
+

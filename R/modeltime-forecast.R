@@ -297,8 +297,6 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
 
     data <- object
 
-    n_models <- data$.model_id %>% unique() %>% length()
-
     # HANDLE CALIBRATION DATA
     if (!all(c(".type", ".calibration_data") %in% names(data))) {
         # cli::cli_abort("Expecting columns '.type' and '.calibration_data'. Try running 'modeltime_calibrate()' before using 'modeltime_forecast()'.")
@@ -328,16 +326,14 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
             bind_actual   = TRUE # Rowwise binds the actual data during the forecast
         )
 
-    if ("actual" %in% unique(ret_1$.key)) {
-        ret_1 <- ret_1 %>%
-            dplyr::mutate(.model_desc = ifelse(.key == "actual", "ACTUAL", .model_desc)) %>%
-            dplyr::mutate(.model_id   = ifelse(.key == "actual", NA_integer_, .model_id))
-    }
+    forecast_errors <- attr(ret_1, "forecast_errors")
+
+    ret_1 <- label_actual_rows(ret_1)
 
     # Compute subsequent models without actual data
     ret_2 <- tibble::tibble()
 
-    if (n_models > 1) {
+    if (nrow(data) > 1) {
 
         ret_2 <- data %>%
             dplyr::ungroup() %>%
@@ -351,6 +347,50 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
                 bind_actual   = FALSE # Skips iterative rowwise binding of actual_data
             )
 
+        forecast_errors <- dplyr::bind_rows(forecast_errors, attr(ret_2, "forecast_errors"))
+    }
+
+    # Only the first model binds the actual data. When it fails, take the
+    # actual rows from the first model that forecasts successfully.
+    if (nrow(attr(ret_1, "forecast_errors")) > 0 && !is.null(actual_data) && nrow(data) > 1) {
+
+        ok_rows <- which(!data$.model_id %in% forecast_errors$.model_id)
+
+        for (k in ok_rows) {
+            ret_k <- data %>%
+                dplyr::ungroup() %>%
+                dplyr::slice(k) %>%
+                safe_modeltime_forecast_map(
+                    new_data      = new_data,
+                    h             = h,
+                    actual_data   = actual_data,
+                    keep_data     = if (conf_by_id) TRUE else keep_data,
+                    arrange_index = arrange_index,
+                    bind_actual   = TRUE
+                )
+
+            if (nrow(attr(ret_k, "forecast_errors")) == 0 && ".key" %in% names(ret_k)) {
+                actual_rows <- label_actual_rows(ret_k) %>%
+                    dplyr::filter(.key == "actual")
+                ret_1 <- dplyr::bind_rows(actual_rows, ret_1)
+                break
+            }
+        }
+    }
+
+    # Report models that failed instead of dropping them silently
+    if (nrow(forecast_errors) > 0) {
+        error_lines <- paste0(
+            "Model ", forecast_errors$.model_id, " (", forecast_errors$.model_desc, "): ",
+            forecast_errors$.error_desc
+        )
+        error_lines <- stats::setNames(error_lines, rep("x", length(error_lines)))
+
+        if (nrow(forecast_errors) == nrow(data)) {
+            rlang::abort(c("All models failed to forecast.", error_lines))
+        }
+
+        rlang::warn(c("Some models failed to forecast and are not in the results:", error_lines))
     }
 
     # If errors occur, .nested.col remains - needs removed
@@ -371,13 +411,19 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
 
         if (conf_by_id) {
 
-            # Check 5th column exists
-            id_col_found <- data_calibration$.calibration_data[[1]] %>% names() %>% length() == 5
+            # Find the id column by name in the first calibrated model
+            id_col <- find_calibration_id(data_calibration$.calibration_data)
+
+            if (!is.null(id_col) && !id_col %in% names(ret)) {
+                rlang::warn(paste0(
+                    "The forecast has no '", id_col, "' column (for example when using `h`), ",
+                    "so intervals cannot be computed by id."
+                ))
+                id_col <- NULL
+            }
 
             # Apply CI by ID if possible
-            if (id_col_found) {
-
-                id_col <- data_calibration$.calibration_data[[1]] %>% names() %>% purrr::pluck(5)
+            if (!is.null(id_col)) {
 
                 ret <- ret %>%
                     safe_conf_interval_map_by_id(
@@ -385,21 +431,26 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
                         conf_interval = conf_interval,
                         conf_method   = conf_method,
                         id            = !! id_col
-                    ) %>%
-                    dplyr::select(".model_id", ".model_desc", ".key", ".index", ".value", ".conf_lo", ".conf_hi", dplyr::all_of(names(new_data)))
+                    )
 
-                # Remove unnecessary columns if `keep_data = FALSE`. Required to keep the id column.
-                if (!keep_data) {
-                    ret <- ret %>%
-                        dplyr::select(.model_id:.conf_hi, dplyr::all_of(id_col))
-                }
+                # Keep the id column, plus the forecast data when `keep_data = TRUE`
+                std_cols  <- c(".model_id", ".model_desc", ".key", ".index", ".value", ".conf_lo", ".conf_hi")
+                data_cols <- if (!is.null(new_data)) names(new_data) else setdiff(names(ret), std_cols)
+                keep_cols <- if (keep_data) unique(c(id_col, data_cols)) else id_col
+
+                ret <- ret %>%
+                    dplyr::select(dplyr::all_of(std_cols), dplyr::any_of(keep_cols))
 
             } else {
 
                 rlang::warn("The 'id' column in calibration data was not detected. Global Confidence Interval is being returned.")
 
                 ret <- ret %>%
-                    safe_conf_interval_map(data_calibration, conf_interval = conf_interval) %>%
+                    safe_conf_interval_map(
+                        data_calibration,
+                        conf_interval = conf_interval,
+                        conf_method   = conf_method
+                    ) %>%
                     dplyr::relocate(dplyr::starts_with(".conf_"), .after = .value)
 
                 # Remove unnecessary columns if `keep_data = FALSE`
@@ -442,8 +493,32 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
     attr(ret, "conf_interval") <- conf_interval
     attr(ret, "conf_method")   <- conf_method
     attr(ret, "conf_by_id")    <- conf_by_id
+    attr(ret, "error_tbl")     <- forecast_errors
 
     return(ret)
+}
+
+# Relabel actual rows bound by the first model
+label_actual_rows <- function(x) {
+    if (".key" %in% names(x) && "actual" %in% x$.key) {
+        x <- x %>%
+            dplyr::mutate(.model_desc = ifelse(.key == "actual", "ACTUAL", .model_desc)) %>%
+            dplyr::mutate(.model_id   = ifelse(.key == "actual", NA_integer_, .model_id))
+    }
+    x
+}
+
+# Name of the id column in calibration data, or NULL. Calibration data holds the
+# index, .actual, .prediction and .residuals, plus the id when calibrated with `id`.
+# Failed calibrations are NA, so use the first element that is a data frame.
+find_calibration_id <- function(calibration_list) {
+    for (cal in calibration_list) {
+        if (is.data.frame(cal)) {
+            extra <- setdiff(names(cal)[-1], c(".actual", ".prediction", ".residuals"))
+            return(if (length(extra) == 1) extra else NULL)
+        }
+    }
+    NULL
 }
 
 #' @export
@@ -473,36 +548,43 @@ print.mdl_forecast_tbl <- function(x, ...) {
 
 safe_modeltime_forecast_map <- function(data, new_data = NULL, h = NULL, actual_data = NULL, bind_actual = TRUE, keep_data = FALSE, arrange_index = FALSE, ...) {
 
-    safe_modeltime_forecast <- purrr::safely(mdl_time_forecast, otherwise = NA, quiet = FALSE)
+    safe_modeltime_forecast <- purrr::safely(mdl_time_forecast, otherwise = NA, quiet = TRUE)
 
-    data %>%
-        dplyr::mutate(.nested.col = purrr::map2(
-            .x         = .model,
-            .y         = .calibration_data,
-            .f         = function(obj, cal) {
+    results <- purrr::map2(
+        .x = data$.model,
+        .y = data$.calibration_data,
+        .f = function(obj, cal) {
+            safe_modeltime_forecast(
+                obj, cal,
+                new_data      = new_data,
+                h             = h,
+                actual_data   = actual_data,
+                bind_actual   = bind_actual,
+                keep_data     = keep_data,
+                arrange_index = arrange_index
+            )
+        }
+    )
 
-                ret <- safe_modeltime_forecast(
-                    obj, cal,
-                    new_data      = new_data,
-                    h             = h,
-                    actual_data   = actual_data,
-                    bind_actual   = bind_actual,
-                    keep_data     = keep_data,
-                    arrange_index = arrange_index
-                )
+    failed <- purrr::map_lgl(results, function(r) !is.null(r$error))
 
-                err <- ret$error
-
-                ret <- ret$result
-
-                # if (!is.null(error)) warning(err)
-
-                return(ret)
-            })
-        ) %>%
+    ret <- data %>%
+        dplyr::mutate(.nested.col = purrr::map(results, "result")) %>%
         # Drop unnecessary columns
         dplyr::select(-.model, -.type, -.calibration_data) %>%
         tidyr::unnest(cols = .nested.col)
+
+    # Keep the errors so modeltime_forecast() can report them
+    attr(ret, "forecast_errors") <- tibble::tibble(
+        .model_id   = data$.model_id[failed],
+        .model_desc = data$.model_desc[failed],
+        .error_desc = purrr::map_chr(results[failed], function(r) {
+            msg <- cli::ansi_strip(conditionMessage(r$error))
+            gsub("\\s*\n\\s*", " ", msg)
+        })
+    )
+
+    ret
 }
 
 
