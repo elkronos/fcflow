@@ -149,6 +149,12 @@ It helps in visualizing the performance of the forecast vs the actual data.
 When \code{h} is used and the Modeltime Table has \emph{not been calibrated}, then the
 actual data is extended into the future periods that are defined by \code{h}.
 
+For a workflow, the actual values are the outcome after the recipe is applied to
+\code{actual_data}, so they are on the same scale as the predictions (for example after
+\code{step_log()}). Recipe steps that clean the outcome, such as \code{step_ts_clean()},
+imputation or smoothing, also clean these actual values. A warning names such steps;
+set \code{skip = TRUE} on them so that only the training data is processed.
+
 \strong{Confidence Interval Estimation}
 
 Confidence intervals (\code{.conf_lo}, \code{.conf_hi}) are estimated based on the normal estimation of

@@ -57,6 +57,15 @@ calculated from \code{new_data} (Test Data)
 }
 }
 
+\strong{Actual Values of Workflows}
+
+For a workflow, \code{.actual} is the outcome after the recipe is applied to \code{new_data}, so
+actuals and predictions are on the same scale (for example after \code{step_log()}).
+Recipe steps that clean the outcome, such as \code{step_ts_clean()}, imputation or smoothing,
+also clean the test actuals, which makes accuracy and intervals look better than they are.
+\code{modeltime_calibrate()} warns about such steps. Set \code{skip = TRUE} on them so that only the
+training data is processed.
+
 \strong{Calibrating After a Refit}
 
 A table returned by \code{\link[=modeltime_refit]{modeltime_refit()}} records the first and last date of the refit data.

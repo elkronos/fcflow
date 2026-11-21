@@ -119,6 +119,12 @@
 #' When `h` is used and the Modeltime Table has _not been calibrated_, then the
 #' actual data is extended into the future periods that are defined by `h`.
 #'
+#' For a workflow, the actual values are the outcome after the recipe is applied to
+#' `actual_data`, so they are on the same scale as the predictions (for example after
+#' `step_log()`). Recipe steps that clean the outcome, such as `step_ts_clean()`,
+#' imputation or smoothing, also clean these actual values. A warning names such steps;
+#' set `skip = TRUE` on them so that only the training data is processed.
+#'
 #' __Confidence Interval Estimation__
 #'
 #' Confidence intervals (`.conf_lo`, `.conf_hi`) are estimated based on the normal estimation of
@@ -392,6 +398,9 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
 
     ret_1 <- label_actual_rows(ret_1)
 
+    # Row of the model whose recipe produced the actual rows
+    actual_model_row <- 1
+
     # Compute subsequent models without actual data
     ret_2 <- tibble::tibble()
 
@@ -435,6 +444,7 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
                 actual_rows <- label_actual_rows(ret_k) %>%
                     dplyr::filter(.key == "actual")
                 ret_1 <- dplyr::bind_rows(actual_rows, ret_1)
+                actual_model_row <- k
                 break
             }
         }
@@ -467,6 +477,16 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
     }
 
     ret <- dplyr::bind_rows(ret_1, ret_2)
+
+    # Workflow actuals come from the processed outcome: warn about recipe
+    # steps that clean it
+    if (!is.null(actual_data) && ".key" %in% names(ret) && any(ret$.key %in% "actual")) {
+        warn_outcome_cleaning_steps(
+            models    = data$.model[actual_model_row],
+            model_ids = data$.model_id[actual_model_row],
+            result    = "The actual data rows of the forecast show the processed outcome."
+        )
+    }
 
     # ADD CONF INTERVALS ----
     if (!is.null(conf_interval)) {

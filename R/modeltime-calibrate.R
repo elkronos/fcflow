@@ -37,6 +37,15 @@
 #'        calculated from `new_data` (Test Data)
 #'      - If `id` is provided, will contain a 5th column that is the identifier variable.
 #'
+#' __Actual Values of Workflows__
+#'
+#' For a workflow, `.actual` is the outcome after the recipe is applied to `new_data`, so
+#' actuals and predictions are on the same scale (for example after `step_log()`).
+#' Recipe steps that clean the outcome, such as `step_ts_clean()`, imputation or smoothing,
+#' also clean the test actuals, which makes accuracy and intervals look better than they are.
+#' `modeltime_calibrate()` warns about such steps. Set `skip = TRUE` on them so that only the
+#' training data is processed.
+#'
 #' __Calibrating After a Refit__
 #'
 #' A table returned by [modeltime_refit()] records the first and last date of the refit data.
@@ -192,6 +201,17 @@ modeltime_calibrate.mdl_time_tbl <- function(object, new_data, id = NULL,
         dplyr::mutate(.calibration_data = ifelse(.is_null, list(NA), .calibration_data)) %>%
         dplyr::select(-.is_null)
 
+    # Workflow actuals come from the processed outcome: warn about recipe
+    # steps that clean it
+    warn_outcome_cleaning_steps(
+        models    = ret$.model,
+        model_ids = ret$.model_id,
+        result    = paste(
+            "The `.actual` values in the calibration data, and the accuracy, residuals",
+            "and intervals computed from them, use the processed outcome."
+        )
+    )
+
     # Alert Failures
     if (!quiet) {
         alert_modeltime_calibration(ret)
@@ -302,6 +322,58 @@ mdl_time_forecast_to_residuals <- function(forecast_data, test_data, idx_var_tex
 
     return(ret)
 
+}
+
+# Recipe steps of a workflow that change the outcome's values on new data in a
+# way that predictions do not undo: outlier cleaning, imputation and
+# smoothing that overwrites the column. Calibration and forecast actuals come
+# from the processed outcome, so these steps clean the test actuals. Steps with
+# skip = TRUE only run on the training data. Invertible transforms such as
+# step_log() are intended: predictions are on the same scale.
+outcome_cleaning_steps <- function(object) {
+
+    if (!inherits(object, "workflow")) return(character(0))
+
+    mld <- tryCatch(workflows::extract_mold(object), error = function(e) NULL)
+    rec <- mld$blueprint$recipe
+    if (!inherits(rec, "recipe")) return(character(0))
+
+    y_var <- names(mld$outcomes)
+
+    cleans_outcome <- function(step) {
+        cls <- class(step)[1]
+        cleaning <- grepl("impute", cls) ||
+            cls == "step_ts_clean" ||
+            (cls %in% c("step_smooth", "step_slidify") && is.null(step$names))
+        if (!cleaning || isTRUE(step$skip)) return(FALSE)
+        terms <- tryCatch(recipes::tidy(step)$terms, error = function(e) character(0))
+        any(y_var %in% terms)
+    }
+
+    steps <- purrr::keep(rec$steps, cleans_outcome)
+    unique(purrr::map_chr(steps, function(step) class(step)[1]))
+}
+
+# One warning for all models whose recipes clean the outcome of new data.
+# `result` says which output is affected.
+warn_outcome_cleaning_steps <- function(models, model_ids, result) {
+
+    steps <- purrr::map(models, function(m) tryCatch(outcome_cleaning_steps(m), error = function(e) character(0)))
+    found <- lengths(steps) > 0
+    if (!any(found)) return(invisible(NULL))
+
+    lines <- paste0("Model ", model_ids[found], ": ", purrr::map_chr(steps[found], function(x) {
+        paste0(x, "()", collapse = ", ")
+    }))
+
+    rlang::warn(c(
+        "Recipe steps change the outcome of new data, so the actual values are not the observed ones:",
+        stats::setNames(lines, rep("*", length(lines))),
+        i = result,
+        i = "Set `skip = TRUE` on these steps so that only the training data is processed."
+    ))
+
+    invisible(NULL)
 }
 
 # Extras of a modeltime bridge inside a model_fit or a workflow

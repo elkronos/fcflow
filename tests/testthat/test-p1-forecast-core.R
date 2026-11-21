@@ -287,3 +287,63 @@ test_that("workflows with a tailor postprocessor are rejected", {
         "tailor postprocessor"
     )
 })
+
+
+# P1-6: actuals cleaned by the recipe ----
+
+test_that("recipe steps that clean the outcome of new data are reported", {
+
+    test_spike <- p1_test %>% dplyr::mutate(value = ifelse(dplyr::row_number() == 6, 5000, value))
+    lm_spec <- parsnip::linear_reg() %>% parsnip::set_engine("lm")
+
+    fit_with <- function(rec) {
+        workflows::workflow() %>%
+            workflows::add_recipe(rec) %>%
+            workflows::add_model(lm_spec) %>%
+            parsnip::fit(p1_train)
+    }
+    base_rec <- recipes::recipe(value ~ date, p1_train) %>%
+        recipes::step_mutate(t = as.numeric(date))
+
+    wflw_clean <- fit_with(
+        base_rec %>% timetk::step_ts_clean(value, period = 12) %>% recipes::step_rm(date)
+    )
+
+    expect_warning(
+        calib_tbl <- modeltime_table(p1_fit_lm, wflw_clean) %>% modeltime_calibrate(test_spike),
+        "Model 2: step_ts_clean()"
+    )
+    # The cleaned value is what the calibration holds
+    expect_true(calib_tbl$.calibration_data[[2]]$.actual[6] < 5000)
+
+    expect_warning(
+        modeltime_table(wflw_clean) %>% modeltime_forecast(new_data = test_spike, actual_data = test_spike),
+        "The actual data rows of the forecast show the processed outcome"
+    )
+
+    # Imputing the outcome is reported too
+    wflw_impute <- fit_with(
+        base_rec %>% recipes::step_impute_mean(value) %>% recipes::step_rm(date)
+    )
+    expect_warning(
+        modeltime_table(wflw_impute) %>% modeltime_calibrate(test_spike),
+        "step_impute_mean()"
+    )
+
+    # skip = TRUE keeps the observed actuals and does not warn
+    wflw_skip <- fit_with(
+        base_rec %>% timetk::step_ts_clean(value, period = 12, skip = TRUE) %>% recipes::step_rm(date)
+    )
+    expect_warning(
+        calib_skip <- modeltime_table(wflw_skip) %>% modeltime_calibrate(test_spike),
+        NA
+    )
+    expect_equal(calib_skip$.calibration_data[[1]]$.actual, test_spike$value)
+
+    # Invertible transforms and steps that only read the outcome are not reported
+    wflw_log <- fit_with(
+        base_rec %>% recipes::step_log(value) %>% recipes::step_rm(date)
+    )
+    expect_warning(modeltime_table(wflw_log) %>% modeltime_calibrate(test_spike), NA)
+    expect_equal(outcome_cleaning_steps(wflw_log), character(0))
+})
