@@ -99,21 +99,42 @@ baseline_window_fitted <- function(value, idx, id = NULL, window = Inf, fun = me
     fitted <- rep(NA_real_, length(s$v))
     min_history <- if (is.finite(window)) window else 1
 
-    # Fast path for the default mean(): sums of earlier values within each id.
-    # The loop below calls the function once per row, which is quadratic for
-    # window_size = "all" on long series.
-    if (identical(fun, base::mean) && ...length() == 0L && length(s$v) > 0) {
-        prev_sum <- stats::ave(s$v, s$g, FUN = function(x) c(0, cumsum(x)[-length(x)]))
+    # Fast path for mean(), with or without na.rm: sums and counts of earlier
+    # values within each id. The loop below calls the function once per row,
+    # which is quadratic for window_size = "all" on long series.
+    dots  <- list(...)
+    na_rm <- NULL
+    if (identical(fun, base::mean)) {
+        if (length(dots) == 0) {
+            na_rm <- FALSE
+        } else if (length(dots) == 1 && identical(names(dots), "na.rm") &&
+                   is.logical(dots$na.rm) && length(dots$na.rm) == 1 && !is.na(dots$na.rm)) {
+            na_rm <- dots$na.rm
+        }
+    }
+
+    if (!is.null(na_rm) && length(s$v) > 0) {
+        # Integer codes keep an NA id as its own series (split() would drop it)
+        code <- cumsum(!duplicated(s$g))
+        prev_cumsum <- function(x) {
+            stats::ave(x, code, FUN = function(z) c(0, cumsum(z)[-length(z)]))
+        }
+
+        vals     <- if (na_rm) ifelse(is.na(s$v), 0, s$v) else s$v
+        prev_sum <- prev_cumsum(vals)
+        prev_n   <- if (na_rm) prev_cumsum(as.numeric(!is.na(s$v))) else s$pos - 1
+
         if (!is.finite(window)) {
             ok <- s$pos > 1
-            fitted[ok] <- prev_sum[ok] / (s$pos[ok] - 1)
+            fitted[ok] <- prev_sum[ok] / prev_n[ok]
             return(baseline_unsort(fitted, s$ord))
         }
-        # A moving window subtracts sums, which only works without NA values
-        if (!anyNA(s$v)) {
+
+        # A moving window subtracts running sums, which needs finite values
+        if (all(is.finite(vals))) {
             w  <- as.integer(window)
             ok <- which(s$pos > w)
-            fitted[ok] <- (prev_sum[ok] - prev_sum[ok - w]) / w
+            fitted[ok] <- (prev_sum[ok] - prev_sum[ok - w]) / (prev_n[ok] - prev_n[ok - w])
             return(baseline_unsort(fitted, s$ord))
         }
     }
