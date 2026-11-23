@@ -1195,6 +1195,60 @@ test_that("P1-5: nested fits do not use up the constant regressor message", {
     )
 })
 
+test_that("P1-5: nested fits do not use up the pooled-MASE warning", {
+
+    # rlang shows this warning once per session. Start as a session in which
+    # it has not been shown, and restore the state after.
+    freq_env <- get0("warning_freq_env", envir = asNamespace("rlang"), inherits = FALSE)
+    skip_if(!is.environment(freq_env), "rlang keeps its warning frequency state elsewhere")
+    old_sentinel <- get0("modeltime_pooled_mase", envir = freq_env, inherits = FALSE)
+    if (!is.null(old_sentinel)) rm("modeltime_pooled_mase", envir = freq_env)
+    withr::defer({
+        if (is.null(old_sentinel)) {
+            if (exists("modeltime_pooled_mase", envir = freq_env, inherits = FALSE)) {
+                rm("modeltime_pooled_mase", envir = freq_env)
+            }
+        } else {
+            assign("modeltime_pooled_mase", old_sentinel, envir = freq_env)
+        }
+    })
+    rlang::local_options(rlib_warning_verbosity = "default")
+
+    # Each id holds two series, so its test accuracy pools them
+    set.seed(5)
+    panel <- tidyr::crossing(
+        id   = c("a", "b"),
+        grp  = c("x", "y"),
+        date = seq(as.Date("2020-01-05"), by = "week", length.out = 30)
+    ) %>%
+        dplyr::mutate(value = 50 + cumsum(stats::rnorm(dplyr::n())))
+    nested_data <- panel %>%
+        extend_timeseries(.id_var = id, .date_var = date, .length_future = 4) %>%
+        nest_timeseries(.id_var = id, .length_future = 4) %>%
+        split_nested_timeseries(.length_test = 4)
+    train <- extract_nested_train_split(nested_data)
+
+    wflw_lm <- workflows::workflow() %>%
+        workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm")) %>%
+        workflows::add_recipe(recipes::recipe(value ~ date + grp, train))
+
+    nested_fit <- modeltime_nested_fit(nested_data, wflw_lm)
+    expect_equal(nrow(extract_nested_error_report(nested_fit)), 0)
+    expect_false(anyNA(extract_nested_test_accuracy(nested_fit)$mase))
+
+    # The user's own global model on the panel, calibrated without an id,
+    # still gets the warning
+    panel_train <- dplyr::filter(panel, date <  as.Date("2020-07-05"))
+    panel_test  <- dplyr::filter(panel, date >= as.Date("2020-07-05"))
+    fit_global  <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        parsnip::fit(value ~ date + id + grp, data = panel_train)
+    calib_global <- modeltime_table(fit_global) %>%
+        modeltime_calibrate(panel_test)
+
+    expect_warning(modeltime_accuracy(calib_global), "pools them")
+})
+
 
 # P1-31: METRIC DIRECTION IN SELECT BEST ----
 

@@ -493,12 +493,16 @@ run_quietly <- function(expr) {
     res
 }
 
-# Evaluate with messages and warnings muffled. rlang messages are turned off
-# instead: rlang counts a muffled message with a frequency limit (such as the
-# constant regressor message) as shown, so the user's next direct fit in the
-# session would not show it.
+# Evaluate with messages and warnings muffled. rlang messages and warnings
+# are turned off instead: rlang counts a muffled condition with a frequency
+# limit as shown, so the user's next direct call in the session would not
+# show it. Examples are the constant regressor message of a fit and the
+# pooled-MASE warning of modeltime_accuracy().
 suppress_nested_conditions <- function(expr) {
-    rlang::local_options(rlib_message_verbosity = "quiet")
+    rlang::local_options(
+        rlib_message_verbosity = "quiet",
+        rlib_warning_verbosity = "quiet"
+    )
     suppressMessages(suppressWarnings(expr))
 }
 
