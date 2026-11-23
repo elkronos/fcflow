@@ -1046,7 +1046,7 @@ test_that("plot_modeltime_forecast() draws the ribbon below the other layers", {
         g <- suppressMessages(
             plot_modeltime_forecast(forecast_tbl, .smooth = smooth, .interactive = FALSE)
         )
-        is_ribbon <- vapply(g$layers, function(l) inherits(l$geom, "GeomRibbon"), logical(1))
+        is_ribbon <- vapply(g$layers, function(l) inherits(l$geom, "GeomRibbon"), logical(1), USE.NAMES = FALSE)
         expect_equal(which(is_ribbon), 1L)
         expect_true(length(g$layers) >= 2 + smooth)
     }
