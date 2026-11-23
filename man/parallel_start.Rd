@@ -50,8 +50,10 @@ default to \code{parallelly::availableCores(logical = FALSE)} or 2 if unknown.
 \item Set \code{.libPaths()} on workers.
 \item If \code{future} is installed, \code{future::plan(future::cluster, workers = cl, persistent = TRUE)},
 so that \code{tune} 2.0 and later, which uses \code{future} instead of \code{foreach}, also runs on the
-cluster. With \code{persistent = TRUE}, futures do not clear the variables exported to the workers.
-\item Optional \code{clusterExport} of \code{.export_vars} and loading of \code{.packages}.
+cluster.
+\item Optional \code{clusterExport} of \code{.export_vars} and loading of \code{.packages}. The \code{.export_vars}
+are also attached on each worker's search path, so futures that clear the workers' global
+environment do not remove them.
 \item \code{doParallel::registerDoParallel(cl)}
 }
 

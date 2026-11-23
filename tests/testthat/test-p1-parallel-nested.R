@@ -278,11 +278,13 @@ test_that("P1-41: parallel_start('parallel') keeps exported variables on every w
     parallel_stop()
     withr::defer(parallel_stop())
 
-    # clusterExport() takes variables from the global environment
+    # clusterExport() takes variables from the global environment. The
+    # function reaches the value through its environment, as a recipe does.
     assign("p1_export_value", 42, envir = globalenv())
-    withr::defer(rm("p1_export_value", envir = globalenv()))
+    assign("p1_uses_export", eval(quote(function(i) p1_export_value * i), globalenv()), envir = globalenv())
+    withr::defer(rm("p1_export_value", "p1_uses_export", envir = globalenv()))
 
-    parallel_start(2, .method = "parallel", .export_vars = "p1_export_value")
+    parallel_start(2, .method = "parallel", .export_vars = c("p1_export_value", "p1_uses_export"))
     cl <- modeltime:::.modeltime_parallel$cluster
 
     exported_on_workers <- function() {
@@ -296,6 +298,16 @@ test_that("P1-41: parallel_start('parallel') keeps exported variables on every w
     fs <- lapply(1:4, function(i) future::future(i))
     expect_equal(unlist(future::value(fs)), 1:4)
     expect_equal(exported_on_workers(), c(TRUE, TRUE))
+
+    # Current versions of future ignore the plan's persistent = TRUE and clear
+    # the worker's global environment after every cluster future, as these do
+    fs <- lapply(1:4, function(i) future::future(i, persistent = FALSE))
+    expect_equal(unlist(future::value(fs)), 1:4)
+    expect_equal(exported_on_workers(), c(TRUE, TRUE))
+
+    `%dopar%` <- foreach::`%dopar%`
+    res <- foreach::foreach(i = 1:4) %dopar% p1_uses_export(i)
+    expect_equal(unlist(res), c(42, 84, 126, 168))
 })
 
 test_that("P1-41: cores above the available number are reduced with a warning", {

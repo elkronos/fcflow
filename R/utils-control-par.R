@@ -30,8 +30,10 @@
 #' 2) Set `.libPaths()` on workers.
 #' 3) If `future` is installed, `future::plan(future::cluster, workers = cl, persistent = TRUE)`,
 #'   so that `tune` 2.0 and later, which uses `future` instead of `foreach`, also runs on the
-#'   cluster. With `persistent = TRUE`, futures do not clear the variables exported to the workers.
-#' 4) Optional `clusterExport` of `.export_vars` and loading of `.packages`.
+#'   cluster.
+#' 4) Optional `clusterExport` of `.export_vars` and loading of `.packages`. The `.export_vars`
+#'   are also attached on each worker's search path, so futures that clear the workers' global
+#'   environment do not remove them.
 #' 5) `doParallel::registerDoParallel(cl)`
 #'
 #' If a step fails, the cluster is stopped, foreach returns to sequential processing and
@@ -117,14 +119,22 @@ parallel_start <- function(..., .method = c("parallel", "spark", "future"),
             parallel::clusterCall(cl, worker_set_libpaths(), .libPaths())
             # Step 3: Set the future plan for tune >= 2.0 before exporting. A
             #   non-persistent cluster future, including the one that starts
-            #   the plan, clears the global environment of its worker, which
-            #   removed the exported variables.
+            #   the plan, clears the global environment of its worker. Older
+            #   versions of future honor persistent = TRUE on the plan; current
+            #   versions ignore it and clear the global environment after every
+            #   cluster future, so step 4 also attaches the exported variables.
             if (requireNamespace("future", quietly = TRUE)) {
                 old_plan <- future::plan(future::cluster, workers = cl, persistent = TRUE)
             }
             # Step 4: Export variables (if provided)
             if (!is.null(.export_vars)) {
                 parallel::clusterExport(cl, varlist = .export_vars)
+                # Futures erase the workers' global environment but not the
+                #   environments attached to their search path
+                parallel::clusterCall(
+                    cl, worker_attach_exports(),
+                    mget(.export_vars, envir = globalenv(), inherits = TRUE)
+                )
             }
             # Step 5: Load .packages (if provided)
             if (!is.null(.packages)) {
@@ -185,6 +195,17 @@ parallel_stop <- function() {
 # so serializing it does not also send the caller's frame.
 worker_set_libpaths <- function() {
     f <- function(x) .libPaths(x)
+    environment(f) <- globalenv()
+    f
+}
+
+# Attaches the exported variables on a worker's search path, where cluster
+# futures do not erase them
+worker_attach_exports <- function() {
+    f <- function(vars) {
+        base::attach(vars, name = "modeltime_export_vars", warn.conflicts = FALSE)
+        invisible(NULL)
+    }
     environment(f) <- globalenv()
     f
 }
