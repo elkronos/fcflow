@@ -31,7 +31,9 @@
 #' `modeltime_nested_fit(nested_data)`.
 #'
 #' The id column is the one named in the `"id"` attribute that [nest_timeseries()] sets.
-#' Nested data without this attribute uses its first column as the id.
+#' Nested data without this attribute uses its first column as the id. That column must
+#' have one row per series and must not be a list column or a column whose name starts
+#' with a dot.
 #'
 #' ## Fitting Models
 #'

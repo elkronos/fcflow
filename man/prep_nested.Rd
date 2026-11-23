@@ -72,7 +72,10 @@ The result is a "nested data frame". The name of the id column is stored in its
 \code{"id"} attribute. \code{\link[=split_nested_timeseries]{split_nested_timeseries()}} and \code{\link[=modeltime_nested_fit]{modeltime_nested_fit()}} find the
 id column by this name, so it does not need to be the first column. Nested data
 without the attribute, such as data nested by hand or by an older version of
-modeltime, uses its first column as the id.
+modeltime, uses its first column as the id. That column must have one row per
+series, must not be a list column, and its name must not start with a dot;
+otherwise these functions abort. Combine a composite key into one id column
+before nesting by hand.
 
 It warns when rows of \code{.future_data} have no missing values, which happens when
 \code{.length_future} is larger than the extension and moves actual data into \code{.future_data},

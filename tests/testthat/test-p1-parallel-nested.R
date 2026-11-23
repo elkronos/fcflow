@@ -944,6 +944,52 @@ test_that("P1-47: nested fit and extractors find the id column by name", {
 })
 
 
+test_that("P1-47: nested data without an id attribute needs a usable first column", {
+
+    # Nested by hand on a composite key: the first column, store, repeats
+    composite <- tidyr::crossing(
+        store = c("s1", "s2"),
+        dept  = c("d1", "d2"),
+        date  = seq(as.Date("2020-01-05"), by = "week", length.out = 20)
+    ) %>%
+        dplyr::mutate(value = 100 + seq_len(dplyr::n())) %>%
+        tidyr::nest(.actual_data = c(date, value)) %>%
+        dplyr::mutate(.future_data = purrr::map(
+            .actual_data,
+            ~ tibble::tibble(date = max(.x$date) + 7 * (1:4), value = NA_real_)
+        ))
+
+    # store used to become the id, and both depts of a store shared its logs
+    expect_error(
+        split_nested_timeseries(composite, .length_test = 4),
+        "Column `store` cannot be used as the nested id"
+    )
+
+    # With one id column the fallback still works
+    single <- tidyr::unite(composite, "id", store, dept)
+    expect_equal(attr(split_nested_timeseries(single, .length_test = 4), "id"), "id")
+
+    nested_data <- make_nested_p1(ids = c("a", "b"))
+    attr(nested_data, "id") <- NULL
+    wflw <- lm_workflow_p1(extract_nested_train_split(nested_data))
+
+    # A list column in front of the id
+    expect_error(
+        modeltime_nested_fit(dplyr::relocate(nested_data, .actual_data), wflw),
+        "Column `.actual_data` cannot be used as the nested id"
+    )
+    expect_error(
+        extract_nested_modeltime_table(dplyr::relocate(nested_data, .splits)),
+        "Column `.splits` cannot be used as the nested id"
+    )
+
+    # A repeated id
+    expect_error(
+        modeltime_nested_fit(dplyr::bind_rows(nested_data, nested_data[1, ]), wflw),
+        "Column `id` cannot be used as the nested id"
+    )
+})
+
 # P1-47: WORKFLOWSET COLUMNS BY NAME ----
 
 test_that("P1-47: parallel workflowset fits take the workflow by name", {

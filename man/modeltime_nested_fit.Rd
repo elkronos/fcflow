@@ -56,7 +56,9 @@ data for Nested Forecasting. The structure must be a nested data frame, which is
 \code{modeltime_nested_fit(nested_data)}.
 
 The id column is the one named in the \code{"id"} attribute that \code{\link[=nest_timeseries]{nest_timeseries()}} sets.
-Nested data without this attribute uses its first column as the id.
+Nested data without this attribute uses its first column as the id. That column must
+have one row per series and must not be a list column or a column whose name starts
+with a dot.
 }
 
 \subsection{Fitting Models}{

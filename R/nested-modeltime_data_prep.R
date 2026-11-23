@@ -54,7 +54,10 @@
 #'   `"id"` attribute. [split_nested_timeseries()] and [modeltime_nested_fit()] find the
 #'   id column by this name, so it does not need to be the first column. Nested data
 #'   without the attribute, such as data nested by hand or by an older version of
-#'   modeltime, uses its first column as the id.
+#'   modeltime, uses its first column as the id. That column must have one row per
+#'   series, must not be a list column, and its name must not start with a dot;
+#'   otherwise these functions abort. Combine a composite key into one id column
+#'   before nesting by hand.
 #'
 #'   It warns when rows of `.future_data` have no missing values, which happens when
 #'   `.length_future` is larger than the extension and moves actual data into `.future_data`,
@@ -305,12 +308,25 @@ split_nested_timeseries <- function(.data, .length_test, .length_train = NULL, .
 # split_nested_timeseries() store it in the "id" attribute, as does
 # modeltime_nested_fit() for Nested Modeltime Tables. Nested data built by
 # hand or by older versions has no attribute and uses the first column.
+# That column is checked: a list column, a dot column such as .actual_data,
+# or the first key of a composite key would mix up the logs of the series.
 nested_id_text <- function(.data) {
     id_text <- attr(.data, "id", exact = TRUE)
     if (rlang::is_string(id_text) && id_text %in% names(.data)) {
         return(id_text)
     }
-    names(.data)[[1]]
+    id_text <- names(.data)[[1]]
+    ids     <- .data[[id_text]]
+    if (startsWith(id_text, ".") || is.list(ids) || anyDuplicated(ids) > 0) {
+        rlang::abort(c(
+            stringr::str_glue(
+                "Column `{id_text}` cannot be used as the nested id: ",
+                "it must be an atomic column with one row per series."
+            ),
+            i = "Nest with nest_timeseries(), or combine composite keys into one id column first."
+        ))
+    }
+    id_text
 }
 
 #' Generate a Time Series Train/Test Split Indicies
