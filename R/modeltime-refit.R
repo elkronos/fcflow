@@ -52,8 +52,8 @@
 #' `modeltime_accuracy()` and `modeltime_residuals()` show a note about this once per session.
 #'
 #' The refit table records the first and last date of `data`, overall and for each value
-#' of its character and factor columns (such as a series id). When the table is
-#' calibrated again, [modeltime_calibrate()] warns if `new_data` has rows in that range:
+#' of its character, factor and whole-number columns (such as a series id). When the
+#' table is calibrated again, [modeltime_calibrate()] warns if `new_data` has rows in that range:
 #' the refit models were trained on those rows, so the residuals are in-sample,
 #' accuracy looks better than it is and intervals are too narrow. For panel data, a row
 #' counts only when its date is within the dates of its own series in `data`.
@@ -178,20 +178,25 @@ refit_index_range <- function(data) {
     range(idx, na.rm = TRUE)
 }
 
-# First and last date of the refit data for each value of its character and
-# factor columns, such as a series id. A row of later data can only be in the
-# refit data when its date is within the dates of each of its values. Columns
-# with more distinct values than half the rows are left out to keep this small.
+# First and last date of the refit data for each value of its character,
+# factor and whole-number columns, such as a series id (read.csv and readr
+# read numeric ids as integer and double). A row of later data can only be in
+# the refit data when its date is within the dates of each of its values.
+# Columns with more distinct values than half the rows are left out to keep
+# this small.
 refit_series_ranges <- function(data) {
 
     idx <- tryCatch(timetk::tk_index(data), error = function(e) NULL)
     if (length(idx) == 0 || all(is.na(idx))) return(list())
 
-    is_key <- purrr::map_lgl(data, function(x) is.character(x) || is.factor(x))
+    is_key <- purrr::map_lgl(data, function(x) {
+        is.character(x) || is.factor(x) ||
+            (is.numeric(x) && isTRUE(all(x == trunc(x), na.rm = TRUE)))
+    })
 
     ranges <- list()
     for (col in names(data)[is_key]) {
-        key  <- as.character(data[[col]])
+        key  <- refit_key_string(data[[col]])
         keep <- !is.na(key) & !is.na(idx)
         if (!any(keep) || length(unique(key[keep])) > nrow(data) / 2) next
 
@@ -200,6 +205,15 @@ refit_series_ranges <- function(data) {
             dplyr::summarise(min = min(.index), max = max(.index), .groups = "drop")
     }
     ranges
+}
+
+# Values of a key column as text. Numbers are written the same way whether
+# they are integer or double (as.character(1e5) gives "1e+05").
+refit_key_string <- function(x) {
+    if (!is.numeric(x)) return(as.character(x))
+    key <- sprintf("%.15g", as.double(x))
+    key[is.na(x)] <- NA_character_
+    key
 }
 
 # Warn when calibration data falls inside the dates the models were refit on.
@@ -217,7 +231,7 @@ warn_calibration_in_refit_data <- function(new_data, refit_info) {
 
     for (col in intersect(names(refit_info$series_ranges), names(new_data))) {
         ranges    <- refit_info$series_ranges[[col]]
-        key       <- as.character(new_data[[col]])
+        key       <- refit_key_string(new_data[[col]])
         pos       <- match(key, ranges$value)
         in_series <- !is.na(pos) & idx >= ranges$min[pos] & idx <= ranges$max[pos]
         # Values missing from new_data do not rule a row out

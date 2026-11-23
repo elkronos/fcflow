@@ -60,8 +60,8 @@ Refitting replaces the models but keeps the calibration data, so
 \code{modeltime_accuracy()} and \code{modeltime_residuals()} show a note about this once per session.
 
 The refit table records the first and last date of \code{data}, overall and for each value
-of its character and factor columns (such as a series id). When the table is
-calibrated again, \code{\link[=modeltime_calibrate]{modeltime_calibrate()}} warns if \code{new_data} has rows in that range:
+of its character, factor and whole-number columns (such as a series id). When the
+table is calibrated again, \code{\link[=modeltime_calibrate]{modeltime_calibrate()}} warns if \code{new_data} has rows in that range:
 the refit models were trained on those rows, so the residuals are in-sample,
 accuracy looks better than it is and intervals are too narrow. For panel data, a row
 counts only when its date is within the dates of its own series in \code{data}.

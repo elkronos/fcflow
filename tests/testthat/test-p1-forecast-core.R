@@ -146,6 +146,24 @@ test_that("the refit overlap warning compares panel rows with their own series",
         modeltime_calibrate(refit_tbl, dplyr::bind_rows(new_a, old_b), id = "id"),
         "12 of 24 rows of `new_data` fall within"
     )
+
+    # Numeric ids, as read.csv (integer) and readr (double) return them. The
+    # refit data has double ids and the calibration data has integer ids.
+    for (ids in list(c(1, 2), c(1e5, 2e5))) {
+        num_tbl <- dplyr::mutate(panel_tbl, id = ifelse(id == "a", ids[1], ids[2]))
+        num_refit_tbl <- modeltime_table(fit_panel) %>% modeltime_refit(num_tbl)
+        expect_named(attr(num_refit_tbl, "modeltime_refit")$series_ranges, "id")
+
+        new_1 <- dplyr::mutate(new_a, id = as.integer(ids[1]))
+        expect_warning(modeltime_calibrate(num_refit_tbl, new_1, id = "id"), NA)
+
+        old_2 <- dplyr::filter(num_tbl, id == ids[2], date >= dates[109]) %>%
+            dplyr::mutate(id = as.integer(id))
+        expect_warning(
+            modeltime_calibrate(num_refit_tbl, dplyr::bind_rows(new_1, old_2), id = "id"),
+            "12 of 24 rows of `new_data` fall within"
+        )
+    }
 })
 
 test_that("accuracy and residuals note a calibration made before the refit", {
