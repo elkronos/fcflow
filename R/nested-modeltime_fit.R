@@ -291,9 +291,9 @@ nested_fit_id <- function(x, d, id, id_text, model_list, metric_set,
 
         fitted <- purrr::map(model_ids, function(i) {
 
-            fit_list <- suppressMessages(suppressWarnings(
+            fit_list <- suppress_nested_conditions(
                 safe_fit(model_list[[i]], data = train_data)
-            ))
+            )
 
             if (!is.null(fit_list$error)) {
                 err <- nested_error_text(fit_list$error)
@@ -488,9 +488,18 @@ warn_nested_errors <- function(error_tbl) {
 run_quietly <- function(expr) {
     res <- NULL
     utils::capture.output({
-        res <- suppressMessages(suppressWarnings(expr))
+        res <- suppress_nested_conditions(expr)
     })
     res
+}
+
+# Evaluate with messages and warnings muffled. rlang messages are turned off
+# instead: rlang counts a muffled message with a frequency limit (such as the
+# constant regressor message) as shown, so the user's next direct fit in the
+# session would not show it.
+suppress_nested_conditions <- function(expr) {
+    rlang::local_options(rlib_message_verbosity = "quiet")
+    suppressMessages(suppressWarnings(expr))
 }
 
 # Calibration of single models can fail while others succeed. Their .type
@@ -511,7 +520,7 @@ log_failed_calibrations <- function(log, object, is_fit, test_data) {
 nested_forecast_and_log <- function(log, object, is_fit, stage, id_text, id, ...) {
 
     fcast <- tryCatch(
-        suppressMessages(suppressWarnings(modeltime_forecast(object = object, ...))),
+        suppress_nested_conditions(modeltime_forecast(object = object, ...)),
         error = function(e) e
     )
 

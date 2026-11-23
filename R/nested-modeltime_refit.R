@@ -213,7 +213,7 @@ nested_refit_id <- function(x, d, f, id, id_text, conf_interval, conf_method, ve
             return(NULL)
         }
 
-        fit_list <- suppressMessages(suppressWarnings(safe_fit(mod, data = d)))
+        fit_list <- suppress_nested_conditions(safe_fit(mod, data = d))
 
         if (!is.null(fit_list$error)) {
             err <- nested_error_text(fit_list$error)

@@ -1136,6 +1136,52 @@ test_that("P1-22: models with regressors are forecast again on .future_data", {
     expect_equal(nrow(attr(fc_h, "error_tbl")), 2)
 })
 
+test_that("P1-5: nested fits do not use up the constant regressor message", {
+
+    # rlang shows this message at most once every 8 hours. Start as a
+    # session in which it has not been shown, and restore the state after.
+    freq_env <- get0("message_freq_env", envir = asNamespace("rlang"), inherits = FALSE)
+    skip_if(!is.environment(freq_env), "rlang keeps its message frequency state elsewhere")
+    old_sentinel <- get0("modeltime_no_xregs", envir = freq_env, inherits = FALSE)
+    if (!is.null(old_sentinel)) rm("modeltime_no_xregs", envir = freq_env)
+    withr::defer({
+        if (is.null(old_sentinel)) {
+            if (exists("modeltime_no_xregs", envir = freq_env, inherits = FALSE)) {
+                rm("modeltime_no_xregs", envir = freq_env)
+            }
+        } else {
+            assign("modeltime_no_xregs", old_sentinel, envir = freq_env)
+        }
+    })
+    rlang::local_options(rlib_message_verbosity = "default")
+
+    set.seed(3)
+    nested_data <- tidyr::crossing(
+        id   = c("a", "b"),
+        date = seq(as.Date("2020-01-05"), by = "week", length.out = 30)
+    ) %>%
+        dplyr::mutate(value = 50 + cumsum(stats::rnorm(dplyr::n())), const = 1) %>%
+        extend_timeseries(.id_var = id, .date_var = date, .length_future = 4) %>%
+        nest_timeseries(.id_var = id, .length_future = 4) %>%
+        split_nested_timeseries(.length_test = 4)
+    train <- extract_nested_train_split(nested_data)
+
+    arima_spec <- arima_reg(non_seasonal_ar = 1) %>% parsnip::set_engine("arima")
+    wflw_const <- workflows::workflow() %>%
+        workflows::add_model(arima_spec) %>%
+        workflows::add_recipe(recipes::recipe(value ~ date + const, train))
+
+    nested_fit <- modeltime_nested_fit(nested_data, wflw_const)
+    expect_equal(nrow(extract_nested_error_report(nested_fit)), 0)
+    modeltime_nested_refit(nested_fit)
+
+    # The user's own fit afterwards still shows the message
+    expect_message(
+        parsnip::fit(arima_spec, value ~ date + const, data = train),
+        "Every external regressor is constant"
+    )
+})
+
 
 # P1-31: METRIC DIRECTION IN SELECT BEST ----
 
