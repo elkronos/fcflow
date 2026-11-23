@@ -343,8 +343,9 @@ modeltime_forecast <- function(object, new_data = NULL, h = NULL, actual_data = 
             is.finite(conf_interval) && conf_interval > 0 && conf_interval < 1
         if (!valid_level) {
             msg <- "`conf_interval` must be a single proportion between 0 and 1, such as 0.95."
+            # A percentage below 100 maps to a valid proportion
             if (is.numeric(conf_interval) && length(conf_interval) == 1 &&
-                isTRUE(conf_interval > 1 && conf_interval <= 100)) {
+                isTRUE(conf_interval > 1 && conf_interval < 100)) {
                 msg <- c(msg, i = paste0("Did you mean `conf_interval = ", conf_interval / 100, "`?"))
             }
             rlang::abort(msg)

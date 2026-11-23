@@ -33,6 +33,23 @@ test_that("modeltime_forecast() rejects a vector conf_method and suggests a prop
     )
 })
 
+test_that("conf_interval = 100 does not suggest another invalid value", {
+
+    calib_tbl <- modeltime_table(p1_fit_lm) %>% modeltime_calibrate(p1_test)
+
+    err <- tryCatch(
+        modeltime_forecast(calib_tbl, new_data = p1_test, conf_interval = 100),
+        error = function(e) e
+    )
+    expect_match(conditionMessage(err), "single proportion between 0 and 1")
+    expect_false(grepl("Did you mean", conditionMessage(err)))
+
+    expect_error(
+        modeltime_forecast(calib_tbl, new_data = p1_test, conf_interval = 99.5),
+        "conf_interval = 0.995"
+    )
+})
+
 test_that("modeltime_calibrate() reports a bad id clearly", {
 
     model_tbl <- modeltime_table(p1_fit_lm)
