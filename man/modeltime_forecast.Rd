@@ -143,7 +143,7 @@ The forecast starts right after the last calibration date, also after
 \code{\link[=modeltime_refit]{modeltime_refit()}}, which keeps the calibration data. When \code{actual_data} or
 the refit data end later than the calibration data, the forecast overlaps
 observed data and a message is shown. To forecast after the end of the data,
-pass \code{new_data = timetk::future_frame(<data>, .length_out = h)} instead.
+pass \verb{new_data = timetk::future_frame(<data>, .length_out = h)} instead.
 Internally, a call is made to \code{timetk::future_frame()} to
 expedite creating new data using the date feature.
 \item Extending \code{actual_data} - If \code{h} is provided, and the modeltime table has not been

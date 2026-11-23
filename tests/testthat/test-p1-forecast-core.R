@@ -1175,3 +1175,44 @@ test_that("a suppressed forecast does not silence the horizon message", {
         "Model 1 is forecast for 24 dates and was calibrated on 12"
     )
 })
+
+test_that("help pages that inherit modeltime_forecast() arguments repeat its text", {
+
+    # The Rd source under load_all, the help database of an installed package
+    path    <- getNamespaceInfo("modeltime", "path")
+    rd_page <- function(topic) {
+        file <- file.path(path, "man", paste0(topic, ".Rd"))
+        if (file.exists(file)) {
+            return(tools::parse_Rd(file))
+        }
+        db <- tryCatch(tools::Rd_db("modeltime", lib.loc = dirname(path)), error = function(e) list())
+        db[[paste0(topic, ".Rd")]]
+    }
+    rd_tag <- function(x) {
+        tag <- attr(x, "Rd_tag")
+        if (is.null(tag)) "" else tag
+    }
+    rd_arguments <- function(topic) {
+        rd <- rd_page(topic)
+        if (is.null(rd)) skip("The help pages are not available")
+        args  <- rd[[which(vapply(rd, rd_tag, "") == "\\arguments")]]
+        items <- args[vapply(args, rd_tag, "") == "\\item"]
+        text  <- function(x) paste(as.character(structure(x, class = "Rd"), deparse = TRUE), collapse = "")
+        stats::setNames(lapply(items, function(x) text(x[[2]])), vapply(items, function(x) text(x[[1]]), ""))
+    }
+
+    forecast_args <- rd_arguments("modeltime_forecast")
+    inherited <- list(
+        modeltime_nested_fit = c("conf_interval", "conf_method"),
+        mdl_time_forecast    = c("object", "new_data", "h", "actual_data", "keep_data", "arrange_index", "...")
+    )
+    for (topic in names(inherited)) {
+        args <- rd_arguments(topic)
+        for (arg in inherited[[topic]]) {
+            expect_identical(args[[arg]], forecast_args[[arg]], label = paste0(topic, "(", arg, ")"))
+        }
+    }
+
+    # conformal_default is described as a normal approximation everywhere
+    expect_false(grepl("All CI's are Conformal", rd_arguments("modeltime_nested_fit")$conf_method))
+})

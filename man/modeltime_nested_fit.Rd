@@ -25,12 +25,15 @@ modeltime_nested_fit(
 forecast accuracy (regression) metrics.}
 
 \item{conf_interval}{An estimated confidence interval based on the calibration data.
-This is designed to estimate future confidence from \emph{out-of-sample prediction error}.}
+This is designed to estimate future confidence from \emph{out-of-sample prediction error}.
+A single proportion between 0 and 1, such as 0.95.}
 
-\item{conf_method}{Algorithm used to produce confidence intervals. All CI's are Conformal Predictions. Choose one of:
+\item{conf_method}{Algorithm used to produce confidence intervals. Choose one of:
 \itemize{
-\item \code{conformal_default}: Uses \code{qnorm()} to compute quantiles from out-of-sample (test set) residuals.
-\item \code{conformal_split}: Uses the split method split conformal inference method described by Lei \emph{et al} (2018)
+\item \code{conformal_default}: A normal approximation. Uses \code{qnorm()} with a standard deviation
+estimated from the out-of-sample (test set) residuals. Despite the name, it is not a
+conformal method.
+\item \code{conformal_split}: Uses the split conformal inference method described by Lei \emph{et al} (2018)
 }}
 
 \item{control}{Used to control verbosity and parallel processing. See \code{\link[=control_nested_fit]{control_nested_fit()}}.}
