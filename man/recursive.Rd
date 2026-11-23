@@ -89,9 +89,10 @@ The \code{recursive()} function can be used for Panel Data with the following mo
 \item Supply an \code{id} column as a quoted column name
 \item Replace \code{\link[=tail]{tail()}} with \code{\link[=panel_tail]{panel_tail()}} to use tails for each time series group.
 \item Every \code{id} in \code{new_data} needs its last rows in \code{train_tail}. \code{predict()}
-errors when no \code{id} of \code{new_data} has rows there. For an \code{id} without rows,
-the lags after its first chunk are \code{NA}, so its predictions there are
-usually \code{NA}, with a warning.
+errors when no \code{id} of \code{new_data} has rows there and an \code{id} has more than
+\code{chunk_size} rows in \code{new_data}. For an \code{id} without rows, the lags after
+its first chunk are \code{NA}, so its predictions there are usually \code{NA}, with a
+warning.
 }
 
 \strong{Data Order}

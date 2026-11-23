@@ -733,3 +733,48 @@ test_that("recursive predict handles integer outcomes, zero rows and ids without
         expect_equal(preds, c(21:25, 121:125, 221, NA, NA, NA, NA))
     }
 })
+
+test_that("recursive panel predict needs no train_tail rows when every id fits in the first chunk", {
+
+    skip_on_cran()
+
+    full  <- p1_linear_panel() %>% p1_lag2_panel()
+    train <- full %>% dplyr::filter(id != "C", date <= as.Date("2020-01-20")) %>% tidyr::drop_na()
+    new_c <- full %>% dplyr::filter(id == "C", date > as.Date("2020-01-20"))
+
+    models <- list(
+        p1_lm_spec() %>%
+            fit(value ~ value_lag2, data = train) %>%
+            recursive(
+                id = "id", transform = p1_lag2_panel,
+                train_tail = panel_tail(train, id, 2), chunk_size = 2
+            ),
+        workflows::workflow() %>%
+            workflows::add_recipe(recipes::recipe(value ~ value_lag2, train)) %>%
+            workflows::add_model(p1_lm_spec()) %>%
+            fit(train) %>%
+            recursive(
+                id = "id", transform = p1_lag2_panel,
+                train_tail = panel_tail(train, id, 2), chunk_size = 2
+            )
+    )
+
+    # Id C has no rows in train_tail. Its first chunk uses the lags already in
+    # new_data, so two rows need no history, while a third row does.
+    for (model in models) {
+        expect_no_warning(preds <- predict(model, new_c %>% dplyr::slice(1:2))$.pred)
+        expect_equal(preds, c(221, 222))
+        expect_error(
+            predict(model, new_c %>% dplyr::slice(1:3)),
+            "`train_tail` has no rows for any id in `new_data` \\(id C\\)"
+        )
+    }
+
+    expect_no_warning(
+        calib_tbl <- modeltime_table(models[[1]], models[[2]]) %>%
+            modeltime_calibrate(new_c %>% dplyr::slice(1:2), id = "id")
+    )
+    for (i in 1:2) {
+        expect_equal(calib_tbl$.calibration_data[[i]]$.prediction, c(221, 222))
+    }
+})

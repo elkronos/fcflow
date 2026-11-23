@@ -78,9 +78,10 @@
 #' 2. Replace [tail()] with [panel_tail()] to use tails for each time series group.
 #'
 #' 3. Every `id` in `new_data` needs its last rows in `train_tail`. `predict()`
-#' errors when no `id` of `new_data` has rows there. For an `id` without rows,
-#' the lags after its first chunk are `NA`, so its predictions there are
-#' usually `NA`, with a warning.
+#' errors when no `id` of `new_data` has rows there and an `id` has more than
+#' `chunk_size` rows in `new_data`. For an `id` without rows, the lags after
+#' its first chunk are `NA`, so its predictions there are usually `NA`, with a
+#' warning.
 #'
 #' __Data Order__
 #'
@@ -538,9 +539,12 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
         train_tail <- train_tail %>% dplyr::filter(!! .id %in% unique_id_new_data)
     }
 
-    # Ids of new_data without rows in train_tail have no history for their lags
+    # Ids of new_data without rows in train_tail have no history for their lags.
+    # The first chunk uses the lags already in new_data, so the tail is only
+    # needed when an id has more rows than chunk_size.
     ids_without_tail <- setdiff(as.character(unique_id_new_data), as.character(unique_id_train_tail))
-    if (length(ids_without_tail) == length(unique_id_new_data)) {
+    if (length(ids_without_tail) == length(unique_id_new_data) &&
+        max(table(new_data[[id]], useNA = "ifany")) > chunk_size) {
         rlang::abort(c(
             paste0(
                 "`train_tail` has no rows for any id in `new_data` (id ",
@@ -628,7 +632,7 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
     later_rows <- setdiff(seq_len(nrow(new_data)), target_rows)
     y_temp[n_tail_rows + later_rows] <- NA
 
-    n_train_tail <- max(table(train_tail[[id]]))
+    n_train_tail <- if (nrow(train_tail) == 0) 0L else max(table(train_tail[[id]]))
 
     # Row positions of each id in .temp_new_data (train tail first, then new
     # data), computed once instead of regrouping on every step
