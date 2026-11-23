@@ -1244,6 +1244,42 @@ test_that("snaive fitted on one row returns one forecast per new_data row", {
 
 })
 
+test_that("snaive builds the season fast for many series and long seasons", {
+
+    skip_on_cran()
+
+    # 150 daily series with a yearly season give 54,750 series and slot
+    # pairs. Slicing each pair as a group took several seconds here; sorting
+    # takes a fraction of a second.
+    set.seed(1)
+    n_id  <- 150
+    dates <- seq(as.Date("2021-01-01"), by = "day", length.out = 400)
+    data  <- tibble::tibble(
+        id    = rep(sprintf("S%03d", seq_len(n_id)), each = length(dates)),
+        date  = rep(dates, n_id),
+        value = stats::rnorm(n_id * length(dates))
+    )
+    # The last value of the first series falls back to the season before
+    data$value[400] <- NA
+    step <- baseline_time_step(data$date, group = data$id, period = 365)
+
+    elapsed <- system.time(
+        expect_warning(
+            season <- snaive_season(data, id = "id", idx_col = "date", period = 365, step = step),
+            "1 value in the last season is missing"
+        )
+    )[["elapsed"]]
+    expect_lt(elapsed, 2)
+
+    # Slot s holds the value at s - 365 days from the last date: rows 36 to
+    # 400 of each series
+    expected <- data$value[rep((seq_len(n_id) - 1) * 400, each = 365) + rep(36:400, n_id)]
+    expected[365] <- data$value[35]
+    expect_equal(season$model$id, rep(sprintf("S%03d", seq_len(n_id)), each = 365))
+    expect_equal(season$model$value, expected)
+
+})
+
 
 # P1-46: SEASONAL_REG CHECKS THE PARSED PERIOD ----
 

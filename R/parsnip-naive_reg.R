@@ -745,7 +745,11 @@ snaive_season <- function(data, id, idx_col, period, step) {
         ) %>%
         dplyr::filter(!is.na(.data$value), !is.na(.data$.offset)) %>%
         dplyr::mutate(.slot = snaive_slot(.data$.offset, period)) %>%
-        dplyr::slice_max(.data$.offset, n = 1, with_ties = FALSE, by = dplyr::all_of(c(".grp", ".slot"))) %>%
+        # Latest row per series and slot. A grouped slice_max() evaluates once
+        # per series and slot, which is slow for many series or long seasons.
+        # arrange() sorts stably, so of tied rows the first one stays.
+        dplyr::arrange(.data$.grp, .data$.slot, dplyr::desc(.data$.offset)) %>%
+        dplyr::distinct(dplyr::across(dplyr::all_of(c(".grp", ".slot"))), .keep_all = TRUE) %>%
         dplyr::select(dplyr::all_of(c(".grp", ".slot", ".offset", idx_col, "value")))
 
     # Every slot of every series, missing ones with NA
