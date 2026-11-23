@@ -165,6 +165,8 @@ test_that("P1-41: a failed parallel_start() leaves no cluster registered", {
     parallel_stop()
     withr::defer(parallel_stop())
 
+    plan_before <- if (requireNamespace("future", quietly = TRUE)) class(future::plan())
+
     expect_error(
         parallel_start(2, .method = "parallel", .packages = "notapackage.p1test"),
         "could not set up"
@@ -173,6 +175,11 @@ test_that("P1-41: a failed parallel_start() leaves no cluster registered", {
     expect_equal(foreach::getDoParWorkers(), 1)
     expect_null(modeltime:::.modeltime_parallel$cluster)
     expect_false(modeltime:::.modeltime_parallel$created)
+
+    # The future plan is set before the packages are loaded, so it is put back
+    skip_if_not_installed("future")
+    expect_identical(class(future::plan()), plan_before)
+    expect_equal(future::nbrOfWorkers(), 1)
 })
 
 test_that("P1-41: parallel_start() sets library paths before loading packages", {
@@ -223,6 +230,34 @@ test_that("P1-41: parallel_start('parallel') also sets a future plan for tune", 
     parallel_stop()
     expect_equal(future::nbrOfWorkers(), 1)
     expect_equal(foreach::getDoParWorkers(), 1)
+})
+
+test_that("P1-41: parallel_start('parallel') keeps exported variables on every worker", {
+
+    skip_on_cran()
+    skip_if_not_installed("future")
+
+    parallel_stop()
+    withr::defer(parallel_stop())
+
+    # clusterExport() takes variables from the global environment
+    assign("p1_export_value", 42, envir = globalenv())
+    withr::defer(rm("p1_export_value", envir = globalenv()))
+
+    parallel_start(2, .method = "parallel", .export_vars = "p1_export_value")
+    cl <- modeltime:::.modeltime_parallel$cluster
+
+    exported_on_workers <- function() {
+        unlist(parallel::clusterEvalQ(cl, exists("p1_export_value", envir = globalenv())))
+    }
+
+    # Setting the future plan after the export cleared the variables on worker 1
+    expect_equal(exported_on_workers(), c(TRUE, TRUE))
+
+    # Futures run on the cluster, as tune 2.0 runs them, leave them in place
+    fs <- lapply(1:4, function(i) future::future(i))
+    expect_equal(unlist(future::value(fs)), 1:4)
+    expect_equal(exported_on_workers(), c(TRUE, TRUE))
 })
 
 test_that("P1-41: cores above the available number are reduced with a warning", {

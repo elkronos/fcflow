@@ -47,13 +47,16 @@ default to \code{parallelly::availableCores(logical = FALSE)} or 2 if unknown.
 \subsection{parallel (\code{.method = "parallel"})}{
 \enumerate{
 \item \code{parallel::makeCluster(...)}
-\item Set \code{.libPaths()} on workers; optional \code{clusterExport} and package loads.
+\item Set \code{.libPaths()} on workers.
+\item If \code{future} is installed, \code{future::plan(future::cluster, workers = cl, persistent = TRUE)},
+so that \code{tune} 2.0 and later, which uses \code{future} instead of \code{foreach}, also runs on the
+cluster. With \code{persistent = TRUE}, futures do not clear the variables exported to the workers.
+\item Optional \code{clusterExport} of \code{.export_vars} and loading of \code{.packages}.
 \item \code{doParallel::registerDoParallel(cl)}
-\item If \code{future} is installed, \code{future::plan(future::cluster, workers = cl)}, so that
-\code{tune} 2.0 and later, which uses \code{future} instead of \code{foreach}, also runs on the cluster.
 }
 
-If a step fails, the cluster is stopped and foreach returns to sequential processing.
+If a step fails, the cluster is stopped, foreach returns to sequential processing and
+the previous future plan is restored.
 }
 
 \subsection{spark (\code{.method = "spark"})}{

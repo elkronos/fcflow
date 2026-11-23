@@ -27,12 +27,15 @@
 #'
 #' ## parallel (`.method = "parallel"`)
 #' 1) `parallel::makeCluster(...)`
-#' 2) Set `.libPaths()` on workers; optional `clusterExport` and package loads.
-#' 3) `doParallel::registerDoParallel(cl)`
-#' 4) If `future` is installed, `future::plan(future::cluster, workers = cl)`, so that
-#'   `tune` 2.0 and later, which uses `future` instead of `foreach`, also runs on the cluster.
+#' 2) Set `.libPaths()` on workers.
+#' 3) If `future` is installed, `future::plan(future::cluster, workers = cl, persistent = TRUE)`,
+#'   so that `tune` 2.0 and later, which uses `future` instead of `foreach`, also runs on the
+#'   cluster. With `persistent = TRUE`, futures do not clear the variables exported to the workers.
+#' 4) Optional `clusterExport` of `.export_vars` and loading of `.packages`.
+#' 5) `doParallel::registerDoParallel(cl)`
 #'
-#' If a step fails, the cluster is stopped and foreach returns to sequential processing.
+#' If a step fails, the cluster is stopped, foreach returns to sequential processing and
+#' the previous future plan is restored.
 #'
 #' ## spark (`.method = "spark"`)
 #' Requires `sparklyr::spark_connect()`; registers foreach via `sparklyr::registerDoSpark(...)`.
@@ -107,15 +110,23 @@ parallel_start <- function(..., .method = c("parallel", "spark", "future"),
         cl <- parallel::makeCluster(...)
         .modeltime_parallel$cluster <- cl
         .modeltime_parallel$created <- TRUE
+        old_plan <- NULL
 
         tryCatch({
             # Step 2: Set the library paths for each worker before loading packages
             parallel::clusterCall(cl, worker_set_libpaths(), .libPaths())
-            # Step 3: Export variables (if provided)
+            # Step 3: Set the future plan for tune >= 2.0 before exporting. A
+            #   non-persistent cluster future, including the one that starts
+            #   the plan, clears the global environment of its worker, which
+            #   removed the exported variables.
+            if (requireNamespace("future", quietly = TRUE)) {
+                old_plan <- future::plan(future::cluster, workers = cl, persistent = TRUE)
+            }
+            # Step 4: Export variables (if provided)
             if (!is.null(.export_vars)) {
                 parallel::clusterExport(cl, varlist = .export_vars)
             }
-            # Step 4: Load .packages (if provided)
+            # Step 5: Load .packages (if provided)
             if (!is.null(.packages)) {
                 parallel::clusterCall(cl, function(pkgs) {
                     lapply(pkgs, function(pkg) {
@@ -126,12 +137,11 @@ parallel_start <- function(..., .method = c("parallel", "spark", "future"),
                     })
                 }, .packages)
             }
-            # Step 5: Register the cluster with foreach, and with future for tune >= 2.0
+            # Step 6: Register the cluster with foreach
             doParallel::registerDoParallel(cl)
-            if (requireNamespace("future", quietly = TRUE)) {
-                future::plan(future::cluster, workers = cl)
-            }
         }, error = function(e) {
+            # Do not leave a future plan that points to the stopped cluster
+            if (!is.null(old_plan)) try(future::plan(old_plan), silent = TRUE)
             stop_tracked_cluster()
             foreach::registerDoSEQ()
             rlang::abort("`parallel_start()` could not set up the cluster. The cluster was stopped.", parent = e)
