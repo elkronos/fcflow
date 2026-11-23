@@ -11,7 +11,8 @@ add_modeltime_model(object, model, location = "bottom")
 
 \item{model}{A model of class \code{model_fit} or a fitted \code{workflow} object}
 
-\item{location}{Where to add the model. Either "top" or "bottom". Default: "bottom".}
+\item{location}{Where to add the model. Either "top" or "bottom". Default: "bottom".
+Any other value is an error.}
 }
 \description{
 Add a Model into a Modeltime Table

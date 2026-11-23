@@ -12,7 +12,8 @@ update_modeltime_description(object, .model_id, .new_model_desc)
 \arguments{
 \item{object}{A Modeltime Table}
 
-\item{.model_id}{A numeric value matching the .model_id that you want to update}
+\item{.model_id}{A single number matching the \code{.model_id} of the model to update.
+An id that is not in the table is an error.}
 
 \item{.new_model_desc}{Text describing the new model description}
 }

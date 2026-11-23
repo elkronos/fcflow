@@ -194,13 +194,33 @@ plot_modeltime_forecast_multi <- function(
 
 
     # Data prep
+    # - Missing actual values are kept and leave gaps in the ACTUAL line.
+    #   They stay labeled ACTUAL, even when every actual value is NA.
+    # - A model is labeled "(ERROR)" only when every one of its values is NA.
+    #   A few NA predictions leave gaps in its line instead of splitting it
+    #   into a second series. In a grouped plot this is checked per group, so
+    #   a model that fails for one series is marked in that series' panel.
+    group_names <- dplyr::group_vars(.data)
+
     data_prepared <- .data %>%
-        dplyr::arrange(.key, .model_id, .index) %>%
-        # dplyr::ungroup() %>%
+        dplyr::ungroup() %>%
+        dplyr::arrange(.key, .model_id, .index)
+
+    model_failed <- data_prepared$.key != "actual" & stats::ave(
+        is.na(data_prepared$.value),
+        do.call(paste, c(
+            list(data_prepared$.key, data_prepared$.model_id),
+            lapply(data_prepared[group_names], as.character)
+        )),
+        FUN = all
+    )
+
+    data_prepared <- data_prepared %>%
         dplyr::mutate(.model_desc = ifelse(!is.na(.model_id), stringr::str_c(.model_id, "_", .model_desc), .model_desc)) %>%
-        dplyr::mutate(.model_desc = ifelse(is.na(.value), stringr::str_c("(ERROR) ", .model_desc), .model_desc)) %>%
+        dplyr::mutate(.model_desc = ifelse(model_failed, stringr::str_c("(ERROR) ", .model_desc), .model_desc)) %>%
         dplyr::mutate(.model_desc = .model_desc %>% stringr::str_trunc(width = .legend_max_width)) %>%
-        dplyr::mutate(.model_desc = forcats::as_factor(.model_desc))
+        dplyr::mutate(.model_desc = forcats::as_factor(.model_desc)) %>%
+        dplyr::group_by(!!! rlang::syms(group_names))
 
     # Isolate just the forecast data
     data_prepared_forecast_only <- data_prepared %>%
@@ -264,11 +284,10 @@ plot_modeltime_forecast_multi <- function(
                 )
 
 
-            # Reorder Ribbon to 1st level
-            layers_start <- g$layers
-
-            g$layers[[1]] <- layers_start[[2]]
-            g$layers[[2]] <- layers_start[[1]]
+            # Draw the ribbon first (it was added last), so the lines,
+            # smoother and intercept layers stay on top of it
+            n_layers <- length(g$layers)
+            g$layers <- c(g$layers[n_layers], g$layers[-n_layers])
 
         }
 

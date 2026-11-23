@@ -12,12 +12,17 @@ modeltime_residuals(object, new_data = NULL, quiet = TRUE, ...)
 \item{new_data}{A \code{tibble} to predict and calculate residuals on.
 If provided, overrides any calibration data.}
 
-\item{quiet}{Hide errors (\code{TRUE}, the default), or display them as they occur?}
+\item{quiet}{Hide errors (\code{TRUE}, the default), or display them as they occur?
+Passed to \code{\link[=modeltime_calibrate]{modeltime_calibrate()}} when \code{new_data} is provided.}
 
-\item{...}{Not currently used.}
+\item{...}{Passed to \code{\link[=modeltime_calibrate]{modeltime_calibrate()}} when \code{new_data} is provided,
+for example \code{id}.}
 }
 \value{
-A tibble with residuals.
+A tibble with residuals. When the table was calibrated with \code{id}, the
+tibble has the id column, and its name is stored in the attribute
+\code{modeltime_id_cols}. \code{\link[=modeltime_residuals_test]{modeltime_residuals_test()}} and
+\code{\link[=plot_modeltime_residuals]{plot_modeltime_residuals()}} use it to find the series.
 }
 \description{
 This is a convenience function to unnest model residuals

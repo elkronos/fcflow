@@ -4,8 +4,9 @@
 #'
 #' This is a convenience function to calculate some statistical tests on the residuals models. Currently, the
 #' following statistics are calculated: the shapiro.test to check the normality of the residuals, the box-pierce
-#' and ljung-box tests and the durbin watson test to check the autocorrelation of the residuals. In all cases
-#' the p-values are returned.
+#' and ljung-box tests and the durbin watson test to check the autocorrelation of the residuals. The
+#' Shapiro-Wilk, Box-Pierce and Ljung-Box columns are p-values. The Durbin-Watson column is the test
+#' statistic, not a p-value.
 #'
 #'
 #' @param object A `tibble` extracted from modeltime::modeltime_residuals().
@@ -15,7 +16,8 @@
 #'   (Applies to Box-Pierce, Ljung-Box, and Durbin-Watson Tests)
 #' @param fitdf Number of degrees of freedom to be subtracted. Default: 0
 #'   (Applies Box-Pierce and Ljung-Box Tests)
-#' @param ... Not currently used
+#' @param ... Passed to [modeltime_calibrate()] when `object` is a Modeltime Table
+#'  and `new_data` is provided, for example `id` or `quiet`.
 #'
 #' @details
 #'
@@ -51,10 +53,34 @@
 #'  * From 0 to <2 is positive autocorrelation (common in time series data)
 #'  * From >2 to 4 is negative autocorrelation (less common in time series data)
 #'
+#' The residuals are centered at their mean first, so a constant forecast bias
+#' does not lower the statistic.
+#'
+#' __Several Time Series__
+#'
+#' When the residuals have an id column (from `modeltime_calibrate(id = ...)`),
+#' each series is tested on its own and the result has one row per model and id.
+#' The id column is the one that [modeltime_residuals()] records, so columns
+#' added to the residuals afterwards do not split the series. For residuals
+#' built another way, or when the recorded id column was renamed or removed,
+#' character or factor columns that vary within a model are taken as ids.
+#' A numeric id, such as a store number, is found only under its recorded name.
+#' When it was renamed, the warning about pooled series names the missing column.
+#' The record is an attribute of the residuals. `dplyr::group_by()` and ungrouped
+#' dplyr verbs keep it, but verbs on grouped residuals, such as `mutate()`,
+#' `filter()` or `arrange()`, and `ungroup()` drop it. A numeric id is then not
+#' found, and its series are pooled.
+#' Within each model and series the residuals are put in `.index` order.
+#' Repeated timestamps within a model, or within a model and id, show that the
+#' residuals come from several series. They are then tested as one sequence in
+#' their row order, so that each series stays in one piece, and a warning says so.
+#'
 #' @seealso
 #' [stats::shapiro.test()], [stats::Box.test()]
 #'
-#' @return A tibble with with the p-values of the calculated statistical tests.
+#' @return A tibble with one row per model, or per model and id when the residuals
+#'  have an id column. `shapiro_wilk`, `box_pierce` and `ljung_box` are p-values;
+#'  `durbin_watson` is the Durbin-Watson statistic.
 #'
 #' @examples
 #' library(dplyr)
@@ -146,7 +172,7 @@ modeltime_residuals_test.tbl_df <- function(object,
     if (!is.null(new_data) & !is_residuals(object)) {
 
         data <- data %>%
-            modeltime_calibrate(new_data = new_data) %>%
+            modeltime_calibrate(new_data = new_data, ...) %>%
             modeltime_residuals()
     }
 
@@ -158,13 +184,23 @@ modeltime_residuals_test.tbl_df <- function(object,
                    dplyr::ungroup()
 
 
+    # Series ----
+
+    # With an id column (calibration with `id`), each series is tested on its
+    # own. Residuals are put in time order within each series. The warning
+    # reads the attribute that records the id columns. The sort drops that
+    # attribute, so the warning runs first.
+    id_cols <- residuals_id_cols(data)
+    warn_pooled_residuals(data, id_cols, "modeltime_residuals_test()")
+    data    <- arrange_residuals_by_index(data, id_cols)
+
     # Residuals  Tests Extraction ----
 
     # Each test returns NA instead of stopping the whole table when a model's
     # residuals are unusable (failed model, too few or too many values).
     ret <- data %>%
-        dplyr::group_by(.model_id) %>%
-        dplyr::select(.model_id, .residuals) %>%
+        dplyr::select(.model_id, dplyr::all_of(id_cols), .residuals) %>%
+        dplyr::group_by(.model_id, dplyr::across(dplyr::all_of(id_cols))) %>%
         tidyr::nest() %>%
         dplyr::mutate(
             n_finite      = purrr::map_int(data, ~sum(is.finite(.x$.residuals))),
@@ -180,7 +216,7 @@ modeltime_residuals_test.tbl_df <- function(object,
     no_shapiro <- ret$n_finite < 3 | ret$n_finite > 5000
     if (any(no_shapiro)) {
         rlang::inform(paste0(
-            "shapiro_wilk is NA for model(s) ", paste(ret$.model_id[no_shapiro], collapse = ", "),
+            "shapiro_wilk is NA for model(s) ", paste(unique(ret$.model_id[no_shapiro]), collapse = ", "),
             ": shapiro.test() accepts 3 to 5000 residuals."
         ))
     }
@@ -220,9 +256,126 @@ box_p_value <- function(x, lag, fitdf, type) {
 
 # DURBIN-WATSON ----
 
+# Residuals are centered first, so a constant forecast bias does not read as
+# autocorrelation.
 durbin_watson_test <- function(x, lag = 1) {
+
+    x <- as.numeric(x)
+    x[!is.finite(x)] <- NA
+    if (sum(!is.na(x)) <= lag) return(NA_real_)
+
+    x <- x - mean(x, na.rm = TRUE)
 
     sum((x - timetk::lag_vec(x, lag = lag))^2, na.rm = TRUE) / sum(x^2, na.rm = TRUE)
 
 }
 
+
+# SERIES IN RESIDUALS ----
+
+# Id columns of a residuals tibble: columns added by calibration with `id`.
+# modeltime_residuals() records them in the "modeltime_id_cols" attribute.
+# group_by() and ungrouped dplyr verbs keep it. Verbs on grouped data, such as
+# mutate(), filter() or arrange(), and ungroup() drop it. For a residuals
+# tibble built another way, without the attribute, or when a recorded id
+# column was renamed or removed, the ids are character or factor columns that
+# vary within a model. Numeric columns added for inspection and
+# table-level extras such as modeltime.resample's list column are not ids.
+residuals_id_cols <- function(data) {
+
+    ids <- attr(data, "modeltime_id_cols", exact = TRUE)
+    if (!is.null(ids) && all(ids %in% names(data))) return(ids)
+
+    known <- c(".model_id", ".model", ".model_desc", ".type", ".index",
+               ".actual", ".prediction", ".residuals")
+    extra <- setdiff(names(data), known)
+
+    model_key <- if (".model_id" %in% names(data)) data$.model_id else rep(1L, nrow(data))
+
+    is_id <- purrr::map_lgl(extra, function(col) {
+        x <- data[[col]]
+        if (!(is.character(x) || is.factor(x)) || length(x) == 0) return(FALSE)
+        any(tapply(as.character(x), model_key, function(v) length(unique(v)) > 1))
+    })
+
+    extra[is_id]
+}
+
+# Sorts residuals by .index within each model and series. The sort is stable.
+# A group with repeated timestamps holds several series (no id, or an id that
+# does not identify single series). Sorting it by .index would interleave
+# those series, so it keeps its row order.
+arrange_residuals_by_index <- function(data, id_cols = character()) {
+    if (!".index" %in% names(data) || nrow(data) == 0) return(data)
+
+    key_cols <- intersect(c(".model_id", ".model_desc", id_cols), names(data))
+    pooled   <- residual_rows_pooled(data, key_cols)
+
+    sort_key <- xtfrm(data$.index)
+    sort_key[pooled] <- which(pooled)
+
+    data %>%
+        dplyr::group_by(dplyr::across(dplyr::all_of(key_cols))) %>%
+        dplyr::arrange(!!sort_key, .by_group = TRUE) %>%
+        dplyr::ungroup()
+}
+
+# For each row, whether its group (rows with the same values in key_cols) has
+# repeated timestamps
+residual_rows_pooled <- function(data, key_cols) {
+    group_id <- data %>%
+        dplyr::group_by(dplyr::across(dplyr::all_of(key_cols))) %>%
+        dplyr::group_indices()
+    repeated <- duplicated(data.frame(group_id = group_id, index = data$.index))
+    group_id %in% group_id[repeated]
+}
+
+# Repeated timestamps within a model, or within a model and id, mean that
+# several series were pooled into one residual sequence.
+warn_pooled_residuals <- function(data, id_cols, fn_name) {
+
+    if (!".index" %in% names(data) || nrow(data) == 0) return(invisible(FALSE))
+
+    key_cols <- intersect(c(".model_id", id_cols), names(data))
+    pooled   <- residual_rows_pooled(data, key_cols)
+
+    if (!any(pooled)) return(invisible(FALSE))
+
+    groups <- if (length(key_cols) > 0) {
+        unique(do.call(paste, c(
+            lapply(key_cols, function(col) as.character(data[[col]][pooled])),
+            sep = " / "
+        )))
+    } else {
+        "1"
+    }
+    key_label <- paste(c(if (".model_id" %in% key_cols || length(key_cols) == 0) "model", id_cols), collapse = " / ")
+
+    # An id column recorded by modeltime_residuals() that is no longer in the
+    # data (renamed, or suffixed by a join) and that the fallback in
+    # residuals_id_cols() did not replace, for example a numeric id
+    recorded <- attr(data, "modeltime_id_cols", exact = TRUE)
+    lost_ids <- setdiff(recorded, names(data))
+
+    hint <- if (length(lost_ids) > 0 && length(id_cols) < length(recorded)) {
+        paste0(
+            "The id column ", paste0("`", lost_ids, "`", collapse = ", "),
+            " recorded by `modeltime_residuals()` is no longer in the residuals. ",
+            "Keep its name, or use a character or factor id column, to get results for each series."
+        )
+    } else if (length(id_cols) > 0) {
+        "The id does not identify single time series. Calibrate with an `id` that does to get results for each series."
+    } else {
+        "Calibrate with `modeltime_calibrate(id = ...)` to get results for each series."
+    }
+
+    rlang::warn(c(
+        paste0(
+            fn_name, ": Residuals of ", key_label, " ", paste(groups, collapse = ", "),
+            " have repeated timestamps, so several time series are treated as one sequence in their row order."
+        ),
+        "i" = hint
+    ))
+
+    invisible(TRUE)
+}
