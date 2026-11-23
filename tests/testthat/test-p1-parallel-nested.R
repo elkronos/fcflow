@@ -399,6 +399,29 @@ test_that("P1-20: nested fit, refit and forecast match sequentially and in paral
     expect_equal(run_all(2), run_all(1))
 })
 
+test_that("P1-20: the parallel loop variables are declared for R CMD check", {
+
+    skip_if_not_installed("codetools")
+
+    # R CMD check runs the same codetools check and reports undeclared
+    # foreach iteration variables as "no visible binding" NOTEs
+    ns       <- asNamespace("modeltime")
+    par_fns  <- grep("_parallel$", ls(ns), value = TRUE)
+    declared <- utils::globalVariables(package = ns)
+
+    found <- character()
+    for (fn in par_fns) {
+        codetools::checkUsage(
+            get(fn, envir = ns), name = fn,
+            report = function(x) found <<- c(found, x),
+            suppressLocalUnused = TRUE, skipWith = TRUE, suppressUndefined = declared
+        )
+    }
+
+    expect_true(length(par_fns) >= 5)
+    expect_equal(grep("no visible binding", found, value = TRUE), character())
+})
+
 
 # P1-19: OMP_THREAD_LIMIT ----
 
