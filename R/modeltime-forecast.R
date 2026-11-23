@@ -130,8 +130,11 @@
 #' For a workflow, the actual values are the outcome after the recipe is applied to
 #' `actual_data`, so they are on the same scale as the predictions (for example after
 #' `step_log()`). Recipe steps that clean the outcome, such as `step_ts_clean()`,
-#' imputation or smoothing, also clean these actual values. A warning names such steps;
-#' set `skip = TRUE` on them so that only the training data is processed.
+#' imputation or smoothing, also clean these actual values. When such steps changed values
+#' of `actual_data`, a warning names the steps and counts the changed values. When the
+#' actual rows cannot be compared with `actual_data` (for example because the recipe
+#' removes rows), the warning says that the steps can change them. Set `skip = TRUE` on
+#' these steps so that only the training data is processed.
 #'
 #' __Confidence Interval Estimation__
 #'
@@ -507,12 +510,16 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
 
     ret <- dplyr::bind_rows(ret_1, ret_2)
 
-    # Workflow actuals come from the processed outcome: warn about recipe
-    # steps that clean it
+    # Workflow actuals come from the processed outcome: warn when recipe
+    # steps cleaned it. Without arrange_index the actual rows are in the order
+    # the recipe returned them; with it, the outcome is processed again.
     if (!is.null(actual_data) && ".key" %in% names(ret) && any(ret$.key %in% "actual")) {
         warn_outcome_cleaning_steps(
             models    = data$.model[actual_model_row],
             model_ids = data$.model_id[actual_model_row],
+            data      = actual_data,
+            data_name = "actual_data",
+            actual    = list(if (!arrange_index) ret$.value[ret$.key %in% "actual"]),
             result    = "The actual data rows of the forecast show the processed outcome."
         )
     }

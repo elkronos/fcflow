@@ -63,8 +63,12 @@ For a workflow, \code{.actual} is the outcome after the recipe is applied to \co
 actuals and predictions are on the same scale (for example after \code{step_log()}).
 Recipe steps that clean the outcome, such as \code{step_ts_clean()}, imputation or smoothing,
 also clean the test actuals, which makes accuracy and intervals look better than they are.
-\code{modeltime_calibrate()} warns about such steps. Set \code{skip = TRUE} on them so that only the
-training data is processed.
+\code{modeltime_calibrate()} warns when such steps changed actual values of \code{new_data}, names
+the steps and counts the changed values. Steps that leave the test outcome as it is (for
+example imputation when only the training outcome has missing values) do not warn. When
+the actual values cannot be compared with \code{new_data}, the warning says that the steps
+can change them. Set \code{skip = TRUE} on these steps so that only the training data is
+processed.
 A recipe that reorders the rows (for example \code{step_arrange()}) returns the calibration
 data in its order, and each row keeps its own date and, with \code{id}, its own identifier.
 With \code{id}, calibration stops with an error when the rows returned by the recipe cannot

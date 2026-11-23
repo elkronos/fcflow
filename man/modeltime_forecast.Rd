@@ -160,8 +160,11 @@ actual data is extended into the future periods that are defined by \code{h}.
 For a workflow, the actual values are the outcome after the recipe is applied to
 \code{actual_data}, so they are on the same scale as the predictions (for example after
 \code{step_log()}). Recipe steps that clean the outcome, such as \code{step_ts_clean()},
-imputation or smoothing, also clean these actual values. A warning names such steps;
-set \code{skip = TRUE} on them so that only the training data is processed.
+imputation or smoothing, also clean these actual values. When such steps changed values
+of \code{actual_data}, a warning names the steps and counts the changed values. When the
+actual rows cannot be compared with \code{actual_data} (for example because the recipe
+removes rows), the warning says that the steps can change them. Set \code{skip = TRUE} on
+these steps so that only the training data is processed.
 
 \strong{Confidence Interval Estimation}
 

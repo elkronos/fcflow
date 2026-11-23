@@ -745,7 +745,7 @@ test_that("recipe steps that clean the outcome of new data are reported", {
 
     expect_warning(
         calib_tbl <- modeltime_table(p1_fit_lm, wflw_clean) %>% modeltime_calibrate(test_spike),
-        "Model 2: step_ts_clean()"
+        "Model 2: step_ts_clean\\(\\) changed 1 of 24 values"
     )
     # The cleaned value is what the calibration holds
     expect_true(calib_tbl$.calibration_data[[2]]$.actual[6] < 5000)
@@ -755,13 +755,17 @@ test_that("recipe steps that clean the outcome of new data are reported", {
         "The actual data rows of the forecast show the processed outcome"
     )
 
-    # Imputing the outcome is reported too
+    # Without the spike the cleaning step changes nothing, so there is no warning
+    expect_warning(modeltime_table(wflw_clean) %>% modeltime_calibrate(p1_test), NA)
+
+    # Imputing a missing test value is reported too
+    test_gap <- test_spike %>% dplyr::mutate(value = ifelse(dplyr::row_number() == 2, NA, value))
     wflw_impute <- fit_with(
         base_rec %>% recipes::step_impute_mean(value) %>% recipes::step_rm(date)
     )
     expect_warning(
-        modeltime_table(wflw_impute) %>% modeltime_calibrate(test_spike),
-        "step_impute_mean()"
+        modeltime_table(wflw_impute) %>% modeltime_calibrate(test_gap),
+        "step_impute_mean\\(\\) changed 1 of 24 values"
     )
 
     # skip = TRUE keeps the observed actuals and does not warn
@@ -780,6 +784,103 @@ test_that("recipe steps that clean the outcome of new data are reported", {
     )
     expect_warning(modeltime_table(wflw_log) %>% modeltime_calibrate(test_spike), NA)
     expect_equal(outcome_cleaning_steps(wflw_log), character(0))
+})
+
+test_that("the outcome cleaning warning reports only actual values the steps changed", {
+
+    lm_spec <- parsnip::linear_reg() %>% parsnip::set_engine("lm")
+
+    train_na <- p1_train
+    train_na$value[c(5, 40)] <- NA
+    test_na <- p1_test
+    test_na$value[c(3, 10)] <- NA
+
+    fit_with <- function(rec, data = train_na) {
+        workflows::workflow() %>%
+            workflows::add_recipe(rec) %>%
+            workflows::add_model(lm_spec) %>%
+            parsnip::fit(data)
+    }
+    impute_rec <- recipes::recipe(value ~ date, train_na) %>%
+        recipes::step_impute_linear(value, impute_with = recipes::imp_vars(date)) %>%
+        recipes::step_mutate(t = as.numeric(date))
+
+    wflw_impute <- fit_with(impute_rec %>% recipes::step_rm(date))
+
+    # NA only in the training outcome: the test actuals are the observed values
+    expect_warning(
+        calib_tbl <- modeltime_table(wflw_impute) %>% modeltime_calibrate(p1_test),
+        NA
+    )
+    expect_equal(calib_tbl$.calibration_data[[1]]$.actual, p1_test$value)
+    expect_warning(
+        modeltime_table(wflw_impute) %>% modeltime_forecast(new_data = p1_test, actual_data = p1_test),
+        NA
+    )
+
+    # NA in the test outcome: the warning names the step and counts the imputed values
+    expect_warning(
+        modeltime_table(wflw_impute) %>% modeltime_calibrate(test_na),
+        "Model 1: step_impute_linear\\(\\) changed 2 of 24 values"
+    )
+    expect_warning(
+        modeltime_table(wflw_impute) %>% modeltime_forecast(new_data = p1_test, actual_data = test_na),
+        "Model 1: step_impute_linear\\(\\) changed 2 of 24 values"
+    )
+
+    # A log outcome differs from the observed values, but only the imputation counts
+    wflw_log <- fit_with(impute_rec %>% recipes::step_log(value) %>% recipes::step_rm(date))
+    expect_warning(modeltime_table(wflw_log) %>% modeltime_calibrate(p1_test), NA)
+    expect_warning(
+        modeltime_table(wflw_log) %>% modeltime_calibrate(test_na),
+        "step_impute_linear\\(\\) changed 2 of 24 values"
+    )
+
+    # Rows reordered by the recipe are compared with their own rows of new data
+    wflw_arrange <- fit_with(
+        impute_rec %>% recipes::step_arrange(dplyr::desc(date)) %>% recipes::step_rm(date)
+    )
+    expect_warning(modeltime_table(wflw_arrange) %>% modeltime_calibrate(p1_test), NA)
+    expect_warning(
+        modeltime_table(wflw_arrange) %>%
+            modeltime_forecast(new_data = p1_test, actual_data = p1_test, arrange_index = TRUE),
+        NA
+    )
+    expect_warning(
+        modeltime_table(wflw_arrange) %>% modeltime_calibrate(test_na),
+        "step_impute_linear\\(\\) changed 2 of 24 values"
+    )
+
+    # When the recipe removes rows of actual_data, the values cannot be compared
+    train_x <- dplyr::mutate(train_na, x = dplyr::row_number())
+    test_x  <- dplyr::mutate(p1_test, x = dplyr::row_number())
+    test_x$x[4] <- NA
+    wflw_omit <- fit_with(
+        recipes::recipe(value ~ date + x, train_x) %>%
+            recipes::step_impute_linear(value, impute_with = recipes::imp_vars(date)) %>%
+            recipes::step_naomit(x, skip = FALSE) %>%
+            recipes::step_rm(date),
+        data = train_x
+    )
+    expect_warning(
+        fcast_tbl <- modeltime_table(wflw_omit) %>%
+            modeltime_forecast(new_data = test_x, actual_data = test_x),
+        "Recipe steps can change the outcome of new data"
+    )
+    expect_equal(sum(fcast_tbl$.key == "actual"), nrow(test_x))
+
+    # Changed and not compared models share one warning
+    expect_warning(
+        warn_outcome_cleaning_steps(
+            models    = list(wflw_impute, wflw_impute),
+            model_ids = 1:2,
+            data      = test_na,
+            data_name = "new_data",
+            result    = "Result.",
+            actual    = list(NULL, 1:3)
+        ),
+        "Model 1: step_impute_linear\\(\\) changed 2 of 24 values.*Model 2: step_impute_linear\\(\\) can change values"
+    )
 })
 
 
