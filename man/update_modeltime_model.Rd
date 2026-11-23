@@ -19,10 +19,13 @@ Update the model by model id in a Modeltime Table
 }
 \details{
 If the Modeltime Table is calibrated, the calibration of the replaced model
-belongs to the old model. Its \code{.type} and \code{.calibration_data} are set to \code{NA}
-and a message asks you to run \code{\link[=modeltime_calibrate]{modeltime_calibrate()}} again. Until then,
-\code{\link[=modeltime_accuracy]{modeltime_accuracy()}} returns \code{NA} for that model and
-\code{\link[=modeltime_forecast]{modeltime_forecast()}} has no residuals to build its intervals from.
+belongs to the old model. Its \code{.type} is set to \code{NA}, the \code{.prediction} and
+\code{.residuals} columns of its \code{.calibration_data} are set to \code{NA}, and a message
+asks you to run \code{\link[=modeltime_calibrate]{modeltime_calibrate()}} again. The time index and actual values
+of the calibration data are kept, so \code{\link[=modeltime_forecast]{modeltime_forecast()}} still forecasts
+the model over the calibration window or with \code{h}. Until you calibrate again,
+\code{\link[=modeltime_accuracy]{modeltime_accuracy()}} returns \code{NA} for that model with a warning, and
+\code{\link[=modeltime_forecast]{modeltime_forecast()}} has no residuals to build its intervals from, so they are \code{NA}.
 }
 \examples{
 \donttest{

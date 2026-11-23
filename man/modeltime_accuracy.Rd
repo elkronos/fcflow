@@ -72,7 +72,8 @@ default metrics do not depend on the row order.
 
 A model whose metrics cannot be calculated, for example because it failed
 calibration, gets \code{NA} metrics. A warning names each such model with the
-error message.
+error message. So does a model replaced with \code{\link[=update_modeltime_model]{update_modeltime_model()}}
+after calibration, until \code{\link[=modeltime_calibrate]{modeltime_calibrate()}} is run again.
 }
 \examples{
 library(tidymodels)

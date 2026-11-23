@@ -202,10 +202,13 @@ drop_modeltime_model <- function(object, .model_id) {
 #'
 #' @details
 #' If the Modeltime Table is calibrated, the calibration of the replaced model
-#' belongs to the old model. Its `.type` and `.calibration_data` are set to `NA`
-#' and a message asks you to run [modeltime_calibrate()] again. Until then,
-#' [modeltime_accuracy()] returns `NA` for that model and
-#' [modeltime_forecast()] has no residuals to build its intervals from.
+#' belongs to the old model. Its `.type` is set to `NA`, the `.prediction` and
+#' `.residuals` columns of its `.calibration_data` are set to `NA`, and a message
+#' asks you to run [modeltime_calibrate()] again. The time index and actual values
+#' of the calibration data are kept, so [modeltime_forecast()] still forecasts
+#' the model over the calibration window or with `h`. Until you calibrate again,
+#' [modeltime_accuracy()] returns `NA` for that model with a warning, and
+#' [modeltime_forecast()] has no residuals to build its intervals from, so they are `NA`.
 #'
 #' @seealso
 #' - [combine_modeltime_tables()]: Combine 2 or more Modeltime Tables together
@@ -246,14 +249,24 @@ update_modeltime_model.mdl_time_tbl <- function(object, .model_id, .new_model) {
     object$.model[[row]]    <- .new_model
     object$.model_desc[row] <- get_model_description(.new_model)
 
-    # The stored residuals belong to the replaced model
+    # The stored predictions and residuals belong to the replaced model. The
+    # time index and actual values stay, so forecasts with `h` or over the
+    # calibration window still work.
     has_type        <- ".type" %in% names(object)
     has_calibration <- ".calibration_data" %in% names(object)
     if (has_type) object$.type[row] <- NA_character_
-    if (has_calibration) object$.calibration_data[row] <- list(NA)
+    if (has_calibration) {
+        cal <- object$.calibration_data[[row]]
+        if (is.data.frame(cal)) {
+            for (col in intersect(c(".prediction", ".residuals"), names(cal))) {
+                cal[[col]] <- rep(NA_real_, nrow(cal))
+            }
+            object$.calibration_data[[row]] <- cal
+        }
+    }
     if (has_type || has_calibration) {
         cli::cli_inform(c(
-            "i" = "Model {(.model_id)} was replaced, so its calibration was removed.",
+            "i" = "Model {(.model_id)} was replaced, so the predictions and residuals of its calibration were removed.",
             "i" = "Run {.fn modeltime_calibrate} again before computing accuracy or forecast intervals."
         ))
     }

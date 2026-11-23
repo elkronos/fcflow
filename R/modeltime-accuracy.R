@@ -55,7 +55,8 @@
 #'
 #' A model whose metrics cannot be calculated, for example because it failed
 #' calibration, gets `NA` metrics. A warning names each such model with the
-#' error message.
+#' error message. So does a model replaced with [update_modeltime_model()]
+#' after calibration, until [modeltime_calibrate()] is run again.
 #'
 #' @examples
 #' library(tidymodels)
@@ -140,9 +141,15 @@ modeltime_accuracy.mdl_time_tbl <- function(object, new_data = NULL,
 
     data <- dplyr::ungroup(data)
 
-    acc_results <- purrr::map(
+    # A model replaced with update_modeltime_model() keeps its calibration
+    # window, but has no predictions until it is calibrated again
+    replaced <- is_replaced_model(data)
+
+    acc_results <- purrr::map2(
         .x = data$.calibration_data,
-        .f = function(.data) {
+        .y = replaced,
+        .f = function(.data, .replaced) {
+            if (.replaced) return(list(result = NA, error = NULL))
             safe_calc_accuracy(
                 test_data  = .data,
                 metric_set = metrics,
@@ -165,7 +172,7 @@ modeltime_accuracy.mdl_time_tbl <- function(object, new_data = NULL,
     # Failed Models ----
     acc_failed <- !purrr::map_lgl(acc_results, ~ is.data.frame(.x$result))
     if (any(acc_failed)) {
-        warn_accuracy_failures(data, acc_results, acc_failed, metrics)
+        warn_accuracy_failures(data, acc_results, acc_failed, metrics, replaced)
     }
 
     # MASE Check: several series pooled ----
@@ -194,12 +201,23 @@ modeltime_accuracy.mdl_time_tbl <- function(object, new_data = NULL,
     return(ret)
 }
 
+# Rows of models replaced with update_modeltime_model() after calibration:
+# no .type, but a calibration data frame
+is_replaced_model <- function(data) {
+    if (!".type" %in% names(data)) return(rep(FALSE, nrow(data)))
+    is.na(data$.type) & purrr::map_lgl(data$.calibration_data, is.data.frame)
+}
+
 # Warns once about every model whose accuracy could not be calculated
-warn_accuracy_failures <- function(data, acc_results, acc_failed, metric_set) {
+warn_accuracy_failures <- function(data, acc_results, acc_failed, metric_set,
+                                   replaced = rep(FALSE, nrow(data))) {
 
     has_calibration <- purrr::map_lgl(data$.calibration_data, is.data.frame)
 
-    reasons <- purrr::map2_chr(acc_results, has_calibration, function(res, has_cal) {
+    reasons <- purrr::pmap_chr(list(acc_results, has_calibration, replaced), function(res, has_cal, is_replaced) {
+        if (is_replaced) {
+            return("it was replaced with `update_modeltime_model()`. Run `modeltime_calibrate()` again.")
+        }
         if (!has_cal) {
             return("it has no calibration data. Run `modeltime_calibrate()` again.")
         }

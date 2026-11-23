@@ -46,13 +46,19 @@ test_that("update_modeltime_model() removes the replaced model's calibration", {
 
     expect_message(
         updated_tbl <- update_modeltime_model(calib_tbl, 1, p1_fit_lm_month),
-        "calibration was removed"
+        "Model 1 was replaced"
     )
 
     expect_s3_class(updated_tbl, "mdl_time_tbl")
     expect_identical(updated_tbl$.model[[1]], p1_fit_lm_month)
     expect_true(is.na(updated_tbl$.type[1]))
-    expect_false(is.data.frame(updated_tbl$.calibration_data[[1]]))
+
+    # The calibration window stays, without the old model's predictions
+    cal_1 <- updated_tbl$.calibration_data[[1]]
+    expect_equal(cal_1[[1]], calib_tbl$.calibration_data[[1]][[1]])
+    expect_equal(cal_1$.actual, calib_tbl$.calibration_data[[1]]$.actual)
+    expect_true(all(is.na(cal_1$.prediction)))
+    expect_true(all(is.na(cal_1$.residuals)))
 
     # The other model keeps its calibration
     expect_equal(updated_tbl$.type[2], "Test")
@@ -63,6 +69,51 @@ test_that("update_modeltime_model() removes the replaced model's calibration", {
         plain_tbl <- update_modeltime_model(modeltime_table(p1_fit_lm), 1, p1_fit_lm_month)
     )
     expect_identical(plain_tbl$.model[[1]], p1_fit_lm_month)
+})
+
+test_that("an updated model is still forecast with h, with NA intervals and NA accuracy", {
+
+    calib_tbl <- modeltime_table(p1_fit_lm, p1_fit_lm_month) %>%
+        modeltime_calibrate(p1_test)
+    updated_tbl <- suppressMessages(update_modeltime_model(calib_tbl, 1, p1_fit_lm_month))
+
+    expect_warning(
+        fc_h <- modeltime_forecast(updated_tbl, h = "1 year"),
+        "intervals are NA"
+    )
+    expect_equal(sum(fc_h$.model_id %in% 1), 12)
+    expect_true(all(is.na(fc_h$.conf_lo[fc_h$.model_id %in% 1])))
+    expect_true(all(is.finite(fc_h$.conf_lo[fc_h$.model_id %in% 2])))
+
+    # The default forecast covers the calibration window for both models
+    fc_default <- suppressWarnings(modeltime_forecast(updated_tbl, actual_data = p1_m750))
+    expect_equal(sum(fc_default$.model_id %in% 1), nrow(p1_test))
+    expect_equal(sum(fc_default$.model_id %in% 2), nrow(p1_test))
+
+    # A table that holds only the updated model
+    single_tbl <- modeltime_table(p1_fit_lm) %>% modeltime_calibrate(p1_test)
+    single_tbl <- suppressMessages(update_modeltime_model(single_tbl, 1, p1_fit_lm_month))
+    fc_single  <- suppressWarnings(modeltime_forecast(single_tbl, h = "1 year"))
+    expect_equal(nrow(fc_single), 12)
+
+    # After a refit
+    refit_tbl <- modeltime_refit(updated_tbl, p1_m750)
+    fc_refit  <- suppressWarnings(modeltime_forecast(refit_tbl, h = "1 year"))
+    expect_equal(sum(fc_refit$.model_id %in% 1), 12)
+
+    # Accuracy is NA, and the warning says the model was replaced
+    expect_warning(
+        acc_tbl <- modeltime_accuracy(updated_tbl),
+        "Model 1: it was replaced", fixed = TRUE
+    )
+    expect_true(is.na(acc_tbl$mae[1]))
+    expect_true(is.finite(acc_tbl$mae[2]))
+
+    expect_warning(
+        acc_mae <- modeltime_accuracy(updated_tbl, metric_set = yardstick::metric_set(yardstick::mae)),
+        "Model 1: it was replaced", fixed = TRUE
+    )
+    expect_true(is.na(acc_mae$mae[1]))
 })
 
 
