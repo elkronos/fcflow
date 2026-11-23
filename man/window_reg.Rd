@@ -15,7 +15,9 @@ identifying multiple time series (i.e. panel data). It names a column,
 so it cannot be tuned.}
 
 \item{window_size}{A window to apply the window function. By default,
-the window uses the full data set, which is rarely the best choice.}
+the window uses the full data set, which is rarely the best choice.
+It must be a single whole number of at least 1, \code{Inf} or \code{"all"} (the full
+data set), or a time-based phrase such as \code{"12 months"}.}
 }
 \description{
 \code{window_reg()} is a way to generate a \emph{specification} of a window model
@@ -109,7 +111,7 @@ The period can be non-seasonal (\verb{window_size = 1 or "none"}) or
 yearly seasonal (e.g. For monthly time stamps, \code{window_size = 12}, \code{window_size = "12 months"}, or \code{window_size = "yearly"}).
 There are 3 ways to specify:
 \enumerate{
-\item \code{window_size = "all"}: A seasonal period is selected based on the periodicity of the data (e.g. 12 if monthly)
+\item \code{window_size = "all"}: The window uses the full data set (\code{window_size = Inf}). This is the default.
 \item \code{window_size = 12}: A numeric frequency. For example, 12 is common for monthly data
 \item \code{window_size = "1 year"}: A time-based phrase. For example, "1 year" would convert to 12 for monthly data.
 }

@@ -693,3 +693,29 @@ test_that("seasonal_reg checks the first period after parsing it", {
     expect_equal(stats::frequency(model_fit$fit$models$model_1$x), 4)
 
 })
+
+
+# P1-46: WINDOW_REG CHECKS WINDOW_SIZE ----
+
+test_that("window_reg rejects a missing or invalid window_size", {
+
+    train <- m750[1:120, ]
+
+    fit_window <- function(size) {
+        suppressMessages(
+            window_reg(window_size = !!size) %>%
+                parsnip::set_engine("window_function") %>%
+                parsnip::fit(value ~ date, data = train)
+        )
+    }
+
+    # NA failed inside if(); 0 and -3 fitted on the wrong rows
+    for (size in list(NA, 0, -3, 2.5, c(3, 6))) {
+        expect_error(fit_window(size), "must be a single whole number")
+    }
+
+    # Valid sizes still fit
+    expect_equal(fit_window(12)$fit$models$model_1$value, mean(utils::tail(train$value, 12)))
+    expect_equal(fit_window("all")$fit$models$model_1$value, mean(train$value))
+
+})
