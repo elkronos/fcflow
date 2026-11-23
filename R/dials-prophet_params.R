@@ -7,6 +7,10 @@
 #' The main parameters for Prophet models are:
 #'
 #' - `growth`: The form of the trend: "linear", or "logistic".
+#' - `logistic_cap`, `logistic_floor`: The saturating maximum and minimum of a
+#'   "logistic" growth trend. They are on the scale of the outcome, so their
+#'   range is unknown. Set it before tuning, for example with
+#'   `update(params, logistic_cap = logistic_cap(c(100, 200)))`.
 #' - `changepoint_num`: The maximum number of trend changepoints allowed when modeling the trend
 #' - `changepoint_range`: The range affects how close the changepoints can go to the end of the time series.
 #'   The larger the value, the more flexible the trend.
@@ -30,6 +34,8 @@
 #'
 #' growth()
 #'
+#' logistic_cap(range = c(100, 200))
+#'
 #' changepoint_num()
 #'
 #' season()
@@ -48,6 +54,32 @@ growth <- function(values = c("linear", "logistic")) {
         # default  = "linear",
         label    = c(growth = "Growth Trend"),
         finalize = NULL
+    )
+}
+
+#' @export
+#' @rdname prophet_params
+logistic_cap <- function(range = c(dials::unknown(), dials::unknown()), trans = NULL) {
+    dials::new_quant_param(
+        type      = "double",
+        range     = range,
+        inclusive = c(TRUE, TRUE),
+        trans     = trans,
+        label     = c(logistic_cap = "Logistic Growth Cap"),
+        finalize  = NULL
+    )
+}
+
+#' @export
+#' @rdname prophet_params
+logistic_floor <- function(range = c(dials::unknown(), dials::unknown()), trans = NULL) {
+    dials::new_quant_param(
+        type      = "double",
+        range     = range,
+        inclusive = c(TRUE, TRUE),
+        trans     = trans,
+        label     = c(logistic_floor = "Logistic Growth Floor"),
+        finalize  = NULL
     )
 }
 

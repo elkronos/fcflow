@@ -355,18 +355,18 @@ temporal_hier_predict_impl <- function(object, new_data, ...) {
 
     h_horizon      <- nrow(new_data)
 
-    preds <- tryCatch({
-
+    # The stored fit forecasts two seasonal cycles. Longer horizons refit
+    # with the same engine arguments so the forecast comes from the same model.
+    if (h_horizon <= length(model$mean)) {
         pred_forecast <- forecast::forecast(model, h = h_horizon)
+    } else {
+        others$h <- NULL
+        pred_forecast <- rlang::exec(
+            thief::thief, y = outcome, h = h_horizon, comb = comb, usemodel = usemodel, !!!others
+        )
+    }
 
-        as.numeric(pred_forecast$mean)
-
-    }, error = function(e) {
-        fit <- thief::thief(y = outcome, h = h_horizon, comb = comb, usemodel = usemodel)
-
-        as.numeric(fit$mean)
-
-    })
+    preds <- as.numeric(pred_forecast$mean)
 
     return(preds)
 }

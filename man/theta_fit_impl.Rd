@@ -4,14 +4,19 @@
 \alias{theta_fit_impl}
 \title{Low-Level Exponential Smoothing function for translating modeltime to forecast}
 \usage{
-theta_fit_impl(x, y, ...)
+theta_fit_impl(x, y, period = "auto", ...)
 }
 \arguments{
 \item{x}{A dataframe of xreg (exogenous regressors)}
 
 \item{y}{A numeric vector of values to fit}
 
-\item{...}{Additional arguments passed to \code{forecast::ets}}
+\item{period}{A seasonal frequency. Uses "auto" by default. A character phrase
+of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
+\code{thetaf()} removes the seasonality with a multiplicative decomposition when
+a seasonality test on the series is significant.}
+
+\item{...}{Additional arguments passed to \code{forecast::thetaf}}
 }
 \description{
 Low-Level Exponential Smoothing function for translating modeltime to forecast

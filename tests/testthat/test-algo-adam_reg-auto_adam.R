@@ -75,8 +75,11 @@ test_that("adam_reg: Auto ADAM, (XREGS)", {
     splits <- rsample::initial_time_split(m750, prop = 0.8)
 
     # Model Spec
+    # Fixed orders keep the fit short: with 11 regressors, selecting the
+    # ARIMA orders takes several times as long
     model_spec <- adam_reg(
-        seasonal_period = 12
+        seasonal_period = 12,
+        select_order    = FALSE
     ) %>%
         parsnip::set_engine("auto_adam")
 

@@ -3,6 +3,9 @@
 
 #' Wrapper for parsnip::xgb_train
 #'
+#' Rows where `y` is `NA`, `NaN` or infinite are left out of training. The
+#' boosted models pass the residuals of the first model as `y`, and those are
+#' missing where the outcome has gaps; xgboost does not accept missing labels.
 #'
 #' @inheritParams parsnip::xgb_train
 #' @param validation A positive number. If on `[0, 1)` the value, `validation`
@@ -36,6 +39,19 @@ xgboost_impl <- function(x, y,
                 rlang::warn("`colsample_bynode = 1` with `counts = TRUE` will only sample a single column.
                             Set `counts = FALSE` to use a proportion (100% of columns).")
             }
+        }
+    }
+
+    # xgboost rejects missing labels; the boosted models still predict every
+    # row afterwards
+    if (is.null(dim(y))) {
+        keep <- if (is.numeric(y)) is.finite(y) else !is.na(y)
+        if (!any(keep)) {
+            cli::cli_abort("XGBoost has no finite values of {.arg y} to train on.")
+        }
+        if (!all(keep)) {
+            x <- x[keep, , drop = FALSE]
+            y <- y[keep]
         }
     }
 

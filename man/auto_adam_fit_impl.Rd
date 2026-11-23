@@ -8,25 +8,24 @@ auto_adam_fit_impl(
   x,
   y,
   period = "auto",
-  p = 0,
-  d = 0,
-  q = 0,
-  P = 0,
-  D = 0,
-  Q = 0,
+  p = NULL,
+  d = NULL,
+  q = NULL,
+  P = NULL,
+  D = NULL,
+  Q = NULL,
   model = "ZXZ",
-  constant = FALSE,
+  constant = NULL,
   regressors = c("use", "select", "adapt"),
   outliers = c("ignore", "use", "select"),
   level = 0.99,
   occurrence = c("none", "auto", "fixed", "general", "odds-ratio", "inverse-odds-ratio",
     "direct"),
-  distribution = c("default", "dnorm", "dlaplace", "ds", "dgnorm", "dlnorm", "dinvgauss",
-    "dgamma"),
+  distribution = "default",
   loss = c("likelihood", "MSE", "MAE", "HAM", "LASSO", "RIDGE", "MSEh", "TMSE", "GTMSE",
     "MSCE"),
   ic = c("AICc", "AIC", "BIC", "BICc"),
-  select_order = FALSE,
+  select_order = NULL,
   ...
 )
 }
@@ -52,7 +51,8 @@ of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time v
 
 \item{model}{The type of ETS model.}
 
-\item{constant}{Logical, determining, whether the constant is needed in the model or not.}
+\item{constant}{Logical, determining, whether the constant is needed in the model or not.
+\code{NULL} (default) leaves the choice to smooth. Ignored, with a warning, while orders are selected.}
 
 \item{regressors}{The variable defines what to do with the provided explanatory variables.}
 
@@ -62,7 +62,9 @@ of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time v
 
 \item{occurrence}{The type of model used in probability estimation.}
 
-\item{distribution}{what density function to assume for the error term.}
+\item{distribution}{One or more density functions to consider for the error term.
+\code{"default"} (default) fits one model with smooth's default distribution for the error type.
+Several distributions make \code{auto.adam()} select among them.}
 
 \item{loss}{The type of Loss Function used in optimization.}
 
@@ -70,7 +72,10 @@ of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time v
 
 \item{select_order}{If TRUE, then the function will select the most appropriate order using
 a mechanism similar to auto.msarima(), but implemented in auto.adam(). The values list(ar=...,i=...,ma=...)
-specify the maximum orders to check in this case.}
+specify the maximum orders to check in this case, and orders that are not set use the
+maximums of \code{auto.adam()}. If FALSE, the orders are fixed and orders that are not set are 0.
+\code{NULL} (default) selects the orders when none of \code{p}, \code{d}, \code{q}, \code{P}, \code{D} and \code{Q} is set,
+and fixes them otherwise.}
 
 \item{...}{Additional arguments passed to \code{smooth::auto.adam}}
 }

@@ -9,9 +9,12 @@
 #' @param mode A single character string for the type of model.
 #'  The only possible value for this model is "regression".
 #' @param id An optional quoted column name (e.g. "id") for
-#'  identifying multiple time series (i.e. panel data).
+#'  identifying multiple time series (i.e. panel data). It names a column,
+#'  so it cannot be tuned.
 #' @param window_size A window to apply the window function. By default,
 #'  the window uses the full data set, which is rarely the best choice.
+#'  It must be a single whole number of at least 1, `Inf` or `"all"` (the full
+#'  data set), or a time-based phrase such as `"12 months"`.
 #'
 #'
 #' @details
@@ -93,7 +96,7 @@
 #' yearly seasonal (e.g. For monthly time stamps, `window_size = 12`, `window_size = "12 months"`, or `window_size = "yearly"`).
 #' There are 3 ways to specify:
 #'
-#' 1. `window_size = "all"`: A seasonal period is selected based on the periodicity of the data (e.g. 12 if monthly)
+#' 1. `window_size = "all"`: The window uses the full data set (`window_size = Inf`). This is the default.
 #' 2. `window_size = 12`: A numeric frequency. For example, 12 is common for monthly data
 #' 3. `window_size = "1 year"`: A time-based phrase. For example, "1 year" would convert to 12 for monthly data.
 #'
@@ -292,7 +295,9 @@ translate.window_reg <- function(x, engine = x$engine, ...) {
 #' @param y A numeric vector of values to fit
 #' @param id An optional ID feature to identify different time series. Should be a quoted name.
 #' @param window_function A function to apply to the window. The default is `mean()`.
-#' @param window_size The period to apply the window function to
+#' @param window_size The period to apply the window function to. A single
+#'  whole number of at least 1, `Inf` or `"all"` (the full data set), or a
+#'  time-based phrase such as `"12 months"`.
 #' @param ... Additional arguments for the `window_function`. For example, it's
 #'  common to pass `na.rm = TRUE` for the mean forecast.
 #'
@@ -314,6 +319,23 @@ window_function_fit_impl <- function(x, y, id = NULL,
     if (is.null(window_function)) {
         message("window_reg: Using mean() forecast")
         window_function <- mean
+    }
+
+    # WINDOW SIZE
+    # Check the value before it is compared with "all". NA, NULL or a vector
+    # would otherwise fail inside if(), and 0 or a negative number would
+    # silently select the wrong rows.
+    valid_window_size <- length(window_size) == 1 && !is.na(window_size) && (
+        is.character(window_size) ||
+            (is.numeric(window_size) && window_size >= 1 &&
+                 (is.infinite(window_size) || window_size == round(window_size)))
+    )
+    if (!valid_window_size) {
+        window_size_text <- paste(deparse(window_size), collapse = " ")
+        cli::cli_abort(c(
+            "{.arg window_size} must be a single whole number of at least 1, {.val all} or a time-based phrase such as {.val 12 months}.",
+            "x" = "Got {.code {window_size_text}}."
+        ))
     }
 
     # INDEX & PERIOD

@@ -1,5 +1,6 @@
 #' Tuning Parameters for ADAM Models
 #'
+#' @inheritParams dials::learn_rate
 #' @param values A character string of possible values.
 #'
 #' @details
@@ -34,6 +35,8 @@
 #'  - `use_constant`: Logical, determining, whether the constant is needed in the model or not.
 #'  - `regressors_treatment`: The variable defines what to do with the provided explanatory variables.
 #'  - `outliers_treatment`: Defines what to do with outliers.
+#'  - `outliers_ci`: The confidence level used to detect outliers when `outliers_treatment`
+#'    is "use" or "select". The default range is 0.9 to 0.999.
 #'  - `probability_model`: The type of model used in probability estimation.
 #'  - `distribution`: What density function to assume for the error term.
 #'  - `information_criteria`: The information criterion to use in the model selection / combination procedure.
@@ -47,6 +50,8 @@
 #' regressors_treatment()
 #'
 #' distribution()
+#'
+#' outliers_ci()
 #'
 #'
 #' @name adam_params
@@ -115,6 +120,20 @@ outliers_treatment <- function(values = c( "ignore", "use", "select")) {
         values    = values,
         # default   = "ignore",
         label     = c(outliers_treatment = "Defines what to do with outliers."),
+        finalize  = NULL
+    )
+}
+
+#' @export
+#' @return A parameter
+#' @rdname adam_params
+outliers_ci <- function(range = c(0.9, 0.999), trans = NULL) {
+    dials::new_quant_param(
+        type      = "double",
+        range     = range,
+        inclusive = c(TRUE, TRUE),
+        trans     = trans,
+        label     = c(outliers_ci = "Confidence Level for Outlier Detection"),
         finalize  = NULL
     )
 }

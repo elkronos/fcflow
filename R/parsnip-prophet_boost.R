@@ -53,7 +53,7 @@
 #'   from iteration-to-iteration.
 #'  - `loss_reduction`: The reduction in the loss function required
 #'   to split further.
-#'  - `sample_size`: The amount of data exposed to the fitting routine.
+#'  - `sample_size`: The proportion of rows exposed to the fitting routine.
 #'  - `stop_iter`: The number of iterations without improvement before
 #'   stopping.
 #'
@@ -125,14 +125,18 @@
 #' - `df`: This is supplied via the parsnip / modeltime `fit()` interface
 #'  (so don't provide this manually). See Fit Details (below).
 #' - `holidays`: A data.frame of holidays can be supplied via `set_engine()`
+#' - `stan_args`: A named list of arguments passed to Stan through
+#'  `prophet::fit.prophet()`, for example
+#'  `set_engine("prophet_xgboost", stan_args = list(seed = 123))`. Other
+#'  `set_engine()` arguments go to XGBoost.
 #' - `uncertainty.samples`: The default is set to 0 because the prophet
 #'  uncertainty intervals are not used as part of the Modeltime Workflow.
 #'  You can override this setting if you plan to use prophet's uncertainty tools.
 #'
 #' Logistic Growth and Saturation Levels:
-#' - For `growth = "logistic"`, simply add numeric values for `logistic_cap` and / or
-#'   `logistic_floor`. There is _no need_ to add additional columns
-#'   for "cap" and "floor" to your data frame.
+#' - For `growth = "logistic"`, add a numeric value for `logistic_cap` and,
+#'   optionally, `logistic_floor`. prophet requires the cap. There is _no need_
+#'   to add additional columns for "cap" and "floor" to your data frame.
 #'
 #' Limitations:
 #' - `prophet::add_seasonality()` is not currently implemented. It's used to
@@ -407,6 +411,8 @@ translate.prophet_boost <- function(x, engine = x$engine, ...) {
 #' @inheritParams parsnip::xgb_train
 #' @param x A dataframe of xreg (exogenous regressors)
 #' @param y A numeric vector of values to fit
+#' @param stan_args A named list of arguments passed to Stan through
+#'  `prophet::fit.prophet()`, for example `list(seed = 123)`.
 #' @param max_depth An integer for the maximum depth of the tree.
 #' @param nrounds An integer for the number of boosting iterations.
 #' @param eta A numeric value between zero and one to control the learning rate.
@@ -448,6 +454,7 @@ prophet_xgboost_fit_impl <- function(x, y,
                                      interval.width = 0.8,
                                      uncertainty.samples = 1000,
                                      fit = TRUE,
+                                     stan_args = NULL,
 
                                      # xgboost params
                                      max_depth = 6,
@@ -480,9 +487,15 @@ prophet_xgboost_fit_impl <- function(x, y,
         seasonality.mode <- 'additive'
     }
 
-    if (growth == "logistic") {
-        if (all(c(is.null(logistic_cap), is.null(logistic_floor)))) {
-            cli::cli_abort("Capacities must be supplied for `growth = 'logistic'`. Try specifying at least one of 'logistic_cap' or 'logistic_floor'")
+    # prophet needs a cap for logistic growth; the floor is optional
+    if (growth == "logistic" && is.null(logistic_cap)) {
+        cli::cli_abort("{.arg logistic_cap} must be supplied for {.code growth = 'logistic'}. {.arg logistic_floor} is optional.")
+    }
+
+    # The dots go to xgboost, so Stan arguments come in their own list
+    if (!is.null(stan_args)) {
+        if (!is.list(stan_args) || (length(stan_args) > 0 && !rlang::is_named(stan_args))) {
+            cli::cli_abort("{.arg stan_args} must be a named list, for example {.code list(seed = 123)}.")
         }
     }
 
@@ -513,8 +526,8 @@ prophet_xgboost_fit_impl <- function(x, y,
     }
 
     # Construct model
-    # Fit model
-    fit_prophet <- prophet::prophet(
+    # Fit model (prophet() passes stan_args on to fit.prophet() and Stan)
+    fit_prophet <- rlang::inject(prophet::prophet(
         df = df,
         growth = growth,
         changepoints = changepoints,
@@ -531,8 +544,9 @@ prophet_xgboost_fit_impl <- function(x, y,
         mcmc.samples = mcmc.samples,
         interval.width = interval.width,
         uncertainty.samples = uncertainty.samples,
-        fit = fit
-    )
+        fit = fit,
+        !!!stan_args
+    ))
 
 
     # In-sample Predictions

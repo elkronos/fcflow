@@ -49,7 +49,7 @@
 #' # parsnip::convert_args("exp_smoothing")
 #'tibble::tribble(
 #'    ~ "modeltime", ~ "forecast::ets", ~ "forecast::croston()", ~ "forecast::thetaf()", ~ "smooth::es()",
-#'    "seasonal_period()", "ts(frequency)", "ts(frequency)", "ts(frequency)", "ts(frequency)",
+#'    "seasonal_period()", "ts(frequency)", "NA", "ts(frequency)", "ts(frequency)",
 #'    "error(), trend(), season()", "model ('ZZZ')", "NA", "NA", "model('ZZZ')",
 #'    "damping()", "damped (NULL)", "NA", "NA", "phi",
 #'    "smooth_level()", "alpha (NULL)", "alpha (0.1)", "NA", "persistence(alpha)",
@@ -104,6 +104,11 @@
 #'
 #' The engine uses [forecast::thetaf()]
 #'
+#' The main arguments are defined using:
+#' - `seasonal_period()`: The frequency of the series. `thetaf()` tests the
+#'   series for seasonality at this frequency and, when the test is significant,
+#'   removes it with a multiplicative decomposition before fitting.
+#'
 #' Parameter Notes:
 #' - `xreg` - This model is not set up to use exogenous regressors. Only univariate
 #'   models will be fit.
@@ -124,11 +129,15 @@
 #' - `damping()` - Value of damping parameter. If NULL, then it is estimated.
 #' - `smooth_level()`, `smooth_trend()`, and `smooth_seasonal()` are
 #'    automatically determined if not provided. They are mapped to "persistence"("alpha", "beta" and "gamma", respectively).
+#'    Each one is passed by name, so the ones not provided are estimated. They are only used with a
+#'    fixed model: when any of `error()`, `trend()` or `season()` is "auto", `smooth::es()` selects
+#'    the model and the smoothing parameters are ignored with a warning.
 #'
 #' By default, all arguments are set to "auto" to perform automated Exponential Smoothing using
 #' _in-sample data_ following the underlying `smooth::es()` automation routine.
 #'
-#' Other options and argument can be set using `set_engine()`.
+#' Other options and argument can be set using `set_engine()`. Engine arguments
+#' `model`, `persistence` and `phi` replace the values built from the main arguments.
 #'
 #' Parameter Notes:
 #' - `xreg` - This is supplied via the parsnip / modeltime `fit()` interface
@@ -629,24 +638,42 @@ smooth_fit_impl <- function(x, y, period = "auto",
         args$model <- NULL
     }
 
-    persistence <- c(alpha, beta, gamma)
+    # Name each smoothing parameter so a missing one does not shift the
+    # others into its place
+    persistence <- purrr::compact(list(level = alpha, trend = beta, seasonal = gamma))
+    if (length(persistence) == 0) {
+        persistence <- NULL
+    }
+
+    # smooth::es() discards fixed smoothing parameters while it selects the
+    # model, so say which settings are needed to use them
+    selecting <- length(model_ets) > 1 || grepl("[^ANMd]", model_ets[1])
+    if (!is.null(persistence) && selecting) {
+        cli::cli_warn(c(
+            "Smoothing parameters are ignored while {.fn smooth::es} selects the model ({.val {model_ets}}).",
+            i = "Set {.arg error}, {.arg trend} and {.arg season} (or the {.arg model} engine argument) to fixed components to use them."
+        ))
+        persistence <- NULL
+    }
+
+    # Engine arguments from set_engine() take precedence over main arguments
+    if (!any(names(args) == "persistence")) {
+        args$persistence <- persistence
+    }
+    if (!any(names(args) == "phi")) {
+        args$phi <- damping
+    }
+    if (!is.null(xreg_matrix)) {
+        args$xreg <- xreg_matrix
+    }
 
     # FIT
-
-    if (!is.null(xreg_matrix)){
-        fit_ets <- smooth::es(outcome,
-                              model = model_ets,
-                              persistence = persistence,
-                              phi = damping,
-                              xreg = xreg_matrix,
-                              ...)
-    } else {
-        fit_ets <- smooth::es(outcome,
-                              model = model_ets,
-                              persistence = persistence,
-                              phi = damping,
-                              ...)
-    }
+    fit_call <- parsnip::make_call(
+        fun  = "es",
+        ns   = "smooth",
+        args = c(list(outcome, model = model_ets), args)
+    )
+    fit_ets <- rlang::eval_tidy(fit_call)
 
     # RETURN
     new_modeltime_bridge(
@@ -800,18 +827,18 @@ croston_predict_impl <- function(object, new_data, ...) {
 
     h_horizon      <- nrow(new_data)
 
-    preds <- tryCatch({
-
+    # The stored fit forecasts length(outcome) steps. Longer horizons refit
+    # with the same engine arguments so the forecast comes from the same model.
+    if (h_horizon <= length(model$mean)) {
         pred_forecast <- forecast::forecast(model, h = h_horizon)
+    } else {
+        others$h <- NULL
+        pred_forecast <- rlang::exec(
+            forecast::croston, y = outcome, h = h_horizon, alpha = alpha, !!!others
+        )
+    }
 
-        as.numeric(pred_forecast$mean)
-
-    }, error = function(e) {
-        fit <- forecast::croston(y = outcome, h = h_horizon, alpha = alpha)
-
-        as.numeric(fit$mean)
-
-    })
+    preds <- as.numeric(pred_forecast$mean)
 
     return(preds)
 }
@@ -823,23 +850,30 @@ croston_predict_impl <- function(object, new_data, ...) {
 #'
 #' @param x A dataframe of xreg (exogenous regressors)
 #' @param y A numeric vector of values to fit
-#' @param ... Additional arguments passed to `forecast::ets`
+#' @param period A seasonal frequency. Uses "auto" by default. A character phrase
+#'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
+#'  `thetaf()` removes the seasonality with a multiplicative decomposition when
+#'  a seasonality test on the series is significant.
+#' @param ... Additional arguments passed to `forecast::thetaf`
 #'
 #' @keywords internal
 #' @export
-theta_fit_impl <- function(x, y, ...){
+theta_fit_impl <- function(x, y, period = "auto", ...){
 
     others <- list(...)
 
     outcome    <- y # Comes in as a vector
     predictors <- x # Comes in as a data.frame (dates and possible xregs)
 
-    fit_theta <- forecast::thetaf(y = outcome, h = length(outcome), ...)
-
-    # 2. Predictors - Handle Dates
+    # 1. Index and period
     index_tbl <- modeltime::parse_index_from_data(predictors)
+    period    <- modeltime::parse_period_from_index(index_tbl, period)
     idx_col   <- names(index_tbl)
     idx       <- timetk::tk_index(index_tbl)
+
+    outcome   <- stats::ts(outcome, frequency = period)
+
+    fit_theta <- forecast::thetaf(y = outcome, h = length(outcome), ...)
 
     modeltime::new_modeltime_bridge(
 
@@ -851,7 +885,9 @@ theta_fit_impl <- function(x, y, ...){
             !! idx_col := idx,
             .actual    = as.numeric(fit_theta$x),
             .fitted    = as.numeric(fit_theta$fitted),
-            .residuals = as.numeric(fit_theta$residuals)
+            # Some forecast versions return residuals on the seasonally
+            # adjusted scale, so compute them from the fitted values
+            .residuals = .actual - .fitted
         ),
 
         extras = list(
@@ -890,18 +926,18 @@ theta_predict_impl <- function(object, new_data, ...) {
 
     h_horizon      <- nrow(new_data)
 
-    preds <- tryCatch({
-
+    # The stored fit forecasts length(outcome) steps. Longer horizons refit
+    # with the same engine arguments so the forecast comes from the same model.
+    if (h_horizon <= length(model$mean)) {
         pred_forecast <- forecast::forecast(model, h = h_horizon)
+    } else {
+        others$h <- NULL
+        pred_forecast <- rlang::exec(
+            forecast::thetaf, y = outcome, h = h_horizon, !!!others
+        )
+    }
 
-        as.numeric(pred_forecast$mean)
-
-    }, error = function(e) {
-        fit <- forecast::thetaf(y = outcome, h = h_horizon)
-
-        as.numeric(fit$mean)
-
-    })
+    preds <- as.numeric(pred_forecast$mean)
 
     return(preds)
 }
