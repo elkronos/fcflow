@@ -191,7 +191,9 @@
 #' matched to the forecasts by their missing values or by date. Rows reordered by
 #' `step_arrange()`, `step_sample()` or `step_slice()` are matched by passing their row
 #' numbers through the recipe in the outcome column, also when the recipe removes the date
-#' column or when dates repeat in panel data.
+#' column or when dates repeat in panel data. Rows whose dates the recipe changes (for
+#' example `lubridate::floor_date()` in `step_mutate()`) are matched by their row numbers
+#' in the same way.
 #' When the rows cannot be matched, `keep_data = TRUE` stops with an error. A recipe that
 #' removes the date column then stops the forecast as well, because the dates come from
 #' the rows of `new_data`.
@@ -1767,7 +1769,8 @@ forged_row_map <- function(new_data, predictors, ts_col, blueprint) {
     # dates repeat. If that fails (for example step_log() on the outcome) and
     # there is no date predictor to check the order against, continue only
     # when these steps left the order unchanged.
-    if (any(purrr::map_lgl(blueprint$recipe$steps, is_row_order_step))) {
+    has_order_step <- any(purrr::map_lgl(blueprint$recipe$steps, is_row_order_step))
+    if (has_order_step) {
         tagged_map <- forge_row_numbers(new_data, predictors, blueprint)
         if (!is.null(tagged_map) && dates_agree(tagged_map)) return(tagged_map)
         if (is.null(ts_new) && !row_order_steps_keep_order(new_data, predictors, blueprint)) return(NULL)
@@ -1791,10 +1794,21 @@ forged_row_map <- function(new_data, predictors, ts_col, blueprint) {
         }
     }
 
-    # Rows dropped or reordered otherwise: match on dates when each is unique
+    # No rows were added, but the dates or the dropped rows do not match
+    # new_data: the recipe changed the dates (floor_date() in step_mutate()),
+    # sorted the rows (step_ts_pad()) or dropped them for another reason.
+    # Follow the rows through the recipe by their row numbers.
+    if (n_out <= n_new && !has_order_step) {
+        tagged_map <- forge_row_numbers(new_data, predictors, blueprint)
+        if (!is.null(tagged_map)) return(tagged_map)
+    }
+
+    # Rows dropped or reordered otherwise: match on dates when each is unique.
+    # Without a row order step no row can appear twice, so a date that matches
+    # two forged rows means the recipe changed the dates.
     if (!is.null(ts_new) && !anyNA(ts_new) && !anyDuplicated(ts_new)) {
         map <- match(ts_out, ts_new)
-        if (!anyNA(map)) return(map)
+        if (!anyNA(map) && (has_order_step || !anyDuplicated(map))) return(map)
     }
 
     NULL

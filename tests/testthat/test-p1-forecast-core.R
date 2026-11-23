@@ -453,6 +453,94 @@ test_that("calibration keeps rows reordered by a recipe on their dates and ids",
     expect_equal(cal_data$.actual, test_tbl$value)
 })
 
+test_that("a recipe that changes the dates keeps each row with its id", {
+
+    lm_spec <- parsnip::linear_reg() %>% parsnip::set_engine("lm")
+    days    <- seq(as.POSIXct("2023-01-01", tz = "UTC"), by = "day", length.out = 40)
+    cutoff  <- as.POSIXct("2023-01-31", tz = "UTC")
+
+    # Two meters read once a day; the recipe floors each reading to its day.
+    # m2 is read between 6 and 9 am.
+    make_panel <- function(m1_hours) {
+        dplyr::bind_rows(
+            tibble::tibble(id = "m1", time = days + m1_hours * 3600, value = 50 + seq_along(days)),
+            tibble::tibble(
+                id    = "m2",
+                time  = days + rep_len(6:9, 40) * 3600,
+                value = 500 + 2 * seq_along(days) + rep_len(c(0, 1), 40)
+            )
+        )
+    }
+
+    check_panel <- function(panel_tbl, drop_row = FALSE) {
+        train_tbl <- dplyr::filter(panel_tbl, time <  cutoff)
+        test_tbl  <- dplyr::filter(panel_tbl, time >= cutoff) %>%
+            dplyr::mutate(x = ifelse(drop_row & dplyr::row_number() == 3, NA, 1))
+
+        rec <- recipes::recipe(value ~ time + id + x, dplyr::mutate(train_tbl, x = 1)) %>%
+            recipes::step_mutate(time = lubridate::floor_date(time, "day")) %>%
+            recipes::step_naomit(x, skip = FALSE) %>%
+            recipes::step_rm(x) %>%
+            recipes::step_dummy(id)
+        wflw <- workflows::workflow() %>%
+            workflows::add_recipe(rec) %>%
+            workflows::add_model(lm_spec) %>%
+            parsnip::fit(dplyr::mutate(train_tbl, x = 1))
+
+        kept_tbl <- dplyr::filter(test_tbl, !is.na(x))
+        expected <- unname(stats::predict(wflw, kept_tbl)$.pred)
+
+        # Calibration fills the predictors of the actual rows, so it is not
+        # checked with a dropped row
+        if (!drop_row) {
+            cal_data <- modeltime_table(wflw) %>%
+                modeltime_calibrate(test_tbl, id = "id") %>%
+                dplyr::pull(.calibration_data) %>%
+                purrr::pluck(1)
+            expect_equal(cal_data$id, test_tbl$id)
+            expect_equal(cal_data$.actual, test_tbl$value)
+            expect_equal(cal_data$.prediction, expected)
+        }
+
+        fcast_tbl <- modeltime_table(wflw) %>%
+            modeltime_forecast(new_data = test_tbl, keep_data = TRUE)
+        expect_equal(fcast_tbl$id, kept_tbl$id)
+        expect_equal(fcast_tbl$time, kept_tbl$time)
+        expect_equal(fcast_tbl$.value, expected)
+    }
+
+    # Both meters read after midnight: no floored date is in new_data
+    check_panel(make_panel(rep_len(c(7, 8), 40)))
+
+    # m1 read at midnight: every floored date of m2 is a date of m1
+    check_panel(make_panel(0))
+
+    # The same with a row dropped by the recipe
+    check_panel(make_panel(0), drop_row = TRUE)
+
+    # A predictor computed from the outcome stops the row numbers from
+    # passing through the recipe. The rows of m2 must not be matched to the
+    # rows of m1 that have their floored dates.
+    panel_tbl <- make_panel(0)
+    train_tbl <- dplyr::filter(panel_tbl, time <  cutoff)
+    test_tbl  <- dplyr::filter(panel_tbl, time >= cutoff)
+    wflw_high <- workflows::workflow() %>%
+        workflows::add_recipe(
+            recipes::recipe(value ~ time + id, train_tbl) %>%
+                recipes::step_mutate(
+                    time = lubridate::floor_date(time, "day"),
+                    high = as.numeric(value > 70)
+                ) %>%
+                recipes::step_dummy(id)
+        ) %>%
+        workflows::add_model(lm_spec) %>%
+        parsnip::fit(train_tbl)
+    expect_error(
+        modeltime_table(wflw_high) %>% modeltime_forecast(new_data = test_tbl, keep_data = TRUE),
+        "could not match the forecast rows"
+    )
+})
+
 test_that("keep_data names added rows when it cannot match them", {
 
     wflw_pad <- workflows::workflow() %>%
