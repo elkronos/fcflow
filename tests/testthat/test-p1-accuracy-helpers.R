@@ -569,6 +569,94 @@ test_that("columns added to the residuals are not taken for series ids", {
     expect_equal(res_id$ljung_box, res_tbl$ljung_box)
 })
 
+# Four AR(0.8) series in two regions. The test rows are sorted by series,
+# then date, as a date filter on panel data leaves them.
+p1_ar_panel_calibration <- function(id = NULL) {
+    set.seed(1)
+    dates <- seq(as.Date("2000-01-01"), by = "month", length.out = 120)
+    panel <- purrr::map_dfr(1:4, function(i) {
+        tibble::tibble(
+            series = factor(paste0("S", i)),
+            region = ifelse(i <= 2, "R1", "R2"),
+            date   = dates,
+            value  = 100 * i + as.numeric(stats::arima.sim(list(ar = 0.8), n = 120))
+        )
+    })
+    train <- dplyr::filter(panel, date <  as.Date("2008-01-01"))
+    test  <- dplyr::filter(panel, date >= as.Date("2008-01-01"))
+
+    fit <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        fit(value ~ series, data = train)
+
+    modeltime_table(fit) %>% modeltime_calibrate(test, id = id)
+}
+
+p1_durbin_watson <- function(x) {
+    x <- x - mean(x)
+    sum(diff(x)^2) / sum(x^2)
+}
+
+test_that("pooled residuals without an id are tested in their row order", {
+
+    resid_tbl <- modeltime_residuals(p1_ar_panel_calibration())
+    x <- resid_tbl$.residuals
+
+    expect_warning(
+        res_tbl <- modeltime_residuals_test(resid_tbl),
+        "repeated timestamps"
+    )
+    expect_equal(res_tbl$ljung_box, stats::Box.test(x, lag = 1, type = "Ljung-Box")$p.value)
+    expect_equal(res_tbl$durbin_watson, p1_durbin_watson(x))
+
+    expect_warning(
+        g_acf <- suppressMessages(
+            plot_modeltime_residuals(resid_tbl, .type = "acf", .interactive = FALSE)
+        ),
+        "repeated timestamps"
+    )
+    expect_equal(
+        g_acf$data$value[g_acf$data$lag == 1 & g_acf$data$name == "ACF"],
+        stats::acf(x, lag.max = 1, plot = FALSE)$acf[2]
+    )
+})
+
+test_that("an id with repeated timestamps warns and keeps the row order within the id", {
+
+    calib_region <- p1_ar_panel_calibration(id = "region")
+    metrics      <- yardstick::metric_set(yardstick::mae, yardstick::mase)
+
+    expect_warning(
+        modeltime_accuracy(calib_region, metric_set = metrics, acc_by_id = TRUE),
+        "pools them"
+    )
+
+    resid_tbl <- modeltime_residuals(calib_region)
+    expect_warning(
+        res_tbl <- modeltime_residuals_test(resid_tbl),
+        "repeated timestamps"
+    )
+    expect_equal(res_tbl$region, c("R1", "R2"))
+    for (r in c("R1", "R2")) {
+        x <- resid_tbl$.residuals[resid_tbl$region == r]
+        expect_equal(
+            res_tbl$ljung_box[res_tbl$region == r],
+            stats::Box.test(x, lag = 1, type = "Ljung-Box")$p.value
+        )
+        expect_equal(res_tbl$durbin_watson[res_tbl$region == r], p1_durbin_watson(x))
+    }
+
+    # An id that identifies single series does not warn
+    calib_series <- p1_ar_panel_calibration(id = "series")
+    expect_no_warning(
+        modeltime_accuracy(calib_series, metric_set = metrics, acc_by_id = TRUE)
+    )
+    expect_no_warning(
+        res_series <- modeltime_residuals_test(modeltime_residuals(calib_series))
+    )
+    expect_equal(nrow(res_series), 4)
+})
+
 
 # P1-37: plot fixes ----
 

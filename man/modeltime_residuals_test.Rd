@@ -79,8 +79,9 @@ added to the residuals afterwards do not split the series. For residuals
 built another way, character or factor columns that vary within a model are
 taken as ids.
 Within each model and series the residuals are put in \code{.index} order.
-Without an id, residuals with repeated timestamps come from several series
-that are tested as one sequence, and a warning says so.
+Repeated timestamps within a model, or within a model and id, show that the
+residuals come from several series. They are then tested as one sequence in
+their row order, so that each series stays in one piece, and a warning says so.
 }
 \examples{
 library(dplyr)

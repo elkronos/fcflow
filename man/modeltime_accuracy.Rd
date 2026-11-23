@@ -62,8 +62,9 @@ error of the training data. See \code{\link[=default_forecast_accuracy_metric_se
 for how to get seasonal or training-data scaling with \code{\link[yardstick:metric_tweak]{yardstick::metric_tweak()}}.
 
 When the calibration data holds several time series (an \code{id} column or
-repeated timestamps) and they are pooled (\code{acc_by_id = FALSE}, or no \code{id}
-was given to \code{\link[=modeltime_calibrate]{modeltime_calibrate()}}), these lag-1 changes run from one series
+repeated timestamps) and they are pooled (\code{acc_by_id = FALSE}, no \code{id}
+was given to \code{\link[=modeltime_calibrate]{modeltime_calibrate()}}, or the \code{id} has repeated timestamps
+because it does not identify single series), these lag-1 changes run from one series
 into the next, so pooled MASE depends on the row order and the series levels.
 \code{modeltime_accuracy()} then warns when the metric set contains MASE. The other
 default metrics do not depend on the row order.

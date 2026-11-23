@@ -45,8 +45,9 @@
 #' for how to get seasonal or training-data scaling with [yardstick::metric_tweak()].
 #'
 #' When the calibration data holds several time series (an `id` column or
-#' repeated timestamps) and they are pooled (`acc_by_id = FALSE`, or no `id`
-#' was given to [modeltime_calibrate()]), these lag-1 changes run from one series
+#' repeated timestamps) and they are pooled (`acc_by_id = FALSE`, no `id`
+#' was given to [modeltime_calibrate()], or the `id` has repeated timestamps
+#' because it does not identify single series), these lag-1 changes run from one series
 #' into the next, so pooled MASE depends on the row order and the series levels.
 #' `modeltime_accuracy()` then warns when the metric set contains MASE. The other
 #' default metrics do not depend on the row order.
@@ -265,8 +266,11 @@ warn_pooled_mase <- function(calibration_data, metric_set, acc_by_id) {
     is_pooled <- function(cal) {
         if (!is.data.frame(cal) || ncol(cal) == 0) return(FALSE)
         id_cols <- setdiff(names(cal)[-1], std_cols)
-        # calc_accuracy_2() groups by the id column when there is exactly one
-        if (acc_by_id && length(id_cols) == 1) return(FALSE)
+        # calc_accuracy_2() groups by the id column when there is exactly one.
+        # An id with repeated timestamps still holds several series.
+        if (acc_by_id && length(id_cols) == 1) {
+            return(anyDuplicated(cal[c(names(cal)[1], id_cols)]) > 0)
+        }
         several_ids <- any(purrr::map_lgl(cal[id_cols], ~ dplyr::n_distinct(.x) > 1))
         several_ids || anyDuplicated(cal[[1]]) > 0
     }
@@ -274,9 +278,9 @@ warn_pooled_mase <- function(calibration_data, metric_set, acc_by_id) {
     if (!any(purrr::map_lgl(calibration_data, is_pooled))) return(invisible(FALSE))
 
     rlang::warn(c(
-        "modeltime_accuracy(): The calibration data holds several time series (an id column or repeated timestamps), and the accuracy pools them.",
+        "modeltime_accuracy(): The calibration data holds several time series (an id column, or repeated timestamps in the data or within an id), and the accuracy pools them.",
         "!" = "`mase()` is scaled by the mean absolute lag-1 change of the pooled actual values. These changes run from one series into the next, so pooled MASE depends on the row order and the series levels.",
-        "i" = "Calibrate with `id` and use `acc_by_id = TRUE` for one MASE per series, or remove `mase` from the metric set."
+        "i" = "Calibrate with an `id` that identifies single series and use `acc_by_id = TRUE` for one MASE per series, or remove `mase` from the metric set."
     ))
 
     invisible(TRUE)

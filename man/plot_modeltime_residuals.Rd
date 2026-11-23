@@ -23,8 +23,9 @@ plot_modeltime_residuals(
 
 \item{.type}{One of "timeplot", "acf", or "seasonality". The default is "timeplot".
 When the residuals have an id column (from \code{modeltime_calibrate(id = ...)}), the
-"acf" and "seasonality" plots have one panel per model and id. Without an id,
-the "acf" plot warns when repeated timestamps show that several series are pooled.}
+"acf" and "seasonality" plots have one panel per model and id. The "acf" plot
+warns when repeated timestamps within a model, or within a model and id, show
+that several series are pooled, and then uses their residuals in row order.}
 
 \item{.smooth}{Logical - Whether or not to include a trendline smoother.
 Uses See \code{\link[timetk:smooth_vec]{smooth_vec()}} to apply a LOESS smoother.}

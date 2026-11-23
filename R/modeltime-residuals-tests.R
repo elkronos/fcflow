@@ -65,8 +65,9 @@
 #' built another way, character or factor columns that vary within a model are
 #' taken as ids.
 #' Within each model and series the residuals are put in `.index` order.
-#' Without an id, residuals with repeated timestamps come from several series
-#' that are tested as one sequence, and a warning says so.
+#' Repeated timestamps within a model, or within a model and id, show that the
+#' residuals come from several series. They are then tested as one sequence in
+#' their row order, so that each series stays in one piece, and a warning says so.
 #'
 #' @seealso
 #' [stats::shapiro.test()], [stats::Box.test()]
@@ -291,34 +292,68 @@ residuals_id_cols <- function(data) {
 }
 
 # Sorts residuals by .index within each model and series. The sort is stable.
+# A group with repeated timestamps holds several series (no id, or an id that
+# does not identify single series). Sorting it by .index would interleave
+# those series, so it keeps its row order.
 arrange_residuals_by_index <- function(data, id_cols = character()) {
-    if (!".index" %in% names(data)) return(data)
+    if (!".index" %in% names(data) || nrow(data) == 0) return(data)
+
+    key_cols <- intersect(c(".model_id", ".model_desc", id_cols), names(data))
+    pooled   <- residual_rows_pooled(data, key_cols)
+
+    sort_key <- xtfrm(data$.index)
+    sort_key[pooled] <- which(pooled)
+
     data %>%
-        dplyr::group_by(dplyr::across(dplyr::any_of(c(".model_id", ".model_desc", id_cols)))) %>%
-        dplyr::arrange(.index, .by_group = TRUE) %>%
+        dplyr::group_by(dplyr::across(dplyr::all_of(key_cols))) %>%
+        dplyr::arrange(!!sort_key, .by_group = TRUE) %>%
         dplyr::ungroup()
 }
 
-# Without an id, repeated timestamps within a model mean several series were
-# pooled into one residual sequence.
+# For each row, whether its group (rows with the same values in key_cols) has
+# repeated timestamps
+residual_rows_pooled <- function(data, key_cols) {
+    group_id <- data %>%
+        dplyr::group_by(dplyr::across(dplyr::all_of(key_cols))) %>%
+        dplyr::group_indices()
+    repeated <- duplicated(data.frame(group_id = group_id, index = data$.index))
+    group_id %in% group_id[repeated]
+}
+
+# Repeated timestamps within a model, or within a model and id, mean that
+# several series were pooled into one residual sequence.
 warn_pooled_residuals <- function(data, id_cols, fn_name) {
 
-    if (length(id_cols) > 0 || !".index" %in% names(data)) return(invisible(FALSE))
+    if (!".index" %in% names(data) || nrow(data) == 0) return(invisible(FALSE))
 
-    model_key <- if (".model_id" %in% names(data)) data$.model_id else rep(1L, nrow(data))
-    has_dups  <- tapply(data$.index, model_key, function(idx) anyDuplicated(idx) > 0)
+    key_cols <- intersect(c(".model_id", id_cols), names(data))
+    pooled   <- residual_rows_pooled(data, key_cols)
 
-    if (!any(has_dups, na.rm = TRUE)) return(invisible(FALSE))
+    if (!any(pooled)) return(invisible(FALSE))
+
+    groups <- if (length(key_cols) > 0) {
+        unique(do.call(paste, c(
+            lapply(key_cols, function(col) as.character(data[[col]][pooled])),
+            sep = " / "
+        )))
+    } else {
+        "1"
+    }
+    key_label <- paste(c(if (".model_id" %in% key_cols || length(key_cols) == 0) "model", id_cols), collapse = " / ")
+
+    hint <- if (length(id_cols) > 0) {
+        "The id does not identify single time series. Calibrate with an `id` that does to get results for each series."
+    } else {
+        "Calibrate with `modeltime_calibrate(id = ...)` to get results for each series."
+    }
 
     rlang::warn(c(
         paste0(
-            fn_name, ": Residuals of model(s) ",
-            paste(names(has_dups)[which(has_dups)], collapse = ", "),
-            " have repeated timestamps, so several time series are treated as one sequence."
+            fn_name, ": Residuals of ", key_label, " ", paste(groups, collapse = ", "),
+            " have repeated timestamps, so several time series are treated as one sequence in their row order."
         ),
-        "i" = "Calibrate with `modeltime_calibrate(id = ...)` to get results for each series."
+        "i" = hint
     ))
 
     invisible(TRUE)
 }
-

@@ -10,8 +10,9 @@
 #' @param .data A `tibble` that is the output of [modeltime_residuals()]
 #' @param .type One of "timeplot", "acf", or "seasonality". The default is "timeplot".
 #'  When the residuals have an id column (from `modeltime_calibrate(id = ...)`), the
-#'  "acf" and "seasonality" plots have one panel per model and id. Without an id,
-#'  the "acf" plot warns when repeated timestamps show that several series are pooled.
+#'  "acf" and "seasonality" plots have one panel per model and id. The "acf" plot
+#'  warns when repeated timestamps within a model, or within a model and id, show
+#'  that several series are pooled, and then uses their residuals in row order.
 #' @param .legend_show Logical. Whether or not to show the legend.
 #'  Can save space with long model descriptions.
 #' @param .legend_max_width Numeric. The width of truncation to apply to the legend text.
