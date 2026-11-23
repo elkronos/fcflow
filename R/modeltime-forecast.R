@@ -186,10 +186,14 @@
 #' An example is when forecasting _Panel Data_ and the new data contains
 #' ID features related to the time series group that the forecast belongs to.
 #'
-#' A workflow's recipe can remove rows (for example `step_naomit()`) or reorder them
-#' (`step_arrange()`). The rows of `new_data` are then matched to the forecasts by their
-#' missing values or by date. When neither identifies the rows, `keep_data = TRUE` stops
-#' with an error.
+#' A workflow's recipe can remove rows (for example `step_naomit()`), add rows
+#' (`step_ts_pad()`) or reorder them (`step_arrange()`). The rows of `new_data` are then
+#' matched to the forecasts by their missing values or by date. When the recipe removes the
+#' date column, rows reordered by `step_arrange()` or `step_slice()` are matched by passing
+#' their row numbers through the recipe in the outcome column.
+#' When the rows cannot be matched, `keep_data = TRUE` stops with an error. A recipe that
+#' removes the date column then stops the forecast as well, because the dates come from
+#' the rows of `new_data`.
 #'
 #' __Arrange Index__
 #'
@@ -1434,7 +1438,7 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
         idx <- new_data %>% timetk::tk_index()
 
         if (is.null(row_map)) {
-            cli::cli_abort("Problem occurred combining processed data with timestamps. Most likely cause is rows being added or removed during preprocessing. Try imputing missing values to retain the full number of rows.")
+            cli::cli_abort("Problem occurred combining processed data with timestamps. Most likely cause is rows being added, removed or reordered during preprocessing. Try imputing missing values to retain the full number of rows.")
         }
 
         time_stamp_predictors_tbl <- new_data_forged$predictors %>%
@@ -1618,7 +1622,8 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
         if (is.null(row_map)) {
             rlang::abort(c(
                 "`keep_data = TRUE` could not match the forecast rows to the rows of `new_data`.",
-                i = "The recipe removed or reordered rows of `new_data`. Remove rows with missing values from `new_data`, or use `keep_data = FALSE`."
+                i = "The recipe removed, added or reordered rows of `new_data`, and they could not be matched by their missing values, by date or by row number.",
+                i = "Use `keep_data = FALSE`, or remove rows with missing values from `new_data`."
             ))
         }
 
@@ -1756,6 +1761,17 @@ forged_row_map <- function(new_data, predictors, ts_col, blueprint) {
         is.null(ts_new) || isTRUE(all(ts_new[map] == ts_out | (is.na(ts_new[map]) & is.na(ts_out))))
     }
 
+    # Without a date predictor, the order of the rows cannot be checked
+    # against the dates. When the recipe sorts, samples or slices the rows,
+    # pass the row numbers through it in the outcome column. If that fails
+    # (for example step_log() on the outcome), continue only when these steps
+    # left the order unchanged.
+    if (is.null(ts_new) && any(purrr::map_lgl(blueprint$recipe$steps, is_row_order_step))) {
+        tagged_map <- forge_row_numbers(new_data, predictors, blueprint)
+        if (!is.null(tagged_map)) return(tagged_map)
+        if (!row_order_steps_keep_order(new_data, predictors, blueprint)) return(NULL)
+    }
+
     # Same rows in the same order
     if (n_out == n_new && dates_agree(seq_len(n_new))) return(seq_len(n_new))
 
@@ -1781,6 +1797,49 @@ forged_row_map <- function(new_data, predictors, ts_col, blueprint) {
     }
 
     NULL
+}
+
+# Non-skipped recipe steps that can change the order of the rows of new data
+is_row_order_step <- function(step) {
+    inherits(step, c("step_arrange", "step_sample", "step_slice")) && !isTRUE(step$skip)
+}
+
+# Positions in `new_data` of the forged rows, found by forging again with the
+# row numbers as the outcome. NULL when the outcome changes the predictors or
+# their order, or when the recipe changes the outcome values (step_log()).
+forge_row_numbers <- function(new_data, predictors, blueprint) {
+
+    y_var <- names(blueprint$ptypes$outcomes)
+    if (length(y_var) != 1 || !y_var %in% names(new_data)) return(NULL)
+
+    tagged <- new_data
+    tagged[[y_var]] <- seq_len(nrow(new_data))
+    forged <- tryCatch(
+        suppressWarnings(suppressMessages(hardhat::forge(tagged, blueprint, outcomes = TRUE))),
+        error = function(e) NULL
+    )
+    if (is.null(forged) || !identical(forged$predictors, predictors)) return(NULL)
+
+    rows <- forged$outcomes[[1]]
+    valid <- is.numeric(rows) && length(rows) == nrow(predictors) && !anyNA(rows) &&
+        !anyDuplicated(rows) && all(rows %in% seq_len(nrow(new_data)))
+    if (valid) as.integer(rows) else NULL
+}
+
+# TRUE when forging without the row order steps gives the same predictors,
+# so those steps did not change the order of the rows
+row_order_steps_keep_order <- function(new_data, predictors, blueprint) {
+
+    unordered <- blueprint
+    unordered$recipe$steps <- purrr::map(blueprint$recipe$steps, function(step) {
+        if (is_row_order_step(step)) step$skip <- TRUE
+        step
+    })
+    plain <- tryCatch(
+        suppressWarnings(suppressMessages(hardhat::forge(new_data, unordered, outcomes = TRUE)$predictors)),
+        error = function(e) NULL
+    )
+    identical(plain, predictors)
 }
 
 # `new_data` without the outcome gets a placeholder outcome so the recipe can

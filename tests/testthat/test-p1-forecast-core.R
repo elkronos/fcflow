@@ -253,6 +253,92 @@ test_that("keep_data matches rows that a recipe dropped or reordered", {
     )
 })
 
+test_that("a recipe that reorders rows and removes the date keeps forecasts on their dates", {
+
+    lm_spec <- parsnip::linear_reg() %>% parsnip::set_engine("lm")
+    test_6  <- p1_test[1:6, ]
+
+    fit_rec <- function(rec) {
+        workflows::workflow() %>%
+            workflows::add_recipe(rec) %>%
+            workflows::add_model(lm_spec) %>%
+            parsnip::fit(p1_train)
+    }
+    # The model is linear in the date, so each forecast follows from its .index
+    lm_at <- function(wflw, dates) {
+        fit <- workflows::extract_fit_parsnip(wflw)
+        unname(stats::predict(fit, tibble::tibble(t = as.numeric(dates)))$.pred)
+    }
+
+    wflw_desc <- fit_rec(
+        recipes::recipe(value ~ date, p1_train) %>%
+            recipes::step_arrange(dplyr::desc(date), skip = FALSE) %>%
+            recipes::step_mutate(t = as.numeric(date)) %>%
+            recipes::step_rm(date)
+    )
+
+    fcast_tbl <- modeltime_table(wflw_desc) %>%
+        modeltime_forecast(new_data = test_6, actual_data = test_6, keep_data = TRUE)
+
+    expect_equal(fcast_tbl$.index, fcast_tbl$date)
+    pred_tbl <- dplyr::filter(fcast_tbl, .key == "prediction")
+    expect_equal(pred_tbl$.value, lm_at(wflw_desc, pred_tbl$.index))
+    actual_tbl <- dplyr::filter(fcast_tbl, .key == "actual")
+    expect_equal(actual_tbl$.value, actual_tbl$value)
+
+    # Without keep_data and without the outcome in new_data
+    fcast_tbl <- modeltime_table(wflw_desc) %>%
+        modeltime_forecast(new_data = dplyr::select(test_6, date))
+    expect_equal(fcast_tbl$.value, lm_at(wflw_desc, fcast_tbl$.index))
+
+    # A transformed outcome cannot carry row numbers. Sorting into the order
+    # new_data already has still works.
+    wflw_log_asc <- fit_rec(
+        recipes::recipe(value ~ date, p1_train) %>%
+            recipes::step_log(value) %>%
+            recipes::step_arrange(date) %>%
+            recipes::step_mutate(t = as.numeric(date)) %>%
+            recipes::step_rm(date)
+    )
+    fcast_tbl <- modeltime_table(wflw_log_asc) %>%
+        modeltime_forecast(new_data = test_6, keep_data = TRUE)
+    expect_equal(fcast_tbl$.value, lm_at(wflw_log_asc, fcast_tbl$.index))
+
+    # Reordered rows that cannot be matched stop the forecast
+    wflw_log_desc <- fit_rec(
+        recipes::recipe(value ~ date, p1_train) %>%
+            recipes::step_log(value) %>%
+            recipes::step_arrange(dplyr::desc(date)) %>%
+            recipes::step_mutate(t = as.numeric(date)) %>%
+            recipes::step_rm(date)
+    )
+    expect_error(
+        modeltime_table(wflw_log_desc) %>% modeltime_forecast(new_data = test_6),
+        "added, removed or reordered"
+    )
+})
+
+test_that("keep_data names added rows when it cannot match them", {
+
+    wflw_pad <- workflows::workflow() %>%
+        workflows::add_recipe(
+            recipes::recipe(value ~ date, p1_train) %>%
+                timetk::step_ts_pad(date, by = "month", skip = FALSE) %>%
+                recipes::step_impute_mean(value, skip = TRUE)
+        ) %>%
+        workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm")) %>%
+        parsnip::fit(p1_train)
+
+    # March is missing, and the recipe pads it back
+    test_gap <- p1_test[c(1, 2, 4, 5, 6), ]
+
+    expect_equal(nrow(modeltime_table(wflw_pad) %>% modeltime_forecast(new_data = test_gap)), 6)
+    expect_error(
+        modeltime_table(wflw_pad) %>% modeltime_forecast(new_data = test_gap, keep_data = TRUE),
+        "removed, added or reordered rows"
+    )
+})
+
 test_that("predictors computed from a missing outcome stop the forecast", {
 
     wflw_lag <- workflows::workflow() %>%

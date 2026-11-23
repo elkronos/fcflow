@@ -217,10 +217,14 @@ This can be helpful when the new data includes information useful to the forecas
 An example is when forecasting \emph{Panel Data} and the new data contains
 ID features related to the time series group that the forecast belongs to.
 
-A workflow's recipe can remove rows (for example \code{step_naomit()}) or reorder them
-(\code{step_arrange()}). The rows of \code{new_data} are then matched to the forecasts by their
-missing values or by date. When neither identifies the rows, \code{keep_data = TRUE} stops
-with an error.
+A workflow's recipe can remove rows (for example \code{step_naomit()}), add rows
+(\code{step_ts_pad()}) or reorder them (\code{step_arrange()}). The rows of \code{new_data} are then
+matched to the forecasts by their missing values or by date. When the recipe removes the
+date column, rows reordered by \code{step_arrange()} or \code{step_slice()} are matched by passing
+their row numbers through the recipe in the outcome column.
+When the rows cannot be matched, \code{keep_data = TRUE} stops with an error. A recipe that
+removes the date column then stops the forecast as well, because the dates come from
+the rows of \code{new_data}.
 
 \strong{Arrange Index}
 
