@@ -841,6 +841,39 @@ test_that("snaive forecasts NA where a short series has no history", {
 })
 
 
+test_that("snaive fitted on one row returns one forecast per new_data row", {
+
+    train <- month_tbl(1)
+
+    expect_warning(
+        model_fit <- naive_reg(seasonal_period = 12) %>%
+            parsnip::set_engine("snaive") %>%
+            parsnip::fit(value ~ date, data = train),
+        "no value in the training data"
+    )
+
+    # The single value sits at the last position of the season
+    preds <- predict(model_fit, future_tbl(train$date[1]))$.pred
+    expect_length(preds, 12)
+    expect_equal(preds, c(rep(NA, 11), 1))
+
+    new_data <- future_tbl(train$date[1], 3)
+    expect_length(predict(model_fit, new_data)$.pred, 3)
+
+    forecast_tbl <- modeltime_table(model_fit) %>%
+        modeltime_forecast(new_data = new_data, actual_data = train)
+    expect_equal(nrow(forecast_tbl), 4)
+
+    # Rows without a date forecast NA, one per row
+    model_fit <- naive_reg(seasonal_period = 12) %>%
+        parsnip::set_engine("snaive") %>%
+        parsnip::fit(value ~ date, data = month_tbl(24))
+    new_data <- tibble::tibble(date = as.Date(c(NA, NA)), value = c(1, 2))
+    expect_equal(predict(model_fit, new_data)$.pred, c(NA_real_, NA_real_))
+
+})
+
+
 # P1-46: SEASONAL_REG CHECKS THE PARSED PERIOD ----
 
 test_that("seasonal_reg checks the first period after parsing it", {

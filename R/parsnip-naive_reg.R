@@ -552,7 +552,8 @@ predict.snaive_fit_impl <- function(object, new_data, ...) {
 # spacing in seconds. When more than 10% of the spacings exceed 1.5 times the
 # median, the gaps recur as part of the calendar (weekends in business-day
 # data) rather than being occasional missing rows, and the step is "rows":
-# seasonal positions then follow the order of the dates.
+# seasonal positions then follow the order of the dates. The step is also
+# "rows" when no series has two dates to measure it from.
 baseline_time_step <- function(idx, group = NULL) {
     if (is.null(group)) {
         group <- rep(1L, length(idx))
@@ -562,7 +563,7 @@ baseline_time_step <- function(idx, group = NULL) {
     parts <- lapply(split(idx[keep], grp[keep]), function(d) sort(unique(d)))
     parts <- parts[lengths(parts) >= 2]
     if (length(parts) == 0) {
-        return(list(unit = "secs", size = NA_real_))
+        return(list(unit = "rows", size = 1))
     }
     dm <- unlist(lapply(parts, function(d) {
         lt <- as.POSIXlt(d)
@@ -615,10 +616,13 @@ snaive_offset <- function(idx, ref, step, fit = FALSE) {
 }
 
 # Seasonal slot (1 to period) of a date that is `offset` steps after the last
-# training date: slot 1 is the first step after it
+# training date: slot 1 is the first step after it. A missing offset gives
+# a missing slot, which indexes one NA per row.
 snaive_slot <- function(offset, period) {
-    pos <- offset %% period
-    ifelse(pos == 0, period, pos)
+    period <- as.integer(period)
+    pos    <- as.integer(offset) %% period
+    pos[!is.na(pos) & pos == 0L] <- period
+    pos
 }
 
 # Builds the stored season: `period` rows per series in slot order, each with
