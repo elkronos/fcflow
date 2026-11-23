@@ -507,6 +507,39 @@ test_that("P1-20: the parallel loop variables are declared for R CMD check", {
     expect_equal(grep("no visible binding", found, value = TRUE), character())
 })
 
+test_that("P1-20: packages the tests call are declared in DESCRIPTION", {
+
+    # R CMD check --as-cran warns about packages that the tests load or call
+    # with :: or ::: when DESCRIPTION does not list them
+    pkgs_used <- function(e) {
+        if (is.pairlist(e)) return(unlist(lapply(as.list(e), pkgs_used)))
+        if (!is.call(e)) return(character())
+        fn  <- e[[1]]
+        out <- character()
+        if (identical(fn, quote(`::`)) || identical(fn, quote(`:::`))) {
+            out <- as.character(e[[2]])
+        } else if (is.name(fn) &&
+                   as.character(fn) %in% c("library", "require", "requireNamespace", "loadNamespace") &&
+                   length(e) > 1 && is.null(e$character.only) &&
+                   (is.name(e[[2]]) || is.character(e[[2]]))) {
+            out <- as.character(e[[2]])
+        }
+        c(out, unlist(lapply(as.list(e), pkgs_used)))
+    }
+
+    files <- list.files(test_path(), pattern = "[.][Rr]$", recursive = TRUE, full.names = TRUE)
+    used  <- unique(unlist(lapply(files, function(f) lapply(as.list(parse(f)), pkgs_used))))
+
+    desc     <- utils::packageDescription("modeltime")
+    deps     <- unlist(desc[c("Depends", "Imports", "Suggests", "Enhances")])
+    declared <- trimws(sub("\\(.*$", "", unlist(strsplit(deps, ","))))
+    base     <- rownames(utils::installed.packages(lib.loc = .Library, priority = "base"))
+
+    expect_true("testthat" %in% used)
+    undeclared <- setdiff(used, c(declared, base, "modeltime"))
+    expect_equal(toString(undeclared), "")
+})
+
 
 # P1-19: OMP_THREAD_LIMIT ----
 
