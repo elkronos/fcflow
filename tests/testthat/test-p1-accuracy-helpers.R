@@ -775,7 +775,11 @@ test_that("plot_modeltime_forecast() marks a model as failed only when all its v
 
     g <- plot_modeltime_forecast(na_tbl, .interactive = FALSE)
     expect_equal(levels(g$data$.model_desc), c("ACTUAL", "1_LM", "2_LM"))
-    expect_false(any(g$data$.key == "actual" & is.na(g$data$.value)))
+
+    # The missing actual value stays in the data as a gap in the ACTUAL line
+    na_actual <- g$data$.key == "actual" & is.na(g$data$.value)
+    expect_equal(sum(na_actual), 1)
+    expect_equal(as.character(g$data$.model_desc[na_actual]), "ACTUAL")
 
     # Every prediction of model 2 is missing
     fail_tbl <- forecast_tbl
@@ -805,6 +809,34 @@ test_that("a grouped forecast plot marks a model that fails for one series in th
     desc_b <- unique(as.character(g$data$.model_desc[g$data$id == "B"]))
     expect_setequal(desc_a, c("ACTUAL", "1_LM", "2_LM"))
     expect_setequal(desc_b, c("ACTUAL", "1_LM", "(ERROR) 2_LM"))
+})
+
+test_that("a forecast plot keeps missing actual values and labels them ACTUAL", {
+
+    forecast_tbl <- p1_forecast_tbl()
+
+    # Series B has no actual values in the plotted window
+    panel_tbl <- dplyr::bind_rows(
+        dplyr::mutate(forecast_tbl, id = "A"),
+        dplyr::mutate(forecast_tbl, id = "B")
+    )
+    panel_tbl$.value[panel_tbl$id == "A" & panel_tbl$.key == "actual"][10:12] <- NA
+    panel_tbl$.value[panel_tbl$id == "B" & panel_tbl$.key == "actual"] <- NA
+
+    g <- panel_tbl %>%
+        dplyr::group_by(id) %>%
+        plot_modeltime_forecast(.interactive = FALSE, .conf_interval_show = FALSE)
+
+    expect_equal(nrow(g$data), nrow(panel_tbl))
+
+    na_actual <- g$data$.key == "actual" & is.na(g$data$.value)
+    expect_equal(sum(na_actual & g$data$id == "A"), 3)
+    expect_equal(sum(na_actual & g$data$id == "B"), sum(panel_tbl$id == "B" & panel_tbl$.key == "actual"))
+    expect_equal(unique(as.character(g$data$.model_desc[na_actual])), "ACTUAL")
+    expect_false(any(grepl("(ERROR) ACTUAL", levels(g$data$.model_desc), fixed = TRUE)))
+
+    desc_b <- unique(as.character(g$data$.model_desc[g$data$id == "B"]))
+    expect_setequal(desc_b, c("ACTUAL", "1_LM", "2_LM"))
 })
 
 test_that("plot_modeltime_residuals() hides the legend when .legend_show = FALSE", {

@@ -194,7 +194,8 @@ plot_modeltime_forecast_multi <- function(
 
 
     # Data prep
-    # - Missing actual values are gaps in the data, so those rows are dropped.
+    # - Missing actual values are kept and leave gaps in the ACTUAL line.
+    #   They stay labeled ACTUAL, even when every actual value is NA.
     # - A model is labeled "(ERROR)" only when every one of its values is NA.
     #   A few NA predictions leave gaps in its line instead of splitting it
     #   into a second series. In a grouped plot this is checked per group, so
@@ -203,10 +204,9 @@ plot_modeltime_forecast_multi <- function(
 
     data_prepared <- .data %>%
         dplyr::ungroup() %>%
-        dplyr::filter(!(.key == "actual" & is.na(.value))) %>%
         dplyr::arrange(.key, .model_id, .index)
 
-    model_failed <- stats::ave(
+    model_failed <- data_prepared$.key != "actual" & stats::ave(
         is.na(data_prepared$.value),
         do.call(paste, c(
             list(data_prepared$.key, data_prepared$.model_id),
