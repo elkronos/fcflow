@@ -116,6 +116,38 @@ test_that("modeltime_calibrate() warns when new_data was used by modeltime_refit
     expect_warning(modeltime_calibrate(train_refit_tbl, p1_test), NA)
 })
 
+test_that("the refit overlap warning compares panel rows with their own series", {
+
+    # Series a ends a year before series b
+    dates <- seq(as.Date("2010-01-01"), by = "month", length.out = 120)
+    panel_tbl <- dplyr::bind_rows(
+        tibble::tibble(date = dates[1:108], id = "a", value = 100 + seq_len(108)),
+        tibble::tibble(date = dates,        id = "b", value = 300 + seq_len(120))
+    )
+    fit_panel <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        parsnip::fit(value ~ as.numeric(date), data = panel_tbl)
+    refit_tbl <- modeltime_table(fit_panel) %>% modeltime_refit(panel_tbl)
+
+    series_ranges <- attr(refit_tbl, "modeltime_refit")$series_ranges
+    expect_equal(series_ranges$id$max, c(dates[108], dates[120]))
+
+    # New rows of series a fall inside the dates of series b only
+    new_a <- tibble::tibble(date = dates[109:120], id = "a", value = 208 + seq_len(12))
+    expect_warning(modeltime_calibrate(refit_tbl, new_a, id = "id"), NA)
+    expect_warning(modeltime_calibrate(refit_tbl, new_a), NA)
+
+    # A series that was not in the refit data
+    expect_warning(modeltime_calibrate(refit_tbl, dplyr::mutate(new_a, id = "c")), NA)
+
+    # Rows of series b were in the refit data
+    old_b <- dplyr::filter(panel_tbl, id == "b", date >= dates[109])
+    expect_warning(
+        modeltime_calibrate(refit_tbl, dplyr::bind_rows(new_a, old_b), id = "id"),
+        "12 of 24 rows of `new_data` fall within"
+    )
+})
+
 test_that("accuracy and residuals note a calibration made before the refit", {
 
     rlang::local_options(rlib_message_verbosity = "verbose")

@@ -70,7 +70,9 @@ training data is processed.
 
 A table returned by \code{\link[=modeltime_refit]{modeltime_refit()}} records the first and last date of the refit data.
 \code{modeltime_calibrate()} warns when \code{new_data} has dates in that range, because the refit
-models were trained on those rows and the residuals are in-sample.
+models were trained on those rows and the residuals are in-sample. For panel data, each
+row is compared with the dates of its own series (each value of the character and factor
+columns of the refit data), so new rows of a series that ended early do not count.
 }
 \examples{
 library(dplyr)

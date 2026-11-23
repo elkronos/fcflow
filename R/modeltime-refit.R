@@ -51,11 +51,13 @@
 #' [modeltime_forecast()] still come from the models as they were before the refit.
 #' `modeltime_accuracy()` and `modeltime_residuals()` show a note about this once per session.
 #'
-#' The refit table records the first and last date of `data`. When the table is
-#' calibrated again, [modeltime_calibrate()] warns if `new_data` has dates in that range:
+#' The refit table records the first and last date of `data`, overall and for each value
+#' of its character and factor columns (such as a series id). When the table is
+#' calibrated again, [modeltime_calibrate()] warns if `new_data` has rows in that range:
 #' the refit models were trained on those rows, so the residuals are in-sample,
-#' accuracy looks better than it is and intervals are too narrow. Calibrate on data
-#' that the refit did not use.
+#' accuracy looks better than it is and intervals are too narrow. For panel data, a row
+#' counts only when its date is within the dates of its own series in `data`.
+#' Calibrate on data that the refit did not use.
 #'
 #' @seealso
 #' [control_refit()]
@@ -159,6 +161,7 @@ modeltime_refit.mdl_time_tbl <- function(object, data, ..., control = control_re
     # modeltime_residuals() note results that predate the refit.
     attr(ret, "modeltime_refit") <- list(
         index_range              = refit_index_range(new_data),
+        series_ranges            = refit_series_ranges(new_data),
         calibration_before_refit = is_calibrated(ret)
     )
 
@@ -175,15 +178,52 @@ refit_index_range <- function(data) {
     range(idx, na.rm = TRUE)
 }
 
-# Warn when calibration data falls inside the dates the models were refit on
-warn_calibration_in_refit_data <- function(new_data, index_range) {
+# First and last date of the refit data for each value of its character and
+# factor columns, such as a series id. A row of later data can only be in the
+# refit data when its date is within the dates of each of its values. Columns
+# with more distinct values than half the rows are left out to keep this small.
+refit_series_ranges <- function(data) {
 
+    idx <- tryCatch(timetk::tk_index(data), error = function(e) NULL)
+    if (length(idx) == 0 || all(is.na(idx))) return(list())
+
+    is_key <- purrr::map_lgl(data, function(x) is.character(x) || is.factor(x))
+
+    ranges <- list()
+    for (col in names(data)[is_key]) {
+        key  <- as.character(data[[col]])
+        keep <- !is.na(key) & !is.na(idx)
+        if (!any(keep) || length(unique(key[keep])) > nrow(data) / 2) next
+
+        ranges[[col]] <- tibble::tibble(value = key[keep], .index = idx[keep]) %>%
+            dplyr::group_by(value) %>%
+            dplyr::summarise(min = min(.index), max = max(.index), .groups = "drop")
+    }
+    ranges
+}
+
+# Warn when calibration data falls inside the dates the models were refit on.
+# For panel data, a row counts only when its date is within the dates of its
+# own series, so new rows of a series that ended early do not count.
+warn_calibration_in_refit_data <- function(new_data, refit_info) {
+
+    index_range <- refit_info$index_range
     if (is.null(index_range)) return(invisible(NULL))
 
     idx <- tryCatch(timetk::tk_index(new_data), error = function(e) NULL)
     if (length(idx) == 0 || !identical(class(idx), class(index_range))) return(invisible(NULL))
 
     inside <- !is.na(idx) & idx >= index_range[1] & idx <= index_range[2]
+
+    for (col in intersect(names(refit_info$series_ranges), names(new_data))) {
+        ranges    <- refit_info$series_ranges[[col]]
+        key       <- as.character(new_data[[col]])
+        pos       <- match(key, ranges$value)
+        in_series <- !is.na(pos) & idx >= ranges$min[pos] & idx <= ranges$max[pos]
+        # Values missing from new_data do not rule a row out
+        inside    <- inside & (is.na(key) | in_series)
+    }
+    inside[is.na(inside)] <- FALSE
 
     if (any(inside)) {
         rlang::warn(c(
