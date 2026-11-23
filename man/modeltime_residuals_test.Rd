@@ -76,8 +76,8 @@ When the residuals have an id column (from \code{modeltime_calibrate(id = ...)})
 each series is tested on its own and the result has one row per model and id.
 The id column is the one that \code{\link[=modeltime_residuals]{modeltime_residuals()}} records, so columns
 added to the residuals afterwards do not split the series. For residuals
-built another way, character or factor columns that vary within a model are
-taken as ids.
+built another way, or when the recorded id column was renamed or removed,
+character or factor columns that vary within a model are taken as ids.
 Within each model and series the residuals are put in \code{.index} order.
 Repeated timestamps within a model, or within a model and id, show that the
 residuals come from several series. They are then tested as one sequence in

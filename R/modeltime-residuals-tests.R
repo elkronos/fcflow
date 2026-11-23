@@ -62,8 +62,8 @@
 #' each series is tested on its own and the result has one row per model and id.
 #' The id column is the one that [modeltime_residuals()] records, so columns
 #' added to the residuals afterwards do not split the series. For residuals
-#' built another way, character or factor columns that vary within a model are
-#' taken as ids.
+#' built another way, or when the recorded id column was renamed or removed,
+#' character or factor columns that vary within a model are taken as ids.
 #' Within each model and series the residuals are put in `.index` order.
 #' Repeated timestamps within a model, or within a model and id, show that the
 #' residuals come from several series. They are then tested as one sequence in
@@ -267,14 +267,14 @@ durbin_watson_test <- function(x, lag = 1) {
 
 # Id columns of a residuals tibble: columns added by calibration with `id`.
 # modeltime_residuals() records them in the "modeltime_id_cols" attribute,
-# which dplyr verbs keep. For a residuals tibble built another way, the ids
-# are character or factor columns that vary within a model. Numeric columns
-# added for inspection and table-level extras such as modeltime.resample's
-# list column are not ids.
+# which dplyr verbs keep. For a residuals tibble built another way, or when a
+# recorded id column was renamed or removed, the ids are character or factor
+# columns that vary within a model. Numeric columns added for inspection and
+# table-level extras such as modeltime.resample's list column are not ids.
 residuals_id_cols <- function(data) {
 
     ids <- attr(data, "modeltime_id_cols", exact = TRUE)
-    if (!is.null(ids)) return(intersect(ids, names(data)))
+    if (!is.null(ids) && all(ids %in% names(data))) return(ids)
 
     known <- c(".model_id", ".model", ".model_desc", ".type", ".index",
                ".actual", ".prediction", ".residuals")

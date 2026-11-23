@@ -657,6 +657,29 @@ test_that("an id with repeated timestamps warns and keeps the row order within t
     expect_equal(nrow(res_series), 4)
 })
 
+test_that("a renamed id column still splits the residuals by series", {
+
+    resid_tbl <- modeltime_residuals(p1_ar_panel_calibration(id = "series"))
+    res_tbl   <- modeltime_residuals_test(resid_tbl)
+
+    resid_renamed <- dplyr::rename(resid_tbl, store = series)
+    expect_no_warning(
+        res_renamed <- modeltime_residuals_test(resid_renamed)
+    )
+    expect_equal(nrow(res_renamed), 4)
+    expect_equal(as.character(res_renamed$store), as.character(res_tbl$series))
+    expect_equal(res_renamed$ljung_box, res_tbl$ljung_box)
+    expect_equal(res_renamed$durbin_watson, res_tbl$durbin_watson)
+
+    expect_no_warning(
+        g_acf <- suppressMessages(
+            plot_modeltime_residuals(resid_renamed, .type = "acf", .interactive = FALSE)
+        )
+    )
+    expect_true(p1_has_label(g_acf$data, "1_LM | S1"))
+    expect_true(p1_has_label(g_acf$data, "1_LM | S4"))
+})
+
 
 # P1-37: plot fixes ----
 
