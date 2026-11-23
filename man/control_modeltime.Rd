@@ -74,11 +74,14 @@ training functions:
 
 With \code{allow_par = TRUE} and \code{cores > 1}, the training functions use the foreach backend
 that is registered, for example with \code{\link[=parallel_start]{parallel_start()}}. If none with more than one worker
-is registered, they start one for the call: a \code{future::multisession} plan bridged with
-\code{doFuture} when \code{future} and \code{doFuture} are installed, otherwise a PSOCK cluster with
-\code{doParallel}. When the call ends, also on error, these workers are stopped and the
-previous foreach backend and future plan are restored. Backends started with
-\code{\link[=parallel_start]{parallel_start()}} stay open until \code{\link[=parallel_stop]{parallel_stop()}}.
+is registered but a \code{future} plan with more than one worker is set, for example with
+\code{future::plan(future::multisession)}, and \code{doFuture} is installed, foreach is bridged to
+that plan for the call. The plan and its workers are kept, and its number of workers is
+used instead of \code{cores}. Otherwise they start a backend for the call: a
+\code{future::multisession} plan bridged with \code{doFuture} when \code{future} and \code{doFuture} are
+installed, otherwise a PSOCK cluster with \code{doParallel}. When the call ends, also on error,
+workers started for the call are stopped and the previous foreach backend and future plan
+are restored. Backends started with \code{\link[=parallel_start]{parallel_start()}} stay open until \code{\link[=parallel_stop]{parallel_stop()}}.
 
 \strong{Reproducibility}
 

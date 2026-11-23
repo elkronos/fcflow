@@ -218,7 +218,25 @@ setup_parallel_processing <- function(control, is_par_setup, t1) {
         internal   <- TRUE
         old_dopar  <- get_foreach_backend()
 
-        if (use_future_backend()) {
+        if (use_future_backend() && future::nbrOfWorkers() > 1) {
+
+            # A future plan with several workers is set but foreach cannot see
+            # it. Bridge foreach to it and keep the plan and its workers:
+            # replacing the plan would shut them down and restoring it would
+            # start new ones on every call.
+            internal <- FALSE
+
+            if (control$verbose) {
+                message(stringr::str_glue(" Using the existing future plan with {future::nbrOfWorkers()} workers..."))
+            }
+
+            teardown <- function() {
+                restore_step(set_foreach_backend(old_dopar), "foreach backend")
+            }
+
+            setup_step(doFuture::registerDoFuture(), teardown)
+
+        } else if (use_future_backend()) {
 
             if (control$verbose) {
                 message(stringr::str_glue(" Starting future multisession backend with {control$cores} workers..."))
@@ -471,11 +489,14 @@ with_task_seed <- function(seed, expr, rng_kind = RNGkind()) {
 #'
 #' With `allow_par = TRUE` and `cores > 1`, the training functions use the foreach backend
 #' that is registered, for example with [parallel_start()]. If none with more than one worker
-#' is registered, they start one for the call: a `future::multisession` plan bridged with
-#' `doFuture` when `future` and `doFuture` are installed, otherwise a PSOCK cluster with
-#' `doParallel`. When the call ends, also on error, these workers are stopped and the
-#' previous foreach backend and future plan are restored. Backends started with
-#' [parallel_start()] stay open until [parallel_stop()].
+#' is registered but a `future` plan with more than one worker is set, for example with
+#' `future::plan(future::multisession)`, and `doFuture` is installed, foreach is bridged to
+#' that plan for the call. The plan and its workers are kept, and its number of workers is
+#' used instead of `cores`. Otherwise they start a backend for the call: a
+#' `future::multisession` plan bridged with `doFuture` when `future` and `doFuture` are
+#' installed, otherwise a PSOCK cluster with `doParallel`. When the call ends, also on error,
+#' workers started for the call are stopped and the previous foreach backend and future plan
+#' are restored. Backends started with [parallel_start()] stay open until [parallel_stop()].
 #'
 #' __Reproducibility__
 #'

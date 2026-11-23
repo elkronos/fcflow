@@ -131,6 +131,44 @@ test_that("P1-1: without doFuture the loop runs on doParallel workers, which are
 })
 
 
+test_that("P1-1: an existing future plan with several workers is reused, not restarted", {
+
+    skip_on_cran()
+    skip_if_not_installed("future")
+    skip_if_not_installed("doFuture")
+
+    parallel_stop()
+    withr::defer(parallel_stop())
+
+    # A user plan that foreach cannot see (no doFuture registration)
+    future::plan(future::multisession, workers = 2)
+    before <- backend_state()
+
+    # Two futures in flight at once run on different workers
+    worker_pids <- function() {
+        fs <- lapply(1:2, function(i) future::future(Sys.getpid()))
+        sort(unique(unlist(future::value(fs))))
+    }
+    user_pids <- worker_pids()
+    expect_length(user_pids, 2)
+
+    info <- setup_parallel_processing(
+        control_refit(allow_par = TRUE, cores = 2), is_par_setup = FALSE, t1 = Sys.time()
+    )
+    withr::defer(info$teardown())
+
+    `%op%` <- get_operator(allow_par = TRUE)
+    loop_pids <- unique(unlist(foreach::foreach(i = 1:4) %op% Sys.getpid()))
+
+    info$teardown()
+
+    # The loop ran on the user's workers, which are still the same afterwards.
+    # Replacing the plan started new workers, and restoring it started more.
+    expect_true(all(loop_pids %in% user_pids))
+    expect_identical(worker_pids(), user_pids)
+    expect_identical(backend_state(), before)
+})
+
 # P1-18: NO PACKAGES ATTACHED TO THE USER SESSION ----
 
 test_that("P1-18: control_*(allow_par = TRUE) does not attach packages", {
