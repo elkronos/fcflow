@@ -662,3 +662,34 @@ test_that("snaive forecasts NA where a short series has no history", {
     )
 
 })
+
+
+# P1-46: SEASONAL_REG CHECKS THE PARSED PERIOD ----
+
+test_that("seasonal_reg checks the first period after parsing it", {
+
+    # 30 weekly observations: "auto" resolves to a period of 1
+    weekly <- tibble::tibble(
+        date  = seq(as.Date("2020-01-06"), by = "week", length.out = 30),
+        value = 100 + 5 * sin(2 * pi * (1:30) / 4) + (1:30) / 10
+    )
+
+    fit_seasonal <- function(engine, ...) {
+        suppressMessages(
+            seasonal_reg(...) %>%
+                parsnip::set_engine(engine) %>%
+                parsnip::fit(value ~ date, data = weekly)
+        )
+    }
+
+    for (engine in c("tbats", "stlm_ets", "stlm_arima")) {
+        expect_error(fit_seasonal(engine), "resolves to a period of 1")
+        expect_error(fit_seasonal(engine, seasonal_period_1 = "1 week"), "resolves to a period of 1")
+        expect_error(fit_seasonal(engine, seasonal_period_1 = NA), "must be a single number")
+    }
+
+    # A period greater than 1 still fits
+    model_fit <- fit_seasonal("stlm_ets", seasonal_period_1 = 4)
+    expect_equal(stats::frequency(model_fit$fit$models$model_1$x), 4)
+
+})
