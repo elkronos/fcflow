@@ -60,9 +60,9 @@ modeltime_nested_fit <- function(nested_data, ...,
     # - Requires .splits column
 
     # Check model_list
+    # - inherits() accepts list subclasses; a single workflow is not a list
     if (!is.null(model_list)) {
-        first_model_list_class <- class(model_list)[1]
-        if (!first_model_list_class == "list") {
+        if (!inherits(model_list, "list")) {
             rlang::abort("`model_list` must be a list. Try using a `list()` of tidymodels workflow objects.")
         }
     }

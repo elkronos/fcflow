@@ -818,3 +818,23 @@ test_that("P1-46: modeltime_nested_forecast() explains a missing fit_column", {
         fixed = TRUE
     )
 })
+
+test_that("P1-46: modeltime_nested_fit() accepts a list subclass as model_list", {
+
+    nested_data <- make_nested_p1(ids = c("a", "b"))
+    wflw        <- lm_workflow_p1(extract_nested_train_split(nested_data))
+
+    # A single workflow is still rejected
+    expect_error(modeltime_nested_fit(nested_data, model_list = wflw), "must be a list")
+
+    skip_on_cran()
+
+    # class(model_list)[1] == "list" rejected list subclasses
+    model_list <- structure(list(wflw), class = c("workflow_list", "list"))
+    fit_tbl    <- modeltime_nested_fit(nested_data, model_list = model_list)
+
+    expect_equal(
+        extract_nested_test_accuracy(fit_tbl),
+        extract_nested_test_accuracy(modeltime_nested_fit(nested_data, model_list = list(wflw)))
+    )
+})
