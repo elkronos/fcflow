@@ -126,6 +126,8 @@ date (as with an rsample split made with \code{lag}), skips periods, or is not i
 Window and SNAIVE models take the rows in date order, so rows out of date order do
 not warn for them. SNAIVE models that place seasons by calendar time also count
 skipped periods, so they warn only about rows on or before the last training date.
+NAIVE, Croston and window models whose window function returns one value forecast
+the same value for every row, so they also warn only about those rows.
 }
 
 \strong{H (Horizon)}

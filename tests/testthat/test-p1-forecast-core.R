@@ -981,18 +981,19 @@ test_that("business day data does not count weekends as gaps", {
     days     <- days[!weekdays(days) %in% c("Saturday", "Sunday")]
     day_tbl  <- tibble::tibble(date = days, value = cumsum(rep(1, length(days))))
     n_train  <- length(days) - 10
-    fit_naive <- naive_reg() %>%
-        parsnip::set_engine("naive") %>%
+    # The last five values in date order, so the rows' dates matter
+    fit_window <- window_reg(window_size = 5) %>%
+        parsnip::set_engine("window_function", window_function = function(x) x) %>%
         parsnip::fit(value ~ date, data = day_tbl[seq_len(n_train), ])
 
     expect_warning(
-        modeltime_table(fit_naive) %>% modeltime_forecast(new_data = day_tbl[-seq_len(n_train), ]),
+        modeltime_table(fit_window) %>% modeltime_forecast(new_data = day_tbl[-seq_len(n_train), ]),
         NA
     )
 
     # Skipping a whole week is a gap
     expect_warning(
-        modeltime_table(fit_naive) %>% modeltime_forecast(new_data = day_tbl[-seq_len(n_train + 5), ]),
+        modeltime_table(fit_window) %>% modeltime_forecast(new_data = day_tbl[-seq_len(n_train + 5), ]),
         "skip periods"
     )
 })
@@ -1062,13 +1063,56 @@ test_that("SNAIVE and window models are not warned about rows they place by date
     expect_warning(forecast_values(fit_window, test[c(1, 1:12), ]), "Dates repeat")
 
     # Models that use row order still warn about unsorted rows
-    expect_warning(
-        forecast_values(
-            naive_reg() %>% parsnip::set_engine("naive") %>% parsnip::fit(value ~ date, data = train),
-            test[12:1, ]
-        ),
-        "not in date order"
+    fit_arima <- arima_reg(seasonal_period = 12, non_seasonal_ar = 1, seasonal_differences = 1) %>%
+        parsnip::set_engine("arima") %>%
+        parsnip::fit(value ~ date, data = p1_train)
+    expect_warning(forecast_values(fit_arima, p1_test[12:1, ]), "not in date order")
+})
+
+test_that("models that forecast one value for every row are not warned about row order or gaps", {
+
+    forecast_tbl <- function(model, new_data) {
+        modeltime_table(model) %>% modeltime_forecast(new_data = new_data)
+    }
+
+    fits <- list(
+        naive   = naive_reg() %>%
+            parsnip::set_engine("naive") %>%
+            parsnip::fit(value ~ date, data = p1_train),
+        croston = exp_smoothing() %>%
+            parsnip::set_engine("croston") %>%
+            parsnip::fit(value ~ date, data = p1_train),
+        window  = window_reg(window_size = 12) %>%
+            parsnip::set_engine("window_function") %>%
+            parsnip::fit(value ~ date, data = p1_train)
     )
+
+    for (fit in fits) {
+        expect_true(bridge_date_use(fit$fit)$constant)
+
+        in_order <- forecast_tbl(fit, p1_test)
+        expect_equal(dplyr::n_distinct(in_order$.value), 1)
+
+        # Reversed rows, a gap after the training data, and a calibration
+        # window that skips a year get the same forecast
+        expect_warning(reversed <- forecast_tbl(fit, p1_test[24:1, ]), NA)
+        expect_equal(reversed$.value, in_order$.value)
+        expect_warning(forecast_tbl(fit, p1_test[13:24, ]), NA)
+        expect_warning(modeltime_calibrate(modeltime_table(fit), p1_test[13:24, ]), NA)
+
+        # Rows inside the training data get the forecast, not fitted values
+        expect_warning(
+            forecast_tbl(fit, dplyr::filter(p1_tbl, date >= as.Date("1958-01-01"))),
+            "12 of 36 rows are on or before the last training date.*get this forecast, not a fitted value"
+        )
+    }
+
+    # A window function that keeps several values depends on the date order
+    fit_last12 <- window_reg(window_size = 12) %>%
+        parsnip::set_engine("window_function", window_function = function(x) x) %>%
+        parsnip::fit(value ~ date, data = p1_train)
+    expect_false(bridge_date_use(fit_last12$fit)$constant)
+    expect_warning(forecast_tbl(fit_last12, p1_test[13:24, ]), "skip periods")
 })
 
 

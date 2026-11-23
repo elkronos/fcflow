@@ -97,6 +97,8 @@
 #'      Window and SNAIVE models take the rows in date order, so rows out of date order do
 #'      not warn for them. SNAIVE models that place seasons by calendar time also count
 #'      skipped periods, so they warn only about rows on or before the last training date.
+#'      NAIVE, Croston and window models whose window function returns one value forecast
+#'      the same value for every row, so they also warn only about those rows.
 #'
 #'
 #' __H (Horizon)__
@@ -1704,12 +1706,17 @@ positional_bridge_classes <- c(
 # date order get the right values. SNAIVE fits that store a time step give rows
 # with the same date the same value, and those with a calendar step (not row
 # order) also count the steps between dates, so gaps get the right values too.
+# NAIVE, Croston and window models with a single stored value forecast the
+# same value for every row, so neither row order nor gaps change a forecast.
 bridge_date_use <- function(bridge) {
     step <- if (inherits(bridge, "snaive_fit_impl")) bridge$extras$step else NULL
     list(
         sorts_by_date    = inherits(bridge, c("snaive_fit_impl", "window_function_fit_impl")),
         ties_share_value = !is.null(step),
-        uses_spacing     = !is.null(step) && !identical(step$unit, "rows")
+        uses_spacing     = !is.null(step) && !identical(step$unit, "rows"),
+        constant         = inherits(bridge, c("naive_fit_impl", "croston_fit_impl")) ||
+            (inherits(bridge, "window_function_fit_impl") &&
+                 length(unique(bridge$models$model_1$value)) <= 1)
     )
 }
 
@@ -1746,7 +1753,10 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
     }
 
     order_problem <- FALSE
-    if (!date_use$sorts_by_date) {
+    if (date_use$constant) {
+        # Every row gets the same forecast, so row order, repeated dates and
+        # gaps cannot misplace it
+    } else if (!date_use$sorts_by_date) {
         if (is.unsorted(idx_new, strictly = TRUE)) {
             order_problem <- TRUE
             problems <- c(problems, "The rows are not in date order, or dates repeat.")
@@ -1756,7 +1766,7 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
         problems <- c(problems, "Dates repeat.")
     }
 
-    if (!order_problem && n_inside == 0 && !date_use$uses_spacing) {
+    if (!order_problem && n_inside == 0 && !date_use$uses_spacing && !date_use$constant) {
         # Largest spacing in the training dates, so that weekends in business
         # day data do not count as gaps
         step_max <- max(diff(as.numeric(sort(idx_train))))
@@ -1768,7 +1778,16 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
 
     if (length(problems) > 0) {
         model_desc <- tryCatch(get_model_description(model_fit), error = function(e) "A model")
-        if (date_use$uses_spacing) {
+        if (date_use$constant) {
+            headline <- paste0(
+                model_desc, " forecasts the same value for every row of `new_data`, from its last ",
+                "training date (", format(train_end), ")."
+            )
+            hint <- paste0(
+                "Rows on or before the last training date get this forecast, not a fitted value. ",
+                "Use `new_data` that starts after the training data, or refit the model with modeltime_refit()."
+            )
+        } else if (date_use$uses_spacing) {
             headline <- paste0(
                 model_desc, " places each row of `new_data` in its season by the time steps from ",
                 "its last training date (", format(train_end), ")."
