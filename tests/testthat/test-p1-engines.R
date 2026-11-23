@@ -686,6 +686,52 @@ test_that("snaive places values by date and skips missing values", {
 
 })
 
+test_that("snaive measures the time step within each series of a panel", {
+
+    # A dated on month starts, B on month ends: the pooled dates are not
+    # one month apart, but each series is
+    starts <- seq(as.Date("2020-01-01"), by = "month", length.out = 36)
+    train  <- dplyr::bind_rows(
+        month_tbl(36, "A"),
+        month_tbl(36, "B") %>% dplyr::mutate(date = seq(as.Date("2020-02-01"), by = "month", length.out = 36) - 1)
+    )
+    new_data <- dplyr::bind_rows(
+        future_tbl(starts[36], 6, "A"),
+        tibble::tibble(id = "B", date = seq(as.Date("2023-02-01"), by = "month", length.out = 6) - 1)
+    )
+
+    model_fit <- naive_reg(id = "id", seasonal_period = 12) %>%
+        parsnip::set_engine("snaive") %>%
+        parsnip::fit(value ~ date + id, data = train)
+
+    expect_equal(model_fit$fit$extras$step, list(unit = "months", size = 1))
+    expect_equal(predict(model_fit, new_data)$.pred, c(1:6, 1:6))
+
+    # Weekly series reported on Sundays (A) and Mondays (B)
+    week_tbl <- function(id, start, n, offset) {
+        tibble::tibble(
+            id    = id,
+            date  = seq(start, by = "week", length.out = n),
+            value = (seq_len(n) - 1) %% 7 + 1 + offset
+        )
+    }
+    train <- dplyr::bind_rows(
+        week_tbl("A", as.Date("2020-01-05"), 21, 0),
+        week_tbl("B", as.Date("2020-01-06"), 21, 100)
+    )
+    new_data <- dplyr::bind_rows(
+        week_tbl("A", as.Date("2020-01-05") + 21 * 7, 7, 0),
+        week_tbl("B", as.Date("2020-01-06") + 21 * 7, 7, 100)
+    )
+
+    model_fit <- naive_reg(id = "id", seasonal_period = 7) %>%
+        parsnip::set_engine("snaive") %>%
+        parsnip::fit(value ~ date + id, data = train)
+
+    expect_equal(predict(model_fit, new_data)$.pred, new_data$value)
+
+})
+
 test_that("snaive forecasts NA where a short series has no history", {
 
     # January to August only

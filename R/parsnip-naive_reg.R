@@ -432,7 +432,7 @@ snaive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
     # Seasonal positions come from dates, not row counts, so missing rows
     # (for example dropped by na.omit) do not shift the season. Each position
     # takes the most recent non-missing value at that position.
-    step   <- baseline_time_step(idx)
+    step   <- baseline_time_step(idx, group = if (is_grouped) id_tbl[[id]] else NULL)
     season <- snaive_season(constructed_tbl, id = id, idx_col = idx_col, period = period, step = step)
     snaive_model <- season$model
 
@@ -540,24 +540,34 @@ predict.snaive_fit_impl <- function(object, new_data, ...) {
 
 # SNAIVE SEASON HELPERS ----
 
-# Time step of a date index. Monthly, quarterly and yearly data step by
+# Time step of a date index, from the spacing of dates within each series
+# of `group` (never across series, whose dates can use different anchors such
+# as month starts and month ends). Monthly, quarterly and yearly data step by
 # calendar months (their length in days varies); other data by the median
 # spacing in seconds.
-baseline_time_step <- function(idx) {
-    d <- sort(unique(idx[!is.na(idx)]))
-    if (length(d) < 2) {
+baseline_time_step <- function(idx, group = NULL) {
+    if (is.null(group)) {
+        group <- rep(1L, length(idx))
+    }
+    keep  <- !is.na(idx)
+    grp   <- match(group, unique(group))  # NA ids form one series
+    parts <- lapply(split(idx[keep], grp[keep]), function(d) sort(unique(d)))
+    parts <- parts[lengths(parts) >= 2]
+    if (length(parts) == 0) {
         return(list(unit = "secs", size = NA_real_))
     }
-    lt     <- as.POSIXlt(d)
-    months <- lt$year * 12 + lt$mon
-    dm     <- diff(months)
+    dm <- unlist(lapply(parts, function(d) {
+        lt <- as.POSIXlt(d)
+        diff(lt$year * 12 + lt$mon)
+    }))
     if (all(dm >= 1)) {
         size <- stats::median(dm)
         if (all(dm %% size == 0)) {
             return(list(unit = "months", size = size))
         }
     }
-    list(unit = "secs", size = stats::median(diff(baseline_seconds(d))))
+    ds <- unlist(lapply(parts, function(d) diff(baseline_seconds(d))))
+    list(unit = "secs", size = stats::median(ds))
 }
 
 baseline_seconds <- function(x) {
