@@ -1501,10 +1501,14 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
     warn_positional_bridge_dates(fit, time_stamp_predictors_tbl$.index)
 
     # PREDICT
-    if (detect_net(fit) && inherits(fit, "recursive")) {
-        data_formatted <- fit %>% predict.recursive(new_data = df)
-    } else if (detect_net(fit) && inherits(fit, "recursive_panel")) {
-        data_formatted <- fit %>% predict.recursive_panel(new_data = df)
+    # Recursive models check the date order on the raw new_data, because the
+    # forged predictors often do not include the date column
+    if (inherits(fit, "recursive")) {
+        check_recursive_continuity(fit$spec$train_tail, new_data_unprocessed)
+        data_formatted <- fit %>% predict.recursive(new_data = df, .check_order = FALSE)
+    } else if (inherits(fit, "recursive_panel")) {
+        check_recursive_continuity(fit$spec$train_tail, new_data_unprocessed, id = fit$spec$id)
+        data_formatted <- fit %>% predict.recursive_panel(new_data = df, .check_order = FALSE)
     } else {
         data_formatted <- fit %>% stats::predict(new_data = df)
     }
