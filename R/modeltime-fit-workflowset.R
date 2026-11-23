@@ -139,7 +139,10 @@ modeltime_fit_workflowset_parallel <- function(object, data, control, ...) {
     t1 <- Sys.time()
 
     # Model List
+    # - Keep wflow_id and info, in this order, so column 2 of each row is
+    #   info whatever the column order of the workflow set
     .models  <- object %>%
+        dplyr::select(dplyr::all_of(c("wflow_id", "info"))) %>%
         dplyr::mutate(wflow_id = forcats::as_factor(wflow_id)) %>%
         dplyr::group_by(wflow_id) %>%
         dplyr::group_split()

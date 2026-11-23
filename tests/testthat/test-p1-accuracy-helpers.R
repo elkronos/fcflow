@@ -264,6 +264,34 @@ test_that("modeltime_fit_workflowset() selects workflows by name", {
     expect_true(model_tbl$.model[[1]]$trained)
 })
 
+test_that("parallel modeltime_fit_workflowset() selects workflows by name", {
+    skip_on_cran()
+    skip_if_not_installed("workflowsets")
+
+    rec <- recipes::recipe(value ~ date, p1_train) %>%
+        recipes::step_mutate(date_num = as.numeric(date)) %>%
+        recipes::step_rm(date)
+
+    wfs <- workflowsets::workflow_set(
+        preproc = list(rec = rec),
+        models  = list(lm = parsnip::linear_reg())
+    )
+
+    # An id column moved to the front pushes info to column 3
+    wfs_reordered <- wfs %>% dplyr::mutate(.model_id = dplyr::row_number())
+    wfs_reordered <- wfs_reordered[, c(".model_id", "wflow_id", "info", "option", "result")]
+    class(wfs_reordered) <- class(wfs)
+
+    model_tbl <- modeltime_fit_workflowset(
+        wfs_reordered, p1_train,
+        control = control_fit_workflowset(allow_par = TRUE, cores = 2)
+    )
+
+    expect_equal(model_tbl$.model_desc, "REC_LM")
+    expect_s3_class(model_tbl$.model[[1]], "workflow")
+    expect_true(model_tbl$.model[[1]]$trained)
+})
+
 
 # P1-15: pooled MASE ----
 
