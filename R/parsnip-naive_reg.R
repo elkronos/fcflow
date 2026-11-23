@@ -58,6 +58,11 @@
 #'   warning when it comes from before the last season. Positions with no value
 #'   at all (for example in a series shorter than one season) forecast `NA`,
 #'   with a warning.
+#' - When gaps recur as part of the calendar, as weekends do in business-day
+#'   data (more than 10% of the spacings between dates within a series are
+#'   over 1.5 times the median spacing), seasonal positions follow the order of
+#'   the dates instead: the earliest `new_data` date of each series takes the
+#'   position after its last training date.
 #'
 #' @section Fit Details:
 #'
@@ -544,7 +549,10 @@ predict.snaive_fit_impl <- function(object, new_data, ...) {
 # of `group` (never across series, whose dates can use different anchors such
 # as month starts and month ends). Monthly, quarterly and yearly data step by
 # calendar months (their length in days varies); other data by the median
-# spacing in seconds.
+# spacing in seconds. When more than 10% of the spacings exceed 1.5 times the
+# median, the gaps recur as part of the calendar (weekends in business-day
+# data) rather than being occasional missing rows, and the step is "rows":
+# seasonal positions then follow the order of the dates.
 baseline_time_step <- function(idx, group = NULL) {
     if (is.null(group)) {
         group <- rep(1L, length(idx))
@@ -566,8 +574,12 @@ baseline_time_step <- function(idx, group = NULL) {
             return(list(unit = "months", size = size))
         }
     }
-    ds <- unlist(lapply(parts, function(d) diff(baseline_seconds(d))))
-    list(unit = "secs", size = stats::median(ds))
+    ds   <- unlist(lapply(parts, function(d) diff(baseline_seconds(d))))
+    size <- stats::median(ds)
+    if (mean(ds > 1.5 * size) > 0.1) {
+        return(list(unit = "rows", size = 1))
+    }
+    list(unit = "secs", size = size)
 }
 
 baseline_seconds <- function(x) {
@@ -584,6 +596,22 @@ baseline_step_offset <- function(idx, ref, step) {
         delta <- baseline_seconds(idx) - baseline_seconds(ref)
     }
     as.integer(round(delta / step$size))
+}
+
+# Seasonal offset of the dates of one series: whole steps after `ref`, its
+# last training date. With the "rows" step the offset follows the order of the
+# dates instead: in the training data (`fit = TRUE`) the last date has offset
+# 0 and earlier dates count back from it, and in new data the first date has
+# offset 1.
+snaive_offset <- function(idx, ref, step, fit = FALSE) {
+    if (identical(step$unit, "rows")) {
+        rank <- dplyr::dense_rank(idx)
+        if (fit) {
+            rank <- rank - dplyr::n_distinct(idx, na.rm = TRUE)
+        }
+        return(rank)
+    }
+    baseline_step_offset(idx, ref, step)
 }
 
 # Seasonal slot (1 to period) of a date that is `offset` steps after the last
@@ -610,7 +638,10 @@ snaive_season <- function(data, id, idx_col, period, step) {
 
     values_tbl <- data %>%
         dplyr::left_join(last_tbl, by = ".grp") %>%
-        dplyr::mutate(.offset = baseline_step_offset(.data[[idx_col]], .data$.last, step)) %>%
+        dplyr::mutate(
+            .offset = snaive_offset(.data[[idx_col]], .data$.last, step, fit = TRUE),
+            .by     = dplyr::all_of(".grp")
+        ) %>%
         dplyr::filter(!is.na(.data$value), !is.na(.data$.offset)) %>%
         dplyr::mutate(.slot = snaive_slot(.data$.offset, period)) %>%
         dplyr::slice_max(.data$.offset, n = 1, with_ties = FALSE, by = dplyr::all_of(c(".grp", ".slot"))) %>%
@@ -658,7 +689,7 @@ snaive_season_predict <- function(model, new_data, id, idx_col, period, step, la
     period <- as.integer(period)
 
     if (is.null(id)) {
-        offset <- baseline_step_offset(new_data[[idx_col]], last_index, step)
+        offset <- snaive_offset(new_data[[idx_col]], last_index, step)
         return(model$value[snaive_slot(offset, period)])
     }
 
@@ -669,7 +700,10 @@ snaive_season_predict <- function(model, new_data, id, idx_col, period, step, la
     new_data %>%
         dplyr::select(dplyr::all_of(c(id, idx_col))) %>%
         dplyr::left_join(last_index, by = id) %>%
-        dplyr::mutate(.slot = snaive_slot(baseline_step_offset(.data[[idx_col]], .data$.last, step), period)) %>%
+        dplyr::mutate(
+            .slot = snaive_slot(snaive_offset(.data[[idx_col]], .data$.last, step), period),
+            .by   = dplyr::all_of(id)
+        ) %>%
         dplyr::left_join(lookup_tbl, by = c(id, ".slot")) %>%
         dplyr::pull(.data$value)
 }

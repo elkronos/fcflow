@@ -732,6 +732,94 @@ test_that("snaive measures the time step within each series of a panel", {
 
 })
 
+test_that("snaive keeps an interior row dropped by the formula interface in its season", {
+
+    # value = month + 100 * (year - 2015); June 2017 and April 2018 missing
+    dates <- seq(as.Date("2015-01-01"), by = "month", length.out = 48)
+    train <- tibble::tibble(
+        date  = dates,
+        value = as.numeric(lubridate::month(dates)) + 100 * (lubridate::year(dates) - 2015)
+    )
+    train$value[c(30, 40)] <- NA
+
+    expect_warning(
+        model_fit <- naive_reg(seasonal_period = 12) %>%
+            parsnip::set_engine("snaive") %>%
+            parsnip::fit(value ~ date, data = train),
+        "last season"
+    )
+
+    # Only April takes the value from the year before
+    expect_equal(
+        predict(model_fit, future_tbl(dates[48]))$.pred,
+        c(301, 302, 303, 204, 305:312)
+    )
+
+})
+
+test_that("snaive follows row order for business-day data", {
+
+    # Weekdays only; value = day of the week (1 = Monday). Weekends are
+    # gaps in the calendar, not missing rows.
+    weekdays_tbl <- function(from, to) {
+        dates <- seq(as.Date(from), as.Date(to), by = "day")
+        dates <- dates[!format(dates, "%u") %in% c("6", "7")]
+        tibble::tibble(date = dates, value = as.numeric(format(dates, "%u")))
+    }
+    train <- weekdays_tbl("2024-01-01", "2024-03-29")
+    test  <- weekdays_tbl("2024-04-01", "2024-04-12")
+
+    for (period in list(5, "auto", "1 week")) {
+        model_fit <- naive_reg(seasonal_period = !!period) %>%
+            parsnip::set_engine("snaive") %>%
+            parsnip::fit(value ~ date, data = train)
+
+        expect_equal(model_fit$fit$extras$period, 5)
+        expect_equal(predict(model_fit, test)$.pred, test$value)
+    }
+
+    # Forecasts follow the order of the dates, not of the rows
+    expect_equal(predict(model_fit, test[10:1, ])$.pred, test$value[10:1])
+
+    # A missing last value takes the value one season earlier
+    train_na <- train
+    train_na$value[nrow(train_na)] <- NA
+    expect_warning(
+        model_fit <- naive_reg(seasonal_period = 5) %>%
+            parsnip::set_engine("snaive") %>%
+            parsnip::fit_xy(x = train_na[, "date"], y = train_na$value),
+        "last season"
+    )
+    expect_equal(predict(model_fit, test)$.pred, test$value)
+
+    # Panel of business-day series
+    panel <- dplyr::bind_rows(
+        dplyr::mutate(train, id = "A"),
+        dplyr::mutate(train, id = "B", value = value + 100)
+    )
+    new_data <- dplyr::bind_rows(
+        dplyr::mutate(test, id = "A"),
+        dplyr::mutate(test, id = "B", value = value + 100)
+    )
+    model_fit <- naive_reg(id = "id", seasonal_period = 5) %>%
+        parsnip::set_engine("snaive") %>%
+        parsnip::fit(value ~ date + id, data = panel)
+
+    expect_equal(predict(model_fit, new_data)$.pred, new_data$value)
+
+    # Calibration on the business days after the training data
+    accuracy_tbl <- modeltime_table(
+        naive_reg(seasonal_period = 5) %>%
+            parsnip::set_engine("snaive") %>%
+            parsnip::fit(value ~ date, data = train)
+    ) %>%
+        modeltime_calibrate(test) %>%
+        modeltime_accuracy()
+
+    expect_equal(accuracy_tbl$mae, 0)
+
+})
+
 test_that("snaive forecasts NA where a short series has no history", {
 
     # January to August only
