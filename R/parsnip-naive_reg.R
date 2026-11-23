@@ -62,9 +62,13 @@
 #'   that is regular in rows but not in calendar time: more than 10% of its
 #'   spacings are not whole multiples of the median spacing (semi-monthly or
 #'   dekadal data), or gaps recur in every season, as weekends do in
-#'   business-day data and nights in intraday data (`seasonal_period`
-#'   consecutive dates span more than 1.25 times `seasonal_period` median
-#'   spacings). Each series of a panel is checked on its own. The earliest
+#'   business-day data, nights in intraday data and Sundays in a 6-day week.
+#'   Gaps count as recurring when `seasonal_period` consecutive dates span
+#'   more than 1.25 times `seasonal_period` median spacings, or, in a series
+#'   with at least three seasons, when dates `seasonal_period` rows apart are
+#'   the same number of spacings apart more often than the date
+#'   `seasonal_period` spacings before a date is present. Each series of a
+#'   panel is checked on its own. The earliest
 #'   `new_data` date of such a series takes the position after its last
 #'   training date. A row missing from its last season shifts the season, so
 #'   keep such rows (a holiday, for example) with a missing value: the
@@ -604,7 +608,11 @@ baseline_time_step <- function(idx, group = NULL, period = NULL) {
 #   days), or
 # - `period` consecutive rows span a median of more than 1.25 * `period`
 #   steps, because gaps recur in every season (weekends in business-day
-#   data, nights in intraday bars).
+#   data, nights in intraday bars), or
+# - the series has at least 3 * `period` rows and rows `period` apart
+#   span the same number of steps more often than the date `period` steps
+#   before a date is present, because a smaller gap recurs in every season
+#   (Sundays in a 6-day week, 21 hourly bars a day).
 # A series with no more than `period` rows uses row order when more than 10%
 # of its spacings exceed 1.5 steps. Occasional missing rows (for example
 # dropped by na.omit) keep date positions.
@@ -618,7 +626,22 @@ snaive_gap_calendar <- function(d, size, period = NULL) {
     period <- if (is.null(period)) 0L else as.integer(period)
     if (period >= 2 && n > period) {
         span <- (s[(period + 1):n] - s[seq_len(n - period)]) / size
-        return(stats::median(span) > 1.25 * period)
+        if (stats::median(span) > 1.25 * period) {
+            return(TRUE)
+        }
+        # Gaps that recur in every cycle but cover less than a quarter of it
+        # (a 6-day week, 21 hourly bars a day): rows `period` apart line up
+        # (same span) more often than dates `period` steps apart exist.
+        # Needs a few cycles, so a single long gap keeps date positions.
+        if (n < 3 * period) {
+            return(FALSE)
+        }
+        span    <- round(span)
+        pos     <- round((s - s[1]) / size)
+        by_row  <- max(tabulate(match(span, unique(span)))) / length(span)
+        lagged  <- pos[pos >= period] - period
+        by_date <- if (length(lagged) > 0) mean(lagged %in% pos) else 1
+        return(by_row > by_date)
     }
     mean(ratio > 1.5) > 0.1
 }

@@ -968,6 +968,92 @@ test_that("snaive chooses row order for each series of a panel", {
 
 })
 
+test_that("snaive follows row order for a 6-day week with the auto period", {
+
+    # Open Monday to Saturday; value = weekday 1 to 6
+    days  <- seq(as.Date("2024-01-01"), as.Date("2024-03-30"), by = "day")
+    days  <- days[format(days, "%u") != "7"]
+    train <- tibble::tibble(date = days, value = as.numeric(format(days, "%u")))
+    future_days <- seq(as.Date("2024-04-01"), as.Date("2024-04-13"), by = "day")
+    future_days <- future_days[format(future_days, "%u") != "7"]
+    test  <- tibble::tibble(date = future_days, value = as.numeric(format(future_days, "%u")))
+
+    model_fit <- naive_reg() %>%
+        parsnip::set_engine("snaive") %>%
+        parsnip::fit(value ~ date, data = train)
+
+    expect_equal(model_fit$fit$extras$period, 6)
+    expect_equal(predict(model_fit, test)$.pred, rep(1:6, 2))
+
+    acc <- modeltime_table(model_fit) %>%
+        modeltime_calibrate(test) %>%
+        modeltime_accuracy()
+    expect_equal(acc$mae, 0)
+
+    # Two weeks per season
+    model_fit_12 <- naive_reg(seasonal_period = 12) %>%
+        parsnip::set_engine("snaive") %>%
+        parsnip::fit(value ~ date, data = train)
+
+    expect_equal(predict(model_fit_12, test)$.pred, rep(1:6, 2))
+
+})
+
+test_that("snaive follows row order for intraday sessions shorter than a day", {
+
+    # Hourly bars from 00:00 to 20:00 every day; value = bar 1 to 21
+    days  <- seq(as.Date("2024-01-01"), as.Date("2024-01-31"), by = "day")
+    times <- as.POSIXct(paste(rep(days, each = 21), "00:00:00"), tz = "UTC") +
+        rep(0:20, length(days)) * 3600
+    bars  <- tibble::tibble(date = times, value = as.numeric(rep(1:21, length(days))))
+    train <- utils::head(bars, nrow(bars) - 25)
+    test  <- utils::tail(bars, 25)
+
+    model_fit <- naive_reg() %>%
+        parsnip::set_engine("snaive") %>%
+        parsnip::fit(value ~ date, data = train)
+
+    expect_equal(model_fit$fit$extras$period, 21)
+    expect_equal(predict(model_fit, test)$.pred, test$value)
+
+})
+
+test_that("snaive lists a 6-day series of a panel in rows_ids", {
+
+    # Store A opens Monday to Saturday, store B every day
+    days  <- seq(as.Date("2024-01-01"), as.Date("2024-03-30"), by = "day")
+    sdays <- days[format(days, "%u") != "7"]
+    future_days  <- seq(as.Date("2024-04-01"), as.Date("2024-04-13"), by = "day")
+    future_sdays <- future_days[format(future_days, "%u") != "7"]
+
+    weekday <- function(d) as.numeric(format(d, "%u"))
+    train <- dplyr::bind_rows(
+        tibble::tibble(id = "A", date = sdays, value = weekday(sdays)),
+        tibble::tibble(id = "B", date = days,  value = as.numeric(seq_along(days)))
+    )
+    new_data <- dplyr::bind_rows(
+        tibble::tibble(id = "A", date = future_sdays, value = weekday(future_sdays)),
+        tibble::tibble(id = "B", date = future_days,  value = 0)
+    )
+
+    model_fit <- naive_reg(id = "id", seasonal_period = 6) %>%
+        parsnip::set_engine("snaive") %>%
+        parsnip::fit(value ~ date + id, data = train)
+
+    expect_equal(model_fit$fit$extras$step$rows_ids, "A")
+
+    preds <- predict(model_fit, new_data)$.pred
+    is_a  <- new_data$id == "A"
+    expect_equal(preds[is_a], rep(1:6, 2))
+
+    # Store B forecasts as it does when fitted alone
+    fit_b <- naive_reg(seasonal_period = 6) %>%
+        parsnip::set_engine("snaive") %>%
+        parsnip::fit(value ~ date, data = train[train$id == "B", ])
+    expect_equal(preds[!is_a], predict(fit_b, new_data[!is_a, ])$.pred)
+
+})
+
 test_that("snaive places daily data with many missing values by date", {
 
     # 22 of 140 daily values missing, one of them in the last season; the

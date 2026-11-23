@@ -70,9 +70,13 @@ with a warning.
 that is regular in rows but not in calendar time: more than 10\% of its
 spacings are not whole multiples of the median spacing (semi-monthly or
 dekadal data), or gaps recur in every season, as weekends do in
-business-day data and nights in intraday data (\code{seasonal_period}
-consecutive dates span more than 1.25 times \code{seasonal_period} median
-spacings). Each series of a panel is checked on its own. The earliest
+business-day data, nights in intraday data and Sundays in a 6-day week.
+Gaps count as recurring when \code{seasonal_period} consecutive dates span
+more than 1.25 times \code{seasonal_period} median spacings, or, in a series
+with at least three seasons, when dates \code{seasonal_period} rows apart are
+the same number of spacings apart more often than the date
+\code{seasonal_period} spacings before a date is present. Each series of a
+panel is checked on its own. The earliest
 \code{new_data} date of such a series takes the position after its last
 training date. A row missing from its last season shifts the season, so
 keep such rows (a holiday, for example) with a missing value: the
