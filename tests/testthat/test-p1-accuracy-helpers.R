@@ -550,6 +550,60 @@ test_that("ACF and seasonality residual plots have one panel per id", {
     )
 })
 
+# timetk names the panel column differently in each diagnostic plot
+p1_panel_column <- function(df, label) {
+    Find(function(col) any(as.character(col) == label), df)
+}
+
+test_that("plot_modeltime_residuals(.by_id = FALSE) draws one panel per model", {
+
+    resid_tbl <- p1_panel_residuals()
+    resid_tbl <- dplyr::bind_rows(
+        resid_tbl,
+        dplyr::mutate(resid_tbl, .model_id = 2L, .model_desc = "N", .residuals = rev(.residuals))
+    )
+
+    # .by_id comes after the existing named arguments, so positional calls still work
+    expect_equal(utils::tail(names(formals(plot_modeltime_residuals)), 2), c(".by_id", "..."))
+
+    # The series of each model are pooled in row order, without a warning
+    expect_no_warning(
+        g_acf <- suppressMessages(
+            plot_modeltime_residuals(resid_tbl, .type = "acf", .by_id = FALSE, .interactive = FALSE)
+        )
+    )
+    panel_acf <- p1_panel_column(g_acf$data, "1_M")
+    expect_setequal(unique(as.character(panel_acf)), c("1_M", "2_N"))
+
+    x <- resid_tbl$.residuals[resid_tbl$.model_id == 1]
+    expect_equal(
+        g_acf$data$value[panel_acf == "1_M" & g_acf$data$lag == 1 & g_acf$data$name == "ACF"],
+        stats::acf(x, lag.max = 1, plot = FALSE)$acf[2]
+    )
+
+    expect_no_warning(
+        g_season <- plot_modeltime_residuals(
+            resid_tbl, .type = "seasonality", .by_id = FALSE, .interactive = FALSE
+        )
+    )
+    expect_setequal(unique(as.character(p1_panel_column(g_season$data, "1_M"))), c("1_M", "2_N"))
+
+    # The default keeps one panel per model and id
+    g_default <- plot_modeltime_residuals(resid_tbl, .type = "seasonality", .interactive = FALSE)
+    expect_setequal(
+        unique(as.character(p1_panel_column(g_default$data, "1_M | A"))),
+        c("1_M | A", "1_M | B", "2_N | A", "2_N | B")
+    )
+
+    expect_error(
+        plot_modeltime_residuals(resid_tbl, .by_id = NA),
+        "`.by_id` must be TRUE or FALSE", fixed = TRUE
+    )
+
+    # The residual tests stay per series
+    expect_equal(nrow(modeltime_residuals_test(resid_tbl)), 4)
+})
+
 test_that("columns added to the residuals are not taken for series ids", {
 
     resid_tbl <- modeltime_table(p1_fit_lm) %>%

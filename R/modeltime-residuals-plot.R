@@ -10,12 +10,21 @@
 #' @param .data A `tibble` that is the output of [modeltime_residuals()]
 #' @param .type One of "timeplot", "acf", or "seasonality". The default is "timeplot".
 #'  When the residuals have an id column (from `modeltime_calibrate(id = ...)`), the
-#'  "acf" and "seasonality" plots have one panel per model and id. The "acf" plot
-#'  warns when repeated timestamps within a model, or within a model and id, show
-#'  that several series are pooled, and then uses their residuals in row order.
+#'  "acf" and "seasonality" plots have one panel per model and id (see `.by_id`).
+#'  The "acf" plot warns when repeated timestamps within a model, or within a model
+#'  and id, show that several series are pooled, and then uses their residuals in
+#'  row order.
 #' @param .legend_show Logical. Whether or not to show the legend.
 #'  Can save space with long model descriptions.
 #' @param .legend_max_width Numeric. The width of truncation to apply to the legend text.
+#' @param .by_id Logical. Used by the "acf" and "seasonality" plots when the
+#'  residuals have an id column. `TRUE` (the default) draws one panel per model
+#'  and id. Many series make a plot that is slow to draw and hard to read:
+#'  2 models and 100 series give 200 sets of panels, one per model and id, which
+#'  take several seconds to draw. `FALSE` draws one panel per model. Its series
+#'  are pooled as for residuals without an id, in row order when timestamps
+#'  repeat, and no warning is given. The "timeplot" does not use `.by_id`, and
+#'  [modeltime_residuals_test()] always tests each series.
 #' @param ... Additional arguments passed to:
 #' - Time Plot: `timetk::plot_time_series()`
 #' - ACF Plot: `timetk::plot_acf_diagnostics()`
@@ -73,6 +82,7 @@ plot_modeltime_residuals <- function(.data,
                                      .title = "Residuals Plot", .x_lab = "", .y_lab = "",
                                      .color_lab = "Legend",
                                      .interactive = TRUE,
+                                     .by_id = TRUE,
                                      ...) {
 
     # Checks
@@ -89,6 +99,10 @@ plot_modeltime_residuals <- function(.data,
         rlang::abort("Expecting `.type` to be one of 'timeplot', 'acf', 'seasonality'.")
     }
 
+    if (!(isTRUE(.by_id) || isFALSE(.by_id))) {
+        rlang::abort("`.by_id` must be TRUE or FALSE.")
+    }
+
 
     data_prepared <- .data %>%
         # dplyr::ungroup() %>%
@@ -98,8 +112,9 @@ plot_modeltime_residuals <- function(.data,
         dplyr::mutate(.model_desc = forcats::as_factor(.model_desc))
 
     # ACF and seasonality plots use one panel per model and series (id column
-    # from calibration with `id`), with residuals in time order
-    id_cols <- residuals_id_cols(data_prepared)
+    # from calibration with `id`), with residuals in time order. With
+    # `.by_id = FALSE` they use one panel per model and pool its series.
+    id_cols <- if (.by_id) residuals_id_cols(data_prepared) else character()
 
 
     if (.type == "timeplot") {
@@ -124,7 +139,9 @@ plot_modeltime_residuals <- function(.data,
 
     } else if (.type == "acf") {
 
-        warn_pooled_residuals(data_prepared, id_cols, "plot_modeltime_residuals()")
+        if (.by_id) {
+            warn_pooled_residuals(data_prepared, id_cols, "plot_modeltime_residuals()")
+        }
 
         data_acf <- data_prepared %>%
             arrange_residuals_by_index(id_cols) %>%

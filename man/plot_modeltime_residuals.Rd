@@ -15,6 +15,7 @@ plot_modeltime_residuals(
   .y_lab = "",
   .color_lab = "Legend",
   .interactive = TRUE,
+  .by_id = TRUE,
   ...
 )
 }
@@ -23,9 +24,10 @@ plot_modeltime_residuals(
 
 \item{.type}{One of "timeplot", "acf", or "seasonality". The default is "timeplot".
 When the residuals have an id column (from \code{modeltime_calibrate(id = ...)}), the
-"acf" and "seasonality" plots have one panel per model and id. The "acf" plot
-warns when repeated timestamps within a model, or within a model and id, show
-that several series are pooled, and then uses their residuals in row order.}
+"acf" and "seasonality" plots have one panel per model and id (see \code{.by_id}).
+The "acf" plot warns when repeated timestamps within a model, or within a model
+and id, show that several series are pooled, and then uses their residuals in
+row order.}
 
 \item{.smooth}{Logical - Whether or not to include a trendline smoother.
 Uses See \code{\link[timetk:smooth_vec]{smooth_vec()}} to apply a LOESS smoother.}
@@ -44,6 +46,15 @@ Can save space with long model descriptions.}
 \item{.color_lab}{Legend label if a \code{color_var} is used.}
 
 \item{.interactive}{Returns either a static (\code{ggplot2}) visualization or an interactive (\code{plotly}) visualization}
+
+\item{.by_id}{Logical. Used by the "acf" and "seasonality" plots when the
+residuals have an id column. \code{TRUE} (the default) draws one panel per model
+and id. Many series make a plot that is slow to draw and hard to read:
+2 models and 100 series give 200 sets of panels, one per model and id, which
+take several seconds to draw. \code{FALSE} draws one panel per model. Its series
+are pooled as for residuals without an id, in row order when timestamps
+repeat, and no warning is given. The "timeplot" does not use \code{.by_id}, and
+\code{\link[=modeltime_residuals_test]{modeltime_residuals_test()}} always tests each series.}
 
 \item{...}{Additional arguments passed to:
 \itemize{
