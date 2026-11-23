@@ -209,6 +209,10 @@ test_that("croston and theta keep engine arguments for horizons beyond the store
 
 test_that("engines fit without xreg when every regressor is constant", {
 
+    # Show the rate-limited message on every call, whatever ran earlier in
+    # the session
+    rlang::local_options(rlib_message_verbosity = "verbose")
+
     data_tbl <- m750 %>% dplyr::mutate(event = 0)
     train    <- data_tbl[1:300, ]
     test     <- data_tbl[301:306, ]
@@ -228,15 +232,43 @@ test_that("engines fit without xreg when every regressor is constant", {
     )
 
     for (spec in specs) {
-        expect_warning(
+        expect_no_warning(expect_message(
             model_fit <- parsnip::fit(spec, value ~ date + event, data = train),
-            "No valid external regressors"
-        )
+            "Every external regressor is constant"
+        ))
         expect_null(model_fit$fit$extras$xreg_recipe)
         preds <- predict(model_fit, test)$.pred
         expect_length(preds, 6)
         expect_true(all(is.finite(preds)))
     }
+
+})
+
+
+test_that("a constant id column gives one message and no warning", {
+
+    # A single-series workflow whose only extra predictor is a constant id
+    train <- m750[1:280, ]
+    test  <- m750[281:290, ]
+
+    wflw <- workflows::workflow() %>%
+        workflows::add_recipe(recipes::recipe(value ~ ., data = train)) %>%
+        workflows::add_model(prophet_reg() %>% parsnip::set_engine("prophet"))
+
+    local({
+        rlang::local_options(rlib_message_verbosity = "verbose")
+        expect_no_warning(expect_message(
+            wflw_fit <- parsnip::fit(wflw, train),
+            "Every external regressor is constant in the training data, so the model is fit without regressors"
+        ))
+        expect_length(predict(wflw_fit, test)$.pred, 10)
+    })
+
+    # With the default verbosity rlang shows the message at most once every
+    # 8 hours: whatever ran earlier, the second of two fits in a row is quiet
+    rlang::local_options(rlib_message_verbosity = "default")
+    suppressMessages(parsnip::fit(wflw, train))
+    expect_no_message(parsnip::fit(wflw, train), message = "Every external regressor")
 
 })
 
@@ -254,7 +286,7 @@ test_that("models saved with a 0-column xreg recipe still predict", {
 
     # nnetar: the stored model was fitted with a 0-column xreg
     set.seed(123)
-    model_fit <- suppressWarnings(
+    model_fit <- suppressMessages(
         nnetar_reg() %>%
             parsnip::set_engine("nnetar") %>%
             parsnip::fit(value ~ date + id, data = train)
@@ -271,7 +303,7 @@ test_that("models saved with a 0-column xreg recipe still predict", {
     expect_true(all(is.finite(preds)))
 
     # smooth_es: the same forecast as a fit that stores no recipe
-    model_fit <- suppressWarnings(
+    model_fit <- suppressMessages(
         exp_smoothing(error = "additive", trend = "none", season = "additive") %>%
             parsnip::set_engine("smooth_es") %>%
             parsnip::fit(value ~ date + id, data = train)

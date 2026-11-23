@@ -24,7 +24,8 @@ bake_xreg_recipe(recipe, new_data, format = c("tbl", "matrix"))
 \value{
 Data in either the \code{tbl} (data.frame) or \code{matrix} formats. When the
 recipe leaves no columns, \code{juice_xreg_recipe()} returns \code{NULL} with a
-warning, and \code{bake_xreg_recipe()} returns data with no columns.
+message (shown at most once every 8 hours in a session), and
+\code{bake_xreg_recipe()} returns data with no columns.
 }
 \description{
 Wrappers for using \code{recipes::bake} and \code{recipes::juice} to process data

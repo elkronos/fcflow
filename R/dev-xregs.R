@@ -15,7 +15,8 @@
 #'
 #' @return A `recipe` in either prepared or un-prepared format. A prepared
 #'  recipe that leaves no regressors (for example when every column has zero
-#'  variance) returns `NULL` with a warning.
+#'  variance) returns `NULL` with a message. The message is shown at most
+#'  once every 8 hours in a session.
 #'
 #' @details
 #'
@@ -92,7 +93,8 @@ create_xreg_recipe.data.frame <- function(data, prepare = TRUE,
 #'
 #' @return Data in either the `tbl` (data.frame) or `matrix` formats. When the
 #'  recipe leaves no columns, `juice_xreg_recipe()` returns `NULL` with a
-#'  warning, and `bake_xreg_recipe()` returns data with no columns.
+#'  message (shown at most once every 8 hours in a session), and
+#'  `bake_xreg_recipe()` returns data with no columns.
 #'
 #'
 #' @examples
@@ -144,7 +146,7 @@ juice_xreg_recipe <- function(recipe, format = c("tbl", "matrix")) {
         # A recipe that removed every regressor gives an n x 0 table, which
         # the forecast engines reject as xreg
         if (!is.null(xreg_juiced) && ncol(xreg_juiced) == 0) {
-            warn_no_xregs()
+            inform_no_xregs()
             xreg_juiced <- NULL
         }
 
@@ -274,7 +276,7 @@ prepare_xreg_recipe_from_predictors <- function(data, prepare = TRUE,
         # Every regressor removed (for example all constant in the training
         # window): return NULL so the engines fit without xreg
         if (prepare && !is.null(recipe_spec) && ncol(recipes::juice(recipe_spec)) == 0) {
-            warn_no_xregs()
+            inform_no_xregs()
             recipe_spec <- NULL
         }
 
@@ -286,11 +288,15 @@ prepare_xreg_recipe_from_predictors <- function(data, prepare = TRUE,
 
 }
 
-warn_no_xregs <- function() {
-    cli::cli_warn(c(
-        "No valid external regressors remain. Proceeding without regressors.",
-        i = "Regressors with zero variance (for example a column that is constant in the training data) are removed, and none were left."
-    ))
+# Dropping constant regressors leaves the model unchanged for the engines
+# that accept them, so this is a message rather than a warning. rlang shows
+# it at most once every 8 hours in a session.
+inform_no_xregs <- function() {
+    rlang::inform(
+        "Every external regressor is constant in the training data, so the model is fit without regressors.",
+        .frequency    = "regularly",
+        .frequency_id = "modeltime_no_xregs"
+    )
 }
 
 

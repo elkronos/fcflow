@@ -2,18 +2,21 @@ context("TEST DEVELOPER TOOLS - XREG TOOLS")
 
 # CREATE XREG RECIPE ----
 
-test_that("create_xreg_recipe: recipe with no compliant features returns a warning and NULL value", {
+test_that("create_xreg_recipe: recipe with no compliant features returns a message and NULL value", {
+
+    # Show the rate-limited message whatever ran earlier in the session
+    rlang::local_options(rlib_message_verbosity = "verbose")
 
     # Recipe returns no features
     # - id is removed because of zero variance
     # - date is removed
-    expect_warning({
+    expect_message({
         null_recipe <- timetk::m4_monthly %>%
             dplyr::filter(id == "M750") %>%
             dplyr::select(-value) %>%
             create_xreg_recipe(prepare = TRUE, one_hot = TRUE)
 
-    }, "No valid external regressors")
+    }, "Every external regressor is constant")
 
     # Return is NULL
     expect_null(null_recipe)
@@ -33,9 +36,10 @@ test_that("juice returns NULL and bake returns no columns when a recipe leaves n
 
     xreg_recipe_spec <- recipes::prep(xreg_recipe_spec)
 
-    expect_warning(
+    rlang::local_options(rlib_message_verbosity = "verbose")
+    expect_message(
         juiced <- juice_xreg_recipe(xreg_recipe_spec, format = "matrix"),
-        "No valid external regressors"
+        "Every external regressor is constant"
     )
     expect_null(juiced)
 

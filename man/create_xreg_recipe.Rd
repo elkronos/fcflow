@@ -29,7 +29,8 @@ one column for each feature or one less column than each feature. Default is \co
 \value{
 A \code{recipe} in either prepared or un-prepared format. A prepared
 recipe that leaves no regressors (for example when every column has zero
-variance) returns \code{NULL} with a warning.
+variance) returns \code{NULL} with a message. The message is shown at most
+once every 8 hours in a session.
 }
 \description{
 These functions are designed to assist developers in extending the \code{modeltime}
