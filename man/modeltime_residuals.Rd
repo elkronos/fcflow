@@ -19,7 +19,10 @@ Passed to \code{\link[=modeltime_calibrate]{modeltime_calibrate()}} when \code{n
 for example \code{id}.}
 }
 \value{
-A tibble with residuals.
+A tibble with residuals. When the table was calibrated with \code{id}, the
+tibble has the id column, and its name is stored in the attribute
+\code{modeltime_id_cols}. \code{\link[=modeltime_residuals_test]{modeltime_residuals_test()}} and
+\code{\link[=plot_modeltime_residuals]{plot_modeltime_residuals()}} use it to find the series.
 }
 \description{
 This is a convenience function to unnest model residuals

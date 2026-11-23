@@ -523,6 +523,52 @@ test_that("ACF and seasonality residual plots have one panel per id", {
     )
 })
 
+test_that("columns added to the residuals are not taken for series ids", {
+
+    resid_tbl <- modeltime_table(p1_fit_lm) %>%
+        modeltime_calibrate(p1_test) %>%
+        modeltime_residuals()
+    res_tbl <- modeltime_residuals_test(resid_tbl)
+    expect_equal(nrow(res_tbl), 1)
+
+    resid_extra <- resid_tbl %>%
+        dplyr::mutate(
+            abs_res = abs(.residuals),
+            month   = lubridate::month(.index),
+            half    = ifelse(dplyr::row_number() <= 18, "first", "second")
+        )
+
+    expect_equal(modeltime_residuals_test(resid_extra), res_tbl)
+
+    has_id_label <- function(df) {
+        any(vapply(df, function(col) any(grepl("1_LM | ", as.character(col), fixed = TRUE)), logical(1)))
+    }
+
+    g_acf <- suppressMessages(
+        plot_modeltime_residuals(resid_extra, .type = "acf", .interactive = FALSE)
+    )
+    expect_equal(sum(g_acf$data$lag == 1 & g_acf$data$name == "ACF"), 1)
+    expect_false(has_id_label(g_acf$data))
+
+    g_season <- plot_modeltime_residuals(resid_extra, .type = "seasonality", .interactive = FALSE)
+    expect_true(p1_has_label(g_season$data, "1_LM"))
+    expect_false(has_id_label(g_season$data))
+
+    # A residuals tibble built by hand: numeric columns are not ids
+    hand_tbl <- dplyr::select(resid_extra, -half)
+    attr(hand_tbl, "modeltime_id_cols") <- NULL
+    expect_equal(modeltime_residuals_test(hand_tbl), res_tbl)
+
+    # Calibration with `id` records the id, also when it is constant
+    resid_id <- modeltime_table(p1_fit_lm) %>%
+        modeltime_calibrate(dplyr::mutate(p1_test, series = "A"), id = "series") %>%
+        modeltime_residuals() %>%
+        dplyr::mutate(abs_res = abs(.residuals))
+    res_id <- modeltime_residuals_test(resid_id)
+    expect_equal(res_id$series, "A")
+    expect_equal(res_id$ljung_box, res_tbl$ljung_box)
+})
+
 
 # P1-37: plot fixes ----
 

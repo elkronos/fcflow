@@ -60,6 +60,10 @@
 #'
 #' When the residuals have an id column (from `modeltime_calibrate(id = ...)`),
 #' each series is tested on its own and the result has one row per model and id.
+#' The id column is the one that [modeltime_residuals()] records, so columns
+#' added to the residuals afterwards do not split the series. For residuals
+#' built another way, character or factor columns that vary within a model are
+#' taken as ids.
 #' Within each model and series the residuals are put in `.index` order.
 #' Without an id, residuals with repeated timestamps come from several series
 #' that are tested as one sequence, and a warning says so.
@@ -261,9 +265,15 @@ durbin_watson_test <- function(x, lag = 1) {
 # SERIES IN RESIDUALS ----
 
 # Id columns of a residuals tibble: columns added by calibration with `id`.
-# They are atomic and vary within a model, unlike table-level extras such as
-# modeltime.resample's list column.
+# modeltime_residuals() records them in the "modeltime_id_cols" attribute,
+# which dplyr verbs keep. For a residuals tibble built another way, the ids
+# are character or factor columns that vary within a model. Numeric columns
+# added for inspection and table-level extras such as modeltime.resample's
+# list column are not ids.
 residuals_id_cols <- function(data) {
+
+    ids <- attr(data, "modeltime_id_cols", exact = TRUE)
+    if (!is.null(ids)) return(intersect(ids, names(data)))
 
     known <- c(".model_id", ".model", ".model_desc", ".type", ".index",
                ".actual", ".prediction", ".residuals")
@@ -273,7 +283,7 @@ residuals_id_cols <- function(data) {
 
     is_id <- purrr::map_lgl(extra, function(col) {
         x <- data[[col]]
-        if (!is.atomic(x) || is.null(x) || length(x) == 0) return(FALSE)
+        if (!(is.character(x) || is.factor(x)) || length(x) == 0) return(FALSE)
         any(tapply(as.character(x), model_key, function(v) length(unique(v)) > 1))
     })
 

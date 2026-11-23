@@ -12,7 +12,10 @@
 #' @param ... Passed to [modeltime_calibrate()] when `new_data` is provided,
 #'  for example `id`.
 #'
-#' @return A tibble with residuals.
+#' @return A tibble with residuals. When the table was calibrated with `id`, the
+#'  tibble has the id column, and its name is stored in the attribute
+#'  `modeltime_id_cols`. [modeltime_residuals_test()] and
+#'  [plot_modeltime_residuals()] use it to find the series.
 #'
 #' @examples
 #' library(dplyr)
@@ -101,6 +104,14 @@ modeltime_residuals.mdl_time_tbl <- function(object, new_data = NULL, quiet = TR
         })) %>%
         tidyr::unnest(.calibration_data)
 
+    # Record the id columns of calibration with `id`, so that columns added
+    # to the residuals later are not taken for series ids
+    cal_1 <- first_calibration_data(data)
+    attr(ret, "modeltime_id_cols") <- if (is.data.frame(cal_1)) {
+        setdiff(names(cal_1)[-1], c(".actual", ".prediction", ".residuals"))
+    } else {
+        character()
+    }
 
     return(ret)
 }
