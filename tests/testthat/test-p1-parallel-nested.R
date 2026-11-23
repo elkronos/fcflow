@@ -575,7 +575,11 @@ test_that("P1-23: nested error reports keep the full condition message", {
     )
     fcast_err <- attr(fcast, "error_tbl")
     expect_equal(nrow(fcast_err), 3)
-    expect_true(all(grepl("^conf_method must be one of", fcast_err$.error_desc)))
+    # The wording of modeltime_forecast()'s message may change, so check its parts
+    expect_true(all(
+        grepl("conf_method", fcast_err$.error_desc, fixed = TRUE) &
+            grepl("must be one of", fcast_err$.error_desc, fixed = TRUE)
+    ))
     expect_false(any(grepl("<error|Backtrace", fcast_err$.error_desc)))
 })
 
