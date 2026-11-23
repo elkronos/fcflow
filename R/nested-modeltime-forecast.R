@@ -65,8 +65,9 @@ modeltime_nested_forecast <- function(object, h = NULL, include_actual = TRUE,
                                       control = control_nested_forecast()) {
 
     # Checks
+    # - identical() because objects without the attribute give NULL
     fit_column <- attr(object, "fit_column")
-    if (fit_column != ".actual_data") {
+    if (!identical(fit_column, ".actual_data")) {
         rlang::abort("The Modeltime Object must be trained on `.actual_data`. Try using `modeltime_nested_refit()`.")
     }
 

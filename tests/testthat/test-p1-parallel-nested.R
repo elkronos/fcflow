@@ -805,3 +805,16 @@ test_that("P1-33: data prep warns about short series and a mismatched future len
     expect_null(split_tbl$.splits[[3]])
     expect_false(is.null(split_tbl$.splits[[1]]))
 })
+
+
+# P1-46: NESTED ARGUMENT CHECKS ----
+
+test_that("P1-46: modeltime_nested_forecast() explains a missing fit_column", {
+
+    # Objects without the attribute used to fail with "argument is of length zero"
+    expect_error(
+        modeltime_nested_forecast(tibble::tibble(x = 1)),
+        "must be trained on `.actual_data`",
+        fixed = TRUE
+    )
+})
