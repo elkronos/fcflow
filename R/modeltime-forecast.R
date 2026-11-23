@@ -188,9 +188,10 @@
 #'
 #' A workflow's recipe can remove rows (for example `step_naomit()`), add rows
 #' (`step_ts_pad()`) or reorder them (`step_arrange()`). The rows of `new_data` are then
-#' matched to the forecasts by their missing values or by date. When the recipe removes the
-#' date column, rows reordered by `step_arrange()` or `step_slice()` are matched by passing
-#' their row numbers through the recipe in the outcome column.
+#' matched to the forecasts by their missing values or by date. Rows reordered by
+#' `step_arrange()`, `step_sample()` or `step_slice()` are matched by passing their row
+#' numbers through the recipe in the outcome column, also when the recipe removes the date
+#' column or when dates repeat in panel data.
 #' When the rows cannot be matched, `keep_data = TRUE` stops with an error. A recipe that
 #' removes the date column then stops the forecast as well, because the dates come from
 #' the rows of `new_data`.
@@ -1761,15 +1762,15 @@ forged_row_map <- function(new_data, predictors, ts_col, blueprint) {
         is.null(ts_new) || isTRUE(all(ts_new[map] == ts_out | (is.na(ts_new[map]) & is.na(ts_out))))
     }
 
-    # Without a date predictor, the order of the rows cannot be checked
-    # against the dates. When the recipe sorts, samples or slices the rows,
-    # pass the row numbers through it in the outcome column. If that fails
-    # (for example step_log() on the outcome), continue only when these steps
-    # left the order unchanged.
-    if (is.null(ts_new) && any(purrr::map_lgl(blueprint$recipe$steps, is_row_order_step))) {
+    # When the recipe sorts, samples or slices the rows, pass the row numbers
+    # through it in the outcome column. This also matches panel rows whose
+    # dates repeat. If that fails (for example step_log() on the outcome) and
+    # there is no date predictor to check the order against, continue only
+    # when these steps left the order unchanged.
+    if (any(purrr::map_lgl(blueprint$recipe$steps, is_row_order_step))) {
         tagged_map <- forge_row_numbers(new_data, predictors, blueprint)
-        if (!is.null(tagged_map)) return(tagged_map)
-        if (!row_order_steps_keep_order(new_data, predictors, blueprint)) return(NULL)
+        if (!is.null(tagged_map) && dates_agree(tagged_map)) return(tagged_map)
+        if (is.null(ts_new) && !row_order_steps_keep_order(new_data, predictors, blueprint)) return(NULL)
     }
 
     # Same rows in the same order

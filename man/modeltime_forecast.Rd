@@ -219,9 +219,10 @@ ID features related to the time series group that the forecast belongs to.
 
 A workflow's recipe can remove rows (for example \code{step_naomit()}), add rows
 (\code{step_ts_pad()}) or reorder them (\code{step_arrange()}). The rows of \code{new_data} are then
-matched to the forecasts by their missing values or by date. When the recipe removes the
-date column, rows reordered by \code{step_arrange()} or \code{step_slice()} are matched by passing
-their row numbers through the recipe in the outcome column.
+matched to the forecasts by their missing values or by date. Rows reordered by
+\code{step_arrange()}, \code{step_sample()} or \code{step_slice()} are matched by passing their row
+numbers through the recipe in the outcome column, also when the recipe removes the date
+column or when dates repeat in panel data.
 When the rows cannot be matched, \code{keep_data = TRUE} stops with an error. A recipe that
 removes the date column then stops the forecast as well, because the dates come from
 the rows of \code{new_data}.

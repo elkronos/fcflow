@@ -65,6 +65,8 @@ Recipe steps that clean the outcome, such as \code{step_ts_clean()}, imputation 
 also clean the test actuals, which makes accuracy and intervals look better than they are.
 \code{modeltime_calibrate()} warns about such steps. Set \code{skip = TRUE} on them so that only the
 training data is processed.
+A recipe that reorders the rows (for example \code{step_arrange()}) returns the calibration
+data in its order, and each row keeps its own date and, with \code{id}, its own identifier.
 
 \strong{Calibrating After a Refit}
 

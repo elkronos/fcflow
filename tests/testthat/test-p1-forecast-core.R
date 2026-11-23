@@ -350,6 +350,91 @@ test_that("a recipe that reorders rows and removes the date keeps forecasts on t
     )
 })
 
+test_that("calibration keeps rows reordered by a recipe on their dates and ids", {
+
+    lm_spec <- parsnip::linear_reg() %>% parsnip::set_engine("lm")
+
+    # Single series, sorted backwards and without the date
+    test_6 <- p1_test[1:6, ]
+    wflw_desc <- workflows::workflow() %>%
+        workflows::add_recipe(
+            recipes::recipe(value ~ date, p1_train) %>%
+                recipes::step_arrange(dplyr::desc(date), skip = FALSE) %>%
+                recipes::step_mutate(t = as.numeric(date)) %>%
+                recipes::step_rm(date)
+        ) %>%
+        workflows::add_model(lm_spec) %>%
+        parsnip::fit(p1_train)
+
+    cal_data <- modeltime_table(wflw_desc) %>%
+        modeltime_calibrate(test_6) %>%
+        dplyr::pull(.calibration_data) %>%
+        purrr::pluck(1)
+
+    lm_at <- unname(stats::predict(
+        workflows::extract_fit_parsnip(wflw_desc),
+        tibble::tibble(t = as.numeric(cal_data$date))
+    )$.pred)
+    expect_equal(cal_data$.actual, test_6$value[match(cal_data$date, test_6$date)])
+    expect_equal(cal_data$.prediction, lm_at)
+
+    # Panel data in id order, which step_arrange(date) interleaves. Series b
+    # is ten times larger than series a.
+    dates <- seq(as.Date("2015-01-01"), by = "month", length.out = 60)
+    panel_tbl <- dplyr::bind_rows(
+        tibble::tibble(id = "a", date = dates, value = 100 + seq_along(dates)),
+        tibble::tibble(id = "b", date = dates, value = 1000 + 10 * seq_along(dates))
+    )
+    train_tbl <- dplyr::filter(panel_tbl, date <  as.Date("2019-01-01"))
+    test_tbl  <- dplyr::filter(panel_tbl, date >= as.Date("2019-01-01"))
+
+    check_panel <- function(rec) {
+        wflw <- workflows::workflow() %>%
+            workflows::add_recipe(rec) %>%
+            workflows::add_model(lm_spec) %>%
+            parsnip::fit(train_tbl)
+
+        # Expected predictions, from rows already in the order of the recipe
+        sorted_tbl <- dplyr::arrange(test_tbl, date)
+        sorted_tbl$.pred <- stats::predict(wflw, sorted_tbl)$.pred
+
+        calib_tbl <- modeltime_table(wflw) %>% modeltime_calibrate(test_tbl, id = "id")
+        cal_data <- calib_tbl$.calibration_data[[1]] %>%
+            dplyr::left_join(sorted_tbl, by = c("date", "id"))
+        expect_equal(cal_data$.actual, cal_data$value)
+        expect_equal(cal_data$.prediction, cal_data$.pred)
+
+        fcast_tbl <- modeltime_forecast(calib_tbl, new_data = test_tbl, conf_by_id = TRUE) %>%
+            dplyr::left_join(sorted_tbl, by = c(".index" = "date", "id"))
+        expect_equal(fcast_tbl$.value, fcast_tbl$.pred)
+    }
+
+    # Date kept as a predictor, so the sorted dates repeat
+    check_panel(
+        recipes::recipe(value ~ date + id, train_tbl) %>%
+            recipes::step_arrange(date, skip = FALSE) %>%
+            recipes::step_dummy(id)
+    )
+
+    # Date removed
+    check_panel(
+        recipes::recipe(value ~ date + id, train_tbl) %>%
+            recipes::step_arrange(date, skip = FALSE) %>%
+            recipes::step_mutate(t = as.numeric(date)) %>%
+            recipes::step_rm(date) %>%
+            recipes::step_dummy(id)
+    )
+
+    # A column of new_data named like a forecast column keeps the ids in place
+    fit_panel <- lm_spec %>% parsnip::fit(value ~ as.numeric(date) + id, data = train_tbl)
+    cal_data <- modeltime_table(fit_panel) %>%
+        modeltime_calibrate(dplyr::mutate(test_tbl, .value = 1), id = "id") %>%
+        dplyr::pull(.calibration_data) %>%
+        purrr::pluck(1)
+    expect_equal(cal_data$id, test_tbl$id)
+    expect_equal(cal_data$.actual, test_tbl$value)
+})
+
 test_that("keep_data names added rows when it cannot match them", {
 
     wflw_pad <- workflows::workflow() %>%

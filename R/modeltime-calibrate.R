@@ -45,6 +45,8 @@
 #' also clean the test actuals, which makes accuracy and intervals look better than they are.
 #' `modeltime_calibrate()` warns about such steps. Set `skip = TRUE` on them so that only the
 #' training data is processed.
+#' A recipe that reorders the rows (for example `step_arrange()`) returns the calibration
+#' data in its order, and each row keeps its own date and, with `id`, its own identifier.
 #'
 #' __Calibrating After a Refit__
 #'
@@ -303,21 +305,29 @@ mdl_time_forecast_to_residuals <- function(forecast_data, test_data, idx_var_tex
     # )
 
     # Return Residuals
+    # A recipe can reorder the rows (step_arrange), so the dates and ids come
+    # from the prediction rows, not from the order of test_data. With
+    # keep_data, the prediction rows carry the columns of test_data.
+    actual_rows <- forecast_data %>% dplyr::filter(.key == "actual")
+    pred_rows   <- forecast_data %>% dplyr::filter(.key == "prediction")
     ret <- tibble::tibble(
-        !!idx_var_text   := test_data %>% timetk::tk_index(),
-        .actual           = forecast_data %>% dplyr::filter(.key == "actual") %>% dplyr::pull(.value),
-        .prediction       = forecast_data %>% dplyr::filter(.key == "prediction") %>% dplyr::pull(.value)
+        !!idx_var_text   := pred_rows$.index,
+        .actual           = actual_rows$.value,
+        .prediction       = pred_rows$.value
     ) %>%
         dplyr::mutate(
             .residuals    = .actual - .prediction
         )
 
-    # print("Check 3 - Residuals Table")
-    # print(ret)
-
     if (!is.null(id_var_text)) {
+        kept_cols <- setdiff(names(pred_rows), c(".key", ".index", ".value"))
+        ids <- if (id_var_text %in% kept_cols) {
+            pred_rows[[id_var_text]]
+        } else {
+            dplyr::pull(test_data, !! rlang::ensym(id_var_text))
+        }
         ret <- ret %>%
-            dplyr::mutate(!! rlang::ensym(id_var_text) := test_data %>% dplyr::pull(!! rlang::ensym(id_var_text)) )
+            dplyr::mutate(!! rlang::ensym(id_var_text) := ids)
     }
 
     return(ret)
@@ -504,10 +514,17 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ...) {
 
 # Calibration data from predictions of test_data ("Test")
 calc_residuals_by_prediction <- function(object, test_data, idx_var_text, id) {
+
+    # keep_data returns the columns of test_data in the order of the
+    # forecast rows, so each id stays with its row when a recipe reorders
+    # them. Columns of test_data named like the forecast columns would clash.
+    keep_ids <- !is.null(id) && !any(c(".key", ".index", ".value") %in% names(test_data))
+
     object %>%
         mdl_time_forecast(
             new_data      = test_data,
-            actual_data   = test_data
+            actual_data   = test_data,
+            keep_data     = keep_ids
         ) %>%
         mdl_time_forecast_to_residuals(
             test_data    = test_data,
