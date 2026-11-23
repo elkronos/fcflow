@@ -66,6 +66,10 @@
 #' character or factor columns that vary within a model are taken as ids.
 #' A numeric id, such as a store number, is found only under its recorded name.
 #' When it was renamed, the warning about pooled series names the missing column.
+#' The record is an attribute of the residuals. `dplyr::group_by()` and ungrouped
+#' dplyr verbs keep it, but verbs on grouped residuals, such as `mutate()`,
+#' `filter()` or `arrange()`, and `ungroup()` drop it. A numeric id is then not
+#' found, and its series are pooled.
 #' Within each model and series the residuals are put in `.index` order.
 #' Repeated timestamps within a model, or within a model and id, show that the
 #' residuals come from several series. They are then tested as one sequence in
@@ -270,10 +274,12 @@ durbin_watson_test <- function(x, lag = 1) {
 # SERIES IN RESIDUALS ----
 
 # Id columns of a residuals tibble: columns added by calibration with `id`.
-# modeltime_residuals() records them in the "modeltime_id_cols" attribute,
-# which dplyr verbs keep. For a residuals tibble built another way, or when a
-# recorded id column was renamed or removed, the ids are character or factor
-# columns that vary within a model. Numeric columns added for inspection and
+# modeltime_residuals() records them in the "modeltime_id_cols" attribute.
+# group_by() and ungrouped dplyr verbs keep it. Verbs on grouped data, such as
+# mutate(), filter() or arrange(), and ungroup() drop it. For a residuals
+# tibble built another way, without the attribute, or when a recorded id
+# column was renamed or removed, the ids are character or factor columns that
+# vary within a model. Numeric columns added for inspection and
 # table-level extras such as modeltime.resample's list column are not ids.
 residuals_id_cols <- function(data) {
 

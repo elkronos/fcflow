@@ -763,9 +763,8 @@ test_that("a renamed id column still splits the residuals by series", {
     expect_true(p1_has_label(g_acf$data, "1_LM | S4"))
 })
 
-test_that("the pooled-residuals warning names a numeric id that was renamed", {
-
-    # Three series with an integer store id, calibrated with id = "store"
+# Three series with an integer store id, calibrated with id = "store"
+p1_store_residuals <- function() {
     set.seed(2)
     dates <- seq(as.Date("2000-01-01"), by = "month", length.out = 60)
     panel <- purrr::map_dfr(1:3, function(i) {
@@ -781,9 +780,14 @@ test_that("the pooled-residuals warning names a numeric id that was renamed", {
         parsnip::set_engine("lm") %>%
         fit(value ~ factor(store), data = train)
 
-    resid_tbl <- modeltime_table(fit) %>%
+    modeltime_table(fit) %>%
         modeltime_calibrate(test, id = "store") %>%
         modeltime_residuals()
+}
+
+test_that("the pooled-residuals warning names a numeric id that was renamed", {
+
+    resid_tbl <- p1_store_residuals()
     expect_true(is.integer(resid_tbl$store))
 
     expect_no_warning(res_tbl <- modeltime_residuals_test(resid_tbl))
@@ -822,6 +826,42 @@ test_that("the pooled-residuals warning names a numeric id that was renamed", {
     expect_s3_class(w_region, "warning")
     expect_match(conditionMessage(w_region), "does not identify single time series")
     expect_no_match(conditionMessage(w_region), "no longer in the residuals")
+})
+
+test_that("grouped residuals keep a numeric id in the ACF and seasonality plots", {
+
+    resid_tbl     <- p1_store_residuals()
+    resid_grouped <- dplyr::group_by(resid_tbl, store)
+    labels        <- c("1_LM | 1", "1_LM | 2", "1_LM | 3")
+
+    # The plot runs mutate() on the grouped residuals, which drops the
+    # attribute that records the id. The id must still split the series.
+    expect_no_warning(
+        g_acf <- suppressMessages(
+            plot_modeltime_residuals(resid_grouped, .type = "acf", .interactive = FALSE)
+        )
+    )
+    panel_acf <- p1_panel_column(g_acf$data, "1_LM | 2")
+    expect_setequal(unique(as.character(panel_acf)), labels)
+
+    x <- resid_tbl$.residuals[resid_tbl$store == 2]
+    expect_equal(
+        g_acf$data$value[panel_acf == "1_LM | 2" & g_acf$data$lag == 1 & g_acf$data$name == "ACF"],
+        stats::acf(x, lag.max = 1, plot = FALSE)$acf[2]
+    )
+
+    expect_no_warning(
+        g_season <- plot_modeltime_residuals(
+            resid_grouped, .type = "seasonality", .interactive = FALSE
+        )
+    )
+    expect_setequal(
+        unique(as.character(p1_panel_column(g_season$data, "1_LM | 2"))),
+        labels
+    )
+
+    # The residual tests on the same grouped tibble also give one row per store
+    expect_equal(nrow(modeltime_residuals_test(resid_grouped)), 3)
 })
 
 

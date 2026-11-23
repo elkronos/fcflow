@@ -111,6 +111,10 @@ plot_modeltime_residuals <- function(.data,
         dplyr::mutate(.model_desc = .model_desc %>% stringr::str_trunc(width = .legend_max_width)) %>%
         dplyr::mutate(.model_desc = forcats::as_factor(.model_desc))
 
+    # mutate() on grouped residuals drops the attribute that records the id
+    # columns, so carry it over from the input
+    attr(data_prepared, "modeltime_id_cols") <- attr(.data, "modeltime_id_cols", exact = TRUE)
+
     # ACF and seasonality plots use one panel per model and series (id column
     # from calibration with `id`), with residuals in time order. With
     # `.by_id = FALSE` they use one panel per model and pool its series.

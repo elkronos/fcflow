@@ -80,6 +80,10 @@ built another way, or when the recorded id column was renamed or removed,
 character or factor columns that vary within a model are taken as ids.
 A numeric id, such as a store number, is found only under its recorded name.
 When it was renamed, the warning about pooled series names the missing column.
+The record is an attribute of the residuals. \code{dplyr::group_by()} and ungrouped
+dplyr verbs keep it, but verbs on grouped residuals, such as \code{mutate()},
+\code{filter()} or \code{arrange()}, and \code{ungroup()} drop it. A numeric id is then not
+found, and its series are pooled.
 Within each model and series the residuals are put in \code{.index} order.
 Repeated timestamps within a model, or within a model and id, show that the
 residuals come from several series. They are then tested as one sequence in
