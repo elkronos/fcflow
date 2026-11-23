@@ -94,6 +94,9 @@
 #'      order, as consecutive periods after the end of their training data, and do not use
 #'      the dates. A warning is shown when `new_data` has rows on or before the last training
 #'      date (as with an rsample split made with `lag`), skips periods, or is not in date order.
+#'      Window and SNAIVE models take the rows in date order, so rows out of date order do
+#'      not warn for them. SNAIVE models that place seasons by calendar time also count
+#'      skipped periods, so they warn only about rows on or before the last training date.
 #'
 #'
 #' __H (Horizon)__
@@ -1696,10 +1699,25 @@ positional_bridge_classes <- c(
     "naive_fit_impl", "snaive_fit_impl", "window_function_fit_impl"
 )
 
+# How a bridge uses the dates of new_data. SNAIVE and window models assign
+# their stored values to the rows of a series in date order, so rows out of
+# date order get the right values. SNAIVE fits that store a time step give rows
+# with the same date the same value, and those with a calendar step (not row
+# order) also count the steps between dates, so gaps get the right values too.
+bridge_date_use <- function(bridge) {
+    step <- if (inherits(bridge, "snaive_fit_impl")) bridge$extras$step else NULL
+    list(
+        sorts_by_date    = inherits(bridge, c("snaive_fit_impl", "window_function_fit_impl")),
+        ties_share_value = !is.null(step),
+        uses_spacing     = !is.null(step) && !identical(step$unit, "rows")
+    )
+}
+
 # Warn when the dates of new_data do not continue the training data of such a
 # bridge: rows on or before the last training date, rows out of date order, or
 # skipped periods. Splits made with `lag` in rsample add training rows to the
-# test data on purpose, so this warns instead of stopping.
+# test data on purpose, so this warns instead of stopping. Checks that cannot
+# misplace a bridge's forecasts (see bridge_date_use()) are left out.
 warn_positional_bridge_dates <- function(model_fit, idx_new) {
 
     bridge <- model_fit$fit
@@ -1715,6 +1733,7 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
         !anyDuplicated(idx_train)
     if (!checkable) return(invisible(NULL))
 
+    date_use  <- bridge_date_use(bridge)
     train_end <- max(idx_train)
     problems  <- character(0)
 
@@ -1726,13 +1745,22 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
         ))
     }
 
-    if (is.unsorted(idx_new, strictly = TRUE)) {
-        problems <- c(problems, "The rows are not in date order, or dates repeat.")
-    } else if (n_inside == 0) {
+    order_problem <- FALSE
+    if (!date_use$sorts_by_date) {
+        if (is.unsorted(idx_new, strictly = TRUE)) {
+            order_problem <- TRUE
+            problems <- c(problems, "The rows are not in date order, or dates repeat.")
+        }
+    } else if (!date_use$ties_share_value && anyDuplicated(idx_new)) {
+        order_problem <- TRUE
+        problems <- c(problems, "Dates repeat.")
+    }
+
+    if (!order_problem && n_inside == 0 && !date_use$uses_spacing) {
         # Largest spacing in the training dates, so that weekends in business
         # day data do not count as gaps
         step_max <- max(diff(as.numeric(sort(idx_train))))
-        gaps     <- diff(as.numeric(c(train_end, idx_new)))
+        gaps     <- diff(as.numeric(c(train_end, sort(idx_new))))
         if (any(gaps > 1.5 * step_max)) {
             problems <- c(problems, "The dates skip periods after the training data, or between rows.")
         }
@@ -1740,16 +1768,32 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
 
     if (length(problems) > 0) {
         model_desc <- tryCatch(get_model_description(model_fit), error = function(e) "A model")
-        rlang::warn(c(
-            paste0(
-                model_desc, " forecasts the rows of `new_data` in order, as consecutive periods after ",
-                "its last training date (", format(train_end), "). It does not use their dates."
-            ),
-            stats::setNames(problems, rep("x", length(problems))),
-            i = paste0(
+        if (date_use$uses_spacing) {
+            headline <- paste0(
+                model_desc, " places each row of `new_data` in its season by the time steps from ",
+                "its last training date (", format(train_end), ")."
+            )
+            hint <- paste0(
+                "Rows on or before the last training date get the latest training value at their ",
+                "seasonal position, not a forecast. Use `new_data` that starts after the training ",
+                "data, or refit the model with modeltime_refit()."
+            )
+        } else {
+            headline <- paste0(
+                model_desc, " forecasts the rows of `new_data` in ",
+                if (date_use$sorts_by_date) "date order" else "order",
+                ", as consecutive periods after its last training date (", format(train_end), "). ",
+                if (date_use$sorts_by_date) "It does not use the spacing of their dates." else "It does not use their dates."
+            )
+            hint <- paste0(
                 "These forecasts are attached to the wrong dates. Use `new_data` that starts right after ",
                 "the training data, in date order and without gaps, or refit the model with modeltime_refit()."
             )
+        }
+        rlang::warn(c(
+            headline,
+            stats::setNames(problems, rep("x", length(problems))),
+            i = hint
         ))
     }
 

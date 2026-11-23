@@ -962,6 +962,80 @@ test_that("business day data does not count weekends as gaps", {
     )
 })
 
+test_that("SNAIVE and window models are not warned about rows they place by date", {
+
+    forecast_values <- function(model, new_data) {
+        modeltime_table(model) %>%
+            modeltime_forecast(new_data = new_data) %>%
+            dplyr::pull(.value)
+    }
+
+    # Monthly SNAIVE places each row by its date: row order and gaps are fine
+    month_tbl <- tibble::tibble(
+        date  = seq(as.Date("2018-01-01"), by = "month", length.out = 48),
+        value = rep(1:12, 4) * 1.0
+    )
+    train <- month_tbl[1:36, ]
+    test  <- month_tbl[37:48, ]
+    fit_snaive <- naive_reg(seasonal_period = 12) %>%
+        parsnip::set_engine("snaive") %>%
+        parsnip::fit(value ~ date, data = train)
+
+    expect_warning(preds <- forecast_values(fit_snaive, test[12:1, ]), NA)
+    expect_equal(preds, test$value[12:1])
+    expect_warning(preds <- forecast_values(fit_snaive, test[7:12, ]), NA)
+    expect_equal(preds, test$value[7:12])
+
+    # Rows inside the training data still warn
+    expect_warning(
+        forecast_values(fit_snaive, month_tbl[31:48, ]),
+        "6 of 18 rows are on or before the last training date"
+    )
+
+    # The same fit without a stored step, as saved by older versions, takes
+    # the rows in date order
+    fit_old <- fit_snaive
+    fit_old$fit$extras[c("period", "step", "last_index")] <- NULL
+    expect_warning(preds <- forecast_values(fit_old, test[12:1, ]), NA)
+    expect_equal(preds, test$value[12:1])
+    expect_warning(forecast_values(fit_old, test[7:12, ]), "skip periods")
+
+    # Business-day SNAIVE takes the rows in date order, but not their spacing
+    days    <- seq(as.Date("2024-01-01"), by = "day", length.out = 84)
+    days    <- days[!format(days, "%u") %in% c("6", "7")]
+    day_tbl <- tibble::tibble(date = days, value = as.numeric(format(days, "%u")))
+    day_train <- day_tbl[1:50, ]
+    day_test  <- day_tbl[51:60, ]
+    fit_days <- naive_reg(seasonal_period = 5) %>%
+        parsnip::set_engine("snaive") %>%
+        parsnip::fit(value ~ date, data = day_train)
+    expect_equal(fit_days$fit$extras$step$unit, "rows")
+
+    expect_warning(preds <- forecast_values(fit_days, day_test[10:1, ]), NA)
+    expect_equal(preds, day_test$value[10:1])
+    expect_warning(forecast_values(fit_days, day_test[6:10, ]), "skip periods")
+
+    # Window values are taken in date order, but not by spacing
+    fit_window <- suppressMessages(
+        window_reg(window_size = 12) %>%
+            parsnip::set_engine("window_function", window_function = function(x) x) %>%
+            parsnip::fit(value ~ date, data = train)
+    )
+    expect_warning(preds <- forecast_values(fit_window, test[12:1, ]), NA)
+    expect_equal(preds, test$value[12:1])
+    expect_warning(forecast_values(fit_window, test[7:12, ]), "skip periods")
+    expect_warning(forecast_values(fit_window, test[c(1, 1:12), ]), "Dates repeat")
+
+    # Models that use row order still warn about unsorted rows
+    expect_warning(
+        forecast_values(
+            naive_reg() %>% parsnip::set_engine("naive") %>% parsnip::fit(value ~ date, data = train),
+            test[12:1, ]
+        ),
+        "not in date order"
+    )
+})
+
 
 # P1-16: horizons longer than the calibration window ----
 
