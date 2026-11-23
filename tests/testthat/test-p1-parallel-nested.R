@@ -616,7 +616,12 @@ test_that("P1-48: nested functions handle zero-length inputs", {
     expect_error(modeltime_nested_fit(nested_data), "No models were supplied")
     expect_error(
         modeltime_nested_fit(nested_data, "not a model"),
-        "must be tidymodels workflow objects"
+        "must be tidymodels workflows or fitted parsnip models"
+    )
+    # A model specification has not been fitted, so it is rejected too
+    expect_error(
+        modeltime_nested_fit(nested_data, parsnip::linear_reg()),
+        "must be tidymodels workflows or fitted parsnip models. These are not: 1."
     )
 
     # Zero rows used to give idx_test = c(1, 0); now there is nothing to split
@@ -635,6 +640,14 @@ test_that("P1-48: nested functions handle zero-length inputs", {
     refit_none <- modeltime_nested_refit(dplyr::filter(fit_tbl, FALSE))
     expect_equal(nrow(refit_none), 0)
     expect_equal(nrow(extract_nested_error_report(refit_none)), 0)
+
+    # The documentation says fitted parsnip models are accepted
+    lm_fit <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        fit(value ~ date, data = extract_nested_train_split(nested_data))
+    fit_parsnip <- modeltime_nested_fit(nested_data, lm_fit)
+    expect_equal(nrow(extract_nested_error_report(fit_parsnip)), 0)
+    expect_equal(nrow(extract_nested_test_accuracy(fit_parsnip)), 3)
 })
 
 

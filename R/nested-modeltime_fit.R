@@ -41,7 +41,8 @@
 #'
 #' 2. Using `model_list` parameter: You can supply one or more workflow objects that are wrapped in a `list()`.
 #'
-#' Supplying no models, or an object that is not a workflow, is an error.
+#' Fitted parsnip models (`model_fit` objects) are also accepted. Supplying no models,
+#' or an object that is neither a workflow nor a fitted parsnip model, is an error.
 #'
 #' ## Controlling the fitting process
 #'
@@ -539,7 +540,7 @@ check_nested_model_list <- function(model_list) {
     if (!all(is_model)) {
         bad <- paste(which(!is_model), collapse = ", ")
         rlang::abort(stringr::str_glue(
-            "All models must be tidymodels workflow objects. These are not: {bad}."
+            "All models must be tidymodels workflows or fitted parsnip models. These are not: {bad}."
         ))
     }
 

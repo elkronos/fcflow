@@ -67,7 +67,8 @@ Models must be in the form of \verb{tidymodels workflow} objects. The models can
 \item Using \code{model_list} parameter: You can supply one or more workflow objects that are wrapped in a \code{list()}.
 }
 
-Supplying no models, or an object that is not a workflow, is an error.
+Fitted parsnip models (\code{model_fit} objects) are also accepted. Supplying no models,
+or an object that is neither a workflow nor a fitted parsnip model, is an error.
 }
 
 \subsection{Controlling the fitting process}{
