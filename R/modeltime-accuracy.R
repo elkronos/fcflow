@@ -219,7 +219,11 @@ warn_accuracy_failures <- function(data, acc_results, acc_failed, metric_set,
             return("it was replaced with `update_modeltime_model()`. Run `modeltime_calibrate()` again.")
         }
         if (!has_cal) {
-            return("it has no calibration data. Run `modeltime_calibrate()` again.")
+            return(paste0(
+                "it has no calibration data: it failed calibration ",
+                "(see `modeltime_calibrate(quiet = FALSE)`) or was replaced with ",
+                "`update_modeltime_model()` and needs `modeltime_calibrate()` again."
+            ))
         }
         msg <- if (is.null(res$error)) "unknown error" else conditionMessage(res$error)
         gsub("\\s+", " ", trimws(gsub("\n! ", "\n", msg, fixed = TRUE)))

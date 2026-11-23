@@ -230,6 +230,23 @@ test_that("modeltime_accuracy() warns about failed models without the intermitte
     expect_true(is.finite(acc_tbl$mae[2]))
 })
 
+test_that("the accuracy warning for a model without calibration data names both causes", {
+
+    calib_tbl <- suppressWarnings(
+        modeltime_table(p1_fit_x, p1_fit_lm) %>% modeltime_calibrate(p1_test)
+    )
+
+    expect_warning(
+        modeltime_accuracy(calib_tbl),
+        paste0(
+            "Model 1: it has no calibration data: it failed calibration ",
+            "(see `modeltime_calibrate(quiet = FALSE)`) or was replaced with ",
+            "`update_modeltime_model()` and needs `modeltime_calibrate()` again."
+        ),
+        fixed = TRUE
+    )
+})
+
 test_that("modeltime_accuracy() explains a single observation when model 1 failed calibration", {
 
     calib_tbl <- suppressWarnings(
