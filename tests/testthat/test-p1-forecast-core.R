@@ -341,8 +341,8 @@ test_that("a recipe that reorders rows and removes the date keeps forecasts on t
         modeltime_forecast(new_data = dplyr::select(test_6, date))
     expect_equal(fcast_tbl$.value, lm_at(wflw_desc, fcast_tbl$.index))
 
-    # A transformed outcome cannot carry row numbers. Sorting into the order
-    # new_data already has still works.
+    # A transformed outcome still carries the row numbers when the transform
+    # keeps their order
     wflw_log_asc <- fit_rec(
         recipes::recipe(value ~ date, p1_train) %>%
             recipes::step_log(value) %>%
@@ -354,7 +354,6 @@ test_that("a recipe that reorders rows and removes the date keeps forecasts on t
         modeltime_forecast(new_data = test_6, keep_data = TRUE)
     expect_equal(fcast_tbl$.value, lm_at(wflw_log_asc, fcast_tbl$.index))
 
-    # Reordered rows that cannot be matched stop the forecast
     wflw_log_desc <- fit_rec(
         recipes::recipe(value ~ date, p1_train) %>%
             recipes::step_log(value) %>%
@@ -362,8 +361,22 @@ test_that("a recipe that reorders rows and removes the date keeps forecasts on t
             recipes::step_mutate(t = as.numeric(date)) %>%
             recipes::step_rm(date)
     )
+    fcast_tbl <- modeltime_table(wflw_log_desc) %>%
+        modeltime_forecast(new_data = test_6, keep_data = TRUE)
+    expect_equal(fcast_tbl$.value, lm_at(wflw_log_desc, fcast_tbl$.index))
+    expect_equal(fcast_tbl$.index, fcast_tbl$date)
+
+    # Reordered rows that cannot be matched stop the forecast. The outcome
+    # transform does not keep the order of the row numbers.
+    wflw_cos_desc <- fit_rec(
+        recipes::recipe(value ~ date, p1_train) %>%
+            recipes::step_mutate(value = cos(value)) %>%
+            recipes::step_arrange(dplyr::desc(date)) %>%
+            recipes::step_mutate(t = as.numeric(date)) %>%
+            recipes::step_rm(date)
+    )
     expect_error(
-        modeltime_table(wflw_log_desc) %>% modeltime_forecast(new_data = test_6),
+        modeltime_table(wflw_cos_desc) %>% modeltime_forecast(new_data = test_6),
         "added, removed or reordered"
     )
 })
@@ -406,20 +419,22 @@ test_that("calibration keeps rows reordered by a recipe on their dates and ids",
     train_tbl <- dplyr::filter(panel_tbl, date <  as.Date("2019-01-01"))
     test_tbl  <- dplyr::filter(panel_tbl, date >= as.Date("2019-01-01"))
 
-    check_panel <- function(rec) {
+    check_panel <- function(rec, outcome_fn = identity) {
         wflw <- workflows::workflow() %>%
             workflows::add_recipe(rec) %>%
             workflows::add_model(lm_spec) %>%
             parsnip::fit(train_tbl)
 
-        # Expected predictions, from rows already in the order of the recipe
+        # Expected predictions, from rows already in the order of the recipe.
+        # The outcome is forged too, for recipes that transform it.
         sorted_tbl <- dplyr::arrange(test_tbl, date)
-        sorted_tbl$.pred <- stats::predict(wflw, sorted_tbl)$.pred
+        sorted_forged <- hardhat::forge(sorted_tbl, workflows::extract_mold(wflw)$blueprint, outcomes = TRUE)
+        sorted_tbl$.pred <- stats::predict(workflows::extract_fit_parsnip(wflw), sorted_forged$predictors)$.pred
 
         calib_tbl <- modeltime_table(wflw) %>% modeltime_calibrate(test_tbl, id = "id")
         cal_data <- calib_tbl$.calibration_data[[1]] %>%
             dplyr::left_join(sorted_tbl, by = c("date", "id"))
-        expect_equal(cal_data$.actual, cal_data$value)
+        expect_equal(cal_data$.actual, outcome_fn(cal_data$value))
         expect_equal(cal_data$.prediction, cal_data$.pred)
 
         fcast_tbl <- modeltime_forecast(calib_tbl, new_data = test_tbl, conf_by_id = TRUE) %>%
@@ -442,6 +457,45 @@ test_that("calibration keeps rows reordered by a recipe on their dates and ids",
             recipes::step_rm(date) %>%
             recipes::step_dummy(id)
     )
+
+    # Outcome on the log scale, which changes the row numbers it carries
+    check_panel(
+        recipes::recipe(value ~ date + id, train_tbl) %>%
+            recipes::step_log(value, skip = FALSE) %>%
+            recipes::step_arrange(date, skip = FALSE) %>%
+            recipes::step_dummy(id),
+        outcome_fn = log
+    )
+
+    # Rows that cannot be matched stop calibration with id, with a message
+    # that does not refer to keep_data
+    wflw_cos <- workflows::workflow() %>%
+        workflows::add_recipe(
+            recipes::recipe(value ~ date + id, train_tbl) %>%
+                recipes::step_mutate(value = cos(value)) %>%
+                recipes::step_arrange(date, skip = FALSE) %>%
+                recipes::step_dummy(id)
+        ) %>%
+        workflows::add_model(lm_spec) %>%
+        parsnip::fit(train_tbl)
+    msgs <- character(0)
+    err  <- NULL
+    utils::capture.output({
+        err <- tryCatch(
+            withCallingHandlers(
+                modeltime_table(wflw_cos) %>% modeltime_calibrate(test_tbl, id = "id", quiet = FALSE),
+                message = function(m) {
+                    msgs <<- c(msgs, conditionMessage(m))
+                    invokeRestart("muffleMessage")
+                }
+            ),
+            error = function(e) e
+        )
+    })
+    expect_s3_class(err, "error")
+    expect_match(conditionMessage(err), "All models failed")
+    expect_true(any(grepl("could not match the calibration rows", msgs)))
+    expect_false(any(grepl("keep_data", msgs)))
 
     # A column of new_data named like a forecast column keeps the ids in place
     fit_panel <- lm_spec %>% parsnip::fit(value ~ as.numeric(date) + id, data = train_tbl)
@@ -539,6 +593,24 @@ test_that("a recipe that changes the dates keeps each row with its id", {
         modeltime_table(wflw_high) %>% modeltime_forecast(new_data = test_tbl, keep_data = TRUE),
         "could not match the forecast rows"
     )
+})
+
+test_that("rows sorted by step_ts_pad() keep their dates with a log outcome", {
+
+    # new_data out of date order; step_ts_pad() sorts it and adds no rows
+    test_mixed <- p1_test[c(3, 1, 2, 6, 5, 4), ]
+    wflw_pad_log <- workflows::workflow() %>%
+        workflows::add_recipe(
+            recipes::recipe(value ~ date, p1_train) %>%
+                timetk::step_ts_pad(date, by = "month", skip = FALSE) %>%
+                recipes::step_log(value, skip = FALSE)
+        ) %>%
+        workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm")) %>%
+        parsnip::fit(p1_train)
+
+    fcast_tbl <- modeltime_table(wflw_pad_log) %>%
+        modeltime_forecast(new_data = test_mixed, keep_data = TRUE)
+    expect_equal(fcast_tbl$.index, fcast_tbl$date)
 })
 
 test_that("keep_data names added rows when it cannot match them", {

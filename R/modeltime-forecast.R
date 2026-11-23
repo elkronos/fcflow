@@ -193,7 +193,8 @@
 #' numbers through the recipe in the outcome column, also when the recipe removes the date
 #' column or when dates repeat in panel data. Rows whose dates the recipe changes (for
 #' example `lubridate::floor_date()` in `step_mutate()`) are matched by their row numbers
-#' in the same way.
+#' in the same way. The row numbers also pass through a step that transforms the outcome
+#' but keeps the order of its values, such as `step_log()`.
 #' When the rows cannot be matched, `keep_data = TRUE` stops with an error. A recipe that
 #' removes the date column then stops the forecast as well, because the dates come from
 #' the rows of `new_data`.
@@ -1627,7 +1628,7 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
                 "`keep_data = TRUE` could not match the forecast rows to the rows of `new_data`.",
                 i = "The recipe removed, added or reordered rows of `new_data`, and they could not be matched by their missing values, by date or by row number.",
                 i = "Use `keep_data = FALSE`, or remove rows with missing values from `new_data`."
-            ))
+            ), class = "modeltime_keep_data_unmatched")
         }
 
         if (!is.null(actual_data) && bind_actual) {
@@ -1766,9 +1767,9 @@ forged_row_map <- function(new_data, predictors, ts_col, blueprint) {
 
     # When the recipe sorts, samples or slices the rows, pass the row numbers
     # through it in the outcome column. This also matches panel rows whose
-    # dates repeat. If that fails (for example step_log() on the outcome) and
-    # there is no date predictor to check the order against, continue only
-    # when these steps left the order unchanged.
+    # dates repeat. If that fails (for example step_sample() draws other rows)
+    # and there is no date predictor to check the order against, continue
+    # only when these steps left the order unchanged.
     has_order_step <- any(purrr::map_lgl(blueprint$recipe$steps, is_row_order_step))
     if (has_order_step) {
         tagged_map <- forge_row_numbers(new_data, predictors, blueprint)
@@ -1821,7 +1822,8 @@ is_row_order_step <- function(step) {
 
 # Positions in `new_data` of the forged rows, found by forging again with the
 # row numbers as the outcome. NULL when the outcome changes the predictors or
-# their order, or when the recipe changes the outcome values (step_log()).
+# their order, or when the recipe changes the outcome values in a way that
+# does not keep their order.
 forge_row_numbers <- function(new_data, predictors, blueprint) {
 
     y_var <- names(blueprint$ptypes$outcomes)
@@ -1835,23 +1837,50 @@ forge_row_numbers <- function(new_data, predictors, blueprint) {
     )
     if (is.null(forged) || !identical(forged$predictors, predictors)) return(NULL)
 
+    valid <- function(rows) {
+        is.numeric(rows) && length(rows) == nrow(predictors) && !anyNA(rows) &&
+            !anyDuplicated(rows) && all(rows %in% seq_len(nrow(new_data)))
+    }
     rows <- forged$outcomes[[1]]
-    valid <- is.numeric(rows) && length(rows) == nrow(predictors) && !anyNA(rows) &&
-        !anyDuplicated(rows) && all(rows %in% seq_len(nrow(new_data)))
-    if (valid) as.integer(rows) else NULL
+    if (valid(rows)) return(as.integer(rows))
+
+    # The recipe changed the row numbers (step_log() on the outcome). Forge
+    # them again without the row order steps. When the values still rise or
+    # fall with the row number, those rows are in the order of new_data, and
+    # each forged value gives the position of its row.
+    plain <- tryCatch(
+        suppressWarnings(suppressMessages(
+            hardhat::forge(tagged, without_row_order_steps(blueprint), outcomes = TRUE)
+        )),
+        error = function(e) NULL
+    )
+    if (is.null(plain) || nrow(plain$outcomes) != nrow(new_data)) return(NULL)
+    plain_rows <- plain$outcomes[[1]]
+    monotone <- is.numeric(plain_rows) && !anyNA(plain_rows) &&
+        (!is.unsorted(plain_rows, strictly = TRUE) || !is.unsorted(rev(plain_rows), strictly = TRUE))
+    if (!monotone) return(NULL)
+
+    rows <- match(forged$outcomes[[1]], plain_rows)
+    if (valid(rows)) as.integer(rows) else NULL
+}
+
+# The blueprint with the row order steps skipped
+without_row_order_steps <- function(blueprint) {
+    blueprint$recipe$steps <- purrr::map(blueprint$recipe$steps, function(step) {
+        if (is_row_order_step(step)) step$skip <- TRUE
+        step
+    })
+    blueprint
 }
 
 # TRUE when forging without the row order steps gives the same predictors,
 # so those steps did not change the order of the rows
 row_order_steps_keep_order <- function(new_data, predictors, blueprint) {
 
-    unordered <- blueprint
-    unordered$recipe$steps <- purrr::map(blueprint$recipe$steps, function(step) {
-        if (is_row_order_step(step)) step$skip <- TRUE
-        step
-    })
     plain <- tryCatch(
-        suppressWarnings(suppressMessages(hardhat::forge(new_data, unordered, outcomes = TRUE)$predictors)),
+        suppressWarnings(suppressMessages(
+            hardhat::forge(new_data, without_row_order_steps(blueprint), outcomes = TRUE)$predictors
+        )),
         error = function(e) NULL
     )
     identical(plain, predictors)

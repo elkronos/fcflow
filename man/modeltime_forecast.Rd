@@ -224,7 +224,8 @@ matched to the forecasts by their missing values or by date. Rows reordered by
 numbers through the recipe in the outcome column, also when the recipe removes the date
 column or when dates repeat in panel data. Rows whose dates the recipe changes (for
 example \code{lubridate::floor_date()} in \code{step_mutate()}) are matched by their row numbers
-in the same way.
+in the same way. The row numbers also pass through a step that transforms the outcome
+but keeps the order of its values, such as \code{step_log()}.
 When the rows cannot be matched, \code{keep_data = TRUE} stops with an error. A recipe that
 removes the date column then stops the forecast as well, because the dates come from
 the rows of \code{new_data}.

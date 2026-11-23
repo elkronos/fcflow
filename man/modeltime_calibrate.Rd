@@ -67,6 +67,8 @@ also clean the test actuals, which makes accuracy and intervals look better than
 training data is processed.
 A recipe that reorders the rows (for example \code{step_arrange()}) returns the calibration
 data in its order, and each row keeps its own date and, with \code{id}, its own identifier.
+With \code{id}, calibration stops with an error when the rows returned by the recipe cannot
+be matched to the rows of \code{new_data} (see Keep Data in \code{\link[=modeltime_forecast]{modeltime_forecast()}}).
 
 \strong{Calibrating After a Refit}
 

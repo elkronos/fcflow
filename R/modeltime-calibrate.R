@@ -47,6 +47,8 @@
 #' training data is processed.
 #' A recipe that reorders the rows (for example `step_arrange()`) returns the calibration
 #' data in its order, and each row keeps its own date and, with `id`, its own identifier.
+#' With `id`, calibration stops with an error when the rows returned by the recipe cannot
+#' be matched to the rows of `new_data` (see Keep Data in [modeltime_forecast()]).
 #'
 #' __Calibrating After a Refit__
 #'
@@ -521,12 +523,23 @@ calc_residuals_by_prediction <- function(object, test_data, idx_var_text, id) {
     # them. Columns of test_data named like the forecast columns would clash.
     keep_ids <- !is.null(id) && !any(c(".key", ".index", ".value") %in% names(test_data))
 
-    object %>%
+    forecast_tbl <- tryCatch(
         mdl_time_forecast(
+            object,
             new_data      = test_data,
             actual_data   = test_data,
             keep_data     = keep_ids
-        ) %>%
+        ),
+        modeltime_keep_data_unmatched = function(e) {
+            rlang::abort(c(
+                "`modeltime_calibrate()` could not match the calibration rows to the rows of `new_data`, so the `id` of each row is unknown.",
+                i = "The recipe removed, added or reordered rows of `new_data`, and they could not be matched by their missing values, by date or by row number.",
+                i = "Calibrate without `id`, or sort and filter `new_data` the way the recipe does."
+            ))
+        }
+    )
+
+    forecast_tbl %>%
         mdl_time_forecast_to_residuals(
             test_data    = test_data,
             idx_var_text = idx_var_text,
