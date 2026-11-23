@@ -310,6 +310,29 @@ test_that("P1-41: parallel_start('parallel') keeps exported variables on every w
     expect_equal(unlist(res), c(42, 84, 126, 168))
 })
 
+test_that("P1-41: parallel_start('parallel') sends exported variables to the workers once", {
+
+    skip_on_cran()
+
+    parallel_stop()
+    withr::defer(parallel_stop())
+
+    # Each transfer to a worker creates a new copy of an environment. A second
+    # transfer for the attached variables would leave the worker with two
+    # different copies, and twice the memory for large exports.
+    assign("p1_export_env", new.env(), envir = globalenv())
+    withr::defer(rm("p1_export_env", envir = globalenv()))
+
+    parallel_start(2, .method = "parallel", .export_vars = "p1_export_env")
+    cl <- modeltime:::.modeltime_parallel$cluster
+
+    same_copy <- parallel::clusterEvalQ(cl, identical(
+        get("p1_export_env", envir = globalenv(), inherits = FALSE),
+        get("p1_export_env", envir = as.environment("modeltime_export_vars"), inherits = FALSE)
+    ))
+    expect_equal(unlist(same_copy), c(TRUE, TRUE))
+})
+
 test_that("P1-41: cores above the available number are reduced with a warning", {
 
     parallel_stop()

@@ -130,11 +130,10 @@ parallel_start <- function(..., .method = c("parallel", "spark", "future"),
             if (!is.null(.export_vars)) {
                 parallel::clusterExport(cl, varlist = .export_vars)
                 # Futures erase the workers' global environment but not the
-                #   environments attached to their search path
-                parallel::clusterCall(
-                    cl, worker_attach_exports(),
-                    mget(.export_vars, envir = globalenv(), inherits = TRUE)
-                )
+                #   environments attached to their search path. Only the
+                #   names are sent, so each worker attaches the values that
+                #   clusterExport() put in its global environment.
+                parallel::clusterCall(cl, worker_attach_exports(), .export_vars)
             }
             # Step 5: Load .packages (if provided)
             if (!is.null(.packages)) {
@@ -200,10 +199,14 @@ worker_set_libpaths <- function() {
 }
 
 # Attaches the exported variables on a worker's search path, where cluster
-# futures do not erase them
+# futures do not erase them. Takes the names of variables in the worker's
+# global environment, so the attached values share memory with them.
 worker_attach_exports <- function() {
     f <- function(vars) {
-        base::attach(vars, name = "modeltime_export_vars", warn.conflicts = FALSE)
+        base::attach(
+            mget(vars, envir = globalenv()),
+            name = "modeltime_export_vars", warn.conflicts = FALSE
+        )
         invisible(NULL)
     }
     environment(f) <- globalenv()
