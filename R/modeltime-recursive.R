@@ -54,6 +54,11 @@
 #' training data set) and `new_data` (which is an argument of predict function).
 #' 4. Jumping into point 2., and repeating rest of steps till the for-loop is ended.
 #'
+#' Because each step uses the point prediction of the previous step,
+#' `predict()` returns numeric point predictions only (`type = NULL` or
+#' `type = "numeric"`) and errors for other types such as `"pred_int"`. Use
+#' [modeltime_calibrate()] to get prediction intervals.
+#'
 #' __Recursion for Panel Data__
 #'
 #' Panel data is time series data with multiple groups identified by an ID column.
@@ -343,6 +348,8 @@ print.recursive_panel <- function(x, ...) {
 #' @export
 predict.recursive <- function(object, new_data, type = NULL, opts = list(), ...) {
 
+    check_recursive_type(type)
+
     if (inherits(object, "model_fit")) {
         # print("Recursive Model fit")
         ret <- predict_recursive_model_fit(object, new_data, type = type, opts = opts, ...)
@@ -360,6 +367,8 @@ predict.recursive <- function(object, new_data, type = NULL, opts = list(), ...)
 
 #' @export
 predict.recursive_panel <- function(object, new_data, type = NULL, opts = list(), ...) {
+
+    check_recursive_type(type)
 
     if (inherits(object, "model_fit")) {
         # print("Recursive Model fit")
@@ -411,17 +420,14 @@ predict_recursive_model_fit <- function(object, new_data, type = NULL, opts = li
     # LOOP LOGIC ----
     .preds <- tibble::tibble(.pred = numeric(nrow(new_data)))
 
+    pred_values <- function(new_data) {
+        recursive_pred_column(pred_fun(object, new_data = new_data, type = type, opts = opts, ...))
+    }
+
     .first_slice <- new_data %>%
         dplyr::slice_head(n = chunk_size)
 
-    .preds[idx_sets[[1]],] <- new_data[idx_sets[[1]], y_var] <-
-        pred_fun(
-            object,
-            new_data = .first_slice,
-            type     = type,
-            opts     = opts,
-            ...
-        )
+    .preds[idx_sets[[1]],] <- new_data[idx_sets[[1]], y_var] <- pred_values(.first_slice)
 
      .temp_new_data <- dplyr::bind_rows(
          train_tail,
@@ -439,10 +445,8 @@ predict_recursive_model_fit <- function(object, new_data, type = NULL, opts = li
              #.nth_slice <- .transform(.temp_new_data[transform_window_start:transform_window_end,], nrow(new_data), idx_sets[[i]])
              .nth_slice <- .transform(.temp_new_data[transform_window_start:transform_window_end,], length(idx_sets[[i]]))
 
-             .preds[idx_sets[[i]],] <- .temp_new_data[idx_sets[[i]] + n_train_tail, y_var] <- pred_fun(
-                 object, new_data = .nth_slice[names(.first_slice)],
-                 type = type, opts = opts, ...
-             )
+             .preds[idx_sets[[i]],] <- .temp_new_data[idx_sets[[i]] + n_train_tail, y_var] <-
+                 pred_values(.nth_slice[names(.first_slice)])
          }
      }
 
@@ -527,9 +531,7 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
     }
 
     pred_values <- function(new_data) {
-        ret <- pred_fun(object, new_data = new_data, type = type, opts = opts, ...)
-        if (is.data.frame(ret)) ret <- ret[[1]]
-        ret
+        recursive_pred_column(pred_fun(object, new_data = new_data, type = type, opts = opts, ...))
     }
 
     .preds <- numeric(nrow(new_data))
@@ -754,6 +756,32 @@ panel_tail <- function(data, id, n){
     }
 
     .transform_fun
+}
+
+# PREDICTION TYPE ----
+# Each step feeds its point prediction back into the lags of the next step,
+# so recursive models can only return numeric point predictions.
+
+check_recursive_type <- function(type) {
+    if (!is.null(type) && !identical(type, "numeric")) {
+        rlang::abort(paste0(
+            "Recursive models only support numeric predictions ",
+            "(`type = NULL` or `type = \"numeric\"`), not `type = \"",
+            paste(type, collapse = "\", \""), "\"`. ",
+            "Each step uses the point prediction of the previous step as a lag. ",
+            "Use `modeltime_calibrate()` to get prediction intervals."
+        ))
+    }
+    invisible(NULL)
+}
+
+# The `.pred` column of a parsnip prediction
+recursive_pred_column <- function(ret) {
+    if (!is.data.frame(ret)) return(ret)
+    if (!".pred" %in% names(ret)) {
+        rlang::abort("Recursive models need a numeric `.pred` column from the model's `predict()` method.")
+    }
+    ret$.pred
 }
 
 # DATE ORDER AND CONTINUITY ----

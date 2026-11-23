@@ -67,6 +67,11 @@ training data set) and \code{new_data} (which is an argument of predict function
 \item Jumping into point 2., and repeating rest of steps till the for-loop is ended.
 }
 
+Because each step uses the point prediction of the previous step,
+\code{predict()} returns numeric point predictions only (\code{type = NULL} or
+\code{type = "numeric"}) and errors for other types such as \code{"pred_int"}. Use
+\code{\link[=modeltime_calibrate]{modeltime_calibrate()}} to get prediction intervals.
+
 \strong{Recursion for Panel Data}
 
 Panel data is time series data with multiple groups identified by an ID column.

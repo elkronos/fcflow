@@ -361,3 +361,58 @@ test_that("recursive panel refit keeps the latest rows and predict names the ids
         expect_equal(preds, c(26:30, 126:130, 226:230))
     }
 })
+
+# RECURSIVE: PREDICTION TYPE (P1-9) ----
+
+test_that("recursive predict returns numeric predictions and rejects other types", {
+
+    skip_on_cran()
+
+    full  <- p1_linear_series() %>% p1_lag2()
+    train <- full %>% dplyr::slice(3:20)
+    test  <- full %>% dplyr::slice(21:25)
+
+    panel_full  <- p1_linear_panel() %>% p1_lag2_panel()
+    panel_train <- panel_full %>% dplyr::filter(date <= as.Date("2020-01-20")) %>% tidyr::drop_na()
+    panel_test  <- panel_full %>% dplyr::filter(date > as.Date("2020-01-20"), date <= as.Date("2020-01-25"))
+
+    fit_rec <- p1_lm_spec() %>%
+        fit(value ~ value_lag2, data = train) %>%
+        recursive(transform = p1_lag2, train_tail = tail(train, 4))
+
+    wflw_rec <- workflows::workflow() %>%
+        workflows::add_recipe(recipes::recipe(value ~ value_lag2, train)) %>%
+        workflows::add_model(p1_lm_spec()) %>%
+        fit(train) %>%
+        recursive(transform = p1_lag2, train_tail = tail(train, 4))
+
+    fit_panel <- p1_lm_spec() %>%
+        fit(value ~ value_lag2, data = panel_train) %>%
+        recursive(id = "id", transform = p1_lag2_panel, train_tail = panel_tail(panel_train, id, 4))
+
+    wflw_panel <- workflows::workflow() %>%
+        workflows::add_recipe(recipes::recipe(value ~ value_lag2 + id, panel_train)) %>%
+        workflows::add_model(p1_lm_spec()) %>%
+        fit(panel_train) %>%
+        recursive(id = "id", transform = p1_lag2_panel, train_tail = panel_tail(panel_train, id, 4))
+
+    cases <- list(
+        list(model = fit_rec,    new_data = test,       expected = 21:25),
+        list(model = wflw_rec,   new_data = test,       expected = 21:25),
+        list(model = fit_panel,  new_data = panel_test, expected = c(21:25, 121:125, 221:225)),
+        list(model = wflw_panel, new_data = panel_test, expected = c(21:25, 121:125, 221:225))
+    )
+
+    for (case in cases) {
+        expect_equal(predict(case$model, case$new_data)$.pred, case$expected)
+        expect_equal(predict(case$model, case$new_data, type = "numeric")$.pred, case$expected)
+
+        # The panel path used to return the lower bounds as .pred and the
+        # single-series path failed with a recycling error
+        expect_error(
+            predict(case$model, case$new_data, type = "pred_int"),
+            "only support numeric predictions"
+        )
+        expect_error(predict(case$model, case$new_data, type = "raw"), "not `type = \"raw\"`")
+    }
+})
