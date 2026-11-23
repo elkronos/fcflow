@@ -680,6 +680,67 @@ test_that("a renamed id column still splits the residuals by series", {
     expect_true(p1_has_label(g_acf$data, "1_LM | S4"))
 })
 
+test_that("the pooled-residuals warning names a numeric id that was renamed", {
+
+    # Three series with an integer store id, calibrated with id = "store"
+    set.seed(2)
+    dates <- seq(as.Date("2000-01-01"), by = "month", length.out = 60)
+    panel <- purrr::map_dfr(1:3, function(i) {
+        tibble::tibble(
+            store = i,
+            date  = dates,
+            value = 100 * i + as.numeric(stats::arima.sim(list(ar = 0.8), n = 60))
+        )
+    })
+    train <- dplyr::filter(panel, date <  as.Date("2004-01-01"))
+    test  <- dplyr::filter(panel, date >= as.Date("2004-01-01"))
+    fit   <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        fit(value ~ factor(store), data = train)
+
+    resid_tbl <- modeltime_table(fit) %>%
+        modeltime_calibrate(test, id = "store") %>%
+        modeltime_residuals()
+    expect_true(is.integer(resid_tbl$store))
+
+    expect_no_warning(res_tbl <- modeltime_residuals_test(resid_tbl))
+    expect_equal(nrow(res_tbl), 3)
+
+    lost_msg <- "`store` recorded by `modeltime_residuals()` is no longer in the residuals"
+
+    # Renamed, or suffixed by a join: the series are pooled and the warning
+    # names the lost id instead of asking for calibration with `id`
+    resid_renamed <- dplyr::rename(resid_tbl, store_nbr = store)
+    resid_joined  <- dplyr::left_join(
+        resid_tbl, tibble::tibble(.model_id = 1L, store = 99L), by = ".model_id"
+    )
+    for (tbl in list(resid_renamed, resid_joined)) {
+        w <- tryCatch(modeltime_residuals_test(tbl), warning = function(w) w)
+        expect_s3_class(w, "warning")
+        expect_match(conditionMessage(w), "repeated timestamps")
+        expect_match(conditionMessage(w), lost_msg, fixed = TRUE)
+        expect_no_match(conditionMessage(w), "modeltime_calibrate(id = ...)", fixed = TRUE)
+    }
+
+    w_acf <- tryCatch(
+        suppressMessages(
+            plot_modeltime_residuals(resid_renamed, .type = "acf", .interactive = FALSE)
+        ),
+        warning = function(w) w
+    )
+    expect_s3_class(w_acf, "warning")
+    expect_match(conditionMessage(w_acf), lost_msg, fixed = TRUE)
+
+    # A renamed character id that is found but holds several series keeps
+    # the hint about an id that does not identify single series
+    resid_region <- modeltime_residuals(p1_ar_panel_calibration(id = "region")) %>%
+        dplyr::rename(area = region)
+    w_region <- tryCatch(modeltime_residuals_test(resid_region), warning = function(w) w)
+    expect_s3_class(w_region, "warning")
+    expect_match(conditionMessage(w_region), "does not identify single time series")
+    expect_no_match(conditionMessage(w_region), "no longer in the residuals")
+})
+
 
 # P1-37: plot fixes ----
 

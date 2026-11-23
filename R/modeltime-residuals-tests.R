@@ -64,6 +64,8 @@
 #' added to the residuals afterwards do not split the series. For residuals
 #' built another way, or when the recorded id column was renamed or removed,
 #' character or factor columns that vary within a model are taken as ids.
+#' A numeric id, such as a store number, is found only under its recorded name.
+#' When it was renamed, the warning about pooled series names the missing column.
 #' Within each model and series the residuals are put in `.index` order.
 #' Repeated timestamps within a model, or within a model and id, show that the
 #' residuals come from several series. They are then tested as one sequence in
@@ -181,10 +183,12 @@ modeltime_residuals_test.tbl_df <- function(object,
     # Series ----
 
     # With an id column (calibration with `id`), each series is tested on its
-    # own. Residuals are put in time order within each series.
+    # own. Residuals are put in time order within each series. The warning
+    # reads the attribute that records the id columns. The sort drops that
+    # attribute, so the warning runs first.
     id_cols <- residuals_id_cols(data)
-    data    <- arrange_residuals_by_index(data, id_cols)
     warn_pooled_residuals(data, id_cols, "modeltime_residuals_test()")
+    data    <- arrange_residuals_by_index(data, id_cols)
 
     # Residuals  Tests Extraction ----
 
@@ -341,7 +345,19 @@ warn_pooled_residuals <- function(data, id_cols, fn_name) {
     }
     key_label <- paste(c(if (".model_id" %in% key_cols || length(key_cols) == 0) "model", id_cols), collapse = " / ")
 
-    hint <- if (length(id_cols) > 0) {
+    # An id column recorded by modeltime_residuals() that is no longer in the
+    # data (renamed, or suffixed by a join) and that the fallback in
+    # residuals_id_cols() did not replace, for example a numeric id
+    recorded <- attr(data, "modeltime_id_cols", exact = TRUE)
+    lost_ids <- setdiff(recorded, names(data))
+
+    hint <- if (length(lost_ids) > 0 && length(id_cols) < length(recorded)) {
+        paste0(
+            "The id column ", paste0("`", lost_ids, "`", collapse = ", "),
+            " recorded by `modeltime_residuals()` is no longer in the residuals. ",
+            "Keep its name, or use a character or factor id column, to get results for each series."
+        )
+    } else if (length(id_cols) > 0) {
         "The id does not identify single time series. Calibrate with an `id` that does to get results for each series."
     } else {
         "Calibrate with `modeltime_calibrate(id = ...)` to get results for each series."
