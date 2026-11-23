@@ -114,6 +114,9 @@ modeltime_accuracy.mdl_time_tbl <- function(object, new_data = NULL,
             modeltime_calibrate(new_data = new_data, ...)
     }
 
+    # Calibration made before modeltime_refit(): say so (once per session)
+    inform_calibration_before_refit(data)
+
     # Accuracy Calculation ----
     safe_calc_accuracy <- purrr::safely(calc_accuracy_2, otherwise = NA, quiet = quiet)
 

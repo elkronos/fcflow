@@ -86,6 +86,9 @@ modeltime_residuals.mdl_time_tbl <- function(object, new_data = NULL, quiet = TR
             modeltime_calibrate(new_data = new_data)
     }
 
+    # Calibration made before modeltime_refit(): say so (once per session)
+    inform_calibration_before_refit(data)
+
 
     # Residuals Extraction ----
     ret <- data %>%

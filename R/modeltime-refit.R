@@ -44,6 +44,21 @@
 #'
 #' The XY format is not supported at this time.
 #'
+#' __Calibration After Refitting__
+#'
+#' Refitting replaces the models but keeps the calibration data, so
+#' [modeltime_accuracy()], [modeltime_residuals()] and the intervals from
+#' [modeltime_forecast()] still come from the models as they were before the refit.
+#' `modeltime_accuracy()` and `modeltime_residuals()` show a note about this once per session.
+#'
+#' The refit table records the first and last date of `data`, overall and for each value
+#' of its character, factor and whole-number columns (such as a series id). When the
+#' table is calibrated again, [modeltime_calibrate()] warns if `new_data` has rows in that range:
+#' the refit models were trained on those rows, so the residuals are in-sample,
+#' accuracy looks better than it is and intervals are too narrow. For panel data, a row
+#' counts only when its date is within the dates of its own series in `data`.
+#' Calibrate on data that the refit did not use.
+#'
 #' @seealso
 #' [control_refit()]
 #'
@@ -140,9 +155,124 @@ modeltime_refit.mdl_time_tbl <- function(object, data, ..., control = control_re
         # Clean up columns
         dplyr::select(-.model_desc_user, -.model_desc_old, -.model_desc_new)
 
+    # Record the dates of the refit data, and whether the calibration in the
+    # table was made before this refit. modeltime_calibrate() warns when its
+    # new_data falls inside these dates, and modeltime_accuracy() and
+    # modeltime_residuals() note results that predate the refit.
+    attr(ret, "modeltime_refit") <- list(
+        index_range              = refit_index_range(new_data),
+        series_ranges            = refit_series_ranges(new_data),
+        calibration_before_refit = is_calibrated(ret)
+    )
 
     return(ret)
 
+}
+
+# REFIT INFO HELPERS ----
+
+# First and last date of the refit data, or NULL when it has no date column
+refit_index_range <- function(data) {
+    idx <- tryCatch(timetk::tk_index(data), error = function(e) NULL)
+    if (length(idx) == 0 || all(is.na(idx))) return(NULL)
+    range(idx, na.rm = TRUE)
+}
+
+# First and last date of the refit data for each value of its character,
+# factor and whole-number columns, such as a series id (read.csv and readr
+# read numeric ids as integer and double). A row of later data can only be in
+# the refit data when its date is within the dates of each of its values.
+# Columns with more distinct values than half the rows are left out to keep
+# this small.
+refit_series_ranges <- function(data) {
+
+    idx <- tryCatch(timetk::tk_index(data), error = function(e) NULL)
+    if (length(idx) == 0 || all(is.na(idx))) return(list())
+
+    is_key <- purrr::map_lgl(data, function(x) {
+        is.character(x) || is.factor(x) ||
+            (is.numeric(x) && isTRUE(all(x == trunc(x), na.rm = TRUE)))
+    })
+
+    ranges <- list()
+    for (col in names(data)[is_key]) {
+        key  <- refit_key_string(data[[col]])
+        keep <- !is.na(key) & !is.na(idx)
+        if (!any(keep) || length(unique(key[keep])) > nrow(data) / 2) next
+
+        ranges[[col]] <- tibble::tibble(value = key[keep], .index = idx[keep]) %>%
+            dplyr::group_by(value) %>%
+            dplyr::summarise(min = min(.index), max = max(.index), .groups = "drop")
+    }
+    ranges
+}
+
+# Values of a key column as text. Numbers are written the same way whether
+# they are integer or double (as.character(1e5) gives "1e+05").
+refit_key_string <- function(x) {
+    if (!is.numeric(x)) return(as.character(x))
+    key <- sprintf("%.15g", as.double(x))
+    key[is.na(x)] <- NA_character_
+    key
+}
+
+# Warn when calibration data falls inside the dates the models were refit on.
+# For panel data, a row counts only when its date is within the dates of its
+# own series, so new rows of a series that ended early do not count.
+warn_calibration_in_refit_data <- function(new_data, refit_info) {
+
+    index_range <- refit_info$index_range
+    if (is.null(index_range)) return(invisible(NULL))
+
+    idx <- tryCatch(timetk::tk_index(new_data), error = function(e) NULL)
+    if (length(idx) == 0 || !identical(class(idx), class(index_range))) return(invisible(NULL))
+
+    inside <- !is.na(idx) & idx >= index_range[1] & idx <= index_range[2]
+
+    for (col in intersect(names(refit_info$series_ranges), names(new_data))) {
+        ranges    <- refit_info$series_ranges[[col]]
+        key       <- refit_key_string(new_data[[col]])
+        pos       <- match(key, ranges$value)
+        in_series <- !is.na(pos) & idx >= ranges$min[pos] & idx <= ranges$max[pos]
+        # Values missing from new_data do not rule a row out
+        inside    <- inside & (is.na(key) | in_series)
+    }
+    inside[is.na(inside)] <- FALSE
+
+    if (any(inside)) {
+        rlang::warn(c(
+            paste0(
+                sum(inside), " of ", length(idx), " rows of `new_data` fall within the data passed to ",
+                "modeltime_refit() (", format(index_range[1]), " to ", format(index_range[2]), ")."
+            ),
+            i = paste0(
+                "The refit models were trained on these rows, so the calibration residuals are ",
+                "in-sample: accuracy looks better than it is and intervals are too narrow."
+            ),
+            i = "Calibrate on data that the refit did not use."
+        ))
+    }
+
+    invisible(NULL)
+}
+
+# Shown by modeltime_accuracy() and modeltime_residuals() when the calibration
+# in the table was made before modeltime_refit(). Shown once per session.
+inform_calibration_before_refit <- function(object) {
+    if (isTRUE(attr(object, "modeltime_refit")$calibration_before_refit)) {
+        rlang::inform(
+            c(
+                paste0(
+                    "The calibration data was made before modeltime_refit(), so these results ",
+                    "describe the models before the refit, under the refit model descriptions."
+                ),
+                i = "To evaluate the refit models, calibrate them on data the refit did not use."
+            ),
+            .frequency    = "once",
+            .frequency_id = "modeltime_calibration_before_refit"
+        )
+    }
+    invisible(NULL)
 }
 
 modeltime_refit_sequential <- function(object, data, ..., control) {
