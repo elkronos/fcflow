@@ -50,10 +50,12 @@
 #' because it does not identify single series), these lag-1 changes run from one series
 #' into the next, so pooled MASE depends on the row order and the series levels.
 #' `modeltime_accuracy()` then warns when the metric set contains MASE. The other
-#' default metrics do not depend on the row order. A global model on panel data
-#' meets this on every call, so the warning is shown at most once every 8 hours
-#' in an R session. Set `options(rlib_warning_verbosity = "verbose")` to see it
-#' on every call.
+#' default metrics do not depend on the row order. With `acc_by_id = TRUE` and an
+#' `id` that holds several series, the warning is shown on every call. In the
+#' other cases, which a global model on panel data meets on every call, it is
+#' shown once per R session. A call wrapped in `suppressWarnings()` uses up that
+#' one showing. Set `options(rlib_warning_verbosity = "verbose")` to see it on
+#' every call.
 #'
 #' __Failed Models__
 #'
@@ -266,32 +268,47 @@ warn_pooled_mase <- function(calibration_data, metric_set, acc_by_id) {
 
     std_cols <- c(".actual", ".prediction", ".residuals")
 
-    is_pooled <- function(cal) {
-        if (!is.data.frame(cal) || ncol(cal) == 0) return(FALSE)
+    # "within_id" when acc_by_id = TRUE pools several series within an id,
+    # "global" when the series are pooled across the data, "none" otherwise
+    pooling <- function(cal) {
+        if (!is.data.frame(cal) || ncol(cal) == 0) return("none")
         id_cols <- setdiff(names(cal)[-1], std_cols)
         # calc_accuracy_2() groups by the id column when there is exactly one.
         # An id with repeated timestamps still holds several series.
         if (acc_by_id && length(id_cols) == 1) {
-            return(anyDuplicated(cal[c(names(cal)[1], id_cols)]) > 0)
+            within_id <- anyDuplicated(cal[c(names(cal)[1], id_cols)]) > 0
+            return(if (within_id) "within_id" else "none")
         }
         several_ids <- any(purrr::map_lgl(cal[id_cols], ~ dplyr::n_distinct(.x) > 1))
-        several_ids || anyDuplicated(cal[[1]]) > 0
+        if (several_ids || anyDuplicated(cal[[1]]) > 0) "global" else "none"
     }
 
-    if (!any(purrr::map_lgl(calibration_data, is_pooled))) return(invisible(FALSE))
+    pooled <- purrr::map_chr(calibration_data, pooling)
+    if (all(pooled == "none")) return(invisible(FALSE))
 
-    # Global models on panel data hit this on every call, so the warning is
-    # shown at most once every 8 hours, or on every call with
-    # options(rlib_warning_verbosity = "verbose")
-    rlang::warn(
-        c(
-            "modeltime_accuracy(): The calibration data holds several time series (an id column, or repeated timestamps in the data or within an id), and the accuracy pools them.",
-            "!" = "`mase()` is scaled by the mean absolute lag-1 change of the pooled actual values. These changes run from one series into the next, so pooled MASE depends on the row order and the series levels.",
-            "i" = "Calibrate with an `id` that identifies single series and use `acc_by_id = TRUE` for one MASE per series, or remove `mase` from the metric set."
-        ),
-        .frequency    = "regularly",
-        .frequency_id = "modeltime_pooled_mase"
+    msg <- c(
+        "modeltime_accuracy(): The calibration data holds several time series (an id column, or repeated timestamps in the data or within an id), and the accuracy pools them.",
+        "!" = "`mase()` is scaled by the mean absolute lag-1 change of the pooled actual values. These changes run from one series into the next, so pooled MASE depends on the row order and the series levels.",
+        "i" = "Calibrate with an `id` that identifies single series and use `acc_by_id = TRUE` for one MASE per series, or remove `mase` from the metric set."
     )
+
+    if (any(pooled == "within_id")) {
+        # The user asked for one MASE per id, but the id is coarser than the
+        # series. Warn on every call.
+        rlang::warn(msg, .frequency = "always")
+    } else {
+        # Global models on panel data hit this on every call, so the warning
+        # is shown once per R session: rlang's "regularly" compares a difftime
+        # in automatic units with 8 * 60 * 60, so it does not repeat the
+        # warning in practice. A call wrapped in suppressWarnings() uses up
+        # that one showing. options(rlib_warning_verbosity = "verbose") shows
+        # it on every call.
+        rlang::warn(
+            msg,
+            .frequency    = "regularly",
+            .frequency_id = "modeltime_pooled_mase"
+        )
+    }
 
     invisible(TRUE)
 }
