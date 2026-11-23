@@ -26,6 +26,7 @@ prophet_xgboost_fit_impl(
   interval.width = 0.8,
   uncertainty.samples = 1000,
   fit = TRUE,
+  stan_args = NULL,
   max_depth = 6,
   nrounds = 15,
   eta = 0.3,
@@ -114,6 +115,9 @@ uncertainty intervals. Settings this value to 0 or False will disable
 uncertainty estimation and speed up the calculation.}
 
 \item{fit}{Boolean, if FALSE the model is initialized but not fit.}
+
+\item{stan_args}{A named list of arguments passed to Stan through
+\code{prophet::fit.prophet()}, for example \code{list(seed = 123)}.}
 
 \item{max_depth}{An integer for the maximum depth of the tree.}
 

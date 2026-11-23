@@ -1,5 +1,21 @@
 # modeltime (development version)
 
+Changes to defaults and results:
+
+- `arima_reg()` without `set_engine()` uses the `auto_arima` engine, as its help page says. It used to use `arima` and fit a mean-only ARIMA(0,0,0).
+- `exp_smoothing()` with the `theta` engine tests for seasonality and removes it at the series' period before fitting. On AirPassengers the 24-step MAE drops from 99.7 to 63.2. `seasonal_period = "none"` gives the old model.
+- The `auto_adam` engine selects ARIMA orders when none are set, where it used to fit zero orders. It fits one error distribution, as before, unless `adam_reg(distribution = )` names several. Orders the user sets stay fixed, and `use_constant` applies to them.
+- `naive_reg()`: NAIVE forecasts the last non-missing value of each series. SNAIVE places each forecast by its date within the season, takes each season position's latest non-missing value, and forecasts `NA` for a position with no training value. Business-day, intraday and other series whose calendar has recurring gaps are placed by row order. SNAIVE in-sample fitted values use the same positions.
+- SNAIVE and `window_reg()` forecasts follow each row's date within its id. They used to depend on the row order of `new_data`; date-sorted input gives the same results as before.
+- The default ranges of `smooth_level()`, `smooth_trend()` and `smooth_seasonal()` change from 0 to 1 to 0.001 to 0.999. Regular grids included the end points, which `forecast::ets()` rejects.
+- `sample_size` for `arima_boost()` and `prophet_boost()` tunes as a proportion from 0.5 to 1 with `dials::sample_prop()`. Candidates used to be row counts, which xgboost rejects. Tuning `trees` works with tune 2.0 and later.
+- Each model, and each id in nested runs, draws random numbers from its own seed. Results that use random numbers change, and with the same `set.seed()`, sequential and parallel runs give the same results. `doRNG` is no longer used.
+- `modeltime_residuals_test()` returns one row per model and id for panel residuals, and `durbin_watson` is computed on centered residuals.
+- `plot_modeltime_residuals()` draws ACF and seasonality plots with one panel per model and series. The new argument `.by_id = FALSE` pools the series of each model into one panel.
+- `modeltime_nested_select_best()` takes the metric direction from the metric set, so `metric = "rsq"` picks the highest R squared. `minimize` defaults to `NULL`, and a value that contradicts the metric gives a warning.
+- `modeltime_nested_forecast()` uses the interval settings logged by `modeltime_nested_fit()`. With `h = NULL`, a different `conf_interval` or `conf_method` recomputes the forecast from `.future_data` instead of being ignored.
+- Loading modeltime no longer sets `OMP_THREAD_LIMIT=1` for the session and its child processes.
+
 Fixes for results that were wrong without any warning:
 
 - `modeltime_nested_select_best()` gave each id its neighbour's model when any id had no best model. Tables are now matched by id, and the forecast logs no longer gain an all-NA row.
@@ -11,6 +27,17 @@ Fixes for results that were wrong without any warning:
 - `conformal_split` used the `ceiling(level * n)` rank and under-covered. It now uses `ceiling(level * (n + 1))` as in Lei et al. (2018) and `probably`, and warns when the calibration set is too small for the requested level.
 - One `NA` calibration residual made every interval for that model `NA`. Both interval methods drop `NA` and infinite residuals and warn when they do.
 - `modeltime_forecast()` errors when `conf_interval` is not a single proportion between 0 and 1. A percentage such as 95 used to give `NA` or infinite intervals.
+- Recursive models: with `chunk_size` larger than the smallest lag, `modeltime_calibrate()` on a `model_fit` read test actuals after the first chunk. Later chunks now use predictions only. Refit keeps the latest rows as history when the data are not sorted by date, and panel refits keep the longest tail for each id instead of the median, which dropped models or gave `NA` forecasts.
+- Workflows whose recipe reorders rows (`step_arrange()`, `step_slice()`) attached forecasts, calibration rows, ids and `keep_data` columns to rows by position. Rows are now matched to their own dates and ids. A reordering that cannot be matched stops with an error.
+- `update_modeltime_model()` kept the replaced model's calibration. The replaced model's predictions and residuals are removed with a message, and its accuracy is `NA` until the table is recalibrated.
+- `prophet_reg()` and `prophet_boost()` passed no engine arguments to Stan. `seed`, `iter`, `algorithm` and `chains` now reach it, and `prophet_boost()` takes them through the new engine argument `stan_args`.
+- The `smooth_es` engine failed with `model`, `phi` or `persistence` as engine arguments, and assigned a partial set of smoothing parameters by position. Both work, and the parameters go to the components they name.
+- Croston, theta and thief forecasts past the stored horizon dropped the user's engine arguments when they refit. They keep them now, and errors in these paths are no longer hidden.
+- `modeltime_forecast()` did not transform the actual data for `glm` and `gam` fits with a formula such as `log(value) ~ .`.
+- `window_reg()` with `window_size = 0` or a negative size fitted and forecast `NaN` or a mean over the wrong rows. It now stops with an error, as it does for `NA`, fractions and vectors.
+- `plot_modeltime_forecast()` drew the interval ribbon over the lines and moved a model with a few `NA` predictions into a separate `(ERROR)` series. Missing actual values now show as gaps, and `.legend_show = FALSE` hides the legend in residual plots.
+- `predict()` on a recursive model with `type = "pred_int"` returned lower bounds as `.pred` for panels. It now errors for any type other than numeric.
+- A second refit of a recursive workflow showed the description `UPDATE: RECURSIVE RECURSIVE LM`. It keeps the user's label.
 
 Fixes for errors and lost output:
 
@@ -19,6 +46,58 @@ Fixes for errors and lost output:
 - Workflow forecasts use the mold stored in the fitted workflow without a zero-row test, which failed for some valid recipes and every formula with inline `factor()`. Requires hardhat >= 1.1.0.
 - `modeltime_residuals_test()` no longer stops for every model when one model's residuals are unusable. `shapiro_wilk` is `NA`, with a message, for models with fewer than 3 or more than 5000 residuals, and a failed model gets `NA` for every test.
 - `control_*()` functions accept integer core counts such as `parallel::detectCores()`, reject `NA`, and name the right function in their errors.
+- Regressors that are all constant crashed `arima`, `auto_arima`, `stlm_arima` and `arima_boost`. These models now fit without regressors, and a message says so at most once every 8 hours.
+- `arima_boost()` and `prophet_boost()` fit when the outcome has missing values. XGBoost trains on the rows with finite residuals.
+- Tuning the `outliers_ci`, `logistic_cap` and `logistic_floor` arguments failed because their dials functions did not exist. They are now exported.
+- A logistic floor without a cap in `prophet_reg()` stops with a message naming `logistic_cap`.
+- `seasonal_reg()` checked `seasonal_period_1` before parsing it, so a period that resolved to 1 (for example `"auto"` on a series with fewer than three cycles) gave a non-seasonal tbats model or a forecast package error. It now stops with a message that shows the resolved period.
+- Recursive `predict()` works with integer outcomes and zero-row `new_data`. A panel whose ids all lack history and need more than `chunk_size` steps gets a clear error.
+- `modeltime_accuracy()` warns with each failed model's id and error, and passes `quiet` and `id` on to `modeltime_calibrate()`. `modeltime_residuals()` does the same.
+- `table_modeltime_accuracy(.round_digits = NULL)` works as documented.
+- `modeltime_residuals()` works on tables with extra columns, such as the `.resample_results` column from modeltime.resample. `modeltime_fit_workflowset()` works when the workflow set has reordered or extra columns.
+- `modeltime_forecast()` and `modeltime_calibrate()` give targeted errors for a vector `conf_method` or `id`, list the available columns when `id` is not found, and suggest `0.95` for `conf_interval = 95`. Failure messages include the underlying cause.
+- `modeltime_forecast()` with both `new_data` and `h` is an error. It used to drop `new_data` and its regressors.
+- `modeltime_forecast()` stops on repeated `.model_id` values and on workflows with a tailor postprocessor. A workflow whose recipe builds predictors from the outcome (for example `step_lag(value)`) fails when `new_data` has no outcome, instead of forecasting from a placeholder value.
+- `conf_by_id = TRUE` on an uncalibrated table no longer adds `new_data` columns or prints LOCAL CONFIDENCE.
+- `update_model_description()` and `pluck_modeltime_model()` require one existing `.model_id`. `add_modeltime_model()` checks `location`. `create_model_grid()` accepts namespaced and local functions.
+
+New warnings and messages:
+
+- `modeltime_calibrate()` and `modeltime_forecast()` warn when a single-series model (ARIMA, ETS, ADAM, TBATS, theta and others that forecast by position) gets `new_data` that overlaps its training dates, skips periods or is out of date order. Those forecasts carry the wrong dates. Calibrating on an rsample lag split and forecasting with `h` before a refit both trigger it. Models that forecast one constant value, such as NAIVE, warn only about overlapping dates.
+- Recursive models warn when `new_data` is out of date order or starts on or before the last date of the stored history, for example when a refit table is recalibrated on its old test window.
+- `modeltime_calibrate()` warns when a refit table is calibrated on dates used in the refit, comparing each series with its own range. `modeltime_accuracy()` and `modeltime_residuals()` say when the calibration predates the refit.
+- `modeltime_forecast()` says when an `h` forecast starts inside observed data, and when a forecast reaches further than its calibration data. The help page states that intervals have one width across the horizon.
+- `modeltime_calibrate()` and `modeltime_forecast()` warn when a recipe step (imputation, `step_ts_clean()`, smoothing) changed the actual values, naming the model, the step and the number of values changed.
+- `modeltime_accuracy()` warns that MASE is pooled when panel data are calibrated without an `id`, once per R session. With `acc_by_id = TRUE` and an id that holds several series, it warns on each call.
+- Residual tests and plots warn when the residuals of several series are pooled.
+- NAIVE and SNAIVE warn about series that end with missing values and about season positions without a value.
+- `nest_timeseries()` warns when `.length_future` exceeds the extension or ids are dropped, and `split_nested_timeseries()` warns for series too short to split.
+- Model warnings from calibration no longer arrive wrapped in a `dplyr::mutate()` warning.
+
+Parallel processing:
+
+- `allow_par = TRUE` runs in parallel without doFuture installed. Workers started by a call are stopped at its end, also on error, and the previous foreach backend and future plan are restored. A future plan that already has several workers is reused. Each call that starts its own workers pays the start-up cost, so use `parallel_start()` for repeated calls.
+- `control_*(allow_par = TRUE)` no longer attaches packages to the session. A package in `packages` that is not installed is an error.
+- `parallel_start(.method = "parallel")` also sets a future cluster plan, and `.export_vars` stay available on the workers. A failed `parallel_start()` restores the previous plan. `.method = "future"` without doFuture sets the plan and warns that modeltime's loops need doFuture. `.method = "spark"` warns that `.packages` and `.export_vars` are ignored. A `cores` value above the number of available cores is reduced with a warning.
+- Parallel loops set the doFuture option `doFuture.rng.onMisuse` to `"ignore"` while they run, since each task sets its own seed.
+
+Nested modeltime:
+
+- `modeltime_nested_fit()` and `modeltime_nested_refit()` log calibration and forecast failures, which were silent. `extract_nested_error_report()` gains a `.stage` column, and `.error_desc` holds the full condition message.
+- `modeltime_nested_fit()` with no models, or with an element that is neither a workflow, a fitted parsnip model nor a class with its own `mdl_time_refit()` method, stops with an error naming its position.
+- Nested data store the id column name in an `"id"` attribute, so the id no longer has to be the first column.
+
+New functions, arguments and attributes:
+
+- `outliers_ci()`, `logistic_cap()` and `logistic_floor()` dials parameter functions.
+- `stan_args` engine argument for `prophet_boost()`.
+- `.by_id` argument for `plot_modeltime_residuals()`.
+- `modeltime_refit()` results carry a `"modeltime_refit"` attribute with the refit data's date range per series.
+
+Requirements:
+
+- R >= 3.6.0.
+- `withr` and `codetools` join Suggests, and `doRNG` leaves it.
 
 # modeltime 1.3.5
 

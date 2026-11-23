@@ -49,57 +49,7 @@ find_parsnip_formula_form <- function(object) {
         object <- object$fit
     }
 
-    form <- NULL
-
-    if (isS4(object)) {
-        # S4 Class
-
-        slots <- methods::slotNames(object)
-
-        for (slot_name in slots) {
-            sl <- methods::slot(object, slot_name)
-            if (rlang::is_formula(sl)) {
-                form <- stats::formula(sl)
-            }
-        }
-    } else {
-        # S3 Class
-
-        check_formula_tbl <- object %>%
-            purrr::map_dfr(~ rlang::is_formula(.)) %>%
-            tidyr::gather() %>%
-            dplyr::filter(value)
-
-        formula_found <- FALSE
-
-        if (nrow(check_formula_tbl) >= 1) {
-            formula_found <- TRUE
-        }
-
-        if (!formula_found){
-            check_formula_second_level <- object %>%
-                purrr::map_dfr(~ rlang::is_formula(.)) %>%
-                tidyr::gather() %>%
-                dplyr::filter(key == "formula")
-
-            if (length(check_formula_second_level) > 1){
-                check_formula_tbl <- object$formula %>%
-                    purrr::map_dfr(~ rlang::is_formula(.)) %>%
-                    tidyr::gather() %>%
-                    dplyr::filter(value)
-            }
-        }
-
-        if (nrow(check_formula_tbl) >= 1) {
-            formula_found <- TRUE
-        }
-
-        if (formula_found) {
-            form <- stats::formula(object[[ check_formula_tbl$key[1] ]])
-        }
-    }
-
-    return(form)
+    find_formula(object)
 }
 
 find_parsnip_formula_matrix <- function(object) {
@@ -117,57 +67,64 @@ find_parsnip_formula_matrix <- function(object) {
 }
 
 
-# ARCHIVED ----
-# - These functions are *currently used* and will be replaced in the future
+# FORMULA SEARCH ----
 
-# For Formula Objects
+# Finds the formula stored in a fitted model object: an S4 slot or a list
+# element. Fits often store several (glm: formula and terms; gam: formula,
+# terms, pred.formula and pterms), so "formula" is preferred, then "terms",
+# then the first one found. When the first level has none, a list stored
+# under the exact name "formula" is searched. Returns NULL when there is no
+# formula.
 find_formula <- function(object) {
 
-    form <- NULL
-
     if (isS4(object)) {
-        # S4 Class
-
-        slots <- methods::slotNames(object)
-
-        for (slot_name in slots) {
-            sl <- methods::slot(object, slot_name)
-            if (rlang::is_formula(sl)) {
-                form <- stats::formula(sl)
-            }
-        }
+        slots    <- methods::slotNames(object)
+        elements <- purrr::map(slots, ~ methods::slot(object, .x))
+        names(elements) <- slots
+    } else if (is.list(object)) {
+        elements <- unclass(object)
     } else {
-        # S3 Class
+        return(NULL)
+    }
 
-        check_formula_tbl <- object %>%
-            purrr::map_dfr(~ rlang::is_formula(.)) %>%
-            tidyr::gather() %>%
-            dplyr::filter(value)
+    if (length(elements) == 0) return(NULL)
 
-        formula_found <- FALSE
-        if (nrow(check_formula_tbl) == 1) {
-            formula_found <- TRUE
-        }
+    form <- pick_stored_formula(elements)
 
-        if (formula_found) {
-            form <- stats::formula(object[[check_formula_tbl$key]])
+    if (is.null(form) && !isS4(object)) {
+        nested <- elements[["formula"]]
+        if (is.list(nested) && !isS4(nested)) {
+            form <- pick_stored_formula(unclass(nested))
         }
     }
 
-    return(form)
+    form
 }
 
+pick_stored_formula <- function(elements) {
+
+    is_form <- purrr::map_lgl(elements, rlang::is_formula)
+    if (!any(is_form)) return(NULL)
+
+    nms <- names(elements)
+    if (is.null(nms)) nms <- rep("", length(elements))
+
+    candidates <- which(is_form)
+    ranked     <- c(
+        candidates[nms[candidates] == "formula"],
+        candidates[nms[candidates] == "terms"],
+        candidates
+    )
+
+    stats::formula(elements[[ranked[1]]])
+}
+
+# Left-hand side of the stored formula, or NULL when there is no formula or
+# it is one-sided
 find_formula_lhs <- function(object) {
 
-    form <- NULL
-    lhs  <- NULL
-
     form <- find_formula(object)
-    if (!is.null(form)) {
-        lhs <- rlang::f_lhs(form)
-    }
+    if (is.null(form)) return(NULL)
 
-    return(lhs)
+    rlang::f_lhs(form)
 }
-
-

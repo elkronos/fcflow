@@ -50,7 +50,18 @@
 #'   - The `.length_actual` can be used to slice the `.actual_data` to a most recent number of observations.
 #'
 #'
-#'   The result is a "nested data frame".
+#'   The result is a "nested data frame". The name of the id column is stored in its
+#'   `"id"` attribute. [split_nested_timeseries()] and [modeltime_nested_fit()] find the
+#'   id column by this name, so it does not need to be the first column. Nested data
+#'   without the attribute, such as data nested by hand or by an older version of
+#'   modeltime, uses its first column as the id. That column must have one row per
+#'   series, must not be a list column, and its name must not start with a dot;
+#'   otherwise these functions abort. Combine a composite key into one id column
+#'   before nesting by hand.
+#'
+#'   It warns when rows of `.future_data` have no missing values, which happens when
+#'   `.length_future` is larger than the extension and moves actual data into `.future_data`,
+#'   and when ids have no rows left for `.actual_data`. Those ids are dropped.
 #'
 #' ### Step 3: Split the Actual Data into Train/Test Splits
 #'
@@ -61,6 +72,10 @@
 #'     testing sample. This is typically the same size as the `.future_data`.
 #'   - The `.length_train` is an optional size of the training data.
 #'   - The `...` (dots) are additional arguments that can be passed to [timetk::time_series_split()].
+#'
+#'   An id whose `.actual_data` has no more than `.length_test` rows, or whose training split
+#'   has fewer than 2 rows, gets a `NULL` split and a warning. [modeltime_nested_fit()] logs
+#'   an error for each model of that id.
 #'
 #' ### Helpers
 #'
@@ -192,6 +207,35 @@ nest_timeseries <- function(.data, .id_var, .length_future, .length_actual = NUL
         rlang::warn("Future Data is `NULL`. Try using `extend_timeseries()` to add future data.")
     }
 
+    id_col_text <- names(dplyr::select(future_data_tbl[0, ], !! id_var_expr))[[1]]
+
+    # Rows added by extend_timeseries() have a missing target. Future rows
+    # without any missing value are actual data taken by a `.length_future`
+    # larger than the extension.
+    future_values   <- future_data_tbl[, setdiff(names(future_data_tbl), id_col_text), drop = FALSE]
+    complete_future <- stats::complete.cases(future_values)
+    if (ncol(future_values) > 0 && any(complete_future)) {
+        ids <- unique(future_data_tbl[[id_col_text]][complete_future])
+        rlang::warn(c(
+            stringr::str_glue("{sum(complete_future)} rows of `.future_data` have no missing values, so they look like actual data."),
+            i = stringr::str_glue("`.length_future` ({.length_future}) may be larger than the number of rows added by `extend_timeseries()`."),
+            i = stringr::str_glue("Ids affected: {paste(utils::head(ids, 10), collapse = ', ')}{if (length(ids) > 10) ', ...' else ''}.")
+        ))
+    }
+
+    # Ids whose rows all went to .future_data are dropped by the join below
+    ids_without_actual <- setdiff(
+        unique(future_data_tbl[[id_col_text]]),
+        unique(actual_data_tbl[[id_col_text]])
+    )
+    if (length(ids_without_actual) > 0) {
+        rlang::warn(c(
+            stringr::str_glue("{length(ids_without_actual)} ids have no rows left for `.actual_data` and are dropped."),
+            i = stringr::str_glue("They have `.length_future` ({.length_future}) rows or fewer."),
+            i = stringr::str_glue("Ids dropped: {paste(utils::head(ids_without_actual, 10), collapse = ', ')}{if (length(ids_without_actual) > 10) ', ...' else ''}.")
+        ))
+    }
+
     # NEST
 
     ret_1 <- actual_data_tbl %>%
@@ -202,9 +246,10 @@ nest_timeseries <- function(.data, .id_var, .length_future, .length_actual = NUL
 
     # JOIN
 
-    id_col_text <- names(ret_1)[[1]]
-
     ret <- dplyr::left_join(ret_1, ret_2, by = id_col_text)
+
+    # Later steps find the id column by this name, not by position
+    attr(ret, "id") <- id_col_text
 
     return(ret)
 
@@ -219,7 +264,7 @@ split_nested_timeseries <- function(.data, .length_test, .length_train = NULL, .
 
     if (!".actual_data" %in% names(.data)) rlang::abort("`.actual_data` column is not found. Try using `nest_timeseries()` to create a nested data frame with columns `.actual_data` and `.future_data`.")
 
-    id_text <- names(.data)[1]
+    id_text <- nested_id_text(.data)
 
     # cum <- FALSE
     # if (is.null(.length_train)) {
@@ -227,7 +272,7 @@ split_nested_timeseries <- function(.data, .length_test, .length_train = NULL, .
     #     .length_train <- 5
     # }
 
-    suppressMessages({
+    ret <- suppressMessages({
         .data %>%
             dplyr::mutate(.splits = purrr::map2(.actual_data, !!rlang::ensym(id_text), .f = function(x, i) {
 
@@ -239,7 +284,7 @@ split_nested_timeseries <- function(.data, .length_test, .length_train = NULL, .
 
                 }, error = function(e) {
                     # rlang::warn("Problem with: {as.character(i)}")
-                    error_msg = stringr::str_c(as.character(e), collapse = '. ')
+                    error_msg = conditionMessage(e)
 
                     rlang::warn(stringr::str_glue("Problem Splitting ID: {i} | Returing <NULL> split | {error_msg}"))
                     NULL
@@ -249,11 +294,40 @@ split_nested_timeseries <- function(.data, .length_test, .length_train = NULL, .
             }))
     })
 
+    attr(ret, "id") <- id_text
+
+    ret
+
 }
 
 
 
 # Helpers ----
+
+# Name of the id column of nested data. nest_timeseries() and
+# split_nested_timeseries() store it in the "id" attribute, as does
+# modeltime_nested_fit() for Nested Modeltime Tables. Nested data built by
+# hand or by older versions has no attribute and uses the first column.
+# That column is checked: a list column, a dot column such as .actual_data,
+# or the first key of a composite key would mix up the logs of the series.
+nested_id_text <- function(.data) {
+    id_text <- attr(.data, "id", exact = TRUE)
+    if (rlang::is_string(id_text) && id_text %in% names(.data)) {
+        return(id_text)
+    }
+    id_text <- names(.data)[[1]]
+    ids     <- .data[[id_text]]
+    if (startsWith(id_text, ".") || is.list(ids) || anyDuplicated(ids) > 0) {
+        rlang::abort(c(
+            stringr::str_glue(
+                "Column `{id_text}` cannot be used as the nested id: ",
+                "it must be an atomic column with one row per series."
+            ),
+            i = "Nest with nest_timeseries(), or combine composite keys into one id column first."
+        ))
+    }
+    id_text
+}
 
 #' Generate a Time Series Train/Test Split Indicies
 #'
@@ -271,7 +345,7 @@ split_nested_timeseries <- function(.data, .length_test, .length_train = NULL, .
 #'
 make_ts_splits <- function(.data, .length_test, .length_train = NULL) {
 
-    idx <- seq(1, nrow(.data))
+    idx <- seq_len(nrow(.data))
 
     # print("idx")
     # print(idx)
@@ -281,13 +355,26 @@ make_ts_splits <- function(.data, .length_test, .length_train = NULL) {
     # print("idx_test")
     # print(idx_test)
 
-    idx_train <- seq_len(idx_test[1]-1)
+    if (length(idx) <= .length_test) {
+        rlang::abort(stringr::str_glue(
+            "The data has {length(idx)} rows, so no rows are left for training ",
+            "after the last {.length_test} rows (`.length_test`) are used for testing."
+        ))
+    }
+
+    idx_train <- seq_len(length(idx) - length(idx_test))
 
     # print("idx_train")
     # print(idx_train)
 
     if (!is.null(.length_train)) {
         idx_train <- utils::tail(idx_train, n = .length_train)
+    }
+
+    if (length(idx_train) < 2) {
+        rlang::abort(stringr::str_glue(
+            "The training split has {length(idx_train)} row, and at least 2 are needed."
+        ))
     }
 
     ret <- list(

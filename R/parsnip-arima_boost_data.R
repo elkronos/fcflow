@@ -92,7 +92,7 @@ make_arima_boost <- function() {
         parsnip      = "trees",
         original     = "nrounds",
         func         = list(pkg = "dials", fun = "trees"),
-        has_submodel = TRUE
+        has_submodel = FALSE
     )
     parsnip::set_model_arg(
         model        = "arima_boost",
@@ -131,7 +131,7 @@ make_arima_boost <- function() {
         eng          = "auto_arima_xgboost",
         parsnip      = "sample_size",
         original     = "subsample",
-        func         = list(pkg = "dials", fun = "sample_size"),
+        func         = list(pkg = "dials", fun = "sample_prop", range = c(0.5, 1)),
         has_submodel = FALSE
     )
     parsnip::set_model_arg(
@@ -270,7 +270,7 @@ make_arima_boost <- function() {
         parsnip      = "trees",
         original     = "nrounds",
         func         = list(pkg = "dials", fun = "trees"),
-        has_submodel = TRUE
+        has_submodel = FALSE
     )
     parsnip::set_model_arg(
         model        = "arima_boost",
@@ -309,7 +309,7 @@ make_arima_boost <- function() {
         eng          = "arima_xgboost",
         parsnip      = "sample_size",
         original     = "subsample",
-        func         = list(pkg = "dials", fun = "sample_size"),
+        func         = list(pkg = "dials", fun = "sample_prop", range = c(0.5, 1)),
         has_submodel = FALSE
     )
     parsnip::set_model_arg(

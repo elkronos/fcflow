@@ -17,7 +17,7 @@ mdl_time_forecast(
 )
 }
 \arguments{
-\item{object}{A Modeltime Table}
+\item{object}{A Modeltime Table. Each model needs its own \code{.model_id}.}
 
 \item{calibration_data}{Data that has been calibrated from a testing set}
 
@@ -26,7 +26,8 @@ If \code{NULL}, forecasts the calibration data.}
 
 \item{h}{The forecast horizon (can be used instead of \code{new_data} for
 time series with no exogenous regressors).
-Extends the calibration data \code{h} periods into the future.}
+Extends the calibration data \code{h} periods into the future.
+Cannot be combined with \code{new_data}.}
 
 \item{actual_data}{Reference data that is combined with the output tibble and given a \code{.key = "actual"}}
 

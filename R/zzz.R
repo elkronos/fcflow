@@ -13,9 +13,6 @@ NULL
 
 .onLoad <- function(libname, pkgname) {
 
-    # CRAN OMP THREAD LIMIT
-    Sys.setenv("OMP_THREAD_LIMIT" = 1)
-
     # This defines the model database
 
     # Prophet

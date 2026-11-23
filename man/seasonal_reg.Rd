@@ -19,6 +19,7 @@ The only possible value for this model is "regression".}
 Uses \code{"auto"} by default.
 A character phrase of "auto" or time-based phrase of "2 weeks"
 can be used if a date or date-time variable is provided.
+It must resolve to a period greater than 1.
 See Fit Details below.}
 
 \item{seasonal_period_2}{(optional) A second seasonal frequency.
@@ -106,8 +107,10 @@ The \code{fit()} interface accepts date and date-time features and handles them 
 
 \emph{Seasonal Period Specification}
 
-The period can be non-seasonal (\verb{seasonal_period = 1 or "none"}) or
-yearly seasonal (e.g. For monthly time stamps, \code{seasonal_period = 12}, \code{seasonal_period = "12 months"}, or \code{seasonal_period = "yearly"}).
+The period can be yearly seasonal (e.g. For monthly time stamps, \code{seasonal_period = 12}, \code{seasonal_period = "12 months"}, or \code{seasonal_period = "yearly"}).
+\code{seasonal_period_1} must resolve to a period greater than 1. The fit stops
+when it is \code{1} or \code{"none"}, or when \code{"auto"} or a time-based phrase resolves to 1.
+\code{"auto"} resolves to 1 when the series has fewer than three seasonal cycles.
 There are 3 ways to specify:
 \enumerate{
 \item \code{seasonal_period = "auto"}: A seasonal period is selected based on the periodicity of the data (e.g. 12 if monthly)

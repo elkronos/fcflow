@@ -11,6 +11,7 @@
 #'  Uses `"auto"` by default.
 #'  A character phrase of "auto" or time-based phrase of "2 weeks"
 #'  can be used if a date or date-time variable is provided.
+#'  It must resolve to a period greater than 1.
 #'  See Fit Details below.
 #' @param seasonal_period_2 (optional) A second seasonal frequency.
 #'  Is `NULL` by default.
@@ -88,8 +89,10 @@
 #'
 #' _Seasonal Period Specification_
 #'
-#' The period can be non-seasonal (`seasonal_period = 1 or "none"`) or
-#' yearly seasonal (e.g. For monthly time stamps, `seasonal_period = 12`, `seasonal_period = "12 months"`, or `seasonal_period = "yearly"`).
+#' The period can be yearly seasonal (e.g. For monthly time stamps, `seasonal_period = 12`, `seasonal_period = "12 months"`, or `seasonal_period = "yearly"`).
+#' `seasonal_period_1` must resolve to a period greater than 1. The fit stops
+#' when it is `1` or `"none"`, or when `"auto"` or a time-based phrase resolves to 1.
+#' `"auto"` resolves to 1 when the series has fewer than three seasonal cycles.
 #' There are 3 ways to specify:
 #'
 #' 1. `seasonal_period = "auto"`: A seasonal period is selected based on the periodicity of the data (e.g. 12 if monthly)
@@ -260,6 +263,38 @@ translate.seasonal_reg <- function(x, engine = x$engine, ...) {
     x
 }
 
+# FIT - PERIOD CHECK -----
+
+# Parses the required first seasonal period, then checks that it is greater
+# than 1. The check runs on the parsed value, so "auto" or a time-based phrase
+# that resolves to 1 stops the fit instead of fitting a non-seasonal model.
+parse_seasonal_period_1 <- function(index_tbl, period_1) {
+
+    if (is.null(period_1) || length(period_1) != 1 || is.na(period_1)) {
+        cli::cli_abort(
+            "The 'seasonal_period_1' must be a single number greater than 1, \"auto\" or a time-based phrase such as \"1 year\"."
+        )
+    }
+
+    period <- parse_period_from_index(index_tbl, period_1)
+
+    if (!is.numeric(period) || length(period) != 1 || is.na(period) || period <= 1) {
+        msg <- c(
+            "The 'seasonal_period_1' must be greater than 1 (i.e. have seasonality). Try increasing the seasonality.",
+            "x" = "seasonal_period_1 = {.val {period_1}} resolves to a period of {period}."
+        )
+        if (identical(tolower(as.character(period_1)), "auto")) {
+            msg <- c(
+                msg,
+                "i" = "\"auto\" resolves to 1 when the series has fewer than three seasonal cycles. Set the period with a number or a time-based phrase."
+            )
+        }
+        cli::cli_abort(msg)
+    }
+
+    period
+}
+
 # FIT - TBATS -----
 
 #' Low-Level tbats function for translating modeltime to forecast
@@ -268,6 +303,7 @@ translate.seasonal_reg <- function(x, engine = x$engine, ...) {
 #' @param y A numeric vector of values to fit
 #' @param period_1 (required) First seasonal frequency. Uses "auto" by default. A character phrase
 #'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
+#'  It must resolve to a period greater than 1.
 #' @param period_2 (optional) First seasonal frequency. Uses "auto" by default. A character phrase
 #'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
 #' @param period_3 (optional) First seasonal frequency. Uses "auto" by default. A character phrase
@@ -285,15 +321,11 @@ tbats_fit_impl <- function(x, y, period_1 = "auto", period_2 = NULL, period_3 = 
     outcome    <- y
     predictor  <- x
 
-    if (is.null(period_1) || period_1 == "none" || period_1 <=1) {
-        cli::cli_abort("The 'seasonal_period_1' must be greater than 1 (i.e. have seasonality). Try increasing the seasonality.")
-    }
-
     # INDEX & PERIOD
     # Determine Period, Index Col, and Index
     index_tbl <- parse_index_from_data(predictor)
 
-    period_1  <- parse_period_from_index(index_tbl, period_1)
+    period_1  <- parse_seasonal_period_1(index_tbl, period_1)
     if (!is.null(period_2)) period_2 <- parse_period_from_index(index_tbl, period_2)
     if (!is.null(period_3)) period_3 <- parse_period_from_index(index_tbl, period_3)
 
@@ -394,6 +426,7 @@ tbats_predict_impl <- function(object, new_data, ...) {
 #' @param y A numeric vector of values to fit
 #' @param period_1 (required) First seasonal frequency. Uses "auto" by default. A character phrase
 #'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
+#'  It must resolve to a period greater than 1.
 #' @param period_2 (optional) First seasonal frequency. Uses "auto" by default. A character phrase
 #'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
 #' @param period_3 (optional) First seasonal frequency. Uses "auto" by default. A character phrase
@@ -410,15 +443,11 @@ stlm_ets_fit_impl <- function(x, y, period_1 = "auto", period_2 = NULL, period_3
     outcome    <- y
     predictor  <- x
 
-    if (is.null(period_1) || period_1 == "none" || period_1 <=1) {
-        cli::cli_abort("The 'seasonal_period_1' must be greater than 1 (i.e. have seasonality). Try increasing the seasonality.")
-    }
-
     # INDEX & PERIOD
     # Determine Period, Index Col, and Index
     index_tbl <- parse_index_from_data(predictor)
 
-    period_1  <- parse_period_from_index(index_tbl, period_1)
+    period_1  <- parse_seasonal_period_1(index_tbl, period_1)
     if (!is.null(period_2)) period_2 <- parse_period_from_index(index_tbl, period_2)
     if (!is.null(period_3)) period_3 <- parse_period_from_index(index_tbl, period_3)
 
@@ -531,6 +560,7 @@ stlm_ets_predict_impl <- function(object, new_data, ...) {
 #' @param y A numeric vector of values to fit
 #' @param period_1 (required) First seasonal frequency. Uses "auto" by default. A character phrase
 #'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
+#'  It must resolve to a period greater than 1.
 #' @param period_2 (optional) First seasonal frequency. Uses "auto" by default. A character phrase
 #'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
 #' @param period_3 (optional) First seasonal frequency. Uses "auto" by default. A character phrase
@@ -547,15 +577,11 @@ stlm_arima_fit_impl <- function(x, y, period_1 = "auto", period_2 = NULL, period
     outcome    <- y
     predictor  <- x
 
-    if (is.null(period_1) || period_1 == "none" || period_1 <=1) {
-        cli::cli_abort("The 'seasonal_period_1' must be greater than 1 (i.e. have seasonality). Try increasing the seasonality.")
-    }
-
     # INDEX & PERIOD
     # Determine Period, Index Col, and Index
     index_tbl <- parse_index_from_data(predictor)
 
-    period_1  <- parse_period_from_index(index_tbl, period_1)
+    period_1  <- parse_seasonal_period_1(index_tbl, period_1)
     if (!is.null(period_2)) period_2 <- parse_period_from_index(index_tbl, period_2)
     if (!is.null(period_3)) period_3 <- parse_period_from_index(index_tbl, period_3)
 

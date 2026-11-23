@@ -20,7 +20,8 @@ tbats_fit_impl(
 \item{y}{A numeric vector of values to fit}
 
 \item{period_1}{(required) First seasonal frequency. Uses "auto" by default. A character phrase
-of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.}
+of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
+It must resolve to a period greater than 1.}
 
 \item{period_2}{(optional) First seasonal frequency. Uses "auto" by default. A character phrase
 of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.}

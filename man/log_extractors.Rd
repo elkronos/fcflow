@@ -47,3 +47,10 @@ rather than extracting all forecasts. If \code{NULL}, extracts forecasts for all
 Extract logged information calculated during the \code{modeltime_nested_fit()},
 \code{modeltime_nested_select_best()}, and \code{modeltime_nested_refit()} processes.
 }
+\details{
+\code{extract_nested_error_report()} returns one row per failed model and stage with the
+columns: the id column, \code{.model_id}, \code{.model_desc}, \code{.stage} and \code{.error_desc}.
+The stage is \code{"fit"}, \code{"calibration"} or \code{"test_forecast"} after \code{\link[=modeltime_nested_fit]{modeltime_nested_fit()}},
+\code{"fit"} or \code{"future_forecast"} after \code{\link[=modeltime_nested_refit]{modeltime_nested_refit()}}, and \code{"forecast"} in the
+\code{"error_tbl"} attribute of \code{\link[=modeltime_nested_forecast]{modeltime_nested_forecast()}} results.
+}

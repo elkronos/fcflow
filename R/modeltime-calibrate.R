@@ -37,6 +37,32 @@
 #'        calculated from `new_data` (Test Data)
 #'      - If `id` is provided, will contain a 5th column that is the identifier variable.
 #'
+#' __Actual Values of Workflows__
+#'
+#' For a workflow, `.actual` is the outcome after the recipe is applied to `new_data`, so
+#' actuals and predictions are on the same scale (for example after `step_log()`).
+#' Recipe steps that clean the outcome, such as `step_ts_clean()`, imputation or smoothing,
+#' also clean the test actuals, which makes accuracy and intervals look better than they are.
+#' `modeltime_calibrate()` warns when such steps changed actual values of `new_data`, names
+#' the steps and counts the changed values. Steps that leave the test outcome as it is (for
+#' example imputation when only the training outcome has missing values) do not warn. When
+#' the actual values cannot be compared with `new_data`, the warning says that the steps
+#' can change them. Set `skip = TRUE` on these steps so that only the training data is
+#' processed.
+#' A recipe that reorders the rows (for example `step_arrange()`) returns the calibration
+#' data in its order, and each row keeps its own date and, with `id`, its own identifier.
+#' With `id`, calibration stops with an error when the rows returned by the recipe cannot
+#' be matched to the rows of `new_data` (see Keep Data in [modeltime_forecast()]).
+#'
+#' __Calibrating After a Refit__
+#'
+#' A table returned by [modeltime_refit()] records the first and last date of the refit data.
+#' `modeltime_calibrate()` warns when `new_data` has dates in that range, because the refit
+#' models were trained on those rows and the residuals are in-sample. For panel data, each
+#' row is compared with the dates of its own series (each value of the character, factor
+#' and whole-number columns of the refit data), so new rows of a series that ended early
+#' do not count.
+#'
 #'
 #' @examples
 #' library(dplyr)
@@ -99,18 +125,21 @@ modeltime_calibrate <- function(object, new_data, id = NULL,
         cli::cli_abort("Missing 'new_data'. Try adding a test data set using rsample::testing(splits). See help for more info: {.help modeltime::modeltime_calibrate}.")
     }
 
-    # Check `id` is in `new_data` names
+    # Check `id` is one column name of `new_data`. Evaluating `id` fails for an
+    # unquoted name, so catch that first.
+    id_msg <- "`id` must be a quoted character string that is the name of an identifier column."
+    id <- tryCatch(id, error = function(e) rlang::abort(id_msg, parent = e))
+
     if (!is.null(id)) {
 
-        tryCatch({
-            id
-        }, error = function(e) {
-            rlang::abort("`id` must be a quoted character string that is the name of an identifier column.")
-        })
+        if (!rlang::is_string(id)) rlang::abort(id_msg)
 
-        if (!is.character(id)) rlang::abort("`id` must be a quoted character string that is the name of an identifier column.")
-
-        if (!id %in% names(new_data)) cli::cli_abort("`id` is not a valid column name in `new_data`. Please review column names: {(names(new_data)}.")
+        if (!id %in% names(new_data)) {
+            cli::cli_abort(c(
+                "`id` is not a valid column name in `new_data`: {.val {id}}.",
+                i = "The columns of `new_data` are {.val {names(new_data)}}."
+            ))
+        }
 
     }
 
@@ -133,33 +162,33 @@ modeltime_calibrate.mdl_time_tbl <- function(object, new_data, id = NULL,
                                              quiet = TRUE, ...) {
     data <- object
 
+    # After modeltime_refit(), warn when new_data overlaps the refit data
+    refit_info <- attr(object, "modeltime_refit")
+    warn_calibration_in_refit_data(new_data, refit_info)
+
     # If object has already been calibrated, remove calibration
-    if (is_calibrated(data)) {
-        data <- data %>%
-            dplyr::select(-.type, -.calibration_data)
-    }
+    data <- data %>%
+        dplyr::select(-dplyr::any_of(c(".type", ".calibration_data")))
 
     safe_calc_residuals <- purrr::safely(calc_residuals,
                                          otherwise = NA, # Need NA here for plotting correctly
                                          quiet = quiet)
 
+    data <- data %>% dplyr::ungroup()
+
+    # Calibrate outside dplyr::mutate(), so that warnings from the models reach
+    # the user as they are instead of wrapped in a dplyr warning
+    calibration_list <- purrr::map(data$.model, function(obj) {
+        ret <- safe_calc_residuals(
+            obj,
+            test_data = new_data,
+            id        = id
+        )
+        ret %>% purrr::pluck("result")
+    })
+
     ret <- data %>%
-        dplyr::ungroup() %>%
-        dplyr::mutate(.nested.col = purrr::map2(
-            .x         = .model,
-            .y         = .model_id,
-            .f         = function(obj, idx) {
-
-                ret <- safe_calc_residuals(
-                    obj,
-                    test_data = new_data,
-                    id        = id
-                )
-                ret <- ret %>% purrr::pluck("result")
-
-                return(ret)
-            })
-        ) %>%
+        dplyr::mutate(.nested.col = calibration_list) %>%
         # dplyr::select(-.model) %>%
         tidyr::unnest(cols = .nested.col)
 
@@ -179,6 +208,22 @@ modeltime_calibrate.mdl_time_tbl <- function(object, new_data, id = NULL,
         dplyr::mutate(.calibration_data = ifelse(.is_null, list(NA), .calibration_data)) %>%
         dplyr::select(-.is_null)
 
+    # Workflow actuals come from the processed outcome: warn when recipe
+    # steps cleaned it. Models that failed to calibrate have no actuals.
+    calibrated <- purrr::map_lgl(ret$.calibration_data, is.data.frame)
+    warn_outcome_cleaning_steps(
+        models       = ret$.model[calibrated],
+        model_ids    = ret$.model_id[calibrated],
+        data         = new_data,
+        data_name    = "new_data",
+        actual       = purrr::map(ret$.calibration_data[calibrated], ".actual"),
+        recipe_order = ret$.type[calibrated] %in% "Test",
+        result       = paste(
+            "The `.actual` values in the calibration data, and the accuracy, residuals",
+            "and intervals computed from them, use the processed outcome."
+        )
+    )
+
     # Alert Failures
     if (!quiet) {
         alert_modeltime_calibration(ret)
@@ -190,6 +235,14 @@ modeltime_calibrate.mdl_time_tbl <- function(object, new_data, id = NULL,
 
     if (!"mdl_time_tbl" %in% class(ret)) {
         class(ret) <- c("mdl_time_tbl", class(ret))
+    }
+
+    # Keep the refit dates for later calibrations. This calibration is
+    # newer than the refit.
+    attr(ret, "modeltime_refit") <- NULL
+    if (!is.null(refit_info)) {
+        refit_info$calibration_before_refit <- FALSE
+        attr(ret, "modeltime_refit") <- refit_info
     }
 
     return(ret)
@@ -262,25 +315,228 @@ mdl_time_forecast_to_residuals <- function(forecast_data, test_data, idx_var_tex
     # )
 
     # Return Residuals
+    # A recipe can reorder the rows (step_arrange), so the dates and ids come
+    # from the prediction rows, not from the order of test_data. With
+    # keep_data, the prediction rows carry the columns of test_data.
+    actual_rows <- forecast_data %>% dplyr::filter(.key == "actual")
+    pred_rows   <- forecast_data %>% dplyr::filter(.key == "prediction")
     ret <- tibble::tibble(
-        !!idx_var_text   := test_data %>% timetk::tk_index(),
-        .actual           = forecast_data %>% dplyr::filter(.key == "actual") %>% dplyr::pull(.value),
-        .prediction       = forecast_data %>% dplyr::filter(.key == "prediction") %>% dplyr::pull(.value)
+        !!idx_var_text   := pred_rows$.index,
+        .actual           = actual_rows$.value,
+        .prediction       = pred_rows$.value
     ) %>%
         dplyr::mutate(
             .residuals    = .actual - .prediction
         )
 
-    # print("Check 3 - Residuals Table")
-    # print(ret)
-
     if (!is.null(id_var_text)) {
+        kept_cols <- setdiff(names(pred_rows), c(".key", ".index", ".value"))
+        ids <- if (id_var_text %in% kept_cols) {
+            pred_rows[[id_var_text]]
+        } else {
+            dplyr::pull(test_data, !! rlang::ensym(id_var_text))
+        }
         ret <- ret %>%
-            dplyr::mutate(!! rlang::ensym(id_var_text) := test_data %>% dplyr::pull(!! rlang::ensym(id_var_text)) )
+            dplyr::mutate(!! rlang::ensym(id_var_text) := ids)
     }
 
     return(ret)
 
+}
+
+# Recipe steps of a workflow that change the outcome's values on new data in a
+# way that predictions do not undo: outlier cleaning, imputation and
+# smoothing that overwrites the column. Calibration and forecast actuals come
+# from the processed outcome, so these steps clean the test actuals. Steps with
+# skip = TRUE only run on the training data. Invertible transforms such as
+# step_log() are intended: predictions are on the same scale.
+#
+# Returns the workflow's blueprint, its outcome name and, for each recipe
+# step, whether it is such a step. NULL for models without a recipe.
+outcome_cleaning_info <- function(object) {
+
+    if (!inherits(object, "workflow")) return(NULL)
+
+    mld <- tryCatch(workflows::extract_mold(object), error = function(e) NULL)
+    rec <- mld$blueprint$recipe
+    if (!inherits(rec, "recipe")) return(NULL)
+
+    y_var <- names(mld$outcomes)
+
+    cleans_outcome <- function(step) {
+        cls <- class(step)[1]
+        cleaning <- grepl("impute", cls) ||
+            cls == "step_ts_clean" ||
+            (cls %in% c("step_smooth", "step_slidify") && is.null(step$names))
+        if (!cleaning || isTRUE(step$skip)) return(FALSE)
+        terms <- tryCatch(recipes::tidy(step)$terms, error = function(e) character(0))
+        any(y_var %in% terms)
+    }
+
+    list(
+        blueprint = mld$blueprint,
+        y_var     = y_var,
+        cleaning  = purrr::map_lgl(rec$steps, cleans_outcome)
+    )
+}
+
+# Class names of the steps found by outcome_cleaning_info()
+outcome_cleaning_steps <- function(object) {
+
+    info <- outcome_cleaning_info(object)
+    if (is.null(info) || !any(info$cleaning)) return(character(0))
+
+    steps <- info$blueprint$recipe$steps[info$cleaning]
+    unique(purrr::map_chr(steps, function(step) class(step)[1]))
+}
+
+# Number of rows of `data` whose actual value the cleaning steps changed, or
+# NA when the actual values cannot be compared with the outcome of `data`.
+#
+# `actual` holds the processed outcome as the user gets it: the `.actual`
+# column of the calibration data or the values of the forecast's actual rows.
+# With `recipe_order = TRUE` these are in the order in which the recipe
+# returns the rows of `data`, which can differ from the order of `data`
+# (step_arrange()). The rows are matched with forged_row_map(). With
+# `recipe_order = FALSE` (stored fitted values) they are in the order of
+# `data`, and are compared only when the recipe keeps the rows in place.
+# Without `actual`, `data` is processed here as the forecast does for its
+# actual rows.
+#
+# The actual values are first compared with the outcome of `data`. When they
+# differ, other steps may have transformed the outcome (step_log()), so the
+# count comes from a comparison with the outcome processed with the cleaning
+# steps skipped.
+outcome_cleaning_changes <- function(object, data, actual = NULL, recipe_order = TRUE) {
+
+    info <- outcome_cleaning_info(object)
+    if (is.null(info) || !any(info$cleaning)) return(0L)
+
+    y_var <- info$y_var
+    if (!is.data.frame(data) || length(y_var) != 1 || !y_var %in% names(data)) return(NA_integer_)
+    n <- nrow(data)
+
+    # Processed outcome of `data`, and the row of `data` behind each value.
+    # NULL when the recipe adds or removes rows, or the rows cannot be matched.
+    forge_outcome <- function(blueprint) {
+        forged <- tryCatch(
+            suppressWarnings(suppressMessages(hardhat::forge(data, blueprint, outcomes = TRUE))),
+            error = function(e) NULL
+        )
+        if (is.null(forged) || nrow(forged$outcomes) != n) return(NULL)
+        ts_col <- timetk::tk_get_timeseries_variables(forged$predictors)[1]
+        map    <- forged_row_map(data, forged$predictors, ts_col, blueprint)
+        if (is.null(map)) return(NULL)
+        list(values = forged$outcomes[[1]], map = as.integer(map))
+    }
+
+    processed <- forge_outcome(info$blueprint)
+    if (is.null(processed)) return(NA_integer_)
+    map <- processed$map
+
+    if (is.null(actual)) actual <- processed$values
+    if (length(actual) != n) return(NA_integer_)
+    if (!recipe_order && !identical(map, seq_len(n))) return(NA_integer_)
+
+    if (!any(outcome_values_differ(actual, data[[y_var]][map]))) return(0L)
+
+    blueprint_plain <- info$blueprint
+    blueprint_plain$recipe$steps[info$cleaning] <- purrr::map(
+        blueprint_plain$recipe$steps[info$cleaning],
+        function(step) {
+            step$skip <- TRUE
+            step
+        }
+    )
+    plain <- forge_outcome(blueprint_plain)
+    if (is.null(plain)) return(NA_integer_)
+
+    plain_rows <- match(map, plain$map)
+    if (anyNA(plain_rows)) return(NA_integer_)
+    reference <- plain$values[plain_rows]
+
+    as.integer(sum(outcome_values_differ(actual, reference)))
+}
+
+# Element-wise: TRUE where two outcome vectors differ. Missing values differ
+# from any value; numbers are compared with a small relative tolerance.
+outcome_values_differ <- function(x, y) {
+
+    na_x <- is.na(x)
+    na_y <- is.na(y)
+    both <- !na_x & !na_y
+    out  <- na_x != na_y
+
+    if (is.numeric(x) && is.numeric(y)) {
+        x <- as.numeric(x[both])
+        y <- as.numeric(y[both])
+        close <- is.finite(x) & is.finite(y) &
+            abs(x - y) <= sqrt(.Machine$double.eps) * pmax(abs(x), abs(y))
+        out[both] <- !(x == y | close)
+    } else {
+        out[both] <- as.character(x[both]) != as.character(y[both])
+    }
+
+    out
+}
+
+# One warning for the models whose recipe steps clean the outcome of new data
+# and changed the actual values of `data`. The steps are named. Models whose
+# actual values cannot be compared with `data` (see outcome_cleaning_changes())
+# are listed as steps that can change the outcome.
+#
+# `actual` is NULL, or a list with each model's actual values; `recipe_order`
+# is NULL (all TRUE) or a logical vector, one per model. `data_name` names
+# `data` in the message, and `result` says which output is affected.
+warn_outcome_cleaning_steps <- function(models, model_ids, data, data_name, result,
+                                        actual = NULL, recipe_order = NULL) {
+
+    steps <- purrr::map(models, function(m) tryCatch(outcome_cleaning_steps(m), error = function(e) character(0)))
+    found <- which(lengths(steps) > 0)
+    if (length(found) == 0) return(invisible(NULL))
+
+    changes <- purrr::map_int(found, function(i) {
+        tryCatch(
+            outcome_cleaning_changes(
+                models[[i]], data,
+                actual       = actual[[i]],
+                recipe_order = if (is.null(recipe_order)) TRUE else recipe_order[[i]]
+            ),
+            error = function(e) NA_integer_
+        )
+    })
+
+    changed <- !is.na(changes) & changes > 0
+    unknown <- is.na(changes)
+    if (!any(changed | unknown)) return(invisible(NULL))
+
+    step_text <- purrr::map_chr(steps[found], function(x) paste0(x, "()", collapse = ", "))
+    lines <- paste0("Model ", model_ids[found], ": ", step_text)
+    lines[changed] <- paste0(lines[changed], " changed ", changes[changed], " of ", nrow(data), " values")
+    not_compared <- paste0(
+        "The actual values could not be compared with the outcome of `", data_name,
+        "`, for example because the recipe adds or removes rows."
+    )
+
+    if (any(changed)) {
+        lines[unknown] <- paste0(lines[unknown], " can change values (not compared)")
+        header <- "Recipe steps changed the outcome of new data, so some actual values are not the observed ones:"
+        notes  <- if (any(unknown)) c(i = not_compared) else character(0)
+    } else {
+        header <- "Recipe steps can change the outcome of new data, so the actual values may not be the observed ones:"
+        notes  <- c(i = not_compared)
+    }
+    lines <- lines[changed | unknown]
+
+    rlang::warn(c(
+        header,
+        stats::setNames(lines, rep("*", length(lines))),
+        notes,
+        i = result,
+        i = "Set `skip = TRUE` on these steps so that only the training data is processed."
+    ))
+
+    invisible(NULL)
 }
 
 # Extras of a modeltime bridge inside a model_fit or a workflow
@@ -411,11 +667,29 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ...) {
 
 # Calibration data from predictions of test_data ("Test")
 calc_residuals_by_prediction <- function(object, test_data, idx_var_text, id) {
-    object %>%
+
+    # keep_data returns the columns of test_data in the order of the
+    # forecast rows, so each id stays with its row when a recipe reorders
+    # them. Columns of test_data named like the forecast columns would clash.
+    keep_ids <- !is.null(id) && !any(c(".key", ".index", ".value") %in% names(test_data))
+
+    forecast_tbl <- tryCatch(
         mdl_time_forecast(
+            object,
             new_data      = test_data,
-            actual_data   = test_data
-        ) %>%
+            actual_data   = test_data,
+            keep_data     = keep_ids
+        ),
+        modeltime_keep_data_unmatched = function(e) {
+            rlang::abort(c(
+                "`modeltime_calibrate()` could not match the calibration rows to the rows of `new_data`, so the `id` of each row is unknown.",
+                i = "The recipe removed, added or reordered rows of `new_data`, and they could not be matched by their missing values, by date or by row number.",
+                i = "Calibrate without `id`, or sort and filter `new_data` the way the recipe does."
+            ))
+        }
+    )
+
+    forecast_tbl %>%
         mdl_time_forecast_to_residuals(
             test_data    = test_data,
             idx_var_text = idx_var_text,

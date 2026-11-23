@@ -70,7 +70,7 @@ Models can be created using the following \emph{engines}:
 The standardized parameter names in \code{modeltime} can be mapped to their original
 names in each engine:\tabular{lllll}{
    modeltime \tab forecast::ets \tab forecast::croston() \tab forecast::thetaf() \tab smooth::es() \cr
-   seasonal_period() \tab ts(frequency) \tab ts(frequency) \tab ts(frequency) \tab ts(frequency) \cr
+   seasonal_period() \tab ts(frequency) \tab NA \tab ts(frequency) \tab ts(frequency) \cr
    error(), trend(), season() \tab model ('ZZZ') \tab NA \tab NA \tab model('ZZZ') \cr
    damping() \tab damped (NULL) \tab NA \tab NA \tab phi \cr
    smooth_level() \tab alpha (NULL) \tab alpha (0.1) \tab NA \tab persistence(alpha) \cr
@@ -141,6 +141,13 @@ models will be fit.
 
 The engine uses \code{\link[forecast:thetaf]{forecast::thetaf()}}
 
+The main arguments are defined using:
+\itemize{
+\item \code{seasonal_period()}: The frequency of the series. \code{thetaf()} tests the
+series for seasonality at this frequency and, when the test is significant,
+removes it with a multiplicative decomposition before fitting.
+}
+
 Parameter Notes:
 \itemize{
 \item \code{xreg} - This model is not set up to use exogenous regressors. Only univariate
@@ -169,12 +176,16 @@ The main arguments \code{model} and \code{phi} are defined using:
 \item \code{damping()} - Value of damping parameter. If NULL, then it is estimated.
 \item \code{smooth_level()}, \code{smooth_trend()}, and \code{smooth_seasonal()} are
 automatically determined if not provided. They are mapped to "persistence"("alpha", "beta" and "gamma", respectively).
+Each one is passed by name, so the ones not provided are estimated. They are only used with a
+fixed model: when any of \code{error()}, \code{trend()} or \code{season()} is "auto", \code{smooth::es()} selects
+the model and the smoothing parameters are ignored with a warning.
 }
 
 By default, all arguments are set to "auto" to perform automated Exponential Smoothing using
 \emph{in-sample data} following the underlying \code{smooth::es()} automation routine.
 
-Other options and argument can be set using \code{set_engine()}.
+Other options and argument can be set using \code{set_engine()}. Engine arguments
+\code{model}, \code{persistence} and \code{phi} replace the values built from the main arguments.
 
 Parameter Notes:
 \itemize{

@@ -13,7 +13,9 @@
 #' @inheritParams parsnip::boost_tree
 #' @param mode A single character string for the type of model.
 #'  The only possible value for this model is "regression".
-#' @param sample_size  number for the number (or proportion) of data that is exposed to the fitting routine.
+#' @param sample_size A number between 0 and 1 for the proportion of rows
+#'  sampled for each boosting iteration (xgboost `subsample`). When tuned, the
+#'  candidates come from `dials::sample_prop()` with a range of 0.5 to 1.
 #' @param seasonal_period A seasonal frequency. Uses "auto" by default.
 #'  A character phrase of "auto" or time-based phrase of "2 weeks"
 #'  can be used if a date or date-time variable is provided.
@@ -66,7 +68,7 @@
 #'   from iteration-to-iteration.
 #'  - `loss_reduction`: The reduction in the loss function required
 #'   to split further.
-#'  - `sample_size`: The amount of data exposed to the fitting routine.
+#'  - `sample_size`: The proportion of rows exposed to the fitting routine.
 #'  - `stop_iter`: The number of iterations without improvement before
 #'   stopping.
 #'

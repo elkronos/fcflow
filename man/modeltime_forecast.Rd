@@ -18,31 +18,36 @@ modeltime_forecast(
 )
 }
 \arguments{
-\item{object}{A Modeltime Table}
+\item{object}{A Modeltime Table. Each model needs its own \code{.model_id}.}
 
 \item{new_data}{A \code{tibble} containing future information to forecast.
 If \code{NULL}, forecasts the calibration data.}
 
 \item{h}{The forecast horizon (can be used instead of \code{new_data} for
 time series with no exogenous regressors).
-Extends the calibration data \code{h} periods into the future.}
+Extends the calibration data \code{h} periods into the future.
+Cannot be combined with \code{new_data}.}
 
 \item{actual_data}{Reference data that is combined with the output tibble and given a \code{.key = "actual"}}
 
 \item{conf_interval}{An estimated confidence interval based on the calibration data.
-This is designed to estimate future confidence from \emph{out-of-sample prediction error}.}
+This is designed to estimate future confidence from \emph{out-of-sample prediction error}.
+A single proportion between 0 and 1, such as 0.95.}
 
 \item{conf_by_id}{Whether or not to produce confidence interval estimates by an ID feature.
 \itemize{
 \item When \code{FALSE}, a global model confidence interval is provided.
 \item If \code{TRUE}, a local confidence interval is provided group-wise for each time series ID.
 To enable local confidence interval, an \code{id} must be provided during \code{modeltime_calibrate()}.
+Has no effect when the table is not calibrated, because no intervals are computed.
 }}
 
-\item{conf_method}{Algorithm used to produce confidence intervals. All CI's are Conformal Predictions. Choose one of:
+\item{conf_method}{Algorithm used to produce confidence intervals. Choose one of:
 \itemize{
-\item \code{conformal_default}: Uses \code{qnorm()} to compute quantiles from out-of-sample (test set) residuals.
-\item \code{conformal_split}: Uses the split method split conformal inference method described by Lei \emph{et al} (2018)
+\item \code{conformal_default}: A normal approximation. Uses \code{qnorm()} with a standard deviation
+estimated from the out-of-sample (test set) residuals. Despite the name, it is not a
+conformal method.
+\item \code{conformal_split}: Uses the split conformal inference method described by Lei \emph{et al} (2018)
 }}
 
 \item{keep_data}{Whether or not to keep the \code{new_data} and \code{actual_data} as extra columns in the results.
@@ -107,18 +112,38 @@ if \code{new_data} is not provided.
 This is the equivalent of using \code{rsample::testing()} for getting test data sets.
 \item \strong{Forecasting Future Data}: See \code{timetk::future_frame()} for creating future tibbles.
 \item \strong{Xregs}: Can be used with this method
+\item \strong{Outcome}: Workflows forecast \code{new_data} without an outcome column by filling in a
+placeholder outcome so the recipe can run. When the recipe computes predictors from
+the outcome (for example \code{step_lag()} on the outcome), those predictors would come
+from the placeholder, so the model fails to forecast with an error. Add the outcome
+to \code{new_data} or use \code{\link[=recursive]{recursive()}}.
+\item \strong{Postprocessors}: Workflows with a tailor postprocessor are not supported.
+\item \strong{Single-Series Models}: ARIMA, ETS, TBATS, STLM, NNETAR, ADAM, Croston, Theta,
+THIEF, naive and window models (without an id) forecast the rows of \code{new_data} in
+order, as consecutive periods after the end of their training data, and do not use
+the dates. A warning is shown when \code{new_data} has rows on or before the last training
+date (as with an rsample split made with \code{lag}), skips periods, or is not in date order.
+Window and SNAIVE models take the rows in date order, so rows out of date order do
+not warn for them. SNAIVE models that place seasons by calendar time also count
+skipped periods, so they warn only about rows on or before the last training date.
+NAIVE, Croston and window models whose window function returns one value forecast
+the same value for every row, so they also warn only about those rows.
 }
 
 \strong{H (Horizon)}
 
 When forecasting, you can specify \code{h}. This is a phrase like "1 year",
 which extends the \code{.calibration_data} (1st priority) or the \code{actual_data} (2nd priority)
-into the future.
+into the future. \code{h} cannot be combined with \code{new_data}.
 \itemize{
 \item \strong{Forecasting Future Data}: All forecasts using \code{h} are
 \emph{\strong{extended after the calibration data or actual_data}}.
-\item Extending \code{.calibration_data} - Calibration data is given 1st priority, which is
-desirable \emph{after refitting} with \code{\link[=modeltime_refit]{modeltime_refit()}}.
+\item Extending \code{.calibration_data} - Calibration data is given 1st priority.
+The forecast starts right after the last calibration date, also after
+\code{\link[=modeltime_refit]{modeltime_refit()}}, which keeps the calibration data. When \code{actual_data} or
+the refit data end later than the calibration data, the forecast overlaps
+observed data and a message is shown. To forecast after the end of the data,
+pass \verb{new_data = timetk::future_frame(<data>, .length_out = h)} instead.
 Internally, a call is made to \code{timetk::future_frame()} to
 expedite creating new data using the date feature.
 \item Extending \code{actual_data} - If \code{h} is provided, and the modeltime table has not been
@@ -137,29 +162,48 @@ It helps in visualizing the performance of the forecast vs the actual data.
 When \code{h} is used and the Modeltime Table has \emph{not been calibrated}, then the
 actual data is extended into the future periods that are defined by \code{h}.
 
+For a workflow, the actual values are the outcome after the recipe is applied to
+\code{actual_data}, so they are on the same scale as the predictions (for example after
+\code{step_log()}). Recipe steps that clean the outcome, such as \code{step_ts_clean()},
+imputation or smoothing, also clean these actual values. When such steps changed values
+of \code{actual_data}, a warning names the steps and counts the changed values. When the
+actual rows cannot be compared with \code{actual_data} (for example because the recipe
+removes rows), the warning says that the steps can change them. Set \code{skip = TRUE} on
+these steps so that only the training data is processed.
+
 \strong{Confidence Interval Estimation}
 
-Confidence intervals (\code{.conf_lo}, \code{.conf_hi}) are estimated based on the normal estimation of
-the testing errors (out of sample) from \code{\link[=modeltime_calibrate]{modeltime_calibrate()}}.
-The out-of-sample error estimates are then carried through and
-applied to applied to any future forecasts.
+Confidence intervals (\code{.conf_lo}, \code{.conf_hi}) are estimated from the testing errors
+(out-of-sample residuals) stored by \code{\link[=modeltime_calibrate]{modeltime_calibrate()}}.
+Each model (or each series, with \code{conf_by_id = TRUE}) gets one interval width, which is
+applied to every forecast row, whatever the horizon.
+
+The intervals rest on two assumptions:
+\itemize{
+\item The calibration residuals behave like the future forecast errors: they come from data
+the model was not trained on, and the size of the errors does not change over time.
+\item The forecast horizon is no longer than the calibration window. Residuals from a
+12-period test set describe errors up to 12 steps ahead. Errors usually grow with the
+horizon, so intervals for later steps are likely too narrow. A message is shown when a
+forecast covers more dates than its calibration data.
+}
 
 The confidence interval can be adjusted with the \code{conf_interval} parameter. The algorithm used
 to produce confidence intervals can be changed with the \code{conf_method} parameter.
 
 \emph{Conformal Default Method:}
 
-When \code{conf_method = "conformal_default"} (default), this method uses \code{qnorm()}
-to produce a 95\% confidence interval by default. It estimates a normal (Gaussian distribution)
-based on the out-of-sample errors (residuals).
+When \code{conf_method = "conformal_default"} (default), the interval is a normal approximation:
+\code{qnorm()} with a standard deviation estimated from the out-of-sample errors (residuals).
+Despite its name, this method is not conformal and has no distribution-free coverage guarantee.
 
-The confidence interval is \emph{mean-adjusted}, meaning that if the mean of the residuals
-is non-zero, the confidence interval is adjusted to widen the interval to capture
-the difference in means.
+The interval is symmetric around the prediction. The standard deviation is computed from
+the residuals together with their negatives, which gives the root mean squared error:
+if the mean of the residuals is non-zero, the interval is widened instead of shifted.
 
 \emph{Conformal Split Method:}
 
-When \verb{conf_method = "conformal_split}, this method uses the split conformal inference method
+When \code{conf_method = "conformal_split"}, this method uses the split conformal inference method
 described by Lei \emph{et al} (2018). This is also implemented in the \code{probably} R package's
 \code{int_conformal_split()} function. The interval half-width is the
 \code{ceiling(conf_interval * (n + 1))}-th smallest absolute calibration residual. A 95\% interval
@@ -169,9 +213,10 @@ Both methods drop \code{NA} and infinite calibration residuals and warn when the
 
 \emph{What happens to the confidence interval after refitting models?}
 
-Refitting has no affect on the confidence interval since this is calculated independently of
-the refitted model. New observations typically improve
-future accuracy, which in most cases makes the out-of-sample confidence intervals conservative.
+Refitting does not change the intervals: they still come from the calibration residuals of
+the models before the refit (see \code{\link[=modeltime_refit]{modeltime_refit()}}). Do not assume that they are
+conservative. For a trending series, or a horizon longer than the calibration window, they
+can be too narrow. To update them, calibrate the refit models on data the refit did not use.
 
 \strong{Keep Data}
 
@@ -179,6 +224,21 @@ Include the new data (and actual data) as extra columns with the results of the 
 This can be helpful when the new data includes information useful to the forecasts.
 An example is when forecasting \emph{Panel Data} and the new data contains
 ID features related to the time series group that the forecast belongs to.
+
+A workflow's recipe can remove rows (for example \code{step_naomit()}), add rows
+(\code{step_ts_pad()}) or reorder them (\code{step_arrange()}). The rows of \code{new_data} are then
+matched to the forecasts by their missing values or by date. Rows reordered by
+\code{step_arrange()} or selected by \code{step_slice()} are matched by passing their row
+numbers through the recipe in the outcome column, also when the recipe removes the date
+column or when dates repeat in panel data. Rows whose dates the recipe changes (for
+example \code{lubridate::floor_date()} in \code{step_mutate()}) are matched by their row numbers
+in the same way. The row numbers also pass through a step that transforms the outcome
+but keeps the order of its values, such as \code{step_log()}. \code{step_sample()} draws different
+rows each time the recipe runs, so its rows can only be matched by a date predictor with
+unique values.
+When the rows cannot be matched, \code{keep_data = TRUE} stops with an error. A recipe that
+removes the date column then stops the forecast as well, because the dates come from
+the rows of \code{new_data}.
 
 \strong{Arrange Index}
 

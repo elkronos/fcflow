@@ -66,10 +66,14 @@ test_that("modeltime_residuals(): Returns correct order", {
     refit_tbl <- model_tbl %>%
         modeltime_refit(data)
 
-    calib_tbl <- refit_tbl %>%
-        modeltime_calibrate(
-            data
-        )
+    # Calibrating on the refit data warns that the residuals are in-sample
+    expect_warning(
+        calib_tbl <- refit_tbl %>%
+            modeltime_calibrate(
+                data
+            ),
+        "fall within the data passed to modeltime_refit"
+    )
 
     expect_equal(data$value, calib_tbl$.calibration_data[[1]]$.actual)
 

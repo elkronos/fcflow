@@ -5,27 +5,32 @@
 #' The goal of `modeltime_forecast()` is to simplify the process of
 #' forecasting future data.
 #'
-#' @param object A Modeltime Table
+#' @param object A Modeltime Table. Each model needs its own `.model_id`.
 #' @param new_data A `tibble` containing future information to forecast.
 #'  If `NULL`, forecasts the calibration data.
 #' @param h The forecast horizon (can be used instead of `new_data` for
 #'  time series with no exogenous regressors).
 #'  Extends the calibration data `h` periods into the future.
+#'  Cannot be combined with `new_data`.
 #' @param actual_data Reference data that is combined with the output tibble and given a `.key = "actual"`
 #' @param conf_interval An estimated confidence interval based on the calibration data.
 #'  This is designed to estimate future confidence from _out-of-sample prediction error_.
+#'  A single proportion between 0 and 1, such as 0.95.
 #' @param conf_by_id Whether or not to produce confidence interval estimates by an ID feature.
 #'
 #'  - When `FALSE`, a global model confidence interval is provided.
 #'
 #'  - If `TRUE`, a local confidence interval is provided group-wise for each time series ID.
 #'    To enable local confidence interval, an `id` must be provided during `modeltime_calibrate()`.
+#'    Has no effect when the table is not calibrated, because no intervals are computed.
 #'
-#' @param conf_method Algorithm used to produce confidence intervals. All CI's are Conformal Predictions. Choose one of:
+#' @param conf_method Algorithm used to produce confidence intervals. Choose one of:
 #'
-#'  - `conformal_default`: Uses `qnorm()` to compute quantiles from out-of-sample (test set) residuals.
+#'  - `conformal_default`: A normal approximation. Uses `qnorm()` with a standard deviation
+#'    estimated from the out-of-sample (test set) residuals. Despite the name, it is not a
+#'    conformal method.
 #'
-#'  - `conformal_split`: Uses the split method split conformal inference method described by Lei _et al_ (2018)
+#'  - `conformal_split`: Uses the split conformal inference method described by Lei _et al_ (2018)
 #'
 #' @param keep_data Whether or not to keep the `new_data` and `actual_data` as extra columns in the results.
 #'  This can be useful if there is an important feature in the `new_data` and `actual_data` needed
@@ -78,18 +83,38 @@
 #'      This is the equivalent of using `rsample::testing()` for getting test data sets.
 #'    - __Forecasting Future Data__: See `timetk::future_frame()` for creating future tibbles.
 #'    - __Xregs__: Can be used with this method
+#'    - __Outcome__: Workflows forecast `new_data` without an outcome column by filling in a
+#'      placeholder outcome so the recipe can run. When the recipe computes predictors from
+#'      the outcome (for example `step_lag()` on the outcome), those predictors would come
+#'      from the placeholder, so the model fails to forecast with an error. Add the outcome
+#'      to `new_data` or use [recursive()].
+#'    - __Postprocessors__: Workflows with a tailor postprocessor are not supported.
+#'    - __Single-Series Models__: ARIMA, ETS, TBATS, STLM, NNETAR, ADAM, Croston, Theta,
+#'      THIEF, naive and window models (without an id) forecast the rows of `new_data` in
+#'      order, as consecutive periods after the end of their training data, and do not use
+#'      the dates. A warning is shown when `new_data` has rows on or before the last training
+#'      date (as with an rsample split made with `lag`), skips periods, or is not in date order.
+#'      Window and SNAIVE models take the rows in date order, so rows out of date order do
+#'      not warn for them. SNAIVE models that place seasons by calendar time also count
+#'      skipped periods, so they warn only about rows on or before the last training date.
+#'      NAIVE, Croston and window models whose window function returns one value forecast
+#'      the same value for every row, so they also warn only about those rows.
 #'
 #'
 #' __H (Horizon)__
 #'
 #' When forecasting, you can specify `h`. This is a phrase like "1 year",
 #' which extends the `.calibration_data` (1st priority) or the `actual_data` (2nd priority)
-#' into the future.
+#' into the future. `h` cannot be combined with `new_data`.
 #'    - __Forecasting Future Data__: All forecasts using `h` are
 #'      ___extended after the calibration data or actual_data___.
 #'
-#'    - Extending `.calibration_data` - Calibration data is given 1st priority, which is
-#'      desirable _after refitting_ with [modeltime_refit()].
+#'    - Extending `.calibration_data` - Calibration data is given 1st priority.
+#'      The forecast starts right after the last calibration date, also after
+#'      [modeltime_refit()], which keeps the calibration data. When `actual_data` or
+#'      the refit data end later than the calibration data, the forecast overlaps
+#'      observed data and a message is shown. To forecast after the end of the data,
+#'      pass `new_data = timetk::future_frame(<data>, .length_out = h)` instead.
 #'      Internally, a call is made to `timetk::future_frame()` to
 #'      expedite creating new data using the date feature.
 #'    - Extending `actual_data` - If `h` is provided, and the modeltime table has not been
@@ -107,29 +132,47 @@
 #' When `h` is used and the Modeltime Table has _not been calibrated_, then the
 #' actual data is extended into the future periods that are defined by `h`.
 #'
+#' For a workflow, the actual values are the outcome after the recipe is applied to
+#' `actual_data`, so they are on the same scale as the predictions (for example after
+#' `step_log()`). Recipe steps that clean the outcome, such as `step_ts_clean()`,
+#' imputation or smoothing, also clean these actual values. When such steps changed values
+#' of `actual_data`, a warning names the steps and counts the changed values. When the
+#' actual rows cannot be compared with `actual_data` (for example because the recipe
+#' removes rows), the warning says that the steps can change them. Set `skip = TRUE` on
+#' these steps so that only the training data is processed.
+#'
 #' __Confidence Interval Estimation__
 #'
-#' Confidence intervals (`.conf_lo`, `.conf_hi`) are estimated based on the normal estimation of
-#' the testing errors (out of sample) from [modeltime_calibrate()].
-#' The out-of-sample error estimates are then carried through and
-#' applied to applied to any future forecasts.
+#' Confidence intervals (`.conf_lo`, `.conf_hi`) are estimated from the testing errors
+#' (out-of-sample residuals) stored by [modeltime_calibrate()].
+#' Each model (or each series, with `conf_by_id = TRUE`) gets one interval width, which is
+#' applied to every forecast row, whatever the horizon.
+#'
+#' The intervals rest on two assumptions:
+#'
+#' - The calibration residuals behave like the future forecast errors: they come from data
+#'   the model was not trained on, and the size of the errors does not change over time.
+#' - The forecast horizon is no longer than the calibration window. Residuals from a
+#'   12-period test set describe errors up to 12 steps ahead. Errors usually grow with the
+#'   horizon, so intervals for later steps are likely too narrow. A message is shown when a
+#'   forecast covers more dates than its calibration data.
 #'
 #' The confidence interval can be adjusted with the `conf_interval` parameter. The algorithm used
 #' to produce confidence intervals can be changed with the `conf_method` parameter.
 #'
 #' _Conformal Default Method:_
 #'
-#' When `conf_method = "conformal_default"` (default), this method uses `qnorm()`
-#' to produce a 95% confidence interval by default. It estimates a normal (Gaussian distribution)
-#' based on the out-of-sample errors (residuals).
+#' When `conf_method = "conformal_default"` (default), the interval is a normal approximation:
+#' `qnorm()` with a standard deviation estimated from the out-of-sample errors (residuals).
+#' Despite its name, this method is not conformal and has no distribution-free coverage guarantee.
 #'
-#' The confidence interval is _mean-adjusted_, meaning that if the mean of the residuals
-#' is non-zero, the confidence interval is adjusted to widen the interval to capture
-#' the difference in means.
+#' The interval is symmetric around the prediction. The standard deviation is computed from
+#' the residuals together with their negatives, which gives the root mean squared error:
+#' if the mean of the residuals is non-zero, the interval is widened instead of shifted.
 #'
 #' _Conformal Split Method:_
 #'
-#' When `conf_method = "conformal_split`, this method uses the split conformal inference method
+#' When `conf_method = "conformal_split"`, this method uses the split conformal inference method
 #' described by Lei _et al_ (2018). This is also implemented in the `probably` R package's
 #' `int_conformal_split()` function. The interval half-width is the
 #' `ceiling(conf_interval * (n + 1))`-th smallest absolute calibration residual. A 95% interval
@@ -139,9 +182,10 @@
 #'
 #' _What happens to the confidence interval after refitting models?_
 #'
-#' Refitting has no affect on the confidence interval since this is calculated independently of
-#' the refitted model. New observations typically improve
-#' future accuracy, which in most cases makes the out-of-sample confidence intervals conservative.
+#' Refitting does not change the intervals: they still come from the calibration residuals of
+#' the models before the refit (see [modeltime_refit()]). Do not assume that they are
+#' conservative. For a trending series, or a horizon longer than the calibration window, they
+#' can be too narrow. To update them, calibrate the refit models on data the refit did not use.
 #'
 #' __Keep Data__
 #'
@@ -149,6 +193,21 @@
 #' This can be helpful when the new data includes information useful to the forecasts.
 #' An example is when forecasting _Panel Data_ and the new data contains
 #' ID features related to the time series group that the forecast belongs to.
+#'
+#' A workflow's recipe can remove rows (for example `step_naomit()`), add rows
+#' (`step_ts_pad()`) or reorder them (`step_arrange()`). The rows of `new_data` are then
+#' matched to the forecasts by their missing values or by date. Rows reordered by
+#' `step_arrange()` or selected by `step_slice()` are matched by passing their row
+#' numbers through the recipe in the outcome column, also when the recipe removes the date
+#' column or when dates repeat in panel data. Rows whose dates the recipe changes (for
+#' example `lubridate::floor_date()` in `step_mutate()`) are matched by their row numbers
+#' in the same way. The row numbers also pass through a step that transforms the outcome
+#' but keeps the order of its values, such as `step_log()`. `step_sample()` draws different
+#' rows each time the recipe runs, so its rows can only be matched by a date predictor with
+#' unique values.
+#' When the rows cannot be matched, `keep_data = TRUE` stops with an error. A recipe that
+#' removes the date column then stops the forecast as well, because the dates come from
+#' the rows of `new_data`.
 #'
 #' __Arrange Index__
 #'
@@ -231,6 +290,14 @@ modeltime_forecast <- function(object, new_data = NULL, h = NULL, actual_data = 
                                conf_interval = 0.95, conf_by_id = FALSE, conf_method = "conformal_default",
                                keep_data = FALSE, arrange_index = FALSE, ...) {
 
+    # `h` builds its own new data, so new_data (and its regressors) would be ignored
+    if (!is.null(new_data) && !is.null(h)) {
+        rlang::abort(c(
+            "Supply either `new_data` or `h`, not both.",
+            i = "`h` extends the calibration data (or `actual_data`) and would ignore `new_data` and its regressors."
+        ))
+    }
+
     # Required arguments & messages
     if (is.null(new_data) && is.null(h)) {
         if (all(c(".type", ".calibration_data") %in% names(object))) {
@@ -264,25 +331,41 @@ modeltime_forecast <- function(object, new_data = NULL, h = NULL, actual_data = 
                 abort_message = abort_msg
             )
         } else {
-            calib_data <- object %>%
-                purrr::pluck(".calibration_data", 1)
+            calib_data <- first_calibration_data(object)
 
             validate_no_overlapping_dates(
                 data          = calib_data,
                 abort_message = abort_msg
             )
+
+            # `h` starts after the calibration data, even when the observed or
+            # refit data go further
+            inform_h_inside_data(
+                calibration_data = calib_data,
+                actual_data      = actual_data,
+                refit_range      = attr(object, "modeltime_refit")$index_range
+            )
         }
     }
 
-    if (!conf_method %in% c("conformal_default", "conformal_split")) {
-        rlang::abort('conf_method must be one of "conformal_default", "conformal_split"')
+    # arg_match() alone accepts a permutation of the choices, so require one string
+    conf_methods <- c("conformal_default", "conformal_split")
+    if (!rlang::is_string(conf_method)) {
+        cli::cli_abort("{.arg conf_method} must be a single string, either {.or {.val {conf_methods}}}.")
     }
+    rlang::arg_match(conf_method, conf_methods)
 
     if (!is.null(conf_interval)) {
         valid_level <- is.numeric(conf_interval) && length(conf_interval) == 1 &&
             is.finite(conf_interval) && conf_interval > 0 && conf_interval < 1
         if (!valid_level) {
-            rlang::abort("`conf_interval` must be a single proportion between 0 and 1, such as 0.95.")
+            msg <- "`conf_interval` must be a single proportion between 0 and 1, such as 0.95."
+            # A percentage below 100 maps to a valid proportion
+            if (is.numeric(conf_interval) && length(conf_interval) == 1 &&
+                isTRUE(conf_interval > 1 && conf_interval < 100)) {
+                msg <- c(msg, i = paste0("Did you mean `conf_interval = ", conf_interval / 100, "`?"))
+            }
+            rlang::abort(msg)
         }
     }
 
@@ -305,6 +388,15 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
 
     data <- object
 
+    # Forecasts, actual rows and calibration data are matched on .model_id
+    dup_ids <- unique(data$.model_id[duplicated(data$.model_id)])
+    if (length(dup_ids) > 0) {
+        cli::cli_abort(c(
+            "Each model needs its own {.var .model_id}, but these ids are repeated: {.val {dup_ids}}.",
+            i = "Combine tables with {.fn combine_modeltime_tables}, or number the models again with {.code dplyr::mutate(.model_id = dplyr::row_number())}."
+        ))
+    }
+
     # HANDLE CALIBRATION DATA
     if (!all(c(".type", ".calibration_data") %in% names(data))) {
         # cli::cli_abort("Expecting columns '.type' and '.calibration_data'. Try running 'modeltime_calibrate()' before using 'modeltime_forecast()'.")
@@ -318,6 +410,10 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
         data_calibration <- data %>%
             dplyr::select(.model_id, .calibration_data)
     }
+
+    # Without intervals there is nothing to compute by id, so do not force
+    # keep_data or report LOCAL CONFIDENCE
+    if (is.null(conf_interval)) conf_by_id <- FALSE
 
     # CREATE FORECAST ----
 
@@ -337,6 +433,9 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
     forecast_errors <- attr(ret_1, "forecast_errors")
 
     ret_1 <- label_actual_rows(ret_1)
+
+    # Row of the model whose recipe produced the actual rows
+    actual_model_row <- 1
 
     # Compute subsequent models without actual data
     ret_2 <- tibble::tibble()
@@ -381,6 +480,7 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
                 actual_rows <- label_actual_rows(ret_k) %>%
                     dplyr::filter(.key == "actual")
                 ret_1 <- dplyr::bind_rows(actual_rows, ret_1)
+                actual_model_row <- k
                 break
             }
         }
@@ -414,7 +514,22 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
 
     ret <- dplyr::bind_rows(ret_1, ret_2)
 
+    # Workflow actuals come from the processed outcome: warn when recipe
+    # steps cleaned it. Without arrange_index the actual rows are in the order
+    # the recipe returned them; with it, the outcome is processed again.
+    if (!is.null(actual_data) && ".key" %in% names(ret) && any(ret$.key %in% "actual")) {
+        warn_outcome_cleaning_steps(
+            models    = data$.model[actual_model_row],
+            model_ids = data$.model_id[actual_model_row],
+            data      = actual_data,
+            data_name = "actual_data",
+            actual    = list(if (!arrange_index) ret$.value[ret$.key %in% "actual"]),
+            result    = "The actual data rows of the forecast show the processed outcome."
+        )
+    }
+
     # ADD CONF INTERVALS ----
+    ci_id_col <- NULL
     if (!is.null(conf_interval)) {
 
         if (conf_by_id) {
@@ -439,6 +554,8 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
 
             # Apply CI by ID if possible
             if (!is.null(id_col)) {
+
+                ci_id_col <- id_col
 
                 ret <- ret %>%
                     safe_conf_interval_map_by_id(
@@ -498,6 +615,10 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
             }
         }
 
+        # One interval width covers every horizon: say so when the forecast
+        # reaches further than the calibration data
+        inform_horizon_beyond_calibration(ret, data_calibration, id_col = ci_id_col)
+
     }
 
     # REMOVE ANY EXTRA-ACTUAL DATA ----
@@ -516,6 +637,111 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
     attr(ret, "error_tbl")     <- forecast_errors
 
     return(ret)
+}
+
+# Message when a model (or a series, with conf_by_id) is forecast for more
+# dates than it has calibration rows. The interval width is the same at every
+# horizon and comes from errors within the calibration window, so intervals
+# further out are likely too narrow. Shown on every such forecast: a frequency
+# limit would also count forecasts run inside suppressMessages(), as nested
+# fits and refits do, and hide the message from the user's own forecasts.
+inform_horizon_beyond_calibration <- function(forecast, data_calibration, id_col = NULL) {
+
+    pred <- forecast[forecast$.key %in% "prediction", , drop = FALSE]
+    if (nrow(pred) == 0) return(invisible(NULL))
+
+    over <- list()
+    for (i in seq_len(nrow(data_calibration))) {
+
+        cal <- data_calibration$.calibration_data[[i]]
+        if (!is.data.frame(cal) || nrow(cal) == 0) next
+
+        model_id <- data_calibration$.model_id[i]
+        pred_i   <- pred[pred$.model_id %in% model_id, , drop = FALSE]
+        if (nrow(pred_i) == 0) next
+
+        if (!is.null(id_col) && id_col %in% names(pred_i) && id_col %in% names(cal)) {
+            # Per series: forecast rows against calibration rows of the same id
+            n_pred <- table(as.character(pred_i[[id_col]]))
+            n_cal  <- table(as.character(cal[[id_col]]))[names(n_pred)]
+            n_cal[is.na(n_cal)] <- 0
+            hit <- which(n_cal > 0 & n_pred > n_cal)
+            for (j in hit) {
+                over[[length(over) + 1]] <- list(
+                    model = model_id, id = names(n_pred)[j],
+                    n_pred = as.integer(n_pred[j]), n_cal = as.integer(n_cal[j])
+                )
+            }
+        } else {
+            # Global: distinct dates, so that panel data counts one series' horizon
+            n_pred <- length(unique(pred_i$.index))
+            n_cal  <- length(unique(cal[[1]]))
+            if (n_pred > n_cal) {
+                over[[length(over) + 1]] <- list(model = model_id, id = NULL, n_pred = n_pred, n_cal = n_cal)
+            }
+        }
+    }
+
+    if (length(over) == 0) return(invisible(NULL))
+
+    first <- over[[1]]
+    example <- paste0(
+        "Model ", first$model,
+        if (!is.null(first$id)) paste0(" (", id_col, " ", first$id, ")") else "",
+        " is forecast for ", first$n_pred, " dates and was calibrated on ", first$n_cal, "."
+    )
+    if (length(over) > 1) {
+        what <- if (!is.null(id_col)) "model and series pair(s)" else "model(s)"
+        example <- paste0(example, " ", length(over) - 1, " more ", what, " as well.")
+    }
+
+    rlang::inform(
+        c(
+            "Some forecasts reach further than their calibration data.",
+            "*" = example,
+            i = paste0(
+                "The interval width is the same at every horizon and comes from errors within the ",
+                "calibration window, so intervals beyond it are likely too narrow."
+            )
+        )
+    )
+
+    invisible(NULL)
+}
+
+# Message when the forecast from `h` starts before the end of `actual_data` or
+# of the refit data, so that it overlaps observed data
+inform_h_inside_data <- function(calibration_data, actual_data, refit_range) {
+
+    last_date <- function(x) {
+        idx <- tryCatch(timetk::tk_index(x), error = function(e) NULL)
+        if (length(idx) == 0 || all(is.na(idx))) NULL else max(idx, na.rm = TRUE)
+    }
+
+    calib_end <- if (is.data.frame(calibration_data)) last_date(calibration_data) else NULL
+    if (is.null(calib_end)) return(invisible(NULL))
+
+    ends <- list(
+        "`actual_data`"  = if (is.data.frame(actual_data)) last_date(actual_data) else NULL,
+        "The refit data" = if (length(refit_range) == 2) refit_range[2] else NULL
+    )
+    later <- purrr::map_lgl(ends, function(x) {
+        !is.null(x) && identical(class(x), class(calib_end)) && isTRUE(x > calib_end)
+    })
+
+    if (any(later)) {
+        lines <- purrr::map_chr(names(ends)[later], function(nm) paste0(nm, " ends on ", format(ends[[nm]]), "."))
+        rlang::inform(c(
+            paste0("`h` extends the calibration data, which ends on ", format(calib_end), "."),
+            stats::setNames(lines, rep("*", length(lines))),
+            i = paste0(
+                "The forecast therefore overlaps observed data. To forecast after the end of the data, ",
+                "use `new_data = timetk::future_frame(<data>, .length_out = h)`."
+            )
+        ))
+    }
+
+    invisible(NULL)
 }
 
 # Relabel actual rows bound by the first model
@@ -914,14 +1140,14 @@ mdl_time_forecast.model_fit <- function(object, calibration_data, new_data = NUL
                 # Suppress date selection
                 suppressMessages(new_data <- timetk::future_frame(calibration_data, .length_out = h, ...))
             }, error = function(e) {
-                rlang::abort("Attempt to extend '.calibration_data' into the future using 'h' has failed.")
+                rlang::abort("Attempt to extend '.calibration_data' into the future using 'h' has failed.", parent = e)
             })
         } else if (is.data.frame(actual_data)) {
             tryCatch({
                 # Suppress date selection
                 suppressMessages(new_data <- timetk::future_frame(actual_data, .length_out = h, ...))
             }, error = function(e) {
-                rlang::abort("Attempt to extend 'actual_data' into the future using 'h' has failed.")
+                rlang::abort("Attempt to extend 'actual_data' into the future using 'h' has failed.", parent = e)
             })
         } else {
             rlang::abort("Forecast requires 'new_data', '.calibration_data', or 'actual_data'.")
@@ -939,6 +1165,9 @@ mdl_time_forecast.model_fit <- function(object, calibration_data, new_data = NUL
     time_stamp_predictors_tbl <- new_data %>%
         dplyr::select(!! rlang::sym(nms_time_stamp_predictors)) %>%
         dplyr::rename(.index = !! rlang::sym(nms_time_stamp_predictors))
+
+    # Single-series bridges ignore the dates of new_data
+    warn_positional_bridge_dates(object, time_stamp_predictors_tbl$.index)
 
     # PREDICTIONS ----
 
@@ -968,9 +1197,12 @@ mdl_time_forecast.model_fit <- function(object, calibration_data, new_data = NUL
     }, error = function(e) {
         if (any(c(h_provided, calib_provided))) {
             # Most likely issue: need to provide external regressors
-            cli::cli_abort("Problem occurred during prediction. Most likely cause is missing external regressors. Try using 'new_data' and supply a dataset containing all required columns. {e}")
+            rlang::abort(c(
+                "Problem occurred during prediction.",
+                i = "Most likely cause is missing external regressors. Try using 'new_data' and supply a dataset containing all required columns."
+            ), parent = e)
         } else {
-            cli::cli_abort("Problem occurred during prediction. {e}")
+            rlang::abort("Problem occurred during prediction.", parent = e)
         }
     })
 
@@ -1120,6 +1352,16 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
         rlang::abort("Workflow must be trained using the 'fit()' function.")
     }
 
+    # workflows >= 1.2.0 stores a tailor postprocessor in post$actions (older
+    # versions have no postprocessors). The forecast predicts with the parsnip
+    # fit, so the postprocessor would be skipped.
+    if ("tailor" %in% names(object$post$actions)) {
+        rlang::abort(c(
+            "Workflows with a tailor postprocessor are not supported.",
+            i = "The forecast would skip the postprocessor. Remove it with `workflows::remove_tailor()`."
+        ))
+    }
+
     # WORKFLOW MOLD
 
     # Contains $predictors, $outcomes, $blueprint
@@ -1146,14 +1388,14 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
                 # Suppress date selection
                 suppressMessages(new_data <- timetk::future_frame(calibration_data, .length_out = h, ...))
             }, error = function(e) {
-                rlang::abort("Attempt to extend '.calibration_data' into the future using 'h' has failed.")
+                rlang::abort("Attempt to extend '.calibration_data' into the future using 'h' has failed.", parent = e)
             })
         } else if (is.data.frame(actual_data)) {
             tryCatch({
                 # Suppress date selection
                 suppressMessages(new_data <- timetk::future_frame(actual_data, .length_out = h, ...))
             }, error = function(e) {
-                rlang::abort("Attempt to extend 'actual_data' into the future using 'h' has failed.")
+                rlang::abort("Attempt to extend 'actual_data' into the future using 'h' has failed.", parent = e)
             })
         } else {
             rlang::abort("Forecast requires 'new_data', '.calibration_data', or 'actual_data'.")
@@ -1171,7 +1413,8 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
 
     # Prep for Forge (Assign dummy y_var if needed)
     y_var <- names(mld$outcomes)
-    if (!any(y_var %in% names(new_data))) {
+    outcome_placeholder <- !any(y_var %in% names(new_data))
+    if (outcome_placeholder) {
         new_data[,y_var] <- 1000
     }
 
@@ -1181,15 +1424,27 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
     }, error = function(e) {
         if (any(c(h_provided, calib_provided))) {
             # Most likely issue: need to provide external regressors
-            cli::cli_abort("Problem occurred in getting predictors from new data. Most likely cause is missing external regressors. Try using 'new_data' and supply a dataset containing all required columns. {e}")
+            rlang::abort(c(
+                "Problem occurred in getting predictors from new data.",
+                i = "Most likely cause is missing external regressors. Try using 'new_data' and supply a dataset containing all required columns."
+            ), parent = e)
         } else {
-            cli::cli_abort("Problem occurred getting predictors from new data. {e}")
+            rlang::abort("Problem occurred getting predictors from new data.", parent = e)
         }
     })
+
+    # Predictors computed from the placeholder outcome are not valid
+    if (outcome_placeholder) {
+        abort_if_predictors_use_outcome(new_data, mld$blueprint, new_data_forged$predictors, y_var)
+    }
 
     # TIMESTAMP + PREDICTORS
 
     nms_time_stamp_predictors <- timetk::tk_get_timeseries_variables(new_data_forged$predictors)[1]
+
+    # Row of new_data behind each forged row (NULL if unknown). Recipes can
+    # drop rows (step_naomit) or reorder them (step_arrange).
+    row_map <- forged_row_map(new_data, new_data_forged$predictors, nms_time_stamp_predictors, mld$blueprint)
 
     if (!is.na(nms_time_stamp_predictors)) {
         time_stamp_predictors_tbl <- new_data_forged$predictors %>%
@@ -1199,24 +1454,12 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
         # Most ML algorithms won't have time stamp
         idx <- new_data %>% timetk::tk_index()
 
-        if (length(idx) == nrow(new_data_forged$predictors)) {
-            # IF index and predictors are same length, all good
-            time_stamp_predictors_tbl <- new_data_forged$predictors %>%
-                dplyr::mutate(.index = idx)
-        } else {
-            # Test to see if missing data is being dropped (happens with step_naomit)
-            new_data_missing_removed_tbl <- new_data %>%
-                tibble::rowid_to_column(var = "..id") %>%
-                tidyr::drop_na()
-
-            if (nrow(new_data_forged$predictors) == nrow(new_data_missing_removed_tbl)) {
-                # If row counts are identical, subset idx by retained rows
-                time_stamp_predictors_tbl <- new_data_forged$predictors %>%
-                    dplyr::mutate(.index = idx[new_data_missing_removed_tbl$..id])
-            } else {
-                cli::cli_abort("Problem occurred combining processed data with timestamps. Most likely cause is rows being added or removed during preprocessing. Try imputing missing values to retain the full number of rows.")
-            }
+        if (is.null(row_map)) {
+            cli::cli_abort("Problem occurred combining processed data with timestamps. Most likely cause is rows being added, removed or reordered during preprocessing. Try imputing missing values to retain the full number of rows.")
         }
+
+        time_stamp_predictors_tbl <- new_data_forged$predictors %>%
+            dplyr::mutate(.index = idx[row_map])
     }
 
     # FORGE NEW DATA -----
@@ -1226,6 +1469,7 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
     df_id <- NULL
     if (!is.null(id)) {
         df_id = new_data %>% dplyr::select(dplyr::all_of(id))
+        if (!is.null(row_map)) df_id <- df_id[row_map, , drop = FALSE]
     }
 
     # Issue - hardhat::forge defaults to outcomes = FALSE, which creates an error at predict.workflow()
@@ -1258,11 +1502,18 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
         }
     }
 
+    # Single-series bridges ignore the dates of new_data
+    warn_positional_bridge_dates(fit, time_stamp_predictors_tbl$.index)
+
     # PREDICT
-    if (detect_net(fit) && inherits(fit, "recursive")) {
-        data_formatted <- fit %>% predict.recursive(new_data = df)
-    } else if (detect_net(fit) && inherits(fit, "recursive_panel")) {
-        data_formatted <- fit %>% predict.recursive_panel(new_data = df)
+    # Recursive models check the date order on the raw new_data, because the
+    # forged predictors often do not include the date column
+    if (inherits(fit, "recursive")) {
+        check_recursive_continuity(fit$spec$train_tail, new_data_unprocessed)
+        data_formatted <- fit %>% predict.recursive(new_data = df, .check_order = FALSE)
+    } else if (inherits(fit, "recursive_panel")) {
+        check_recursive_continuity(fit$spec$train_tail, new_data_unprocessed, id = fit$spec$id)
+        data_formatted <- fit %>% predict.recursive_panel(new_data = df, .check_order = FALSE)
     } else {
         data_formatted <- fit %>% stats::predict(new_data = df)
     }
@@ -1298,8 +1549,17 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
 
         if (nrow_after == nrow_before) {
 
+            # Rows can come back reordered (step_arrange)
+            actual_map <- forged_row_map(
+                actual_data, actual_data_forged$predictors,
+                timetk::tk_get_timeseries_variables(actual_data_forged$predictors)[1],
+                mld$blueprint
+            )
+            if (is.null(actual_map)) actual_map <- seq_len(nrow_before)
+
             actual_data_prepped <- actual_data_prepped %>%
-                dplyr::mutate(.index = idx_actual)
+                dplyr::mutate(.index = idx_actual[actual_map])
+            actual_data_unprocessed <- actual_data_unprocessed[actual_map, , drop = FALSE]
 
         } else if (nrow_after < nrow_before) {
             # message(stringr::str_glue("Transformations are resulting in a reduced number of rows in actual data.
@@ -1380,15 +1640,27 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
     pred_tbl <- NULL
     if (keep_data) {
 
+        if (is.null(row_map)) {
+            rlang::abort(c(
+                "`keep_data = TRUE` could not match the forecast rows to the rows of `new_data`.",
+                i = "The recipe removed, added or reordered rows of `new_data`, and they could not be matched by their missing values, by date or by row number.",
+                i = "Use `keep_data = FALSE`, or remove rows with missing values from `new_data`."
+            ), class = "modeltime_keep_data_unmatched")
+        }
+
         if (!is.null(actual_data) && bind_actual) {
-            act_tbl <- ret %>%
-                dplyr::filter(.key == "actual") %>%
-                dplyr::bind_cols(actual_data_unprocessed)
+            act_rows <- ret %>%
+                dplyr::filter(.key == "actual")
+            # Actual rows are left out when they could not be reconciled
+            if (nrow(act_rows) == nrow(actual_data_unprocessed)) {
+                act_tbl <- act_rows %>%
+                    dplyr::bind_cols(actual_data_unprocessed)
+            }
         }
 
         pred_tbl <- ret %>%
             dplyr::filter(.key == "prediction") %>%
-            dplyr::bind_cols(new_data_unprocessed)
+            dplyr::bind_cols(new_data_unprocessed[row_map, , drop = FALSE])
 
         ret <- dplyr::bind_rows(act_tbl, pred_tbl)
 
@@ -1412,6 +1684,310 @@ detect_net <- function(object){
         res <- FALSE
     }
     return(res)
+}
+
+# POSITIONAL BRIDGE CHECK ----
+
+# Bridges that forecast nrow(new_data) steps after the end of a single training
+# series and attach them to the rows of new_data in order, whatever the dates
+positional_bridge_classes <- c(
+    "Arima_fit_impl", "auto_arima_fit_impl",
+    "arima_xgboost_fit_impl", "auto_arima_xgboost_fit_impl",
+    "Adam_fit_impl", "Auto_adam_fit_impl",
+    "ets_fit_impl", "smooth_fit_impl", "croston_fit_impl", "theta_fit_impl",
+    "nnetar_fit_impl",
+    "tbats_fit_impl", "stlm_ets_fit_impl", "stlm_arima_fit_impl",
+    "temporal_hier_fit_impl",
+    "naive_fit_impl", "snaive_fit_impl", "window_function_fit_impl"
+)
+
+# How a bridge uses the dates of new_data. SNAIVE and window models assign
+# their stored values to the rows of a series in date order, so rows out of
+# date order get the right values. SNAIVE fits that store a time step give rows
+# with the same date the same value, and those with a calendar step (not row
+# order) also count the steps between dates, so gaps get the right values too.
+# NAIVE, Croston and window models with a single stored value forecast the
+# same value for every row, so neither row order nor gaps change a forecast.
+bridge_date_use <- function(bridge) {
+    step <- if (inherits(bridge, "snaive_fit_impl")) bridge$extras$step else NULL
+    list(
+        sorts_by_date    = inherits(bridge, c("snaive_fit_impl", "window_function_fit_impl")),
+        ties_share_value = !is.null(step),
+        uses_spacing     = !is.null(step) && !identical(step$unit, "rows"),
+        constant         = inherits(bridge, c("naive_fit_impl", "croston_fit_impl")) ||
+            (inherits(bridge, "window_function_fit_impl") &&
+                 length(unique(bridge$models$model_1$value)) <= 1)
+    )
+}
+
+# Warn when the dates of new_data do not continue the training data of such a
+# bridge: rows on or before the last training date, rows out of date order, or
+# skipped periods. Splits made with `lag` in rsample add training rows to the
+# test data on purpose, so this warns instead of stopping. Checks that cannot
+# misplace a bridge's forecasts (see bridge_date_use()) are left out.
+warn_positional_bridge_dates <- function(model_fit, idx_new) {
+
+    bridge <- model_fit$fit
+    if (!inherits(bridge, positional_bridge_classes)) return(invisible(NULL))
+    if (isTRUE(bridge$extras$is_grouped)) return(invisible(NULL))
+
+    idx_train <- tryCatch(timetk::tk_index(bridge$data), error = function(e) NULL)
+
+    checkable <- length(idx_train) >= 2 && length(idx_new) > 0 &&
+        inherits(idx_train, c("Date", "POSIXct")) &&
+        identical(class(idx_train), class(idx_new)) &&
+        !anyNA(idx_train) && !anyNA(idx_new) &&
+        !anyDuplicated(idx_train)
+    if (!checkable) return(invisible(NULL))
+
+    date_use  <- bridge_date_use(bridge)
+    train_end <- max(idx_train)
+    problems  <- character(0)
+
+    n_inside <- sum(idx_new <= train_end)
+    if (n_inside > 0) {
+        problems <- c(problems, paste0(
+            n_inside, " of ", length(idx_new), " rows are on or before the last training date. ",
+            "(An rsample split made with `lag` adds training rows to the test data.)"
+        ))
+    }
+
+    order_problem <- FALSE
+    if (date_use$constant) {
+        # Every row gets the same forecast, so row order, repeated dates and
+        # gaps cannot misplace it
+    } else if (!date_use$sorts_by_date) {
+        if (is.unsorted(idx_new, strictly = TRUE)) {
+            order_problem <- TRUE
+            problems <- c(problems, "The rows are not in date order, or dates repeat.")
+        }
+    } else if (!date_use$ties_share_value && anyDuplicated(idx_new)) {
+        order_problem <- TRUE
+        problems <- c(problems, "Dates repeat.")
+    }
+
+    if (!order_problem && n_inside == 0 && !date_use$uses_spacing && !date_use$constant) {
+        # Largest spacing in the training dates, so that weekends in business
+        # day data do not count as gaps
+        step_max <- max(diff(as.numeric(sort(idx_train))))
+        gaps     <- diff(as.numeric(c(train_end, sort(idx_new))))
+        if (any(gaps > 1.5 * step_max)) {
+            problems <- c(problems, "The dates skip periods after the training data, or between rows.")
+        }
+    }
+
+    if (length(problems) > 0) {
+        model_desc <- tryCatch(get_model_description(model_fit), error = function(e) "A model")
+        if (date_use$constant) {
+            headline <- paste0(
+                model_desc, " forecasts the same value for every row of `new_data`, from its last ",
+                "training date (", format(train_end), ")."
+            )
+            hint <- paste0(
+                "Rows on or before the last training date get this forecast, not a fitted value. ",
+                "Use `new_data` that starts after the training data, or refit the model with modeltime_refit()."
+            )
+        } else if (date_use$uses_spacing) {
+            headline <- paste0(
+                model_desc, " places each row of `new_data` in its season by the time steps from ",
+                "its last training date (", format(train_end), ")."
+            )
+            hint <- paste0(
+                "Rows on or before the last training date get the latest training value at their ",
+                "seasonal position, not a forecast. Use `new_data` that starts after the training ",
+                "data, or refit the model with modeltime_refit()."
+            )
+        } else {
+            headline <- paste0(
+                model_desc, " forecasts the rows of `new_data` in ",
+                if (date_use$sorts_by_date) "date order" else "order",
+                ", as consecutive periods after its last training date (", format(train_end), "). ",
+                if (date_use$sorts_by_date) "It does not use the spacing of their dates." else "It does not use their dates."
+            )
+            hint <- paste0(
+                "These forecasts are attached to the wrong dates. Use `new_data` that starts right after ",
+                "the training data, in date order and without gaps, or refit the model with modeltime_refit()."
+            )
+        }
+        rlang::warn(c(
+            headline,
+            stats::setNames(problems, rep("x", length(problems))),
+            i = hint
+        ))
+    }
+
+    invisible(NULL)
+}
+
+# WORKFLOW FORGE HELPERS ----
+
+# Positions in `new_data` of the rows a recipe returned, or NULL when they
+# cannot be told apart. Recipes can drop rows (step_naomit) or reorder them
+# (step_arrange), so forecasts cannot be matched to `new_data` by position.
+forged_row_map <- function(new_data, predictors, ts_col, blueprint) {
+
+    n_new <- nrow(new_data)
+    n_out <- nrow(predictors)
+
+    ts_new <- NULL
+    ts_out <- NULL
+    if (!is.na(ts_col) && ts_col %in% names(new_data) &&
+        identical(class(new_data[[ts_col]]), class(predictors[[ts_col]]))) {
+        ts_new <- new_data[[ts_col]]
+        ts_out <- predictors[[ts_col]]
+    }
+    dates_agree <- function(map) {
+        is.null(ts_new) || isTRUE(all(ts_new[map] == ts_out | (is.na(ts_new[map]) & is.na(ts_out))))
+    }
+
+    # When the recipe sorts, samples or slices the rows, pass the row numbers
+    # through it in the outcome column. This also matches panel rows whose
+    # dates repeat. If that fails (for example step_sample() draws other rows)
+    # and there is no date predictor to check the order against, continue
+    # only when these steps left the order unchanged.
+    has_order_step <- any(purrr::map_lgl(blueprint$recipe$steps, is_row_order_step))
+    if (has_order_step) {
+        tagged_map <- forge_row_numbers(new_data, predictors, blueprint)
+        if (!is.null(tagged_map) && dates_agree(tagged_map)) return(tagged_map)
+        if (is.null(ts_new) && !row_order_steps_keep_order(new_data, predictors, blueprint)) return(NULL)
+    }
+
+    # Same rows in the same order
+    if (n_out == n_new && dates_agree(seq_len(n_new))) return(seq_len(n_new))
+
+    # Rows dropped for missing values (step_naomit): try the predictor columns,
+    # then the outcome as well, then every column
+    if (n_out < n_new) {
+        col_sets <- list(
+            names(blueprint$ptypes$predictors),
+            c(names(blueprint$ptypes$predictors), names(blueprint$ptypes$outcomes)),
+            names(new_data)
+        )
+        for (cols in col_sets) {
+            cols     <- intersect(cols, names(new_data))
+            complete <- which(stats::complete.cases(new_data[cols]))
+            if (length(complete) == n_out && dates_agree(complete)) return(complete)
+        }
+    }
+
+    # No rows were added, but the dates or the dropped rows do not match
+    # new_data: the recipe changed the dates (floor_date() in step_mutate()),
+    # sorted the rows (step_ts_pad()) or dropped them for another reason.
+    # Follow the rows through the recipe by their row numbers.
+    if (n_out <= n_new && !has_order_step) {
+        tagged_map <- forge_row_numbers(new_data, predictors, blueprint)
+        if (!is.null(tagged_map)) return(tagged_map)
+    }
+
+    # Rows dropped or reordered otherwise: match on dates when each is unique.
+    # Without a row order step no row can appear twice, so a date that matches
+    # two forged rows means the recipe changed the dates.
+    if (!is.null(ts_new) && !anyNA(ts_new) && !anyDuplicated(ts_new)) {
+        map <- match(ts_out, ts_new)
+        if (!anyNA(map) && (has_order_step || !anyDuplicated(map))) return(map)
+    }
+
+    NULL
+}
+
+# Non-skipped recipe steps that can change the order of the rows of new data
+is_row_order_step <- function(step) {
+    inherits(step, c("step_arrange", "step_sample", "step_slice")) && !isTRUE(step$skip)
+}
+
+# Positions in `new_data` of the forged rows, found by forging again with the
+# row numbers as the outcome. NULL when the outcome changes the predictors or
+# their order, or when the recipe changes the outcome values in a way that
+# does not keep their order.
+forge_row_numbers <- function(new_data, predictors, blueprint) {
+
+    y_var <- names(blueprint$ptypes$outcomes)
+    if (length(y_var) != 1 || !y_var %in% names(new_data)) return(NULL)
+
+    tagged <- new_data
+    tagged[[y_var]] <- seq_len(nrow(new_data))
+    forged <- tryCatch(
+        suppressWarnings(suppressMessages(hardhat::forge(tagged, blueprint, outcomes = TRUE))),
+        error = function(e) NULL
+    )
+    if (is.null(forged) || !identical(forged$predictors, predictors)) return(NULL)
+
+    valid <- function(rows) {
+        is.numeric(rows) && length(rows) == nrow(predictors) && !anyNA(rows) &&
+            !anyDuplicated(rows) && all(rows %in% seq_len(nrow(new_data)))
+    }
+    rows <- forged$outcomes[[1]]
+    if (valid(rows)) return(as.integer(rows))
+
+    # The recipe changed the row numbers (step_log() on the outcome). Forge
+    # them again without the row order steps. When the values still rise or
+    # fall with the row number, those rows are in the order of new_data, and
+    # each forged value gives the position of its row.
+    plain <- tryCatch(
+        suppressWarnings(suppressMessages(
+            hardhat::forge(tagged, without_row_order_steps(blueprint), outcomes = TRUE)
+        )),
+        error = function(e) NULL
+    )
+    if (is.null(plain) || nrow(plain$outcomes) != nrow(new_data)) return(NULL)
+    plain_rows <- plain$outcomes[[1]]
+    monotone <- is.numeric(plain_rows) && !anyNA(plain_rows) &&
+        (!is.unsorted(plain_rows, strictly = TRUE) || !is.unsorted(rev(plain_rows), strictly = TRUE))
+    if (!monotone) return(NULL)
+
+    rows <- match(forged$outcomes[[1]], plain_rows)
+    if (valid(rows)) as.integer(rows) else NULL
+}
+
+# The blueprint with the row order steps skipped
+without_row_order_steps <- function(blueprint) {
+    blueprint$recipe$steps <- purrr::map(blueprint$recipe$steps, function(step) {
+        if (is_row_order_step(step)) step$skip <- TRUE
+        step
+    })
+    blueprint
+}
+
+# TRUE when forging without the row order steps gives the same predictors,
+# so those steps did not change the order of the rows
+row_order_steps_keep_order <- function(new_data, predictors, blueprint) {
+
+    plain <- tryCatch(
+        suppressWarnings(suppressMessages(
+            hardhat::forge(new_data, without_row_order_steps(blueprint), outcomes = TRUE)$predictors
+        )),
+        error = function(e) NULL
+    )
+    identical(plain, predictors)
+}
+
+# `new_data` without the outcome gets a placeholder outcome so the recipe can
+# run. Predictors computed from the outcome (for example step_lag(value)) would
+# then come from the placeholder, so forge again with another value and stop
+# when any predictor changes.
+abort_if_predictors_use_outcome <- function(new_data, blueprint, predictors, y_var) {
+
+    new_data[, y_var] <- 2000
+    alt <- tryCatch(
+        suppressWarnings(suppressMessages(
+            hardhat::forge(new_data, blueprint, outcomes = TRUE)$predictors
+        )),
+        error = function(e) NULL
+    )
+    if (is.null(alt) || identical(alt, predictors)) return(invisible(NULL))
+
+    common  <- intersect(names(predictors), names(alt))
+    changed <- common[!purrr::map2_lgl(predictors[common], alt[common], identical)]
+    changed <- c(changed, setdiff(union(names(predictors), names(alt)), common))
+
+    rlang::abort(c(
+        paste0(
+            "The recipe computes predictors from the outcome (", paste0("'", y_var, "'", collapse = ", "),
+            "), but `new_data` has no outcome column, so these predictors would come from a placeholder value."
+        ),
+        i = paste0("Predictors that depend on the outcome: ", paste(changed, collapse = ", "), "."),
+        i = "Add the outcome to `new_data`, or use `recursive()` for lagged outcome predictors."
+    ))
 }
 
 # WORKFLOW MOLD HELPER ----

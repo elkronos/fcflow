@@ -22,13 +22,17 @@
 #' - "smape"
 #' - "rsq"
 #'
-#' @param minimize Whether to minimize or maximize. Default: TRUE (minimize).
+#' @param minimize Whether to minimize or maximize. Default: `NULL`, which takes the
+#'  direction from the metric set logged by [modeltime_nested_fit()]: `"rsq"` is maximized and
+#'  the error metrics are minimized. For a metric whose best value is zero, the value closest
+#'  to zero is selected. A `TRUE` or `FALSE` that contradicts the metric's direction is used
+#'  with a warning.
 #' @param filter_test_forecasts Whether or not to update the test forecast log to
 #'  filter only the best forecasts. Default: TRUE.
 #'
 #'
 #' @export
-modeltime_nested_select_best <- function(object, metric = "rmse", minimize = TRUE,
+modeltime_nested_select_best <- function(object, metric = "rmse", minimize = NULL,
                                          filter_test_forecasts = TRUE) {
 
     # CHECKS ----
@@ -46,23 +50,44 @@ modeltime_nested_select_best <- function(object, metric = "rmse", minimize = TRU
         rlang::abort(stringr::str_glue("metric: {metric[[1]]} is not detected. Please review the accuracy table with `extract_nested_test_accuracy()`."))
     }
 
+    if (!is.null(minimize) && !rlang::is_bool(minimize)) {
+        rlang::abort("`minimize` must be `TRUE`, `FALSE` or `NULL`.")
+    }
+
     # Handle inputs ----
     id_text <- attr(object, "id")
     id_expr <- rlang::sym(id_text)
 
     metric_expr <- rlang::sym(metric[[1]])
 
-    metric_fun <- ifelse(
-        minimize,
-        function(x) {suppressWarnings(min(x, na.rm = TRUE))},
-        function(x) {suppressWarnings(max(x, na.rm = TRUE))}
-    )
+    # Lower scores are better
+    direction <- metric_direction(attr(object, "metric_set"), metric[[1]])
+
+    if (is.null(minimize)) {
+        score_fun <- switch(
+            direction,
+            maximize = function(x) -x,
+            zero     = function(x) abs(x),
+            function(x) x
+        )
+    } else {
+        if (direction %in% c("minimize", "maximize") && minimize != (direction == "minimize")) {
+            rlang::warn(stringr::str_glue(
+                "`minimize = {minimize}` contradicts metric `{metric[[1]]}`, ",
+                "which is best when it is {if (direction == 'minimize') 'small' else 'large'}. ",
+                "Using `minimize = {minimize}`. Omit `minimize` to use the metric's direction."
+            ))
+        }
+        score_fun <- if (minimize) function(x) x else function(x) -x
+    }
+
+    best_score <- function(x) suppressWarnings(min(score_fun(x), na.rm = TRUE))
 
     # Select best from accuracy ----
     best_model_by_id_tbl <- acc_tbl %>%
         dplyr::group_by(!! id_expr) %>%
 
-        dplyr::filter( (!! metric_expr) == metric_fun(!! metric_expr) ) %>%
+        dplyr::filter( score_fun(!! metric_expr) == best_score(!! metric_expr) ) %>%
 
         dplyr::slice(1) %>%
         dplyr::ungroup()
@@ -211,3 +236,15 @@ modeltime_nested_select_best <- function(object, metric = "rmse", minimize = TRU
 
 }
 
+# "minimize", "maximize" or "zero" from the yardstick metric set; "minimize"
+# when the metric set or the metric's direction is unknown.
+metric_direction <- function(metric_set, metric) {
+    metrics   <- attr(metric_set, "metrics")
+    direction <- if (!is.null(metrics) && metric %in% names(metrics)) {
+        attr(metrics[[metric]], "direction")
+    }
+    if (is.null(direction) || !direction %in% c("minimize", "maximize", "zero")) {
+        direction <- "minimize"
+    }
+    direction
+}

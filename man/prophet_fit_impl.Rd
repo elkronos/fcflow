@@ -81,7 +81,8 @@ Defaults to \code{seasonality.mode}.}
 
 \item{logistic_floor}{When growth is logistic, the lower-bound for "saturation".}
 
-\item{...}{Additional arguments passed to \code{prophet::prophet}}
+\item{...}{Additional arguments passed to \code{prophet::prophet}. Arguments that
+\code{prophet::prophet()} does not take are passed to Stan through \code{prophet::fit.prophet()}.}
 }
 \description{
 Low-Level PROPHET function for translating modeltime to PROPHET

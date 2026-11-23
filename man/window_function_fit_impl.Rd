@@ -20,7 +20,9 @@ window_function_fit_impl(
 
 \item{id}{An optional ID feature to identify different time series. Should be a quoted name.}
 
-\item{window_size}{The period to apply the window function to}
+\item{window_size}{The period to apply the window function to. A single
+whole number of at least 1, \code{Inf} or \code{"all"} (the full data set), or a
+time-based phrase such as \code{"12 months"}.}
 
 \item{window_function}{A function to apply to the window. The default is \code{mean()}.}
 

@@ -66,7 +66,7 @@ modeltime_fit_workflowset <- function(object, data, ..., control = control_fit_w
 
     names(models) <- NULL
 
-    .model_desc <- object %>% dplyr::pull(1) %>% toupper()
+    .model_desc <- toupper(object$wflow_id)
 
     modeltime_tbl <- models %>% as_modeltime_table_from_workflowset(.model_desc = .model_desc)
 
@@ -85,6 +85,10 @@ modeltime_fit_workflowset_sequential <- function(object, data, control, ...) {
 
     safe_fit <- purrr::safely(parsnip::fit, otherwise = NULL, quiet = TRUE)
 
+    # One seed per model, drawn as in the parallel path
+    seeds    <- draw_task_seeds(length(.models))
+    rng_kind <- RNGkind()
+
     # Setup progress
 
     # BEGIN LOOP
@@ -101,15 +105,13 @@ modeltime_fit_workflowset_sequential <- function(object, data, control, ...) {
                     cli::cli_alert_info(cli::col_grey("Fitting Model: {id}"))
                 }
 
-                mod <- obj %>%
-                    dplyr::pull(2) %>%
-                    purrr::pluck(1, 'workflow', 1)
+                mod <- workflowsets::extract_workflow(object, id = as.character(obj$wflow_id))
 
-                ret <- safe_fit(mod, data = data)
+                ret <- with_task_seed(seeds[[id]], rng_kind = rng_kind, safe_fit(mod, data = data))
 
                 res <- ret %>% purrr::pluck("result")
 
-                if (!is.null(ret$error)) message(stringr::str_glue("Model {id} Error: {ret$error}"))
+                if (!is.null(ret$error)) message(stringr::str_glue("Model {id} Error: {conditionMessage(ret$error)}"))
 
                 if (control$verbose) {
                     if (is.null(res)) {
@@ -141,18 +143,27 @@ modeltime_fit_workflowset_parallel <- function(object, data, control, ...) {
     t1 <- Sys.time()
 
     # Model List
+    # - Keep wflow_id and info, in this order, so column 2 of each row is
+    #   info whatever the column order of the workflow set
     .models  <- object %>%
+        dplyr::select(dplyr::all_of(c("wflow_id", "info"))) %>%
         dplyr::mutate(wflow_id = forcats::as_factor(wflow_id)) %>%
         dplyr::group_by(wflow_id) %>%
         dplyr::group_split()
 
+    # One seed per model, drawn before the backend starts as in the sequential path
+    seeds    <- draw_task_seeds(length(.models))
+    rng_kind <- RNGkind()
+    # foreach exports objects from this frame only, so bind the helper here
+    with_task_seed <- with_task_seed
+
     # Parallel Detection
     is_par_setup <- foreach::getDoParWorkers() > 1
 
-    # If parallel processing is not set up, set up parallel backend
+    # If parallel processing is not set up, set up parallel backend.
+    # The teardown stops workers started here, also on error.
     par_setup_info <- setup_parallel_processing(control, is_par_setup, t1)
-    clusters_made  <- par_setup_info$clusters_made
-    cl             <- par_setup_info$cl
+    on.exit(par_setup_info$teardown(), add = TRUE)
 
     # Setup Foreach
     `%op%` <- get_operator(allow_par = control$allow_par)
@@ -166,26 +177,23 @@ modeltime_fit_workflowset_parallel <- function(object, data, control, ...) {
         message(stringr::str_glue(" Beginning Parallel Loop | {round(t-t1, 3)} seconds"))
     }
 
+    # Tasks seed themselves, so skip doFuture's check for undeclared RNG use
+    local_task_seed_loop()
+
     ret <- foreach::foreach(
         this_model          = .models,
+        seed                = seeds,
         .inorder            = TRUE,
-        .packages           = control$packages,
-        .options.future     = list(seed = TRUE),
+        .packages           = get_foreach_packages(control),
         .verbose            = FALSE
     ) %op% {
 
-        mod <- this_model %>%
-            dplyr::pull(2) %>%
-            purrr::pluck(1, 'workflow', 1) %>%
-            safe_fit(data)
+        # Take the workflow by name: the set's columns can be in any order
+        mod <- this_model$info[[1]]$workflow[[1]]
 
-        res <- mod %>%
-            purrr::pluck("result")
+        mod <- with_task_seed(seed, rng_kind = rng_kind, safe_fit(mod, data))
 
-        err <- mod %>%
-            purrr::pluck("error")
-
-        return(list(res = res, err = err))
+        list(res = mod$result, err = mod$error)
 
     }
 
@@ -197,12 +205,15 @@ modeltime_fit_workflowset_parallel <- function(object, data, control, ...) {
     purrr::iwalk(
         error_messages,
         function (e, id) {
-            if (!is.null(e)) message(stringr::str_glue("Model {id} Error: {e}"))
+            if (!is.null(e)) message(stringr::str_glue("Model {id} Error: {conditionMessage(e)}"))
         }
     )
 
     # Finish Parallel Backend. Close clusters if we set up internally.
-    finish_parallel_processing(control, clusters_made, cl, t1)
+    finish_parallel_processing(
+        control, par_setup_info$clusters_made, par_setup_info$cl, t1,
+        teardown = par_setup_info$teardown, internal = par_setup_info$internal
+    )
 
     if (control$verbose) {
         t <- Sys.time()
@@ -219,8 +230,9 @@ modeltime_fit_workflowset_parallel <- function(object, data, control, ...) {
 #' Helper to make `parsnip` model specs from a `dials` parameter grid
 #'
 #' @param grid A tibble that forms a grid of parameters to adjust
-#' @param f_model_spec A function name (quoted or unquoted) that
-#'  specifies a `parsnip` model specification function
+#' @param f_model_spec A `parsnip` model specification function. It can be
+#'  a function name (quoted or unquoted), a namespaced function such as
+#'  `parsnip::boost_tree`, or a function object, including one defined locally.
 #' @param engine_name A name of an engine to use. Gets passed to `parsnip::set_engine()`.
 #' @param ... Static parameters that get passed to the f_model_spec
 #' @param engine_params A `list` of additional parameters that can be passed to the
@@ -277,7 +289,7 @@ modeltime_fit_workflowset_parallel <- function(object, data, control, ...) {
 #' @export
 create_model_grid <- function(grid, f_model_spec, engine_name, ..., engine_params = list()) {
 
-    f_text <- rlang::as_name(substitute(f_model_spec))
+    f_model_fn <- find_model_spec_fn(rlang::enquo(f_model_spec))
 
     model_list <- seq_len(nrow(grid)) %>%
         purrr::map(.f = function(x) {
@@ -287,7 +299,7 @@ create_model_grid <- function(grid, f_model_spec, engine_name, ..., engine_param
                 as.list() %>%
                 append(list(...))
 
-            do.call(f_text, params)
+            do.call(f_model_fn, params)
         }) %>%
         purrr::map(.f = function(x) {
             x %>% parsnip::set_engine(engine = engine_name, !!! engine_params)
@@ -299,6 +311,38 @@ create_model_grid <- function(grid, f_model_spec, engine_name, ..., engine_param
 
 
 # HELPERS -----
+
+# Finds the model spec function given to create_model_grid(): a bare or quoted
+# name (looked up where the user called from, then in modeltime's namespace and
+# the search path), a namespaced call such as parsnip::boost_tree, or a function
+find_model_spec_fn <- function(f_quo, call = rlang::caller_env()) {
+
+    f_expr <- rlang::quo_get_expr(f_quo)
+    f_env  <- rlang::quo_get_env(f_quo)
+
+    lookup <- function(f_name) {
+        fn <- get0(f_name, envir = f_env, mode = "function")
+        if (is.null(fn)) fn <- get0(f_name, envir = topenv(), mode = "function")
+        fn
+    }
+
+    if (is.symbol(f_expr) || rlang::is_string(f_expr)) {
+        fn <- lookup(rlang::as_string(f_expr))
+        if (is.function(fn)) return(fn)
+    }
+
+    value <- rlang::eval_tidy(f_quo)
+    if (rlang::is_string(value)) value <- lookup(value)
+
+    if (!is.function(value)) {
+        cli::cli_abort(
+            "{.arg f_model_spec} must be a model specification function, such as {.fn parsnip::boost_tree}, or its name.",
+            call = call
+        )
+    }
+
+    value
+}
 
 as_modeltime_table_from_workflowset <- function(.l, .model_desc) {
 

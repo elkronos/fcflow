@@ -26,7 +26,18 @@ A single quoted column name (e.g. \code{id = "id"}).}
 smallest lag necessary is n, the forecasts can be computed in chunks of n,
 which can dramatically improve performance. Defaults to 1. Non-integers are
 coerced to integer, e.g. \code{chunk_size = 3.5} will be coerced to integer via
-\code{as.integer()}.}
+\code{as.integer()}.
+
+\code{chunk_size} must not be larger than the smallest lag. The rows of a chunk
+are predicted together, so a lag that points to an earlier row of the same
+chunk has no value yet and is \code{NA}. Models that propagate missing values
+return \code{NA} for those predictions, and for later ones that depend on them,
+with a warning. Models that accept missing predictors (for example
+xgboost) return predictions from the missing lags without a warning. The
+outcome values in \code{new_data} are never used after the first chunk. The
+first chunk is predicted from the lags already in \code{new_data}, so with a
+larger \code{chunk_size} its later rows use lags of actual values when
+calibrating on test data, which a real forecast does not have.}
 
 \item{...}{Not currently used.}
 }
@@ -67,6 +78,11 @@ training data set) and \code{new_data} (which is an argument of predict function
 \item Jumping into point 2., and repeating rest of steps till the for-loop is ended.
 }
 
+Because each step uses the point prediction of the previous step,
+\code{predict()} returns numeric point predictions only (\code{type = NULL} or
+\code{type = "numeric"}) and errors for other types such as \code{"pred_int"}. Use
+\code{\link[=modeltime_calibrate]{modeltime_calibrate()}} to get prediction intervals.
+
 \strong{Recursion for Panel Data}
 
 Panel data is time series data with multiple groups identified by an ID column.
@@ -74,7 +90,30 @@ The \code{recursive()} function can be used for Panel Data with the following mo
 \enumerate{
 \item Supply an \code{id} column as a quoted column name
 \item Replace \code{\link[=tail]{tail()}} with \code{\link[=panel_tail]{panel_tail()}} to use tails for each time series group.
+\item Every \code{id} in \code{new_data} needs its last rows in \code{train_tail}. \code{predict()}
+errors when no \code{id} of \code{new_data} has rows there and an \code{id} has more than
+\code{chunk_size} rows in \code{new_data}. For an \code{id} without rows, the lags after
+its first chunk are \code{NA}, so its predictions there are usually \code{NA}, with a
+warning.
 }
+
+\strong{Data Order}
+
+Lags are computed from \code{train_tail} followed by \code{new_data} in row order.
+Both must be sorted by date (within each \code{id} for panel data), and
+\code{new_data} must start one time step after the last date in \code{train_tail}.
+\code{predict()}, \code{\link[=modeltime_calibrate]{modeltime_calibrate()}} and \code{\link[=modeltime_forecast]{modeltime_forecast()}} warn when
+\code{train_tail} or \code{new_data} is out of date order, or when \code{new_data} starts
+on or before the last \code{train_tail} date. They do not detect missing dates
+between \code{train_tail} and \code{new_data}, because series that skip weekends,
+holidays or nights have regular jumps between dates.
+
+\code{\link[=modeltime_refit]{modeltime_refit()}} replaces \code{train_tail} with the last rows of the refit
+data in date order. It keeps the number of rows of the old \code{train_tail};
+for panel data it keeps, for every \code{id}, as many rows as the longest old
+tail. After a refit, \code{train_tail} ends where the refit data ends, so
+calibrating on data from inside the refit period gives lags from the wrong
+dates and triggers the warning.
 }
 \examples{
 

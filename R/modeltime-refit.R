@@ -44,6 +44,21 @@
 #'
 #' The XY format is not supported at this time.
 #'
+#' __Calibration After Refitting__
+#'
+#' Refitting replaces the models but keeps the calibration data, so
+#' [modeltime_accuracy()], [modeltime_residuals()] and the intervals from
+#' [modeltime_forecast()] still come from the models as they were before the refit.
+#' `modeltime_accuracy()` and `modeltime_residuals()` show a note about this once per session.
+#'
+#' The refit table records the first and last date of `data`, overall and for each value
+#' of its character, factor and whole-number columns (such as a series id). When the
+#' table is calibrated again, [modeltime_calibrate()] warns if `new_data` has rows in that range:
+#' the refit models were trained on those rows, so the residuals are in-sample,
+#' accuracy looks better than it is and intervals are too narrow. For panel data, a row
+#' counts only when its date is within the dates of its own series in `data`.
+#' Calibrate on data that the refit did not use.
+#'
 #' @seealso
 #' [control_refit()]
 #'
@@ -140,9 +155,143 @@ modeltime_refit.mdl_time_tbl <- function(object, data, ..., control = control_re
         # Clean up columns
         dplyr::select(-.model_desc_user, -.model_desc_old, -.model_desc_new)
 
+    # Record the dates of the refit data, and whether the calibration in the
+    # table was made before this refit. modeltime_calibrate() warns when its
+    # new_data falls inside these dates, and modeltime_accuracy() and
+    # modeltime_residuals() note results that predate the refit.
+    attr(ret, "modeltime_refit") <- list(
+        index_range              = refit_index_range(new_data),
+        series_ranges            = refit_series_ranges(new_data),
+        calibration_before_refit = is_calibrated(ret)
+    )
 
     return(ret)
 
+}
+
+# REFIT INFO HELPERS ----
+
+# First and last date of the refit data, or NULL when it has no date column
+refit_index_range <- function(data) {
+    idx <- tryCatch(timetk::tk_index(data), error = function(e) NULL)
+    if (length(idx) == 0 || all(is.na(idx))) return(NULL)
+    range(idx, na.rm = TRUE)
+}
+
+# First and last date of the refit data for each value of its character,
+# factor and whole-number columns, such as a series id (read.csv and readr
+# read numeric ids as integer and double). A row of later data can only be in
+# the refit data when its date is within the dates of each of its values.
+# Columns with more distinct values than half the rows are left out to keep
+# this small.
+refit_series_ranges <- function(data) {
+
+    idx <- tryCatch(timetk::tk_index(data), error = function(e) NULL)
+    if (length(idx) == 0 || all(is.na(idx))) return(list())
+
+    is_key <- purrr::map_lgl(data, function(x) {
+        is.character(x) || is.factor(x) ||
+            (is.numeric(x) && isTRUE(all(x == trunc(x), na.rm = TRUE)))
+    })
+
+    ranges <- list()
+    for (col in names(data)[is_key]) {
+        x    <- data[[col]]
+        keep <- !is.na(x) & !is.na(idx)
+        if (!any(keep)) next
+
+        # Sort the rows by value, then date, once: the first and last row of
+        # each value hold its first and last date. Grouping instead takes
+        # seconds per column when lag or count columns have many values.
+        val <- if (is.numeric(x)) as.double(x[keep]) else as.character(x[keep])
+        dt  <- idx[keep]
+        ord <- order(val, dt, method = "radix")
+        val <- val[ord]
+        dt  <- dt[ord]
+        first <- !duplicated(val)
+        last  <- c(first[-1], TRUE)
+        key   <- refit_key_string(val[first])
+        if (length(unique(key)) > nrow(data) / 2) next
+
+        rng <- tibble::tibble(value = key, min = dt[first], max = dt[last])
+        if (anyDuplicated(key)) {
+            # Numbers that differ only after 15 significant digits share a key
+            rng <- rng %>%
+                dplyr::group_by(.data$value) %>%
+                dplyr::summarise(min = min(.data$min), max = max(.data$max), .groups = "drop")
+        }
+        ranges[[col]] <- rng
+    }
+    ranges
+}
+
+# Values of a key column as text. Numbers are written the same way whether
+# they are integer or double (as.character(1e5) gives "1e+05"), and -0 is
+# written as 0.
+refit_key_string <- function(x) {
+    if (!is.numeric(x)) return(as.character(x))
+    key <- sprintf("%.15g", as.double(x) + 0)
+    key[is.na(x)] <- NA_character_
+    key
+}
+
+# Warn when calibration data falls inside the dates the models were refit on.
+# For panel data, a row counts only when its date is within the dates of its
+# own series, so new rows of a series that ended early do not count.
+warn_calibration_in_refit_data <- function(new_data, refit_info) {
+
+    index_range <- refit_info$index_range
+    if (is.null(index_range)) return(invisible(NULL))
+
+    idx <- tryCatch(timetk::tk_index(new_data), error = function(e) NULL)
+    if (length(idx) == 0 || !identical(class(idx), class(index_range))) return(invisible(NULL))
+
+    inside <- !is.na(idx) & idx >= index_range[1] & idx <= index_range[2]
+
+    for (col in intersect(names(refit_info$series_ranges), names(new_data))) {
+        ranges    <- refit_info$series_ranges[[col]]
+        key       <- refit_key_string(new_data[[col]])
+        pos       <- match(key, ranges$value)
+        in_series <- !is.na(pos) & idx >= ranges$min[pos] & idx <= ranges$max[pos]
+        # Values missing from new_data do not rule a row out
+        inside    <- inside & (is.na(key) | in_series)
+    }
+    inside[is.na(inside)] <- FALSE
+
+    if (any(inside)) {
+        rlang::warn(c(
+            paste0(
+                sum(inside), " of ", length(idx), " rows of `new_data` fall within the data passed to ",
+                "modeltime_refit() (", format(index_range[1]), " to ", format(index_range[2]), ")."
+            ),
+            i = paste0(
+                "The refit models were trained on these rows, so the calibration residuals are ",
+                "in-sample: accuracy looks better than it is and intervals are too narrow."
+            ),
+            i = "Calibrate on data that the refit did not use."
+        ))
+    }
+
+    invisible(NULL)
+}
+
+# Shown by modeltime_accuracy() and modeltime_residuals() when the calibration
+# in the table was made before modeltime_refit(). Shown once per session.
+inform_calibration_before_refit <- function(object) {
+    if (isTRUE(attr(object, "modeltime_refit")$calibration_before_refit)) {
+        rlang::inform(
+            c(
+                paste0(
+                    "The calibration data was made before modeltime_refit(), so these results ",
+                    "describe the models before the refit, under the refit model descriptions."
+                ),
+                i = "To evaluate the refit models, calibrate them on data the refit did not use."
+            ),
+            .frequency    = "once",
+            .frequency_id = "modeltime_calibration_before_refit"
+        )
+    }
+    invisible(NULL)
 }
 
 modeltime_refit_sequential <- function(object, data, ..., control) {
@@ -155,6 +304,10 @@ modeltime_refit_sequential <- function(object, data, ..., control) {
     # Safely refit
     safe_modeltime_refit <- purrr::safely(mdl_time_refit, otherwise = NULL, quiet = TRUE)
 
+    # One seed per model, drawn as in the parallel path
+    seeds    <- draw_task_seeds(nrow(data))
+    rng_kind <- RNGkind()
+
     # BEGIN LOOP
     # if (control$verbose) {
     #     t <- Sys.time()
@@ -163,25 +316,24 @@ modeltime_refit_sequential <- function(object, data, ..., control) {
 
     ret <- data %>%
         dplyr::ungroup() %>%
-        dplyr::mutate(.model = purrr::map2(
-            .x         = .model,
-            .y         = .model_id,
-            .f         = function(obj, id) {
+        dplyr::mutate(.model = purrr::pmap(
+            .l         = list(.model, .model_id, seeds),
+            .f         = function(obj, id, seed) {
 
                 if (control$verbose) {
                     cli::cli_alert_info(cli::col_grey("Refitting Model: Model ID {id}"))
                 }
 
-                ret <- safe_modeltime_refit(
+                ret <- with_task_seed(seed, rng_kind = rng_kind, safe_modeltime_refit(
                     obj,
                     data    = new_data,
                     control = control,
                     ...
-                )
+                ))
 
                 res <- ret %>% purrr::pluck("result")
 
-                if (!is.null(ret$error)) message(stringr::str_glue("Model {id} Error: {ret$error}"))
+                if (!is.null(ret$error)) message(stringr::str_glue("Model {id} Error: {conditionMessage(ret$error)}"))
 
                 if (control$verbose) {
                     if (is.null(res)) {
@@ -212,14 +364,19 @@ modeltime_refit_parallel <- function(object, data, ..., control) {
     new_data <- data
     data     <- object # object is a Modeltime Table
 
+    # One seed per model, drawn before the backend starts as in the sequential path
+    seeds    <- draw_task_seeds(nrow(data))
+    rng_kind <- RNGkind()
+    # foreach exports objects from this frame only, so bind the helper here
+    with_task_seed <- with_task_seed
+
     # Parallel Detection
     is_par_setup <- foreach::getDoParWorkers() > 1
 
-    # If parallel processing is not set up, set up parallel backend
+    # If parallel processing is not set up, set up parallel backend.
+    # The teardown stops workers started here, also on error.
     par_setup_info <- setup_parallel_processing(control, is_par_setup, t1)
-    clusters_made  <- par_setup_info$clusters_made
-    cl             <- par_setup_info$cl
-    t              <- par_setup_info$t
+    on.exit(par_setup_info$teardown(), add = TRUE)
 
     # Setup Foreach
     `%op%` <- get_operator(allow_par = control$allow_par)
@@ -244,38 +401,36 @@ modeltime_refit_parallel <- function(object, data, ..., control) {
     # purrr lambdas stored inside fitted workflows.
     models <- ret$.model
 
+    # Tasks seed themselves, so skip doFuture's check for undeclared RNG use
+    local_task_seed_loop()
+
     mod_list <- foreach::foreach(
             i                   = seq_along(models),
+            seed                = seeds,
             .inorder            = TRUE,
-            .packages           = control$packages,
-            .options.future     = list(seed = TRUE),
+            .packages           = get_foreach_packages(control),
             .verbose            = FALSE
         ) %op% {
 
-            mod <- do.call(
+            mod <- with_task_seed(seed, rng_kind = rng_kind, do.call(
                 safe_modeltime_refit,
                 c(list(models[[i]], new_data, control = control), dots)
-            )
+            ))
 
-            res <- mod %>%
-                purrr::pluck("result")
-
-            err <- mod %>%
-                purrr::pluck("error")
-
-            return(list(res = res, err = err))
+            list(res = mod$result, err = mod$error)
 
         }
 
     # Collect models
     models <- mod_list %>% purrr::map(~ .x$res)
 
-    # Collect errors
+    # Collect errors, named by .model_id (not list position)
     error_messages <- mod_list %>% purrr::map(~ .x$err)
-    purrr::iwalk(
+    purrr::walk2(
         error_messages,
+        ret$.model_id,
         function (e, id) {
-            if (!is.null(e)) message(stringr::str_glue("Model {id} Error: {e}"))
+            if (!is.null(e)) message(stringr::str_glue("Model {id} Error: {conditionMessage(e)}"))
         }
     )
 
@@ -285,7 +440,10 @@ modeltime_refit_parallel <- function(object, data, ..., control) {
 
 
     # Finish Parallel Backend. Close clusters if we set up internally.
-    finish_parallel_processing(control, clusters_made, cl, t1)
+    finish_parallel_processing(
+        control, par_setup_info$clusters_made, par_setup_info$cl, t1,
+        teardown = par_setup_info$teardown, internal = par_setup_info$internal
+    )
 
     # PRINT TOTAL TIME
     if (control$verbose) {
@@ -361,8 +519,8 @@ mdl_time_refit.recursive <- function(object, data, ..., control = NULL) {
         # Swap out train_tail
         train_tail_old <- object$spec$train_tail
 
-        object$spec$train_tail <- data %>%
-            dplyr::slice_tail(n = nrow(train_tail_old))
+        # The new tail is the end of the refit data in date order
+        object$spec$train_tail <- recursive_refit_tail(data, n = nrow(train_tail_old))
 
         # Refit
         object <- mdl_time_refit.model_fit(object, data, ..., control = control)
@@ -381,8 +539,7 @@ mdl_time_refit.recursive <- function(object, data, ..., control = NULL) {
         train_tail_old <- object$fit$fit$spec$train_tail
         chunk_size_old <- object$fit$fit$spec$chunk_size
 
-        train_tail_new <- data %>%
-            dplyr::slice_tail(n = nrow(train_tail_old))
+        train_tail_new <- recursive_refit_tail(data, n = nrow(train_tail_old))
 
         # Refit
         object <- mdl_time_refit.workflow(object, data, ..., control = control)
@@ -412,16 +569,11 @@ mdl_time_refit.recursive_panel <- function(object, data, ..., control = NULL) {
         # Swap out train_tail
         train_tail_old <- object$spec$train_tail
 
-        n <- object$spec$train_tail %>%
-            dplyr::count(!! rlang::sym(object$spec$id)) %>%
-            dplyr::pull(n) %>%
-            stats::median(na.rm = TRUE)
+        # Keep as many rows per id as the longest stored tail. Predict uses
+        # the same size, and a shorter tail leaves lags of long series NA.
+        n <- as.integer(max(table(train_tail_old[[object$spec$id]])))
 
-        object$spec$train_tail <- data %>%
-            panel_tail(
-                id = !! object$spec$id,
-                n  = n
-            )
+        object$spec$train_tail <- recursive_refit_tail(data, n = n, id = object$spec$id)
 
         # Refit
         object <- mdl_time_refit.model_fit(object, data, ..., control = control)
@@ -442,16 +594,10 @@ mdl_time_refit.recursive_panel <- function(object, data, ..., control = NULL) {
         # print("Spec ID")
         # print(object$fit$fit$spec$id)
 
-        n <- object$fit$fit$spec$train_tail %>%
-            dplyr::count(!! rlang::sym(object$fit$fit$spec$id)) %>%
-            dplyr::pull(n) %>%
-            stats::median(na.rm = TRUE)
+        # Keep as many rows per id as the longest stored tail (see above)
+        n <- as.integer(max(table(train_tail_old[[object$fit$fit$spec$id]])))
 
-        train_tail_new <- data %>%
-            panel_tail(
-                id = !! object$fit$fit$spec$id,
-                n  = n
-            )
+        train_tail_new <- recursive_refit_tail(data, n = n, id = object$fit$fit$spec$id)
 
         id_old <- object$fit$fit$spec$id
         chunk_size_old <- object$fit$fit$spec$chunk_size

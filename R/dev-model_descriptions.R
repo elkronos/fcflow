@@ -155,9 +155,11 @@ get_model_description.workflow <- function(object, indicate_training = FALSE, up
 #' @export
 get_model_description.recursive <- function(object, indicate_training = FALSE, upper_case = TRUE) {
 
-    class(object) <- class(object)[3:length(class(object))]
+    # Remove the recursive classes by name. Their position differs between
+    # model fits and workflows.
+    class(object) <- setdiff(class(object), recursive_classes)
 
-    desc <- get_model_description(object, indicate_training = FALSE, upper_case = TRUE)
+    desc <- get_model_description(object, indicate_training = indicate_training, upper_case = TRUE)
 
     desc <- paste("RECURSIVE", desc)
 
@@ -174,9 +176,11 @@ get_model_description.recursive <- function(object, indicate_training = FALSE, u
 #' @export
 get_model_description.recursive_panel <- function(object, indicate_training = FALSE, upper_case = TRUE) {
 
-    class(object) <- class(object)[3:length(class(object))]
+    # Remove the recursive classes by name. Their position differs between
+    # model fits and workflows.
+    class(object) <- setdiff(class(object), recursive_classes)
 
-    desc <- get_model_description(object, indicate_training = FALSE, upper_case = TRUE)
+    desc <- get_model_description(object, indicate_training = indicate_training, upper_case = TRUE)
 
     desc <- paste("RECURSIVE", desc)
 

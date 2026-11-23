@@ -18,16 +18,20 @@ If provided, overrides any calibration data.}
 \item{fitdf}{Number of degrees of freedom to be subtracted. Default: 0
 (Applies Box-Pierce and Ljung-Box Tests)}
 
-\item{...}{Not currently used}
+\item{...}{Passed to \code{\link[=modeltime_calibrate]{modeltime_calibrate()}} when \code{object} is a Modeltime Table
+and \code{new_data} is provided, for example \code{id} or \code{quiet}.}
 }
 \value{
-A tibble with with the p-values of the calculated statistical tests.
+A tibble with one row per model, or per model and id when the residuals
+have an id column. \code{shapiro_wilk}, \code{box_pierce} and \code{ljung_box} are p-values;
+\code{durbin_watson} is the Durbin-Watson statistic.
 }
 \description{
 This is a convenience function to calculate some statistical tests on the residuals models. Currently, the
 following statistics are calculated: the shapiro.test to check the normality of the residuals, the box-pierce
-and ljung-box tests and the durbin watson test to check the autocorrelation of the residuals. In all cases
-the p-values are returned.
+and ljung-box tests and the durbin watson test to check the autocorrelation of the residuals. The
+Shapiro-Wilk, Box-Pierce and Ljung-Box columns are p-values. The Durbin-Watson column is the test
+statistic, not a p-value.
 }
 \details{
 \strong{Shapiro-Wilk Test}
@@ -62,6 +66,28 @@ The Durbin Watson test reports a test statistic, with a value from 0 to 4, where
 \item From 0 to <2 is positive autocorrelation (common in time series data)
 \item From >2 to 4 is negative autocorrelation (less common in time series data)
 }
+
+The residuals are centered at their mean first, so a constant forecast bias
+does not lower the statistic.
+
+\strong{Several Time Series}
+
+When the residuals have an id column (from \code{modeltime_calibrate(id = ...)}),
+each series is tested on its own and the result has one row per model and id.
+The id column is the one that \code{\link[=modeltime_residuals]{modeltime_residuals()}} records, so columns
+added to the residuals afterwards do not split the series. For residuals
+built another way, or when the recorded id column was renamed or removed,
+character or factor columns that vary within a model are taken as ids.
+A numeric id, such as a store number, is found only under its recorded name.
+When it was renamed, the warning about pooled series names the missing column.
+The record is an attribute of the residuals. \code{dplyr::group_by()} and ungrouped
+dplyr verbs keep it, but verbs on grouped residuals, such as \code{mutate()},
+\code{filter()} or \code{arrange()}, and \code{ungroup()} drop it. A numeric id is then not
+found, and its series are pooled.
+Within each model and series the residuals are put in \code{.index} order.
+Repeated timestamps within a model, or within a model and id, show that the
+residuals come from several series. They are then tested as one sequence in
+their row order, so that each series stays in one piece, and a warning says so.
 }
 \examples{
 library(dplyr)

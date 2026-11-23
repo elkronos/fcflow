@@ -16,6 +16,13 @@
 #' - `smooth_trend`: This is often called the "beta" parameter used as the trend smoothing factor for exponential smoothing models.
 #' - `smooth_seasonal`: This is often called the "gamma" parameter used as the seasonal smoothing factor for exponential smoothing models.
 #'
+#' The smoothing parameters default to a range of 0.001 to 0.999 because
+#' `forecast::ets()` rejects 0 and 1. `forecast::ets()` also needs
+#' `smooth_trend <= smooth_level` and `smooth_seasonal <= 1 - smooth_level`.
+#' A grid that tunes several of them together contains candidates that break
+#' these constraints, and those candidates fail to fit. Narrow the ranges with
+#' `update()` (for example `smooth_trend(c(0.001, 0.2))`) to avoid them.
+#'
 #'
 #' @examples
 #'
@@ -102,7 +109,7 @@ damping_smooth <- function(range = c(0, 2), trans = NULL) {
 
 #' @export
 #' @rdname exp_smoothing_params
-smooth_level <- function(range = c(0, 1), trans = NULL) {
+smooth_level <- function(range = c(0.001, 0.999), trans = NULL) {
     dials::new_quant_param(
         type      = "double",
         range     = range,
@@ -115,7 +122,7 @@ smooth_level <- function(range = c(0, 1), trans = NULL) {
 
 #' @export
 #' @rdname exp_smoothing_params
-smooth_trend <- function(range = c(0, 1), trans = NULL) {
+smooth_trend <- function(range = c(0.001, 0.999), trans = NULL) {
     dials::new_quant_param(
         type      = "double",
         range     = range,
@@ -128,7 +135,7 @@ smooth_trend <- function(range = c(0, 1), trans = NULL) {
 
 #' @export
 #' @rdname exp_smoothing_params
-smooth_seasonal <- function(range = c(0, 1), trans = NULL) {
+smooth_seasonal <- function(range = c(0.001, 0.999), trans = NULL) {
     dials::new_quant_param(
         type      = "double",
         range     = range,

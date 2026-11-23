@@ -85,7 +85,9 @@ as the shrinkage parameter.}
 \item{loss_reduction}{A number for the reduction in the loss function required
 to split further (specific engines only).}
 
-\item{sample_size}{number for the number (or proportion) of data that is exposed to the fitting routine.}
+\item{sample_size}{A number between 0 and 1 for the proportion of rows
+sampled for each boosting iteration (xgboost \code{subsample}). When tuned, the
+candidates come from \code{dials::sample_prop()} with a range of 0.5 to 1.}
 
 \item{stop_iter}{The number of iterations without improvement before
 stopping  (\code{xgboost} only).}
@@ -140,7 +142,7 @@ splits).
 from iteration-to-iteration.
 \item \code{loss_reduction}: The reduction in the loss function required
 to split further.
-\item \code{sample_size}: The amount of data exposed to the fitting routine.
+\item \code{sample_size}: The proportion of rows exposed to the fitting routine.
 \item \code{stop_iter}: The number of iterations without improvement before
 stopping.
 }
@@ -209,6 +211,10 @@ Parameter Notes:
 \item \code{df}: This is supplied via the parsnip / modeltime \code{fit()} interface
 (so don't provide this manually). See Fit Details (below).
 \item \code{holidays}: A data.frame of holidays can be supplied via \code{set_engine()}
+\item \code{stan_args}: A named list of arguments passed to Stan through
+\code{prophet::fit.prophet()}, for example
+\code{set_engine("prophet_xgboost", stan_args = list(seed = 123))}. Other
+\code{set_engine()} arguments go to XGBoost.
 \item \code{uncertainty.samples}: The default is set to 0 because the prophet
 uncertainty intervals are not used as part of the Modeltime Workflow.
 You can override this setting if you plan to use prophet's uncertainty tools.
@@ -216,9 +222,9 @@ You can override this setting if you plan to use prophet's uncertainty tools.
 
 Logistic Growth and Saturation Levels:
 \itemize{
-\item For \code{growth = "logistic"}, simply add numeric values for \code{logistic_cap} and / or
-\code{logistic_floor}. There is \emph{no need} to add additional columns
-for "cap" and "floor" to your data frame.
+\item For \code{growth = "logistic"}, add a numeric value for \code{logistic_cap} and,
+optionally, \code{logistic_floor}. prophet requires the cap. There is \emph{no need}
+to add additional columns for "cap" and "floor" to your data frame.
 }
 
 Limitations:

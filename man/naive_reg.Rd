@@ -11,7 +11,8 @@ naive_reg(mode = "regression", id = NULL, seasonal_period = NULL)
 The only possible value for this model is "regression".}
 
 \item{id}{An optional quoted column name (e.g. "id") for
-identifying multiple time series (i.e. panel data).}
+identifying multiple time series (i.e. panel data). It names a column,
+so it cannot be tuned.}
 
 \item{seasonal_period}{SNAIVE only. A seasonal frequency. Uses "auto" by default.
 A character phrase of "auto" or time-based phrase of "2 weeks"
@@ -42,6 +43,8 @@ following \emph{engines}:
 \itemize{
 \item The engine uses \code{\link[=naive_fit_impl]{naive_fit_impl()}}
 \item The NAIVE implementation uses the last observation and forecasts this value forward.
+When a series ends with missing values, it uses the last non-missing
+value and warns.
 \item The \code{id} can be used to distinguish multiple time series contained in
 the data
 \item The \code{seasonal_period} is not used but provided for consistency with the SNAIVE
@@ -57,6 +60,30 @@ and forecasts this sequence of observations forward
 the data
 \item The \code{seasonal_period} is used to determine how far back to define the repeated
 series. This can be a numeric value (e.g. 28) or a period (e.g. "1 month")
+\item Seasonal positions come from the dates, so rows missing from the data do
+not shift the season, and each forecast is placed by its own date. Each
+position uses the most recent non-missing value at that position, with a
+warning when it comes from before the last season. Positions with no value
+at all (for example in a series shorter than one season) forecast \code{NA},
+with a warning. The in-sample fitted values, which calibration uses for
+dates inside the training data, are placed the same way: each is the
+value one season earlier, or \code{NA} when that row is missing.
+\item Seasonal positions follow the order of the dates instead for a series
+that is regular in rows but not in calendar time: more than 10\% of its
+spacings are not whole multiples of the median spacing (semi-monthly or
+dekadal data), or gaps recur in every season, as weekends do in
+business-day data, nights in intraday data and Sundays in a 6-day week.
+Gaps count as recurring when \code{seasonal_period} consecutive dates span
+more than 1.25 times \code{seasonal_period} median spacings, or, in a series
+with at least three seasons, when dates \code{seasonal_period} rows apart are
+the same number of spacings apart more often than the date
+\code{seasonal_period} spacings before a date is present. Each series of a
+panel is checked on its own. The earliest
+\code{new_data} date of such a series takes the position after its last
+training date. A row missing from its last season shifts the season, so
+keep such rows (a holiday, for example) with a missing value: the
+formula interface of \code{fit()} drops them, while \code{fit_xy()} and a workflow
+with a recipe keep them.
 }
 }
 

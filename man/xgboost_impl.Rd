@@ -71,6 +71,8 @@ should be considered the "event".}
 \item{...}{Other options to pass to \code{xgb.train()} or xgboost's method for \code{predict()}.}
 }
 \description{
-Wrapper for parsnip::xgb_train
+Rows where \code{y} is \code{NA}, \code{NaN} or infinite are left out of training. The
+boosted models pass the residuals of the first model as \code{y}, and those are
+missing where the outcome has gaps; xgboost does not accept missing labels.
 }
 \keyword{internal}

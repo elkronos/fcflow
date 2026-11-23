@@ -45,7 +45,10 @@ new_modeltime_bridge <- function(class, models, data, extras = NULL, desc = NULL
     msg <- "'models' should be a list:\n 1. The first model should named 'model_1'.\n 2. Subsequent models should be named 'model_2' and so on."
     if (missing(models)) rlang::abort(paste0("'models' is missing.\n\n", msg))
     if (!is.list(models)) rlang::abort(paste0("'models' is not a list().\n\n", msg))
-    if (!all(stringr::str_detect(names(models), pattern = "^model_"))) rlang::abort(paste0("'model' has bad list names. Try naming 'model_1'.\n\n", msg))
+    model_names <- names(models)
+    if (length(models) == 0 || is.null(model_names) || !isTRUE(all(stringr::str_detect(model_names, pattern = "^model_")))) {
+        rlang::abort(paste0("'models' has missing or bad list names. Try naming 'model_1'.\n\n", msg))
+    }
 
     msg <- "'data' should be a data frame (or tibble) containing 4 columns:\n 1. date column (with name that matches input data)\n 2. .actual (these are the original values your model trains from)\n 3. .fitted (these are your model's in-sample training results)\n 4. .residuals (these are your model's in-sample errors)"
     if (missing(data)) rlang::abort(paste0("'data' is missing.\n\n", msg))

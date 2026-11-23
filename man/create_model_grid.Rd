@@ -9,8 +9,9 @@ create_model_grid(grid, f_model_spec, engine_name, ..., engine_params = list())
 \arguments{
 \item{grid}{A tibble that forms a grid of parameters to adjust}
 
-\item{f_model_spec}{A function name (quoted or unquoted) that
-specifies a \code{parsnip} model specification function}
+\item{f_model_spec}{A \code{parsnip} model specification function. It can be
+a function name (quoted or unquoted), a namespaced function such as
+\code{parsnip::boost_tree}, or a function object, including one defined locally.}
 
 \item{engine_name}{A name of an engine to use. Gets passed to \code{parsnip::set_engine()}.}
 

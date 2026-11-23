@@ -32,11 +32,12 @@
 #' Beta distribution, "inverse-odds-ratio" - the model with a=1 in Beta distribution, "direct" - the TSB-like
 #' (Teunter et al., 2011) probability update mechanism a+b=1, "auto" - the automatically selected type of occurrence model.
 #' @param distribution what density function to assume for the error term. The full name of the distribution should be
-#' provided, starting with the letter "d" - "density".
+#' provided, starting with the letter "d" - "density". The "auto_adam" engine accepts several and selects among them.
 #' @param loss The type of Loss Function used in optimization.
 #' @param information_criteria The information criterion to use in the model selection / combination procedure.
 #' @param select_order If `TRUE`, then the function will select the most appropriate order. The values list(ar=...,i=...,ma=...)
-#' specify the maximum orders to check in this case.
+#' specify the maximum orders to check in this case. When this is not set, the "auto_adam" engine selects orders
+#' if no ARIMA order is set and fixes the orders otherwise; the "adam" engine selects them only when this is `TRUE`.
 #'
 #'
 #'
@@ -89,16 +90,36 @@
 #' ```{r echo = FALSE, eval = rlang::is_installed("smooth")}
 #' str(smooth::auto.adam)
 #' ```
-#' The _MAXIMUM_ nonseasonal ARIMA terms (`max.p`, `max.d`, `max.q`) and
-#' seasonal ARIMA terms (`max.P`, `max.D`, `max.Q`) are provided to
-#' [forecast::auto.arima()] via `arima_reg()` parameters.
+#' The nonseasonal ARIMA orders (p, d, q) and seasonal ARIMA orders
+#' (P, D, Q) are provided to `smooth::auto.adam()` as
+#' `orders = list(ar, i, ma, select)` via `adam_reg()` parameters.
 #' Other options and argument can be set using `set_engine()`.
 #'
 #' Parameter Notes:
-#' - All values of nonseasonal pdq and seasonal PDQ are maximums.
-#'  The `smooth::auto.adam()` model will select a value using these as an upper limit.
+#' - ARIMA orders - When no order is set, `smooth::auto.adam()` selects the
+#'  orders up to its own maximums (`ar = c(3, 3)`, `i = c(2, 1)`,
+#'  `ma = c(3, 3)` in current versions). When any order is set, the orders
+#'  are fixed, and orders that are not set are 0.
+#' - `select_order` - `TRUE` selects the orders even when some are set: the
+#'  orders that are set become maximums, and orders that are not set use the
+#'  maximums of `smooth::auto.adam()`. `FALSE` fixes the orders, so with no
+#'  order set the model has no ARIMA terms.
+#' - `distribution` - Defaults to `"default"`, which `smooth` resolves to the
+#'  normal distribution for additive errors and, in current versions, the gamma
+#'  distribution for multiplicative errors. A vector of distributions is passed on in full,
+#'  and `smooth::auto.adam()` selects among them.
+#' - `use_constant` - Ignored, with a warning, while orders are selected,
+#'  because `smooth::auto.adam()` chooses the constant itself. Set the
+#'  orders or `select_order = FALSE` to use it.
 #' - `xreg` - This is supplied via the parsnip / modeltime `fit()` interface
 #'  (so don't provide this manually). See Fit Details (below).
+#'
+#' The default fit uses one distribution because `smooth::auto.adam()`
+#' repeats the model search for each distribution. To search all the
+#' distributions that `smooth::auto.adam()` uses on its own, pass them and
+#' leave the orders unset, for example
+#' `adam_reg(distribution = c("dnorm", "dlaplace", "ds", "dgnorm", "dlnorm", "dinvgauss", "dgamma"))`.
+#' This full search takes several times as long as the default fit.
 #'
 #' __adam__
 #'
@@ -565,35 +586,40 @@ Adam_predict_impl <- function(object, new_data, ...) {
 #' @param Q The order of the seasonal moving average (SMA) terms. Often denoted "Q" in PDQ-notation.
 #' @param model The type of ETS model.
 #' @param constant 	Logical, determining, whether the constant is needed in the model or not.
+#'  `NULL` (default) leaves the choice to smooth. Ignored, with a warning, while orders are selected.
 #' @param regressors The variable defines what to do with the provided explanatory variables.
 #' @param outliers Defines what to do with outliers.
 #' @param level What confidence level to use for detection of outliers.
 #' @param occurrence The type of model used in probability estimation.
-#' @param distribution what density function to assume for the error term.
+#' @param distribution One or more density functions to consider for the error term.
+#'  `"default"` (default) fits one model with smooth's default distribution for the error type.
+#'  Several distributions make `auto.adam()` select among them.
 #' @param loss The type of Loss Function used in optimization.
 #' @param ic The information criterion to use in the model selection / combination procedure.
 #' @param select_order If TRUE, then the function will select the most appropriate order using
 #' a mechanism similar to auto.msarima(), but implemented in auto.adam(). The values list(ar=...,i=...,ma=...)
-#' specify the maximum orders to check in this case.
+#' specify the maximum orders to check in this case, and orders that are not set use the
+#' maximums of `auto.adam()`. If FALSE, the orders are fixed and orders that are not set are 0.
+#' `NULL` (default) selects the orders when none of `p`, `d`, `q`, `P`, `D` and `Q` is set,
+#' and fixes them otherwise.
 #' @param ... Additional arguments passed to `smooth::auto.adam`
 #'
 #' @keywords internal
 #' @export
 auto_adam_fit_impl <- function(
       x, y, period = "auto",
-      p = 0, d = 0, q = 0, P = 0, D = 0, Q = 0,
+      p = NULL, d = NULL, q = NULL, P = NULL, D = NULL, Q = NULL,
       model = "ZXZ",
-      constant = FALSE,
+      constant = NULL,
       regressors =  c("use", "select", "adapt"),
       outliers = c("ignore", "use", "select"), level = 0.99,
       occurrence = c("none", "auto", "fixed", "general", "odds-ratio",
                      "inverse-odds-ratio", "direct"),
-      distribution = c("default", "dnorm", "dlaplace", "ds", "dgnorm",
-                       "dlnorm", "dinvgauss", "dgamma"),
+      distribution = "default",
       loss = c("likelihood", "MSE", "MAE", "HAM", "LASSO", "RIDGE", "MSEh",
                "TMSE", "GTMSE", "MSCE"),
       ic   = c("AICc", "AIC", "BIC", "BICc"),
-      select_order = FALSE,
+      select_order = NULL,
       ...) {
 
 
@@ -605,15 +631,40 @@ auto_adam_fit_impl <- function(
 
     args <- list(...)
 
+    # With no order set, auto.adam() selects the orders up to its own
+    # maximums. Orders the user sets are fixed, and unset ones are 0, unless
+    # select_order = TRUE makes them maximums (unset ones then take
+    # auto.adam()'s maximums). select_order = FALSE always fixes the orders.
     if (!any(names(args) == "orders")){
-        args[["orders"]] <- list(ar = c(p, P), i = c(d, D), ma = c(q, Q), select = select_order)
+        orders_set <- !all(vapply(list(p, d, q, P, D, Q), is.null, logical(1)))
+        if (is.null(select_order)) select_order <- !orders_set
+        if (isTRUE(select_order)) {
+            max_orders <- auto_adam_default_orders()
+        } else {
+            max_orders <- list(ar = c(0, 0), i = c(0, 0), ma = c(0, 0))
+        }
+        args[["orders"]] <- list(
+            ar     = c(p %||% max_orders$ar[1], P %||% max_orders$ar[2]),
+            i      = c(d %||% max_orders$i[1],  D %||% max_orders$i[2]),
+            ma     = c(q %||% max_orders$ma[1], Q %||% max_orders$ma[2]),
+            select = select_order
+        )
     }
 
     if (!any(names(args) == "model")){
         args[["model"]] <- model
     }
 
-    if (!any(names(args) == "constant")){
+    # While selecting orders, auto.adam() also chooses the constant and
+    # errors if one is passed on
+    selecting <- isTRUE(args[["orders"]][["select"]])
+    if (selecting && !is.null(constant %||% args[["constant"]])) {
+        cli::cli_warn(c(
+            "{.arg use_constant} is ignored by the auto_adam engine while it selects orders.",
+            i = "{.fn smooth::auto.adam} chooses the constant itself. Set the ARIMA orders or {.code select_order = FALSE} to fix the orders and use it."
+        ))
+        args[["constant"]] <- NULL
+    } else if (!any(names(args) == "constant") && !is.null(constant)) {
         args[["constant"]] <- constant
     }
 
@@ -633,8 +684,12 @@ auto_adam_fit_impl <- function(
         args[["occurrence"]] <- occurrence[1]
     }
 
+    # One distribution unless the user passes several: auto.adam() repeats
+    # the model search for each distribution, so its own default set of
+    # seven takes several times as long. "default" lets smooth choose by
+    # error type (dnorm for additive errors, dgamma for multiplicative ones).
     if (!any(names(args) == "distribution")){
-        args[["distribution"]] <- distribution[1]
+        args[["distribution"]] <- distribution %||% "default"
     }
 
     if (!any(names(args) == "loss")){
@@ -704,6 +759,20 @@ auto_adam_fit_impl <- function(
         desc = "AUTO ADAM Model"
     )
 
+}
+
+# Maximum ARIMA orders that smooth::auto.adam() searches by default
+auto_adam_default_orders <- function() {
+    orders <- tryCatch(
+        eval(formals(smooth::auto.adam)$orders),
+        error = function(e) NULL
+    )
+    ok <- is.list(orders) && all(c("ar", "i", "ma") %in% names(orders))
+    if (!ok) {
+        orders <- list(ar = c(3, 3), i = c(2, 1), ma = c(3, 3))
+    }
+    orders[c("ar", "i", "ma")] <- lapply(orders[c("ar", "i", "ma")], rep_len, length.out = 2)
+    orders
 }
 
 #' @export

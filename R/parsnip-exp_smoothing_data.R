@@ -201,6 +201,15 @@ make_exp_smoothing <- function() {
     parsnip::set_dependency("exp_smoothing", "theta", "forecast")
     parsnip::set_dependency("exp_smoothing", "theta", "modeltime")
 
+    # * Args ----
+    parsnip::set_model_arg(
+        model        = "exp_smoothing",
+        eng          = "theta",
+        parsnip      = "seasonal_period",
+        original     = "period",
+        func         = list(pkg = "modeltime", fun = "seasonal_period"),
+        has_submodel = FALSE
+    )
 
     # * Encoding ----
     parsnip::set_encoding(

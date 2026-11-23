@@ -64,7 +64,9 @@ as the shrinkage parameter.}
 \item{loss_reduction}{A number for the reduction in the loss function required
 to split further (specific engines only).}
 
-\item{sample_size}{number for the number (or proportion) of data that is exposed to the fitting routine.}
+\item{sample_size}{A number between 0 and 1 for the proportion of rows
+sampled for each boosting iteration (xgboost \code{subsample}). When tuned, the
+candidates come from \code{dials::sample_prop()} with a range of 0.5 to 1.}
 
 \item{stop_iter}{The number of iterations without improvement before
 stopping  (\code{xgboost} only).}
@@ -119,7 +121,7 @@ splits).
 from iteration-to-iteration.
 \item \code{loss_reduction}: The reduction in the loss function required
 to split further.
-\item \code{sample_size}: The amount of data exposed to the fitting routine.
+\item \code{sample_size}: The proportion of rows exposed to the fitting routine.
 \item \code{stop_iter}: The number of iterations without improvement before
 stopping.
 }
