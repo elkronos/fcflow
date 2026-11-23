@@ -21,11 +21,11 @@ auto_adam_fit_impl(
   level = 0.99,
   occurrence = c("none", "auto", "fixed", "general", "odds-ratio", "inverse-odds-ratio",
     "direct"),
-  distribution = NULL,
+  distribution = "default",
   loss = c("likelihood", "MSE", "MAE", "HAM", "LASSO", "RIDGE", "MSEh", "TMSE", "GTMSE",
     "MSCE"),
   ic = c("AICc", "AIC", "BIC", "BICc"),
-  select_order = TRUE,
+  select_order = NULL,
   ...
 )
 }
@@ -63,16 +63,19 @@ of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time v
 \item{occurrence}{The type of model used in probability estimation.}
 
 \item{distribution}{One or more density functions to consider for the error term.
-\code{NULL} (default) lets \code{auto.adam()} select from its default set.}
+\code{"default"} (default) fits one model with smooth's default distribution for the error type.
+Several distributions make \code{auto.adam()} select among them.}
 
 \item{loss}{The type of Loss Function used in optimization.}
 
 \item{ic}{The information criterion to use in the model selection / combination procedure.}
 
-\item{select_order}{If TRUE (default), then the function will select the most appropriate order using
+\item{select_order}{If TRUE, then the function will select the most appropriate order using
 a mechanism similar to auto.msarima(), but implemented in auto.adam(). The values list(ar=...,i=...,ma=...)
 specify the maximum orders to check in this case, and orders that are not set use the
-maximums of \code{auto.adam()}. If FALSE, the orders are fixed and orders that are not set are 0.}
+maximums of \code{auto.adam()}. If FALSE, the orders are fixed and orders that are not set are 0.
+\code{NULL} (default) selects the orders when none of \code{p}, \code{d}, \code{q}, \code{P}, \code{D} and \code{Q} is set,
+and fixes them otherwise.}
 
 \item{...}{Additional arguments passed to \code{smooth::auto.adam}}
 }

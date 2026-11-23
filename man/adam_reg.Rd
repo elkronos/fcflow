@@ -63,7 +63,7 @@ Beta distribution, "inverse-odds-ratio" - the model with a=1 in Beta distributio
 (Teunter et al., 2011) probability update mechanism a+b=1, "auto" - the automatically selected type of occurrence model.}
 
 \item{distribution}{what density function to assume for the error term. The full name of the distribution should be
-provided, starting with the letter "d" - "density".}
+provided, starting with the letter "d" - "density". The "auto_adam" engine accepts several and selects among them.}
 
 \item{loss}{The type of Loss Function used in optimization.}
 
@@ -75,8 +75,8 @@ can be used if a date or date-time variable is provided.
 See Fit Details below.}
 
 \item{select_order}{If \code{TRUE}, then the function will select the most appropriate order. The values list(ar=...,i=...,ma=...)
-specify the maximum orders to check in this case. The "auto_adam" engine selects orders unless this is \code{FALSE};
-the "adam" engine selects them only when this is \code{TRUE}.}
+specify the maximum orders to check in this case. When this is not set, the "auto_adam" engine selects orders
+if no ARIMA order is set and fixes the orders otherwise; the "adam" engine selects them only when this is \code{TRUE}.}
 }
 \description{
 \code{adam_reg()} is a way to generate a \emph{specification} of an ADAM model
@@ -143,25 +143,38 @@ Function Parameters:
 #>         "adam"), ...)
 }\if{html}{\out{</div>}}
 
-The \emph{MAXIMUM} nonseasonal ARIMA orders (p, d, q) and seasonal ARIMA
-orders (P, D, Q) are provided to \code{smooth::auto.adam()} as
-\code{orders = list(ar, i, ma, select = TRUE)} via \code{adam_reg()} parameters.
-Orders that are not set use the maximums of \code{smooth::auto.adam()}
-(\code{ar = c(3, 3)}, \code{i = c(2, 1)}, \code{ma = c(3, 3)} in current versions).
+The nonseasonal ARIMA orders (p, d, q) and seasonal ARIMA orders
+(P, D, Q) are provided to \code{smooth::auto.adam()} as
+\code{orders = list(ar, i, ma, select)} via \code{adam_reg()} parameters.
 Other options and argument can be set using \code{set_engine()}.
 
 Parameter Notes:
 \itemize{
-\item All values of nonseasonal pdq and seasonal PDQ are maximums.
-The \code{smooth::auto.adam()} model will select a value using these as an upper limit.
-With \code{select_order = FALSE} the orders are fixed, and orders that are not set are 0.
-\item \code{distribution} - When not set, \code{smooth::auto.adam()} selects the
-distribution from its default set. A vector of distributions is passed on in full.
+\item ARIMA orders - When no order is set, \code{smooth::auto.adam()} selects the
+orders up to its own maximums (\code{ar = c(3, 3)}, \code{i = c(2, 1)},
+\code{ma = c(3, 3)} in current versions). When any order is set, the orders
+are fixed, and orders that are not set are 0.
+\item \code{select_order} - \code{TRUE} selects the orders even when some are set: the
+orders that are set become maximums, and orders that are not set use the
+maximums of \code{smooth::auto.adam()}. \code{FALSE} fixes the orders, so with no
+order set the model has no ARIMA terms.
+\item \code{distribution} - Defaults to \code{"default"}, which \code{smooth} resolves to the
+normal distribution for additive errors and, in current versions, the gamma
+distribution for multiplicative errors. A vector of distributions is passed on in full,
+and \code{smooth::auto.adam()} selects among them.
 \item \code{use_constant} - Ignored, with a warning, while orders are selected,
-because \code{smooth::auto.adam()} chooses the constant itself.
+because \code{smooth::auto.adam()} chooses the constant itself. Set the
+orders or \code{select_order = FALSE} to use it.
 \item \code{xreg} - This is supplied via the parsnip / modeltime \code{fit()} interface
 (so don't provide this manually). See Fit Details (below).
 }
+
+The default fit uses one distribution because \code{smooth::auto.adam()}
+repeats the model search for each distribution. To search all the
+distributions that \code{smooth::auto.adam()} uses on its own, pass them and
+leave the orders unset, for example
+\code{adam_reg(distribution = c("dnorm", "dlaplace", "ds", "dgnorm", "dlnorm", "dinvgauss", "dgamma"))}.
+This full search takes several times as long as the default fit.
 
 \strong{adam}
 

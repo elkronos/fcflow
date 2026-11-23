@@ -286,7 +286,7 @@ test_that("models saved with a 0-column xreg recipe still predict", {
 
 # P1-11: AUTO_ADAM SELECTION ----
 
-test_that("auto_adam passes order maximums with selection and the full distribution set", {
+test_that("auto_adam selects orders only when none is set and fits one distribution by default", {
 
     train <- m750[1:72, ]
 
@@ -304,52 +304,87 @@ test_that("auto_adam passes order maximums with selection and the full distribut
     })
     testthat::local_mocked_bindings(auto.adam = auto_adam_mock, .package = "smooth")
 
-    # Defaults: smooth's maximums with selection, no distribution or constant
-    adam_reg(seasonal_period = 12) %>%
-        parsnip::set_engine("auto_adam") %>%
-        parsnip::fit(value ~ date, data = train)
+    fit_spec <- function(spec) {
+        parsnip::fit(spec, value ~ date, data = train)
+    }
 
+    # No order set: smooth's maximums with selection, one distribution, no
+    # constant
+    expect_no_warning(fit_spec(
+        adam_reg(seasonal_period = 12) %>% parsnip::set_engine("auto_adam")
+    ))
     expect_true(received$orders$select)
     expect_equal(received$orders$ar, default_orders$ar)
     expect_equal(received$orders$i, default_orders$i)
     expect_equal(received$orders$ma, default_orders$ma)
-    expect_false("distribution" %in% names(received))
+    expect_equal(received$distribution, "default")
     expect_false("constant" %in% names(received))
 
-    # User orders are maximums; a distribution vector is kept whole
-    adam_reg(
-        seasonal_period = 12,
-        non_seasonal_ar = 1,
-        seasonal_ma     = 0,
-        distribution    = c("dnorm", "dlaplace")
-    ) %>%
-        parsnip::set_engine("auto_adam") %>%
-        parsnip::fit(value ~ date, data = train)
-
-    expect_true(received$orders$select)
-    expect_equal(received$orders$ar, c(1, default_orders$ar[2]))
-    expect_equal(received$orders$ma, c(default_orders$ma[1], 0))
-    expect_equal(received$distribution, c("dnorm", "dlaplace"))
-
-    # select_order = FALSE fixes the orders, unset ones at 0
-    adam_reg(seasonal_period = 12, non_seasonal_ar = 1, select_order = FALSE, use_constant = TRUE) %>%
-        parsnip::set_engine("auto_adam") %>%
-        parsnip::fit(value ~ date, data = train)
-
+    # Any order set: the orders are fixed, unset ones at 0, and the constant
+    # is passed on
+    expect_no_warning(fit_spec(
+        adam_reg(seasonal_period = 12, non_seasonal_ar = 1, seasonal_ma = 0, use_constant = TRUE) %>%
+            parsnip::set_engine("auto_adam")
+    ))
     expect_false(received$orders$select)
     expect_equal(received$orders$ar, c(1, 0))
     expect_equal(received$orders$i, c(0, 0))
     expect_equal(received$orders$ma, c(0, 0))
     expect_true(received$constant)
+    expect_equal(received$distribution, "default")
+
+    # select_order = TRUE makes the orders that are set maximums
+    fit_spec(
+        adam_reg(seasonal_period = 12, non_seasonal_ar = 1, seasonal_ma = 0, select_order = TRUE) %>%
+            parsnip::set_engine("auto_adam")
+    )
+    expect_true(received$orders$select)
+    expect_equal(received$orders$ar, c(1, default_orders$ar[2]))
+    expect_equal(received$orders$ma, c(default_orders$ma[1], 0))
+
+    # select_order = FALSE with no order set fits no ARIMA terms
+    fit_spec(
+        adam_reg(seasonal_period = 12, select_order = FALSE) %>%
+            parsnip::set_engine("auto_adam")
+    )
+    expect_false(received$orders$select)
+    expect_equal(received$orders$ar, c(0, 0))
+    expect_equal(received$orders$i, c(0, 0))
+    expect_equal(received$orders$ma, c(0, 0))
+
+    # Several distributions are passed on in full so auto.adam() selects
+    # among them
+    fit_spec(
+        adam_reg(seasonal_period = 12, distribution = c("dnorm", "dlaplace")) %>%
+            parsnip::set_engine("auto_adam")
+    )
+    expect_equal(received$distribution, c("dnorm", "dlaplace"))
 
     # A constant cannot be passed on while auto.adam() selects orders
     expect_warning(
-        adam_reg(seasonal_period = 12, use_constant = TRUE) %>%
-            parsnip::set_engine("auto_adam") %>%
-            parsnip::fit(value ~ date, data = train),
+        fit_spec(
+            adam_reg(seasonal_period = 12, use_constant = TRUE) %>%
+                parsnip::set_engine("auto_adam")
+        ),
         "use_constant"
     )
+    expect_true(received$orders$select)
     expect_false("constant" %in% names(received))
+
+})
+
+test_that("auto_adam fits the orders the user sets", {
+
+    # The orders are fixed, so the model has the ARIMA terms that were set
+    model_fit <- adam_reg(non_seasonal_ar = 1, non_seasonal_ma = 1) %>%
+        parsnip::set_engine("auto_adam") %>%
+        parsnip::fit(value ~ date, data = m750)
+
+    fitted_orders <- smooth::orders(model_fit$fit$models$model_1)
+    expect_equal(fitted_orders$ar[1], 1)
+    expect_equal(fitted_orders$i[1], 0)
+    expect_equal(fitted_orders$ma[1], 1)
+    expect_length(model_fit$fit$models$model_1$distribution, 1)
 
 })
 
