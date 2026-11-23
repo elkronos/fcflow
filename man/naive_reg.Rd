@@ -65,7 +65,9 @@ not shift the season, and each forecast is placed by its own date. Each
 position uses the most recent non-missing value at that position, with a
 warning when it comes from before the last season. Positions with no value
 at all (for example in a series shorter than one season) forecast \code{NA},
-with a warning.
+with a warning. The in-sample fitted values, which calibration uses for
+dates inside the training data, are placed the same way: each is the
+value one season earlier, or \code{NA} when that row is missing.
 \item Seasonal positions follow the order of the dates instead for a series
 that is regular in rows but not in calendar time: more than 10\% of its
 spacings are not whole multiples of the median spacing (semi-monthly or

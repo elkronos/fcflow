@@ -57,7 +57,9 @@
 #'   position uses the most recent non-missing value at that position, with a
 #'   warning when it comes from before the last season. Positions with no value
 #'   at all (for example in a series shorter than one season) forecast `NA`,
-#'   with a warning.
+#'   with a warning. The in-sample fitted values, which calibration uses for
+#'   dates inside the training data, are placed the same way: each is the
+#'   value one season earlier, or `NA` when that row is missing.
 #' - Seasonal positions follow the order of the dates instead for a series
 #'   that is regular in rows but not in calendar time: more than 10% of its
 #'   spacings are not whole multiples of the median spacing (semi-monthly or
@@ -465,8 +467,11 @@ snaive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
     )
 
     # Data - Start with index tbl and add .actual, .fitted, and .residuals columns
-    # In-sample fitted value: the value one seasonal period earlier in the same series
-    fitted_values <- baseline_lag_fitted(y, idx, id = id_tbl[[id]], lag = period)
+    # In-sample fitted value: the value one season earlier in the same series,
+    # placed by the same seasonal offsets as the forecast
+    fitted_values <- snaive_lag_fitted(
+        y, idx, group = if (is_grouped) id_tbl[[id]] else NULL, period = period, step = step
+    )
 
     data <- index_tbl %>%
         dplyr::mutate(
@@ -680,6 +685,30 @@ snaive_offset <- function(idx, ref, step, fit = FALSE, rows = identical(step$uni
         return(rank)
     }
     baseline_step_offset(idx, ref, step)
+}
+
+# In-sample SNAIVE fitted values: the value of each row's series `period`
+# seasonal offsets earlier (see snaive_offset()). A missing row does not shift
+# the season: a row whose date one season earlier has no row gets NA. For a
+# series placed by row order this is the value `period` rows earlier.
+snaive_lag_fitted <- function(value, idx, group = NULL, period, step) {
+    n      <- length(value)
+    period <- as.integer(period)
+    if (is.null(group)) group <- rep(1L, n)
+    grp    <- match(group, unique(group))  # NA ids form one series
+    offset <- rep(NA_integer_, n)
+    for (rows in split(seq_len(n), grp)) {
+        d <- idx[rows]
+        if (all(is.na(d))) next
+        offset[rows] <- snaive_offset(
+            d, max(d, na.rm = TRUE), step, fit = TRUE,
+            rows = snaive_uses_rows(step, group[rows[1]])
+        )
+    }
+    key  <- ifelse(is.na(offset), NA_character_, paste(grp, offset))
+    prev <- match(paste(grp, offset - period), key)
+    prev[is.na(offset)] <- NA_integer_
+    as.numeric(value)[prev]
 }
 
 # Seasonal slot (1 to period) of a date that is `offset` steps after the last

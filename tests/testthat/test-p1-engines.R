@@ -824,6 +824,55 @@ test_that("snaive keeps an interior row dropped by the formula interface in its 
 
 })
 
+test_that("snaive fitted values keep the season when a row is missing", {
+
+    # Month numbers with March 2021 missing, as na.omit would drop it
+    train <- month_tbl(36)[-15, ]
+
+    model_fit <- naive_reg(seasonal_period = 12) %>%
+        parsnip::set_engine("snaive") %>%
+        parsnip::fit(value ~ date, data = train)
+    expect_equal(model_fit$fit$extras$step$unit, "months")
+
+    # Each fitted value is the value 12 months earlier. The first year and
+    # March 2022, whose month a year earlier is missing, have none.
+    no_prev  <- train$date < as.Date("2021-01-01") | train$date == as.Date("2022-03-01")
+    expected <- ifelse(no_prev, NA_real_, train$value)
+    expect_equal(model_fit$fit$data$.fitted, expected)
+
+    # A calibration window inside the training data uses the fitted values
+    in_window  <- function(data) {
+        dplyr::filter(data, date >= as.Date("2021-06-01"), date <= as.Date("2022-02-01"))
+    }
+    calib_data <- in_window(train)
+    calib_tbl  <- modeltime_table(model_fit) %>% modeltime_calibrate(calib_data)
+    expect_equal(calib_tbl$.type, "Fitted")
+    expect_equal(modeltime_accuracy(calib_tbl)$mae, 0)
+
+    # The same for one series of a panel
+    panel <- dplyr::bind_rows(month_tbl(36, "A"), month_tbl(36, "B")[-15, ])
+    panel_fit <- naive_reg(id = "id", seasonal_period = 12) %>%
+        parsnip::set_engine("snaive") %>%
+        parsnip::fit(value ~ date + id, data = panel)
+    expect_equal(panel_fit$fit$data$.fitted[panel$id == "B"], expected)
+
+    calib_panel <- modeltime_table(panel_fit) %>%
+        modeltime_calibrate(in_window(panel), id = "id")
+    expect_equal(calib_panel$.type, "Fitted")
+    expect_equal(modeltime_accuracy(calib_panel, acc_by_id = TRUE)$mae, c(0, 0))
+
+    # Business-day data placed by row order still lags by rows
+    days <- seq(as.Date("2024-01-01"), by = "day", length.out = 60)
+    days <- days[!format(days, "%u") %in% c("6", "7")]
+    day_tbl <- tibble::tibble(date = days, value = seq_along(days) * 1.0)
+    day_fit <- naive_reg(seasonal_period = 5) %>%
+        parsnip::set_engine("snaive") %>%
+        parsnip::fit(value ~ date, data = day_tbl)
+    expect_equal(day_fit$fit$extras$step$unit, "rows")
+    expect_equal(day_fit$fit$data$.fitted, c(rep(NA, 5), head(day_tbl$value, -5)))
+
+})
+
 test_that("snaive follows row order for business-day data", {
 
     # Weekdays only; value = day of the week (1 = Monday). Weekends are
