@@ -91,8 +91,8 @@ create_xreg_recipe.data.frame <- function(data, prepare = TRUE,
 #'  - `matrix`: Returns a matrix
 #'
 #' @return Data in either the `tbl` (data.frame) or `matrix` formats. When the
-#'  recipe leaves no columns, both functions return `NULL`, and
-#'  `juice_xreg_recipe()` warns.
+#'  recipe leaves no columns, `juice_xreg_recipe()` returns `NULL` with a
+#'  warning, and `bake_xreg_recipe()` returns data with no columns.
 #'
 #'
 #' @examples
@@ -173,12 +173,6 @@ bake_xreg_recipe <- function(recipe, new_data, format = c("tbl", "matrix")) {
 
     if (!is.null(xreg_recipe)) {
         xreg_baked <- xreg_recipe %>% recipes::bake(new_data)
-
-        # No regressors left: match juice_xreg_recipe(), which returned NULL
-        # (and warned) when the model was fit
-        if (ncol(xreg_baked) == 0) {
-            return(NULL)
-        }
 
         if (format == "tbl") {
             xreg_baked <- tibble::as_tibble(xreg_baked)

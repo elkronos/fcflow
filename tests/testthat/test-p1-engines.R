@@ -241,6 +241,49 @@ test_that("engines fit without xreg when every regressor is constant", {
 })
 
 
+test_that("models saved with a 0-column xreg recipe still predict", {
+
+    # Before create_xreg_recipe() returned NULL, a fit whose regressors were
+    # all constant stored a prepared recipe that leaves no columns, and
+    # nnetar and smooth_es fitted with a 0-column xreg
+    train <- m750[1:280, ]
+    test  <- m750[281:290, ]
+
+    old_recipe <- recipes::prep(create_xreg_recipe(train[, c("date", "id")], prepare = FALSE))
+    expect_equal(ncol(recipes::juice(old_recipe)), 0L)
+
+    # nnetar: the stored model was fitted with a 0-column xreg
+    set.seed(123)
+    model_fit <- suppressWarnings(
+        nnetar_reg() %>%
+            parsnip::set_engine("nnetar") %>%
+            parsnip::fit(value ~ date + id, data = train)
+    )
+    xreg_old <- as.matrix(recipes::juice(old_recipe))
+    set.seed(123)
+    model_fit$fit$models$model_1 <- forecast::nnetar(
+        stats::ts(train$value, frequency = 12), xreg = xreg_old
+    )
+    model_fit$fit$extras$xreg_recipe <- old_recipe
+
+    preds <- predict(model_fit, test)$.pred
+    expect_length(preds, 10)
+    expect_true(all(is.finite(preds)))
+
+    # smooth_es: the same forecast as a fit that stores no recipe
+    model_fit <- suppressWarnings(
+        exp_smoothing(error = "additive", trend = "none", season = "additive") %>%
+            parsnip::set_engine("smooth_es") %>%
+            parsnip::fit(value ~ date + id, data = train)
+    )
+    expected <- predict(model_fit, test)$.pred
+    model_fit$fit$extras$xreg_recipe <- old_recipe
+
+    expect_equal(predict(model_fit, test)$.pred, expected)
+
+})
+
+
 # P1-11: AUTO_ADAM SELECTION ----
 
 test_that("auto_adam passes order maximums with selection and the full distribution set", {

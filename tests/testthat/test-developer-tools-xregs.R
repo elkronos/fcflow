@@ -20,7 +20,7 @@ test_that("create_xreg_recipe: recipe with no compliant features returns a warni
 
 })
 
-test_that("juice and bake return NULL when a recipe leaves no columns", {
+test_that("juice returns NULL and bake returns no columns when a recipe leaves no columns", {
 
     predictors <- timetk::m4_monthly %>%
         dplyr::filter(id == "M750") %>%
@@ -38,7 +38,12 @@ test_that("juice and bake return NULL when a recipe leaves no columns", {
         "No valid external regressors"
     )
     expect_null(juiced)
-    expect_null(bake_xreg_recipe(xreg_recipe_spec, predictors, format = "matrix"))
+
+    # Models fitted before create_xreg_recipe() returned NULL stored recipes
+    # like this one and predict with the 0-column data
+    baked <- bake_xreg_recipe(xreg_recipe_spec, predictors, format = "matrix")
+    expect_equal(dim(baked), c(nrow(predictors), 0L))
+    expect_equal(ncol(bake_xreg_recipe(xreg_recipe_spec, predictors)), 0L)
 
 })
 
