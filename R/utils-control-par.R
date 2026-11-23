@@ -509,6 +509,16 @@ with_task_seed <- function(seed, expr, rng_kind = RNGkind()) {
     expr
 }
 
+# Turn off doFuture's check for undeclared random numbers until the calling
+# function exits. Each task runs in with_task_seed(), but finalizers that run
+# during gc(), such as xgboost's, can still write .Random.seed on a worker
+# between tasks. doFuture would then warn that the results might be invalid.
+# Declaring `.options.future = list(seed = TRUE)` instead would make future
+# draw seeds from the session's stream, which the sequential path does not do.
+local_task_seed_loop <- function(frame = parent.frame()) {
+    rlang::local_options(doFuture.rng.onMisuse = "ignore", .frame = frame)
+}
+
 
 # CONTROL REFIT ----
 
@@ -565,7 +575,10 @@ with_task_seed <- function(seed, expr, rng_kind = RNGkind()) {
 #'
 #' Each model (or each id in the nested functions) runs with its own seed. The seeds are
 #' drawn from the session's random number generator before the loop starts, so after
-#' `set.seed()` sequential and parallel runs return the same results.
+#' `set.seed()` sequential and parallel runs return the same results. Because each task sets
+#' its own seed, the loops set the option `doFuture.rng.onMisuse` to `"ignore"` while they
+#' run, so `doFuture` does not warn when a model package, such as `xgboost`, changes the
+#' random number state between tasks.
 #'
 #' @seealso
 #' - Setting Up Parallel Processing: [parallel_start()], [parallel_stop())]

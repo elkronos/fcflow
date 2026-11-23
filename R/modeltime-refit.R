@@ -382,6 +382,9 @@ modeltime_refit_parallel <- function(object, data, ..., control) {
     # purrr lambdas stored inside fitted workflows.
     models <- ret$.model
 
+    # Tasks seed themselves, so skip doFuture's check for undeclared RNG use
+    local_task_seed_loop()
+
     mod_list <- foreach::foreach(
             i                   = seq_along(models),
             seed                = seeds,

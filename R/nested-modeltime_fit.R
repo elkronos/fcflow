@@ -144,6 +144,9 @@ modeltime_nested_fit_parallel <- function(nested_data,
         message(stringr::str_glue(" Beginning Parallel Loop | {round(t-t1, 3)} seconds"))
     }
 
+    # Tasks seed themselves, so skip doFuture's check for undeclared RNG use
+    local_task_seed_loop()
+
     ret <- foreach::foreach(
         x                   = nested_data$.splits,
         d                   = nested_data$.actual_data,

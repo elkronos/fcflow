@@ -250,6 +250,9 @@ modeltime_nested_forecast_parallel <- function(object, h, include_actual, conf_i
         message(stringr::str_glue(" Beginning Parallel Loop | {round(t-t1, 3)} seconds"))
     }
 
+    # Tasks seed themselves, so skip doFuture's check for undeclared RNG use
+    local_task_seed_loop()
+
     ret <- foreach::foreach(
         x                   = object$.modeltime_tables,
         d                   = actual_list,

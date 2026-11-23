@@ -177,6 +177,9 @@ modeltime_fit_workflowset_parallel <- function(object, data, control, ...) {
         message(stringr::str_glue(" Beginning Parallel Loop | {round(t-t1, 3)} seconds"))
     }
 
+    # Tasks seed themselves, so skip doFuture's check for undeclared RNG use
+    local_task_seed_loop()
+
     ret <- foreach::foreach(
         this_model          = .models,
         seed                = seeds,

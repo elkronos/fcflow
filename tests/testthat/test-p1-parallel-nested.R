@@ -628,6 +628,72 @@ test_that("P1-20: nested fit, refit and forecast match sequentially and in paral
     expect_equal(run_all(2), run_all(1))
 })
 
+# A foreach backend that reports two workers, records the doFuture RNG option
+# each time a loop starts, and evaluates the loop in this session
+register_rng_probe_backend <- function(probe) {
+    foreach::setDoPar(
+        fun = function(obj, expr, envir, data) {
+            probe$seen <- c(probe$seen, getOption("doFuture.rng.onMisuse", "unset"))
+            obj$packages <- NULL
+            foreach:::doSEQ(obj, expr, envir, data)
+        },
+        data = NULL,
+        info = function(data, item) {
+            switch(item, workers = 2L, name = "rng_probe", version = "1", NULL)
+        }
+    )
+}
+
+test_that("P1-20: parallel loops skip doFuture's check for undeclared random numbers", {
+
+    skip_on_cran()
+    skip_if_not_installed("workflowsets")
+
+    # Each task seeds itself, but xgboost finalizers can write .Random.seed on
+    # a worker between tasks, and doFuture then warns that results might be
+    # invalid. Every loop must run with the check off and restore the option.
+    old_backend <- get_foreach_backend()
+    withr::defer(set_foreach_backend(old_backend))
+    withr::local_options(list(doFuture.rng.onMisuse = NULL))
+
+    probe <- new.env()
+    probe$seen <- character()
+    register_rng_probe_backend(probe)
+    expect_equal(foreach::getDoParWorkers(), 2L)
+
+    modeltime_refit(
+        lm_table(m750_p1), m750_p1,
+        control = control_refit(allow_par = TRUE, cores = 2)
+    )
+
+    wfsets <- workflowsets::workflow_set(
+        preproc = list(rec = recipes::recipe(value ~ date, m750_p1) %>%
+                           recipes::step_mutate(date_num = as.numeric(date)) %>%
+                           recipes::step_rm(date)),
+        models  = list(lm = parsnip::linear_reg() %>% parsnip::set_engine("lm"))
+    )
+    wfs_tbl <- modeltime_fit_workflowset(
+        wfsets, m750_p1, control = control_fit_workflowset(allow_par = TRUE, cores = 2)
+    )
+
+    nested_data <- make_nested_p1()
+    wflw        <- lm_workflow_p1(extract_nested_train_split(nested_data))
+    nested_fit  <- modeltime_nested_fit(
+        nested_data, wflw, control = control_nested_fit(allow_par = TRUE, cores = 2)
+    )
+    nested_refit <- modeltime_nested_refit(
+        nested_fit, control = control_nested_refit(allow_par = TRUE, cores = 2)
+    )
+    nested_fc <- modeltime_nested_forecast(
+        nested_refit, h = 6, control = control_nested_forecast(allow_par = TRUE, cores = 2)
+    )
+
+    expect_equal(probe$seen, rep("ignore", 5))
+    expect_null(getOption("doFuture.rng.onMisuse"))
+    expect_s3_class(wfs_tbl, "mdl_time_tbl")
+    expect_gt(nrow(nested_fc), 0)
+})
+
 test_that("P1-20: the parallel loop variables are declared for R CMD check", {
 
     skip_if_not_installed("codetools")

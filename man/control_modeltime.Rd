@@ -93,7 +93,10 @@ calls, start the workers once with \code{\link[=parallel_start]{parallel_start()
 
 Each model (or each id in the nested functions) runs with its own seed. The seeds are
 drawn from the session's random number generator before the loop starts, so after
-\code{set.seed()} sequential and parallel runs return the same results.
+\code{set.seed()} sequential and parallel runs return the same results. Because each task sets
+its own seed, the loops set the option \code{doFuture.rng.onMisuse} to \code{"ignore"} while they
+run, so \code{doFuture} does not warn when a model package, such as \code{xgboost}, changes the
+random number state between tasks.
 }
 \examples{
 
