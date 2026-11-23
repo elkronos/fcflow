@@ -16,7 +16,8 @@
 #'  row order. A panel with a single residual is left out of the "acf" plot, and
 #'  a panel with a single timestamp is left out of the "seasonality" plot, with a
 #'  warning. For example, a series with one row in the calibration data has no
-#'  panel.
+#'  panel. A model that failed calibration has no residuals, so both plots
+#'  leave it out and warn that it failed.
 #' @param .legend_show Logical. Whether or not to show the legend.
 #'  Can save space with long model descriptions.
 #' @param .legend_max_width Numeric. The width of truncation to apply to the legend text.
@@ -221,7 +222,9 @@ group_residual_series <- function(data, id_cols = character()) {
 # with fewer, for example a series with one row in the calibration data, so
 # such panels are left out with a warning. Panels are models, or models and
 # ids when id_cols is not empty. With distinct_index = TRUE, rows with the
-# same .index in a panel count once.
+# same .index in a panel count once. The placeholder row of a model that
+# failed calibration is left out too, and the warning names that model as
+# failed.
 drop_single_point_panels <- function(data, id_cols = character(), distinct_index = FALSE) {
 
     if (nrow(data) == 0) return(data)
@@ -234,10 +237,16 @@ drop_single_point_panels <- function(data, id_cols = character(), distinct_index
 
     point <- if (distinct_index) "timestamp" else "residual"
 
+    # A model that failed calibration keeps one placeholder row with a
+    # missing .type. It has no residuals, so name it as failed rather than
+    # as a series with a single residual.
+    failed <- short & is.na(data$.type)
+    single <- short & !failed
+
     # Pooling the series helps when a left-out series belongs to a model
     # that has two or more of them
     pooled_size <- residual_group_size(data, model_cols, distinct_index)
-    hint <- if (length(id_cols) > 0 && any(short & pooled_size >= 2)) {
+    hint <- if (length(id_cols) > 0 && any(single & pooled_size >= 2)) {
         c("i" = "Use `.by_id = FALSE` to pool the series of each model into one panel.")
     }
 
@@ -250,20 +259,40 @@ drop_single_point_panels <- function(data, id_cols = character(), distinct_index
 
     label_cols  <- setdiff(key_cols, ".model_desc")
     label_names <- ifelse(label_cols == ".model_id", "model", label_cols)
-    labels <- unique(do.call(paste, c(
-        purrr::map2(label_cols, label_names, function(col, name) {
-            paste(name, as.character(data[[col]][short]))
-        }),
-        sep = " / "
-    )))
+    # paste() of a name and an empty vector gives the name, not an empty
+    # vector, so build labels only when a series is left out
+    labels <- if (any(single)) {
+        unique(do.call(paste, c(
+            purrr::map2(label_cols, label_names, function(col, name) {
+                paste(name, as.character(data[[col]][single]))
+            }),
+            sep = " / "
+        )))
+    } else {
+        character()
+    }
+    failed_ids <- unique(data$.model_id[failed])
 
     rlang::warn(c(
-        paste0(
-            "plot_modeltime_residuals(): Left out ", length(labels),
-            if (length(labels) == 1) " panel" else " panels",
-            " with a single ", point, ": ", paste(labels, collapse = ", "), "."
-        ),
-        hint
+        if (length(failed_ids) > 0) {
+            paste0(
+                "plot_modeltime_residuals(): Left out ",
+                if (length(failed_ids) == 1) "model " else "models ",
+                paste(failed_ids, collapse = ", "),
+                if (length(failed_ids) == 1) ", which failed calibration and has no residuals."
+                else ", which failed calibration and have no residuals."
+            )
+        },
+        if (length(labels) > 0) {
+            c(
+                paste0(
+                    "plot_modeltime_residuals(): Left out ", length(labels),
+                    if (length(labels) == 1) " panel" else " panels",
+                    " with a single ", point, ": ", paste(labels, collapse = ", "), "."
+                ),
+                hint
+            )
+        }
     ))
 
     data <- dplyr::ungroup(data)[!short, , drop = FALSE]

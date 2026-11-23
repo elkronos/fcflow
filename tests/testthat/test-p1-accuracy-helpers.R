@@ -920,6 +920,56 @@ test_that("ACF and seasonality plots leave out a series with a single residual",
     )
     expect_equal(unique(as.character(p1_panel_column(g_pooled$data, "1_LM"))), "1_LM")
 
+    # Model 1 needs a column that the test data lacks, so it fails calibration
+    # and keeps one placeholder row without residuals or a store. The warning
+    # names it as failed, not as a panel with a single residual.
+    fit_bad <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        fit(value ~ as.numeric(date) + x, data = dplyr::mutate(train, x = seq_len(dplyr::n())))
+    expect_warning(
+        resid_failed <- modeltime_table(fit_bad, fit) %>%
+            modeltime_calibrate(test, id = "store") %>%
+            modeltime_residuals(),
+        "Some models failed during calibration", fixed = TRUE
+    )
+    expect_true(is.na(resid_failed$.type[resid_failed$.model_id == 1]))
+
+    cnd <- rlang::catch_cnd(
+        g_failed <- plot_modeltime_residuals(resid_failed, .type = "acf", .interactive = FALSE),
+        classes = "warning"
+    )
+    expect_match(conditionMessage(cnd), "Left out model 1, which failed calibration and has no residuals.", fixed = TRUE)
+    expect_match(conditionMessage(cnd), "Left out 1 panel with a single residual: model 2 / store C.", fixed = TRUE)
+    expect_match(conditionMessage(cnd), "Use `.by_id = FALSE`", fixed = TRUE)
+    expect_no_match(conditionMessage(cnd), "store NA", fixed = TRUE)
+    g_failed <- suppressMessages(suppressWarnings(
+        plot_modeltime_residuals(resid_failed, .type = "acf", .interactive = FALSE)
+    ))
+    expect_setequal(
+        unique(as.character(p1_panel_column(g_failed$data, "2_LM | A"))),
+        c("2_LM | A", "2_LM | B")
+    )
+
+    cnd <- rlang::catch_cnd(
+        plot_modeltime_residuals(resid_failed, .type = "seasonality", .interactive = FALSE),
+        classes = "warning"
+    )
+    expect_match(conditionMessage(cnd), "Left out model 1, which failed calibration and has no residuals.", fixed = TRUE)
+    expect_match(conditionMessage(cnd), "Left out 1 panel with a single timestamp: model 2 / store C.", fixed = TRUE)
+    expect_no_match(conditionMessage(cnd), "store NA", fixed = TRUE)
+
+    # Pooled, store C has a panel, so only the failed model is left out
+    cnd <- rlang::catch_cnd(
+        suppressMessages(
+            plot_modeltime_residuals(resid_failed, .type = "acf", .by_id = FALSE, .interactive = FALSE)
+        ),
+        classes = "warning"
+    )
+    expect_equal(
+        conditionMessage(cnd),
+        "plot_modeltime_residuals(): Left out model 1, which failed calibration and has no residuals."
+    )
+
     # A one-month test window gives each store a single row. The ACF of the
     # pooled stores can be drawn, but their seasonality needs two timestamps.
     resid_one <- modeltime_table(fit) %>%

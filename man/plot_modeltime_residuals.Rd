@@ -30,7 +30,8 @@ and id, show that several series are pooled, and then uses their residuals in
 row order. A panel with a single residual is left out of the "acf" plot, and
 a panel with a single timestamp is left out of the "seasonality" plot, with a
 warning. For example, a series with one row in the calibration data has no
-panel.}
+panel. A model that failed calibration has no residuals, so both plots
+leave it out and warn that it failed.}
 
 \item{.smooth}{Logical - Whether or not to include a trendline smoother.
 Uses See \code{\link[timetk:smooth_vec]{smooth_vec()}} to apply a LOESS smoother.}
