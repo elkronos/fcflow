@@ -66,7 +66,10 @@
 #'   consecutive dates span more than 1.25 times `seasonal_period` median
 #'   spacings). Each series of a panel is checked on its own. The earliest
 #'   `new_data` date of such a series takes the position after its last
-#'   training date.
+#'   training date. A row missing from its last season shifts the season, so
+#'   keep such rows (a holiday, for example) with a missing value: the
+#'   formula interface of `fit()` drops them, while `fit_xy()` and a workflow
+#'   with a recipe keep them.
 #'
 #' @section Fit Details:
 #'
@@ -439,8 +442,10 @@ snaive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
     constructed_tbl <- dplyr::bind_cols(id_tbl, index_tbl, value_tbl)
 
     # Seasonal positions come from dates, not row counts, so missing rows
-    # (for example dropped by na.omit) do not shift the season. Each position
-    # takes the most recent non-missing value at that position.
+    # (for example dropped by na.omit) do not shift the season. Series placed
+    # by row order (see baseline_time_step()) are the exception: a row missing
+    # from their last season, including one that na.omit dropped, shifts it.
+    # Each position takes the most recent non-missing value at that position.
     step   <- baseline_time_step(idx, group = if (is_grouped) id_tbl[[id]] else NULL, period = period)
     season <- snaive_season(constructed_tbl, id = id, idx_col = idx_col, period = period, step = step)
     snaive_model <- season$model

@@ -74,7 +74,10 @@ business-day data and nights in intraday data (\code{seasonal_period}
 consecutive dates span more than 1.25 times \code{seasonal_period} median
 spacings). Each series of a panel is checked on its own. The earliest
 \code{new_data} date of such a series takes the position after its last
-training date.
+training date. A row missing from its last season shifts the season, so
+keep such rows (a holiday, for example) with a missing value: the
+formula interface of \code{fit()} drops them, while \code{fit_xy()} and a workflow
+with a recipe keep them.
 }
 }
 

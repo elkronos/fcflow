@@ -820,6 +820,45 @@ test_that("snaive follows row order for business-day data", {
 
 })
 
+test_that("snaive keeps business-day rows with missing values through fit_xy and recipes", {
+
+    # Row order places business days, so a row missing from the last season
+    # would shift it. fit_xy() and a workflow with a recipe keep rows with a
+    # missing value, as the naive_reg() docs advise.
+    weekdays_tbl <- function(from, to) {
+        dates <- seq(as.Date(from), as.Date(to), by = "day")
+        dates <- dates[!format(dates, "%u") %in% c("6", "7")]
+        tibble::tibble(date = dates, value = as.numeric(format(dates, "%u")))
+    }
+    train <- weekdays_tbl("2024-01-01", "2024-03-29")
+    test  <- weekdays_tbl("2024-04-01", "2024-04-12")
+
+    # Missing Wednesday inside the last season
+    train_na <- train
+    train_na$value[nrow(train_na) - 2] <- NA
+    expect_warning(
+        model_fit <- naive_reg(seasonal_period = 5) %>%
+            parsnip::set_engine("snaive") %>%
+            parsnip::fit_xy(x = train_na[, "date"], y = train_na$value),
+        "last season"
+    )
+    expect_equal(model_fit$fit$extras$step$unit, "rows")
+    expect_equal(predict(model_fit, test)$.pred, test$value)
+
+    # Missing last value, fitted through a workflow with a recipe
+    train_na <- train
+    train_na$value[nrow(train_na)] <- NA
+    expect_warning(
+        wflw_fit <- workflows::workflow() %>%
+            workflows::add_model(naive_reg(seasonal_period = 5) %>% parsnip::set_engine("snaive")) %>%
+            workflows::add_recipe(recipes::recipe(value ~ date, data = train_na)) %>%
+            parsnip::fit(train_na),
+        "last season"
+    )
+    expect_equal(predict(wflw_fit, test)$.pred, test$value)
+
+})
+
 test_that("snaive follows row order for semi-monthly data", {
 
     # Semi-monthly data (1st and 15th): spacings of 13 to 17 days, 24 rows
