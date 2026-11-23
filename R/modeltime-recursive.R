@@ -88,8 +88,9 @@
 #' Both must be sorted by date (within each `id` for panel data), and
 #' `new_data` must start one time step after the last date in `train_tail`.
 #' `predict()` warns when `train_tail` or `new_data` is out of date order, or
-#' when `new_data` starts on or before the last `train_tail` date or more than
-#' one time step after it.
+#' when `new_data` starts on or before the last `train_tail` date. It does not
+#' detect missing dates between `train_tail` and `new_data`, because series
+#' that skip weekends, holidays or nights have regular jumps between dates.
 #'
 #' [modeltime_refit()] replaces `train_tail` with the last rows of the refit
 #' data in date order. It keeps the number of rows of the old `train_tail`;
@@ -923,11 +924,10 @@ format_recursive_ids <- function(ids, max_show = 5) {
     }
 }
 
-# Warns when new_data does not continue a series right after its train_tail:
-# rows out of date order, new_data starting on or before the last tail date,
-# or new_data starting more than one time step after it. The time step is the
-# largest spacing between dates within train_tail or within new_data, with
-# 50% slack so months of different lengths do not count as gaps.
+# Warns when new_data does not continue a series after its train_tail: rows
+# out of date order, or new_data starting on or before the last tail date.
+# Gaps after the tail are not checked. Series that skip weekends, holidays or
+# nights have regular jumps between dates that look like gaps.
 check_recursive_continuity <- function(train_tail, new_data, id = NULL) {
 
     idx_col <- recursive_index_col(train_tail)
@@ -953,24 +953,17 @@ check_recursive_continuity <- function(train_tail, new_data, id = NULL) {
     new_split  <- split(new_idx, factor(new_grp, levels = unique(new_grp)))
     ids        <- intersect(names(new_split), names(tail_split))
 
-    max_step <- function(x) {
-        d <- diff(sort(unique(x[!is.na(x)])))
-        if (length(d) == 0) NA_real_ else max(d)
-    }
-
     issues <- lapply(ids, function(g) {
         t_idx <- tail_split[[g]]
         n_idx <- new_split[[g]]
         if (all(is.na(t_idx)) || all(is.na(n_idx))) {
-            return(c(unsorted = FALSE, overlap = FALSE, gap = FALSE))
+            return(c(unsorted = FALSE, overlap = FALSE))
         }
         last_tail <- max(t_idx, na.rm = TRUE)
         first_new <- min(n_idx, na.rm = TRUE)
-        step      <- suppressWarnings(max(max_step(t_idx), max_step(n_idx), na.rm = TRUE))
         c(
             unsorted = is.unsorted(t_idx, na.rm = TRUE) || is.unsorted(n_idx, na.rm = TRUE),
-            overlap  = first_new <= last_tail,
-            gap      = is.finite(step) && step > 0 && (first_new - last_tail) > 1.5 * step
+            overlap  = first_new <= last_tail
         )
     })
     if (length(issues) == 0) return(invisible(NULL))
@@ -986,9 +979,6 @@ check_recursive_continuity <- function(train_tail, new_data, id = NULL) {
     }
     if (any(issues[, "overlap"])) {
         msgs <- c(msgs, "*" = paste0("`new_data` starts on or before the last `train_tail` date", for_ids("overlap"), "."))
-    }
-    if (any(issues[, "gap"])) {
-        msgs <- c(msgs, "*" = paste0("`new_data` starts more than one time step after the last `train_tail` date", for_ids("gap"), "."))
     }
 
     if (length(msgs) > 0) {

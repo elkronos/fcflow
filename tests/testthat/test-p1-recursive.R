@@ -273,10 +273,6 @@ test_that("recursive refit keeps the latest rows and predict warns about broken 
             "starts on or before the last `train_tail` date"
         )
         expect_warning(
-            predict(model, full %>% dplyr::slice(23:25)),
-            "more than one time step after"
-        )
-        expect_warning(
             predict(model, test %>% dplyr::arrange(dplyr::desc(date))),
             "not in date order"
         )
@@ -359,6 +355,62 @@ test_that("recursive panel refit keeps the latest rows and predict names the ids
     for (model in refit_tbl$.model) {
         expect_no_warning(preds <- predict(model, future)$.pred)
         expect_equal(preds, c(26:30, 126:130, 226:230))
+    }
+})
+
+test_that("recursive predict does not warn for series that skip weekends or nights", {
+
+    skip_on_cran()
+
+    lag1 <- function(data) {
+        data %>% timetk::tk_augment_lags(value, .lags = 1)
+    }
+
+    fit_models <- function(train) {
+        list(
+            p1_lm_spec() %>%
+                fit(value ~ value_lag1, data = train) %>%
+                recursive(transform = lag1, train_tail = tail(train, 3)),
+            workflows::workflow() %>%
+                workflows::add_recipe(recipes::recipe(value ~ value_lag1, train)) %>%
+                workflows::add_model(p1_lm_spec()) %>%
+                fit(train) %>%
+                recursive(transform = lag1, train_tail = tail(train, 3))
+        )
+    }
+
+    # Weekdays only: train_tail ends on a Friday, new_data starts on Monday
+    dates <- seq(as.Date("2024-01-01"), by = "day", length.out = 56)
+    dates <- dates[!format(dates, "%u") %in% c("6", "7")]
+    days  <- tibble::tibble(date = dates, value = as.numeric(seq_along(dates))) %>% lag1()
+    train <- days %>% dplyr::filter(date <= as.Date("2024-02-16")) %>% tidyr::drop_na()
+    test  <- days %>% dplyr::filter(date > as.Date("2024-02-16"))
+
+    # Seven hourly bars per day: train_tail ends at 15:00, new_data starts at
+    # 09:00 the next day
+    hours <- as.POSIXct("2024-01-08 09:00:00", tz = "UTC") +
+        rep(0:4, each = 7) * 86400 + rep(0:6, times = 5) * 3600
+    bars       <- tibble::tibble(date = hours, value = as.numeric(seq_along(hours))) %>% lag1()
+    bars_train <- bars %>% dplyr::slice(2:28)
+    bars_test  <- bars %>% dplyr::slice(29:35)
+
+    cases <- list(
+        list(train = train, test = test, expected = 36:40),
+        list(train = bars_train, test = bars_test, expected = 29:35)
+    )
+
+    for (case in cases) {
+        models <- fit_models(case$train)
+        for (model in models) {
+            expect_no_warning(preds <- predict(model, case$test)$.pred)
+            expect_equal(preds, case$expected)
+        }
+        expect_no_warning(
+            calib_tbl <- modeltime_table(models[[1]], models[[2]]) %>% modeltime_calibrate(case$test)
+        )
+        for (i in seq_along(models)) {
+            expect_equal(calib_tbl$.calibration_data[[i]]$.prediction, case$expected)
+        }
     }
 })
 
