@@ -166,6 +166,41 @@ test_that("the refit overlap warning compares panel rows with their own series",
     }
 })
 
+test_that("refit series ranges stay fast with many whole-number columns", {
+
+    skip_on_cran()
+
+    # Lag and count columns of whole numbers count as keys. Grouping each one
+    # took several seconds here; sorting takes a fraction of a second.
+    set.seed(1)
+    lag_tbl <- tibble::tibble(
+        id   = rep(sprintf("S%02d", 1:40), each = 1000),
+        date = rep(seq(as.Date("2015-01-01"), by = "day", length.out = 1000), 40)
+    )
+    for (k in 1:8) lag_tbl[[paste0("lag", k)]] <- sample.int(15000L, nrow(lag_tbl), replace = TRUE)
+    lag_tbl$lag8[1:10] <- NA
+
+    elapsed <- system.time(ranges <- refit_series_ranges(lag_tbl))[["elapsed"]]
+    expect_lt(elapsed, 2)
+
+    expect_named(ranges, c("id", paste0("lag", 1:8)))
+    for (col in c("id", "lag1", "lag8")) {
+        x    <- lag_tbl[[col]]
+        keep <- !is.na(x)
+        day  <- as.numeric(lag_tbl$date[keep])
+        expected <- tibble::tibble(
+            value = refit_key_string(sort(unique(x[keep]))),
+            min   = as.Date(as.vector(tapply(day, x[keep], min)), origin = "1970-01-01"),
+            max   = as.Date(as.vector(tapply(day, x[keep], max)), origin = "1970-01-01")
+        )
+        got <- dplyr::arrange(ranges[[col]], match(value, expected$value))
+        expect_equal(got, expected)
+    }
+
+    # -0 and 0 are the same number and share a key
+    expect_equal(refit_key_string(c(-0, 0, 1e5, NA)), c("0", "0", "100000", NA))
+})
+
 test_that("accuracy and residuals note a calibration made before the refit", {
 
     rlang::local_options(rlib_message_verbosity = "verbose")

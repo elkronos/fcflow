@@ -196,22 +196,41 @@ refit_series_ranges <- function(data) {
 
     ranges <- list()
     for (col in names(data)[is_key]) {
-        key  <- refit_key_string(data[[col]])
-        keep <- !is.na(key) & !is.na(idx)
-        if (!any(keep) || length(unique(key[keep])) > nrow(data) / 2) next
+        x    <- data[[col]]
+        keep <- !is.na(x) & !is.na(idx)
+        if (!any(keep)) next
 
-        ranges[[col]] <- tibble::tibble(value = key[keep], .index = idx[keep]) %>%
-            dplyr::group_by(value) %>%
-            dplyr::summarise(min = min(.index), max = max(.index), .groups = "drop")
+        # Sort the rows by value, then date, once: the first and last row of
+        # each value hold its first and last date. Grouping instead takes
+        # seconds per column when lag or count columns have many values.
+        val <- if (is.numeric(x)) as.double(x[keep]) else as.character(x[keep])
+        dt  <- idx[keep]
+        ord <- order(val, dt, method = "radix")
+        val <- val[ord]
+        dt  <- dt[ord]
+        first <- !duplicated(val)
+        last  <- c(first[-1], TRUE)
+        key   <- refit_key_string(val[first])
+        if (length(unique(key)) > nrow(data) / 2) next
+
+        rng <- tibble::tibble(value = key, min = dt[first], max = dt[last])
+        if (anyDuplicated(key)) {
+            # Numbers that differ only after 15 significant digits share a key
+            rng <- rng %>%
+                dplyr::group_by(.data$value) %>%
+                dplyr::summarise(min = min(.data$min), max = max(.data$max), .groups = "drop")
+        }
+        ranges[[col]] <- rng
     }
     ranges
 }
 
 # Values of a key column as text. Numbers are written the same way whether
-# they are integer or double (as.character(1e5) gives "1e+05").
+# they are integer or double (as.character(1e5) gives "1e+05"), and -0 is
+# written as 0.
 refit_key_string <- function(x) {
     if (!is.numeric(x)) return(as.character(x))
-    key <- sprintf("%.15g", as.double(x))
+    key <- sprintf("%.15g", as.double(x) + 0)
     key[is.na(x)] <- NA_character_
     key
 }
