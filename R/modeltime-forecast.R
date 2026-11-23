@@ -621,8 +621,9 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
 # Message when a model (or a series, with conf_by_id) is forecast for more
 # dates than it has calibration rows. The interval width is the same at every
 # horizon and comes from errors within the calibration window, so intervals
-# further out are likely too narrow. Shown at most once every 8 hours, since
-# nested forecasts call modeltime_forecast() once per series.
+# further out are likely too narrow. Shown on every such forecast: a frequency
+# limit would also count forecasts run inside suppressMessages(), as nested
+# fits and refits do, and hide the message from the user's own forecasts.
 inform_horizon_beyond_calibration <- function(forecast, data_calibration, id_col = NULL) {
 
     pred <- forecast[forecast$.key %in% "prediction", , drop = FALSE]
@@ -681,9 +682,7 @@ inform_horizon_beyond_calibration <- function(forecast, data_calibration, id_col
                 "The interval width is the same at every horizon and comes from errors within the ",
                 "calibration window, so intervals beyond it are likely too narrow."
             )
-        ),
-        .frequency    = "regularly",
-        .frequency_id = "modeltime_horizon_beyond_calibration"
+        )
     )
 
     invisible(NULL)

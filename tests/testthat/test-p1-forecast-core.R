@@ -484,3 +484,24 @@ test_that("a message notes forecasts that reach further than the calibration dat
         "Model 1 \\(id b\\) is forecast for 24 dates and was calibrated on 12"
     )
 })
+
+test_that("a suppressed forecast does not silence the horizon message", {
+
+    # Default verbosity, as in a user session. Nested fits and refits run
+    # modeltime_forecast() inside suppressMessages().
+    rlang::local_options(rlib_message_verbosity = "default")
+
+    calib_tbl <- modeltime_table(p1_fit_lm) %>%
+        modeltime_calibrate(dplyr::filter(p1_test, date <= as.Date("1959-12-01")))
+
+    suppressMessages(modeltime_forecast(calib_tbl, new_data = p1_test))
+
+    expect_message(
+        modeltime_forecast(calib_tbl, new_data = p1_test),
+        "Model 1 is forecast for 24 dates and was calibrated on 12"
+    )
+    expect_message(
+        modeltime_forecast(calib_tbl, new_data = p1_test),
+        "Model 1 is forecast for 24 dates and was calibrated on 12"
+    )
+})
