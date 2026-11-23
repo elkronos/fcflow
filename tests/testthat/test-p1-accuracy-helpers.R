@@ -230,6 +230,33 @@ test_that("modeltime_accuracy() warns about failed models without the intermitte
     expect_true(is.finite(acc_tbl$mae[2]))
 })
 
+test_that("modeltime_accuracy() shows the intermittent alert when MAPE is 0 / 0", {
+
+    # The last training value is 0, so the naive forecast is 0 and the zero
+    # actual values give 0 / 0 in MAPE and SMAPE and a constant-estimate rsq
+    set.seed(1)
+    demand <- tibble::tibble(
+        date  = seq(as.Date("2015-01-01"), by = "month", length.out = 120),
+        value = ifelse(stats::runif(120) < 0.7, 0, stats::rpois(120, 5))
+    )
+    demand$value[96] <- 0
+
+    fit_naive <- naive_reg() %>%
+        parsnip::set_engine("naive") %>%
+        fit(value ~ date, data = demand[1:96, ])
+
+    calib_tbl <- modeltime_table(fit_naive) %>%
+        modeltime_calibrate(demand[97:120, ])
+
+    expect_message(
+        acc_tbl <- suppressWarnings(modeltime_accuracy(calib_tbl)),
+        "possible intermittent"
+    )
+    expect_true(is.nan(acc_tbl$mape))
+    expect_true(is.nan(acc_tbl$smape))
+    expect_true(is.finite(acc_tbl$mae))
+})
+
 test_that("the accuracy warning for a model without calibration data names both causes", {
 
     calib_tbl <- suppressWarnings(

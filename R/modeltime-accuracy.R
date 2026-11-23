@@ -180,7 +180,9 @@ modeltime_accuracy.mdl_time_tbl <- function(object, new_data = NULL,
 
     # MAPE/MAAPE Check: Intermittent Series ----
     # MAPE is Inf when an actual value is 0, and NA when 0 / 0 occurs. Rows
-    # of failed models are NA everywhere and are not a sign of zeros.
+    # of failed models are NA everywhere and are not a sign of zeros. With
+    # 0 / 0, other metrics such as SMAPE or rsq can be NA too, so one finite
+    # metric is enough to show that the row was computed.
     if ("mape" %in% names(ret)) {
         metric_names <- names(attr(metrics, "metrics"))
         other_cols   <- setdiff(intersect(metric_names, names(ret)), "mape")
@@ -188,7 +190,7 @@ modeltime_accuracy.mdl_time_tbl <- function(object, new_data = NULL,
 
         others_finite <- rep(TRUE, nrow(ret))
         if (length(other_cols) > 0) {
-            others_finite <- rowSums(!is.finite(as.matrix(ret[other_cols]))) == 0
+            others_finite <- rowSums(is.finite(as.matrix(ret[other_cols]))) > 0
         }
 
         mape_alert <- ok_rows & (is.infinite(ret$mape) | (is.na(ret$mape) & others_finite))
