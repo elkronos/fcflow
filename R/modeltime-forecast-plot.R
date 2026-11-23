@@ -197,7 +197,8 @@ plot_modeltime_forecast_multi <- function(
     # - Missing actual values are gaps in the data, so those rows are dropped.
     # - A model is labeled "(ERROR)" only when every one of its values is NA.
     #   A few NA predictions leave gaps in its line instead of splitting it
-    #   into a second series.
+    #   into a second series. In a grouped plot this is checked per group, so
+    #   a model that fails for one series is marked in that series' panel.
     group_names <- dplyr::group_vars(.data)
 
     data_prepared <- .data %>%
@@ -207,7 +208,10 @@ plot_modeltime_forecast_multi <- function(
 
     model_failed <- stats::ave(
         is.na(data_prepared$.value),
-        paste(data_prepared$.key, data_prepared$.model_id),
+        do.call(paste, c(
+            list(data_prepared$.key, data_prepared$.model_id),
+            lapply(data_prepared[group_names], as.character)
+        )),
         FUN = all
     )
 

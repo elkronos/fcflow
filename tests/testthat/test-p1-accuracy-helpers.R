@@ -724,6 +724,28 @@ test_that("plot_modeltime_forecast() marks a model as failed only when all its v
     expect_equal(levels(g_fail$data$.model_desc), c("ACTUAL", "1_LM", "(ERROR) 2_LM"))
 })
 
+test_that("a grouped forecast plot marks a model that fails for one series in that panel", {
+
+    forecast_tbl <- p1_forecast_tbl()
+
+    # Model 2 predicts NA for every row of series B and has one NA in series A
+    panel_tbl <- dplyr::bind_rows(
+        dplyr::mutate(forecast_tbl, id = "A"),
+        dplyr::mutate(forecast_tbl, id = "B")
+    )
+    panel_tbl$.value[panel_tbl$id == "B" & panel_tbl$.model_id %in% 2] <- NA
+    panel_tbl$.value[which(panel_tbl$id == "A" & panel_tbl$.model_id %in% 2)[3]] <- NA
+
+    g <- panel_tbl %>%
+        dplyr::group_by(id) %>%
+        plot_modeltime_forecast(.interactive = FALSE, .conf_interval_show = FALSE)
+
+    desc_a <- unique(as.character(g$data$.model_desc[g$data$id == "A"]))
+    desc_b <- unique(as.character(g$data$.model_desc[g$data$id == "B"]))
+    expect_setequal(desc_a, c("ACTUAL", "1_LM", "2_LM"))
+    expect_setequal(desc_b, c("ACTUAL", "1_LM", "(ERROR) 2_LM"))
+})
+
 test_that("plot_modeltime_residuals() hides the legend when .legend_show = FALSE", {
 
     resid_tbl <- modeltime_table(p1_fit_lm, p1_fit_lm_month) %>%
