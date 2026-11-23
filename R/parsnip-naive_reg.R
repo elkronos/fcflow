@@ -58,11 +58,15 @@
 #'   warning when it comes from before the last season. Positions with no value
 #'   at all (for example in a series shorter than one season) forecast `NA`,
 #'   with a warning.
-#' - When gaps recur as part of the calendar, as weekends do in business-day
-#'   data (more than 10% of the spacings between dates within a series are
-#'   over 1.5 times the median spacing), seasonal positions follow the order of
-#'   the dates instead: the earliest `new_data` date of each series takes the
-#'   position after its last training date.
+#' - Seasonal positions follow the order of the dates instead for a series
+#'   that is regular in rows but not in calendar time: more than 10% of its
+#'   spacings are not whole multiples of the median spacing (semi-monthly or
+#'   dekadal data), or gaps recur in every season, as weekends do in
+#'   business-day data and nights in intraday data (`seasonal_period`
+#'   consecutive dates span more than 1.25 times `seasonal_period` median
+#'   spacings). Each series of a panel is checked on its own. The earliest
+#'   `new_data` date of such a series takes the position after its last
+#'   training date.
 #'
 #' @section Fit Details:
 #'
@@ -437,7 +441,7 @@ snaive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
     # Seasonal positions come from dates, not row counts, so missing rows
     # (for example dropped by na.omit) do not shift the season. Each position
     # takes the most recent non-missing value at that position.
-    step   <- baseline_time_step(idx, group = if (is_grouped) id_tbl[[id]] else NULL)
+    step   <- baseline_time_step(idx, group = if (is_grouped) id_tbl[[id]] else NULL, period = period)
     season <- snaive_season(constructed_tbl, id = id, idx_col = idx_col, period = period, step = step)
     snaive_model <- season$model
 
@@ -549,12 +553,12 @@ predict.snaive_fit_impl <- function(object, new_data, ...) {
 # of `group` (never across series, whose dates can use different anchors such
 # as month starts and month ends). Monthly, quarterly and yearly data step by
 # calendar months (their length in days varies); other data by the median
-# spacing in seconds. When more than 10% of the spacings exceed 1.5 times the
-# median, the gaps recur as part of the calendar (weekends in business-day
-# data) rather than being occasional missing rows, and the step is "rows":
-# seasonal positions then follow the order of the dates. The step is also
+# spacing in seconds. Series whose dates are regular in rows but not in
+# calendar time (see snaive_gap_calendar()) place seasonal positions by the
+# order of their dates: the step is "rows" when every series does, and
+# otherwise `rows_ids` lists the ids of the series that do. The step is also
 # "rows" when no series has two dates to measure it from.
-baseline_time_step <- function(idx, group = NULL) {
+baseline_time_step <- function(idx, group = NULL, period = NULL) {
     if (is.null(group)) {
         group <- rep(1L, length(idx))
     }
@@ -577,10 +581,46 @@ baseline_time_step <- function(idx, group = NULL) {
     }
     ds   <- unlist(lapply(parts, function(d) diff(baseline_seconds(d))))
     size <- stats::median(ds)
-    if (mean(ds > 1.5 * size) > 0.1) {
+    rows <- vapply(parts, snaive_gap_calendar, logical(1), size = size, period = period)
+    if (all(rows)) {
         return(list(unit = "rows", size = 1))
     }
-    list(unit = "secs", size = size)
+    step <- list(unit = "secs", size = size)
+    if (any(rows)) {
+        step$rows_ids <- unique(group)[as.integer(names(parts))[rows]]
+    }
+    step
+}
+
+# TRUE when the sorted dates `d` of one series are regular in rows but not
+# in calendar time, so seasonal positions must follow row order:
+# - more than 10% of the spacings are not whole multiples of the step
+#   `size` (semi-monthly or dekadal data, whose spacings vary from 8 to 17
+#   days), or
+# - `period` consecutive rows span a median of more than 1.25 * `period`
+#   steps, because gaps recur in every season (weekends in business-day
+#   data, nights in intraday bars).
+# A series with no more than `period` rows uses row order when more than 10%
+# of its spacings exceed 1.5 steps. Occasional missing rows (for example
+# dropped by na.omit) keep date positions.
+snaive_gap_calendar <- function(d, size, period = NULL) {
+    s     <- baseline_seconds(d)
+    n     <- length(s)
+    ratio <- diff(s) / size
+    if (mean(abs(ratio - round(ratio)) > 0.05) > 0.1) {
+        return(TRUE)
+    }
+    period <- if (is.null(period)) 0L else as.integer(period)
+    if (period >= 2 && n > period) {
+        span <- (s[(period + 1):n] - s[seq_len(n - period)]) / size
+        return(stats::median(span) > 1.25 * period)
+    }
+    mean(ratio > 1.5) > 0.1
+}
+
+# TRUE when the series `grp` places seasonal positions by row order
+snaive_uses_rows <- function(step, grp) {
+    identical(step$unit, "rows") || (!is.null(step$rows_ids) && isTRUE(grp %in% step$rows_ids))
 }
 
 baseline_seconds <- function(x) {
@@ -600,12 +640,12 @@ baseline_step_offset <- function(idx, ref, step) {
 }
 
 # Seasonal offset of the dates of one series: whole steps after `ref`, its
-# last training date. With the "rows" step the offset follows the order of the
-# dates instead: in the training data (`fit = TRUE`) the last date has offset
-# 0 and earlier dates count back from it, and in new data the first date has
-# offset 1.
-snaive_offset <- function(idx, ref, step, fit = FALSE) {
-    if (identical(step$unit, "rows")) {
+# last training date. For a series placed by row order (`rows = TRUE`) the
+# offset follows the order of the dates instead: in the training data
+# (`fit = TRUE`) the last date has offset 0 and earlier dates count back from
+# it, and in new data the first date has offset 1.
+snaive_offset <- function(idx, ref, step, fit = FALSE, rows = identical(step$unit, "rows")) {
+    if (rows) {
         rank <- dplyr::dense_rank(idx)
         if (fit) {
             rank <- rank - dplyr::n_distinct(idx, na.rm = TRUE)
@@ -643,7 +683,8 @@ snaive_season <- function(data, id, idx_col, period, step) {
     values_tbl <- data %>%
         dplyr::left_join(last_tbl, by = ".grp") %>%
         dplyr::mutate(
-            .offset = snaive_offset(.data[[idx_col]], .data$.last, step, fit = TRUE),
+            .offset = snaive_offset(.data[[idx_col]], .data$.last, step, fit = TRUE,
+                                    rows = snaive_uses_rows(step, .data$.grp[1])),
             .by     = dplyr::all_of(".grp")
         ) %>%
         dplyr::filter(!is.na(.data$value), !is.na(.data$.offset)) %>%
@@ -705,7 +746,8 @@ snaive_season_predict <- function(model, new_data, id, idx_col, period, step, la
         dplyr::select(dplyr::all_of(c(id, idx_col))) %>%
         dplyr::left_join(last_index, by = id) %>%
         dplyr::mutate(
-            .slot = snaive_slot(snaive_offset(.data[[idx_col]], .data$.last, step), period),
+            .slot = snaive_slot(snaive_offset(.data[[idx_col]], .data$.last, step,
+                                              rows = snaive_uses_rows(step, .data[[id]][1])), period),
             .by   = dplyr::all_of(id)
         ) %>%
         dplyr::left_join(lookup_tbl, by = c(id, ".slot")) %>%

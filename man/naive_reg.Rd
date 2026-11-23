@@ -66,11 +66,15 @@ position uses the most recent non-missing value at that position, with a
 warning when it comes from before the last season. Positions with no value
 at all (for example in a series shorter than one season) forecast \code{NA},
 with a warning.
-\item When gaps recur as part of the calendar, as weekends do in business-day
-data (more than 10\% of the spacings between dates within a series are
-over 1.5 times the median spacing), seasonal positions follow the order of
-the dates instead: the earliest \code{new_data} date of each series takes the
-position after its last training date.
+\item Seasonal positions follow the order of the dates instead for a series
+that is regular in rows but not in calendar time: more than 10\% of its
+spacings are not whole multiples of the median spacing (semi-monthly or
+dekadal data), or gaps recur in every season, as weekends do in
+business-day data and nights in intraday data (\code{seasonal_period}
+consecutive dates span more than 1.25 times \code{seasonal_period} median
+spacings). Each series of a panel is checked on its own. The earliest
+\code{new_data} date of such a series takes the position after its last
+training date.
 }
 }
 
