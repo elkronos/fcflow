@@ -520,3 +520,70 @@ test_that("recursive predictions never read outcome values in new_data after the
         }
     }
 })
+
+# RECURSIVE: INTEGER OUTCOMES, ZERO ROWS AND IDS WITHOUT A TAIL (P1-27) ----
+
+test_that("recursive predict handles integer outcomes, zero rows and ids without a tail", {
+
+    skip_on_cran()
+
+    full   <- p1_linear_series() %>% dplyr::mutate(value = as.integer(value)) %>% p1_lag1()
+    train  <- full %>% dplyr::slice(2:20)
+    test   <- full %>% dplyr::slice(21:25)
+    future <- test %>% dplyr::mutate(value = NA_integer_)
+
+    expect_type(train$value, "integer")
+
+    fit_rec <- p1_lm_spec() %>%
+        fit(value ~ value_lag1, data = train) %>%
+        recursive(transform = p1_lag1, train_tail = tail(train, 3))
+
+    wflw_rec <- workflows::workflow() %>%
+        workflows::add_recipe(recipes::recipe(value ~ value_lag1, train)) %>%
+        workflows::add_model(p1_lm_spec()) %>%
+        fit(train) %>%
+        recursive(transform = p1_lag1, train_tail = tail(train, 3))
+
+    for (model in list(fit_rec, wflw_rec)) {
+        # Writing predictions into an integer outcome column used to fail
+        expect_equal(predict(model, test)$.pred, 21:25)
+        expect_equal(predict(model, future)$.pred, 21:25)
+        expect_equal(predict(model, test[0, ]), tibble::tibble(.pred = numeric(0)))
+    }
+
+    # Panel data, with a train_tail for ids A and B only
+    panel_full  <- p1_linear_panel() %>% dplyr::mutate(value = as.integer(value)) %>% p1_lag1_panel()
+    panel_train <- panel_full %>% dplyr::filter(date <= as.Date("2020-01-20")) %>% tidyr::drop_na()
+    panel_test  <- panel_full %>% dplyr::filter(date > as.Date("2020-01-20"), date <= as.Date("2020-01-25"))
+    tail_ab     <- panel_tail(panel_train %>% dplyr::filter(id != "C"), id, 3)
+
+    fit_panel <- p1_lm_spec() %>%
+        fit(value ~ value_lag1, data = panel_train) %>%
+        recursive(id = "id", transform = p1_lag1_panel, train_tail = tail_ab)
+
+    wflw_panel <- workflows::workflow() %>%
+        workflows::add_recipe(recipes::recipe(value ~ value_lag1 + id, panel_train)) %>%
+        workflows::add_model(p1_lm_spec()) %>%
+        fit(panel_train) %>%
+        recursive(id = "id", transform = p1_lag1_panel, train_tail = tail_ab)
+
+    for (model in list(fit_panel, wflw_panel)) {
+        expect_equal(
+            predict(model, panel_test %>% dplyr::filter(id != "C"))$.pred,
+            c(21:25, 121:125)
+        )
+        expect_equal(predict(model, panel_test[0, ]), tibble::tibble(.pred = numeric(0)))
+        expect_error(
+            predict(model, panel_test %>% dplyr::filter(id == "C")),
+            "`train_tail` has no rows for any id in `new_data` \\(id C\\)"
+        )
+
+        # Id C has no history: its first prediction uses the lag in new_data,
+        # the later ones are NA
+        expect_warning(
+            preds <- predict(model, panel_test)$.pred,
+            "`train_tail` has no rows for id C\\."
+        )
+        expect_equal(preds, c(21:25, 121:125, 221, NA, NA, NA, NA))
+    }
+})

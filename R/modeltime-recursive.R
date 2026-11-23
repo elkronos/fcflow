@@ -77,6 +77,11 @@
 #'
 #' 2. Replace [tail()] with [panel_tail()] to use tails for each time series group.
 #'
+#' 3. Every `id` in `new_data` needs its last rows in `train_tail`. `predict()`
+#' errors when no `id` of `new_data` has rows there. For an `id` without rows,
+#' the lags after its first chunk are `NA`, so its predictions there are
+#' usually `NA`, with a warning.
+#'
 #' __Data Order__
 #'
 #' Lags are computed from `train_tail` followed by `new_data` in row order.
@@ -359,6 +364,10 @@ predict.recursive <- function(object, new_data, type = NULL, opts = list(), ...)
 
     check_recursive_type(type)
 
+    if (nrow(new_data) == 0) {
+        return(tibble::tibble(.pred = numeric(0)))
+    }
+
     if (inherits(object, "model_fit")) {
         # print("Recursive Model fit")
         ret <- predict_recursive_model_fit(object, new_data, type = type, opts = opts, ...)
@@ -378,6 +387,10 @@ predict.recursive <- function(object, new_data, type = NULL, opts = list(), ...)
 predict.recursive_panel <- function(object, new_data, type = NULL, opts = list(), ...) {
 
     check_recursive_type(type)
+
+    if (nrow(new_data) == 0) {
+        return(tibble::tibble(.pred = numeric(0)))
+    }
 
     if (inherits(object, "model_fit")) {
         # print("Recursive Model fit")
@@ -411,6 +424,10 @@ predict_recursive_model_fit <- function(object, new_data, type = NULL, opts = li
     if (.check_order) {
         check_recursive_continuity(train_tail, new_data)
     }
+
+    # Predictions are written into the outcome column
+    new_data   <- recursive_double_outcome(new_data, y_var)
+    train_tail <- recursive_double_outcome(train_tail, y_var)
 
     idx_sets <- split(x = seq_len(nrow(new_data)),
                       f = (seq_len(nrow(new_data)) - 1) %/% chunk_size)
@@ -519,9 +536,28 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
         train_tail <- train_tail %>% dplyr::filter(!! .id %in% unique_id_new_data)
     }
 
+    # Ids of new_data without rows in train_tail have no history for their lags
+    ids_without_tail <- setdiff(as.character(unique_id_new_data), as.character(unique_id_train_tail))
+    if (length(ids_without_tail) == length(unique_id_new_data)) {
+        rlang::abort(c(
+            paste0(
+                "`train_tail` has no rows for any id in `new_data` (id ",
+                format_recursive_ids(ids_without_tail), ")."
+            ),
+            "i" = paste(
+                "Recursive panel predictions continue each series from its rows in `train_tail`.",
+                "Create `train_tail` with `panel_tail()` from data that includes these ids."
+            )
+        ))
+    }
+
     if (.check_order) {
         check_recursive_continuity(train_tail, new_data, id = id)
     }
+
+    # Predictions are written into the outcome column
+    new_data   <- recursive_double_outcome(new_data, y_var)
+    train_tail <- recursive_double_outcome(train_tail, y_var)
 
     n_groups <- dplyr::n_distinct(new_data[[id]])
     group_size <- max(table(new_data[[id]]))
@@ -635,7 +671,7 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
         }
     }
 
-    warn_recursive_na(.preds[later_rows], chunk_size)
+    warn_recursive_na(.preds[later_rows], chunk_size, ids_without_tail = ids_without_tail)
 
     return(tibble::tibble(.pred = .preds))
 
@@ -815,10 +851,10 @@ recursive_pred_column <- function(ret) {
 # same chunk (chunk_size larger than the smallest lag) or a row before
 # train_tail (train_tail shorter than the largest lag).
 
-warn_recursive_na <- function(later_preds, chunk_size) {
+warn_recursive_na <- function(later_preds, chunk_size, ids_without_tail = NULL) {
     n_na <- sum(is.na(later_preds))
     if (n_na == 0) return(invisible(NULL))
-    rlang::warn(c(
+    msg <- c(
         paste0(
             n_na, " recursive prediction", if (n_na == 1) " is" else "s are",
             " NA after the first chunk of `chunk_size` rows."
@@ -828,7 +864,25 @@ warn_recursive_na <- function(later_preds, chunk_size) {
             ") is larger than the smallest lag in `transform`, or when `train_tail` ",
             "has fewer rows than the largest lag."
         )
-    ))
+    )
+    if (length(ids_without_tail) > 0) {
+        msg <- c(msg, "i" = paste0(
+            "`train_tail` has no rows for id ", format_recursive_ids(ids_without_tail), "."
+        ))
+    }
+    rlang::warn(msg)
+}
+
+# Integer or logical (all NA) outcome columns become double, so that
+# predictions can be written into them
+recursive_double_outcome <- function(data, y_var) {
+    if (!is.null(y_var) && y_var %in% names(data)) {
+        y <- data[[y_var]]
+        if (is.integer(y) || is.logical(y)) {
+            data[[y_var]] <- as.double(y)
+        }
+    }
+    data
 }
 
 # DATE ORDER AND CONTINUITY ----
