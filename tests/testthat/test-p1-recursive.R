@@ -234,3 +234,130 @@ test_that("refitting a recursive panel model keeps the longest tail for every id
     expect_s3_class(refit_ab$.model[[1]], "recursive_panel")
     expect_equal(as.vector(table(refit_ab$.model[[1]]$spec$train_tail$id)), c(5L, 5L))
 })
+
+# RECURSIVE: DATE ORDER AND CONTINUITY (P1-25) ----
+
+p1_lm_spec <- function() {
+    linear_reg() %>% parsnip::set_engine("lm")
+}
+
+test_that("recursive refit keeps the latest rows and predict warns about broken date order", {
+
+    skip_on_cran()
+
+    full   <- p1_linear_series() %>% p1_lag2()
+    train  <- full %>% dplyr::slice(3:20)
+    test   <- full %>% dplyr::slice(21:25)
+    future <- p1_linear_series() %>%
+        dplyr::mutate(value = ifelse(date > as.Date("2020-01-25"), NA, value)) %>%
+        p1_lag2() %>%
+        dplyr::slice(26:30)
+
+    fit_rec <- p1_lm_spec() %>%
+        fit(value ~ value_lag2, data = train) %>%
+        recursive(transform = p1_lag2, train_tail = tail(train, 4))
+
+    # The date is not a predictor, so the workflow's forged data has no date
+    wflw_rec <- workflows::workflow() %>%
+        workflows::add_recipe(recipes::recipe(value ~ value_lag2, train)) %>%
+        workflows::add_model(p1_lm_spec()) %>%
+        fit(train) %>%
+        recursive(transform = p1_lag2, train_tail = tail(train, 4))
+
+    for (model in list(fit_rec, wflw_rec)) {
+        expect_no_warning(preds <- predict(model, test)$.pred)
+        expect_equal(preds, 21:25)
+
+        expect_warning(
+            predict(model, full %>% dplyr::slice(15:19)),
+            "starts on or before the last `train_tail` date"
+        )
+        expect_warning(
+            predict(model, full %>% dplyr::slice(23:25)),
+            "more than one time step after"
+        )
+        expect_warning(
+            predict(model, test %>% dplyr::arrange(dplyr::desc(date))),
+            "not in date order"
+        )
+    }
+
+    # Refit on data in descending date order stores the latest dates
+    refit_desc <- modeltime_table(fit_rec, wflw_rec) %>%
+        modeltime_refit(full %>% dplyr::slice(3:25) %>% dplyr::arrange(dplyr::desc(date)))
+
+    expect_equal(refit_desc$.model[[1]]$spec$train_tail$date, as.Date("2020-01-22") + 0:3)
+    expect_equal(refit_desc$.model[[2]]$fit$fit$spec$train_tail$date, as.Date("2020-01-22") + 0:3)
+
+    for (model in refit_desc$.model) {
+        expect_no_warning(preds <- predict(model, future)$.pred)
+        expect_equal(preds, 26:30)
+    }
+
+    # After a refit through day 30, the old test window lies inside the refit
+    # data, so its lags would come from the wrong dates
+    refit_tbl <- modeltime_table(fit_rec, wflw_rec) %>%
+        modeltime_refit(full %>% dplyr::slice(3:30))
+
+    for (model in refit_tbl$.model) {
+        expect_warning(predict(model, test), "starts on or before the last `train_tail` date")
+    }
+})
+
+test_that("recursive panel refit keeps the latest rows and predict names the ids out of order", {
+
+    skip_on_cran()
+
+    full   <- p1_linear_panel() %>% p1_lag2_panel()
+    train  <- full %>% dplyr::filter(date <= as.Date("2020-01-20")) %>% tidyr::drop_na()
+    test   <- full %>% dplyr::filter(date > as.Date("2020-01-20"), date <= as.Date("2020-01-25"))
+    future <- p1_linear_panel() %>%
+        dplyr::mutate(value = ifelse(date > as.Date("2020-01-25"), NA, value)) %>%
+        p1_lag2_panel() %>%
+        dplyr::filter(date > as.Date("2020-01-25"))
+
+    fit_rec <- p1_lm_spec() %>%
+        fit(value ~ value_lag2, data = train) %>%
+        recursive(id = "id", transform = p1_lag2_panel, train_tail = panel_tail(train, id, 4))
+
+    wflw_rec <- workflows::workflow() %>%
+        workflows::add_recipe(recipes::recipe(value ~ value_lag2 + id, train)) %>%
+        workflows::add_model(p1_lm_spec()) %>%
+        fit(train) %>%
+        recursive(id = "id", transform = p1_lag2_panel, train_tail = panel_tail(train, id, 4))
+
+    # Id B starts two days early
+    shifted <- dplyr::bind_rows(
+        test %>% dplyr::filter(id != "B"),
+        full %>% dplyr::filter(id == "B", date > as.Date("2020-01-18"), date <= as.Date("2020-01-23"))
+    )
+
+    for (model in list(fit_rec, wflw_rec)) {
+        expect_no_warning(preds <- predict(model, test)$.pred)
+        expect_equal(preds, c(21:25, 121:125, 221:225))
+        expect_warning(predict(model, shifted), "train_tail` date for id B\\.")
+    }
+
+    refit_data <- full %>%
+        dplyr::filter(date <= as.Date("2020-01-25")) %>%
+        tidyr::drop_na() %>%
+        dplyr::arrange(dplyr::desc(date))
+
+    refit_tbl <- modeltime_table(fit_rec, wflw_rec) %>%
+        modeltime_refit(refit_data)
+
+    tails <- list(
+        refit_tbl$.model[[1]]$spec$train_tail,
+        refit_tbl$.model[[2]]$fit$fit$spec$train_tail
+    )
+    for (tail_new in tails) {
+        for (i in c("A", "B", "C")) {
+            expect_equal(tail_new$date[tail_new$id == i], as.Date("2020-01-22") + 0:3)
+        }
+    }
+
+    for (model in refit_tbl$.model) {
+        expect_no_warning(preds <- predict(model, future)$.pred)
+        expect_equal(preds, c(26:30, 126:130, 226:230))
+    }
+})

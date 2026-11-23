@@ -361,8 +361,8 @@ mdl_time_refit.recursive <- function(object, data, ..., control = NULL) {
         # Swap out train_tail
         train_tail_old <- object$spec$train_tail
 
-        object$spec$train_tail <- data %>%
-            dplyr::slice_tail(n = nrow(train_tail_old))
+        # The new tail is the end of the refit data in date order
+        object$spec$train_tail <- recursive_refit_tail(data, n = nrow(train_tail_old))
 
         # Refit
         object <- mdl_time_refit.model_fit(object, data, ..., control = control)
@@ -381,8 +381,7 @@ mdl_time_refit.recursive <- function(object, data, ..., control = NULL) {
         train_tail_old <- object$fit$fit$spec$train_tail
         chunk_size_old <- object$fit$fit$spec$chunk_size
 
-        train_tail_new <- data %>%
-            dplyr::slice_tail(n = nrow(train_tail_old))
+        train_tail_new <- recursive_refit_tail(data, n = nrow(train_tail_old))
 
         # Refit
         object <- mdl_time_refit.workflow(object, data, ..., control = control)
@@ -416,11 +415,7 @@ mdl_time_refit.recursive_panel <- function(object, data, ..., control = NULL) {
         # the same size, and a shorter tail leaves lags of long series NA.
         n <- as.integer(max(table(train_tail_old[[object$spec$id]])))
 
-        object$spec$train_tail <- data %>%
-            panel_tail(
-                id = !! object$spec$id,
-                n  = n
-            )
+        object$spec$train_tail <- recursive_refit_tail(data, n = n, id = object$spec$id)
 
         # Refit
         object <- mdl_time_refit.model_fit(object, data, ..., control = control)
@@ -444,11 +439,7 @@ mdl_time_refit.recursive_panel <- function(object, data, ..., control = NULL) {
         # Keep as many rows per id as the longest stored tail (see above)
         n <- as.integer(max(table(train_tail_old[[object$fit$fit$spec$id]])))
 
-        train_tail_new <- data %>%
-            panel_tail(
-                id = !! object$fit$fit$spec$id,
-                n  = n
-            )
+        train_tail_new <- recursive_refit_tail(data, n = n, id = object$fit$fit$spec$id)
 
         id_old <- object$fit$fit$spec$id
         chunk_size_old <- object$fit$fit$spec$chunk_size

@@ -63,6 +63,22 @@
 #'
 #' 2. Replace [tail()] with [panel_tail()] to use tails for each time series group.
 #'
+#' __Data Order__
+#'
+#' Lags are computed from `train_tail` followed by `new_data` in row order.
+#' Both must be sorted by date (within each `id` for panel data), and
+#' `new_data` must start one time step after the last date in `train_tail`.
+#' `predict()` warns when `train_tail` or `new_data` is out of date order, or
+#' when `new_data` starts on or before the last `train_tail` date or more than
+#' one time step after it.
+#'
+#' [modeltime_refit()] replaces `train_tail` with the last rows of the refit
+#' data in date order. It keeps the number of rows of the old `train_tail`;
+#' for panel data it keeps, for every `id`, as many rows as the longest old
+#' tail. After a refit, `train_tail` ends where the refit data ends, so
+#' calibrating on data from inside the refit period gives lags from the wrong
+#' dates and triggers the warning.
+#'
 #' @seealso
 #' - [panel_tail()] - Used to generate tails for multiple time series groups.
 #'
@@ -361,7 +377,8 @@ predict.recursive_panel <- function(object, new_data, type = NULL, opts = list()
 
 # SINGLE TIME SERIES DISPATCH ----
 
-predict_recursive_model_fit <- function(object, new_data, type = NULL, opts = list(), ...) {
+predict_recursive_model_fit <- function(object, new_data, type = NULL, opts = list(), ...,
+                                        .check_order = TRUE) {
 
     # SETUP ----
     y_var <- object$spec$y_var
@@ -372,6 +389,10 @@ predict_recursive_model_fit <- function(object, new_data, type = NULL, opts = li
     .transform <- object$spec[["transform"]]
     train_tail <- object$spec$train_tail
     chunk_size <- object$spec$chunk_size
+
+    if (.check_order) {
+        check_recursive_continuity(train_tail, new_data)
+    }
 
     idx_sets <- split(x = seq_len(nrow(new_data)),
                       f = (seq_len(nrow(new_data)) - 1) %/% chunk_size)
@@ -436,20 +457,23 @@ predict_recursive_workflow <- function(object, new_data, type = NULL, opts = lis
         rlang::abort("Workflow has not yet been trained. Do you need to call `fit()`?")
     }
 
+    fit <- workflow$fit$fit
+
+    # Check date order on the raw new_data. The forged predictors often do
+    # not include the date column.
+    check_recursive_continuity(fit$spec$train_tail, new_data)
+
     mld          <- get_workflow_mold(workflow)
     forged       <- hardhat::forge(new_data, mld$blueprint)
     new_data     <- forged$predictors
 
-    fit <- workflow$fit$fit
-
-    # print(fit)
-
-    predict.recursive(fit, new_data, type = type, opts = opts, ...)
+    predict_recursive_model_fit(fit, new_data, type = type, opts = opts, ..., .check_order = FALSE)
 }
 
 # PANEL DISPATCH ----
 
-predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opts = list(), ...) {
+predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opts = list(), ...,
+                                              .check_order = TRUE) {
 
     # SETUP ----
     y_var <- object$spec$y_var
@@ -472,6 +496,10 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
 
     if (length(dplyr::setdiff(unique_id_train_tail, unique_id_new_data)) >= 1){
         train_tail <- train_tail %>% dplyr::filter(!! .id %in% unique_id_new_data)
+    }
+
+    if (.check_order) {
+        check_recursive_continuity(train_tail, new_data, id = id)
     }
 
     n_groups <- dplyr::n_distinct(new_data[[id]])
@@ -597,6 +625,10 @@ predict_recursive_panel_workflow <- function(object, new_data, type = NULL, opts
         rlang::abort("Workflow has not yet been trained. Do you need to call `fit()`?")
     }
 
+    # Check date order on the raw new_data. The forged predictors often do
+    # not include the date column.
+    check_recursive_continuity(workflow$fit$fit$spec$train_tail, new_data, id = id)
+
     mld          <- get_workflow_mold(workflow)
     forged       <- hardhat::forge(new_data, mld$blueprint)
     new_data     <- forged$predictors
@@ -614,9 +646,7 @@ predict_recursive_panel_workflow <- function(object, new_data, type = NULL, opts
 
     fit <- workflow$fit$fit
 
-    # print(fit)
-
-    predict.recursive_panel(fit, new_data, type = type, opts = opts, ...)
+    predict_recursive_panel_model_fit(fit, new_data, type = type, opts = opts, ..., .check_order = FALSE)
 }
 
 
@@ -724,6 +754,128 @@ panel_tail <- function(data, id, n){
     }
 
     .transform_fun
+}
+
+# DATE ORDER AND CONTINUITY ----
+# Recursive predictions compute lags from train_tail followed by new_data in
+# row order. That only gives the right lags when both are in date order and
+# new_data starts one step after the last train_tail date.
+
+# Name of the first date or date-time column, or NULL when there is none
+recursive_index_col <- function(data) {
+    idx_col <- tryCatch(
+        timetk::tk_get_timeseries_variables(data)[1],
+        error = function(e) NA_character_
+    )
+    if (length(idx_col) == 0 || is.na(idx_col)) NULL else idx_col
+}
+
+# Last n rows of data (per id for panel data) in date order. Refit stores
+# these as the tail that recursive predictions continue from. Without a date
+# column the row order is kept.
+recursive_refit_tail <- function(data, n, id = NULL) {
+    idx_col <- recursive_index_col(data)
+    if (!is.null(idx_col)) {
+        data <- data[order(data[[idx_col]], method = "radix"), , drop = FALSE]
+    }
+    if (is.null(id)) {
+        dplyr::slice_tail(data, n = n)
+    } else {
+        panel_tail(data, id = !! id, n = n)
+    }
+}
+
+format_recursive_ids <- function(ids, max_show = 5) {
+    ids <- as.character(ids)
+    if (length(ids) > max_show) {
+        paste0(paste(ids[seq_len(max_show)], collapse = ", "), " and ", length(ids) - max_show, " more")
+    } else {
+        paste(ids, collapse = ", ")
+    }
+}
+
+# Warns when new_data does not continue a series right after its train_tail:
+# rows out of date order, new_data starting on or before the last tail date,
+# or new_data starting more than one time step after it. The time step is the
+# largest spacing between dates within train_tail or within new_data, with
+# 50% slack so months of different lengths do not count as gaps.
+check_recursive_continuity <- function(train_tail, new_data, id = NULL) {
+
+    idx_col <- recursive_index_col(train_tail)
+    if (is.null(idx_col) || !idx_col %in% names(new_data)) return(invisible(NULL))
+    if (nrow(train_tail) == 0 || nrow(new_data) == 0) return(invisible(NULL))
+
+    tail_idx <- train_tail[[idx_col]]
+    new_idx  <- new_data[[idx_col]]
+    if (!identical(class(tail_idx), class(new_idx))) return(invisible(NULL))
+
+    tail_idx <- as.numeric(tail_idx)
+    new_idx  <- as.numeric(new_idx)
+
+    if (is.null(id)) {
+        tail_grp <- rep("1", length(tail_idx))
+        new_grp  <- rep("1", length(new_idx))
+    } else {
+        tail_grp <- as.character(train_tail[[id]])
+        new_grp  <- as.character(new_data[[id]])
+    }
+
+    tail_split <- split(tail_idx, factor(tail_grp, levels = unique(tail_grp)))
+    new_split  <- split(new_idx, factor(new_grp, levels = unique(new_grp)))
+    ids        <- intersect(names(new_split), names(tail_split))
+
+    max_step <- function(x) {
+        d <- diff(sort(unique(x[!is.na(x)])))
+        if (length(d) == 0) NA_real_ else max(d)
+    }
+
+    issues <- lapply(ids, function(g) {
+        t_idx <- tail_split[[g]]
+        n_idx <- new_split[[g]]
+        if (all(is.na(t_idx)) || all(is.na(n_idx))) {
+            return(c(unsorted = FALSE, overlap = FALSE, gap = FALSE))
+        }
+        last_tail <- max(t_idx, na.rm = TRUE)
+        first_new <- min(n_idx, na.rm = TRUE)
+        step      <- suppressWarnings(max(max_step(t_idx), max_step(n_idx), na.rm = TRUE))
+        c(
+            unsorted = is.unsorted(t_idx, na.rm = TRUE) || is.unsorted(n_idx, na.rm = TRUE),
+            overlap  = first_new <= last_tail,
+            gap      = is.finite(step) && step > 0 && (first_new - last_tail) > 1.5 * step
+        )
+    })
+    if (length(issues) == 0) return(invisible(NULL))
+    issues <- do.call(rbind, issues)
+
+    for_ids <- function(flag) {
+        if (is.null(id)) "" else paste0(" for id ", format_recursive_ids(ids[issues[, flag]]))
+    }
+
+    msgs <- character(0)
+    if (any(issues[, "unsorted"])) {
+        msgs <- c(msgs, "*" = paste0("`train_tail` or `new_data` is not in date order", for_ids("unsorted"), "."))
+    }
+    if (any(issues[, "overlap"])) {
+        msgs <- c(msgs, "*" = paste0("`new_data` starts on or before the last `train_tail` date", for_ids("overlap"), "."))
+    }
+    if (any(issues[, "gap"])) {
+        msgs <- c(msgs, "*" = paste0("`new_data` starts more than one time step after the last `train_tail` date", for_ids("gap"), "."))
+    }
+
+    if (length(msgs) > 0) {
+        rlang::warn(c(
+            "Recursive predictions may use lags from the wrong dates:",
+            msgs,
+            "i" = paste(
+                "Lags are computed from `train_tail` followed by `new_data` in row order,",
+                "so both must be sorted by date and `new_data` must start one step after `train_tail`.",
+                "After `modeltime_refit()`, `train_tail` holds the last rows of the refit data,",
+                "so calibrating on data from before the end of the refit data is affected."
+            )
+        ))
+    }
+
+    invisible(NULL)
 }
 
 is_prepped_recipe <- function(recipe) {

@@ -75,6 +75,22 @@ The \code{recursive()} function can be used for Panel Data with the following mo
 \item Supply an \code{id} column as a quoted column name
 \item Replace \code{\link[=tail]{tail()}} with \code{\link[=panel_tail]{panel_tail()}} to use tails for each time series group.
 }
+
+\strong{Data Order}
+
+Lags are computed from \code{train_tail} followed by \code{new_data} in row order.
+Both must be sorted by date (within each \code{id} for panel data), and
+\code{new_data} must start one time step after the last date in \code{train_tail}.
+\code{predict()} warns when \code{train_tail} or \code{new_data} is out of date order, or
+when \code{new_data} starts on or before the last \code{train_tail} date or more than
+one time step after it.
+
+\code{\link[=modeltime_refit]{modeltime_refit()}} replaces \code{train_tail} with the last rows of the refit
+data in date order. It keeps the number of rows of the old \code{train_tail};
+for panel data it keeps, for every \code{id}, as many rows as the longest old
+tail. After a refit, \code{train_tail} ends where the refit data ends, so
+calibrating on data from inside the refit period gives lags from the wrong
+dates and triggers the warning.
 }
 \examples{
 
