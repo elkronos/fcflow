@@ -27,7 +27,10 @@ When the residuals have an id column (from \code{modeltime_calibrate(id = ...)})
 "acf" and "seasonality" plots have one panel per model and id (see \code{.by_id}).
 The "acf" plot warns when repeated timestamps within a model, or within a model
 and id, show that several series are pooled, and then uses their residuals in
-row order.}
+row order. A panel with a single residual is left out of the "acf" plot, and
+a panel with a single timestamp is left out of the "seasonality" plot, with a
+warning. For example, a series with one row in the calibration data has no
+panel.}
 
 \item{.smooth}{Logical - Whether or not to include a trendline smoother.
 Uses See \code{\link[timetk:smooth_vec]{smooth_vec()}} to apply a LOESS smoother.}

@@ -865,6 +865,88 @@ test_that("grouped residuals keep a numeric id in the ACF and seasonality plots"
 })
 
 
+test_that("ACF and seasonality plots leave out a series with a single residual", {
+
+    # Store C closed in the first month of the test window, so it has one row
+    # in the calibration data
+    set.seed(1)
+    dates <- seq(as.Date("2020-01-01"), by = "month", length.out = 48)
+    panel <- tidyr::crossing(store = c("A", "B", "C"), date = dates) %>%
+        dplyr::filter(!(store == "C" & date > as.Date("2023-01-01"))) %>%
+        dplyr::mutate(
+            value = 100 * as.integer(factor(store)) + as.numeric(date) / 100 + stats::rnorm(dplyr::n())
+        )
+    train <- dplyr::filter(panel, date <  as.Date("2023-01-01"))
+    test  <- dplyr::filter(panel, date >= as.Date("2023-01-01"))
+    fit   <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        fit(value ~ as.numeric(date) + store, data = train)
+
+    resid_tbl <- modeltime_table(fit) %>%
+        modeltime_calibrate(test, id = "store") %>%
+        modeltime_residuals()
+    expect_equal(as.vector(table(resid_tbl$store)), c(12, 12, 1))
+
+    expect_warning(
+        g_acf <- suppressMessages(
+            plot_modeltime_residuals(resid_tbl, .type = "acf", .interactive = FALSE)
+        ),
+        "Left out 1 panel with a single residual: model 1 / store C.", fixed = TRUE
+    )
+    expect_setequal(
+        unique(as.character(p1_panel_column(g_acf$data, "1_LM | A"))),
+        c("1_LM | A", "1_LM | B")
+    )
+
+    cnd <- rlang::catch_cnd(
+        g_season <- plot_modeltime_residuals(resid_tbl, .type = "seasonality", .interactive = FALSE),
+        classes = "warning"
+    )
+    expect_match(conditionMessage(cnd), "Left out 1 panel with a single timestamp: model 1 / store C.", fixed = TRUE)
+    expect_match(conditionMessage(cnd), "Use `.by_id = FALSE`", fixed = TRUE)
+    g_season <- suppressWarnings(
+        plot_modeltime_residuals(resid_tbl, .type = "seasonality", .interactive = FALSE)
+    )
+    expect_setequal(
+        unique(as.character(p1_panel_column(g_season$data, "1_LM | A"))),
+        c("1_LM | A", "1_LM | B")
+    )
+
+    # With .by_id = FALSE store C is pooled with the other stores
+    expect_no_warning(
+        g_pooled <- suppressMessages(
+            plot_modeltime_residuals(resid_tbl, .type = "acf", .by_id = FALSE, .interactive = FALSE)
+        )
+    )
+    expect_equal(unique(as.character(p1_panel_column(g_pooled$data, "1_LM"))), "1_LM")
+
+    # A one-month test window gives each store a single row. The ACF of the
+    # pooled stores can be drawn, but their seasonality needs two timestamps.
+    resid_one <- modeltime_table(fit) %>%
+        modeltime_calibrate(dplyr::filter(test, date == as.Date("2023-01-01")), id = "store") %>%
+        modeltime_residuals()
+
+    cnd <- rlang::catch_cnd(
+        plot_modeltime_residuals(resid_one, .type = "acf", .interactive = FALSE),
+        classes = "error"
+    )
+    expect_match(conditionMessage(cnd), "Every panel has a single residual, so the plot cannot be drawn.", fixed = TRUE)
+    expect_match(conditionMessage(cnd), "Use `.by_id = FALSE`", fixed = TRUE)
+
+    cnd <- rlang::catch_cnd(
+        plot_modeltime_residuals(resid_one, .type = "seasonality", .interactive = FALSE),
+        classes = "error"
+    )
+    expect_match(conditionMessage(cnd), "Every panel has a single timestamp, so the plot cannot be drawn.", fixed = TRUE)
+    expect_no_match(conditionMessage(cnd), ".by_id", fixed = TRUE)
+
+    expect_error(
+        plot_modeltime_residuals(resid_one, .type = "seasonality", .by_id = FALSE, .interactive = FALSE),
+        "Every panel has a single timestamp", fixed = TRUE
+    )
+})
+
+
 # P1-37: plot fixes ----
 
 p1_forecast_tbl <- function() {

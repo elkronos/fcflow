@@ -13,7 +13,10 @@
 #'  "acf" and "seasonality" plots have one panel per model and id (see `.by_id`).
 #'  The "acf" plot warns when repeated timestamps within a model, or within a model
 #'  and id, show that several series are pooled, and then uses their residuals in
-#'  row order.
+#'  row order. A panel with a single residual is left out of the "acf" plot, and
+#'  a panel with a single timestamp is left out of the "seasonality" plot, with a
+#'  warning. For example, a series with one row in the calibration data has no
+#'  panel.
 #' @param .legend_show Logical. Whether or not to show the legend.
 #'  Can save space with long model descriptions.
 #' @param .legend_max_width Numeric. The width of truncation to apply to the legend text.
@@ -148,6 +151,7 @@ plot_modeltime_residuals <- function(.data,
         }
 
         data_acf <- data_prepared %>%
+            drop_single_point_panels(id_cols) %>%
             arrange_residuals_by_index(id_cols) %>%
             group_residual_series(id_cols)
 
@@ -166,7 +170,9 @@ plot_modeltime_residuals <- function(.data,
     } else if (.type == "seasonality") {
 
         g <- timetk::plot_seasonal_diagnostics(
-            .data          = group_residual_series(data_prepared, id_cols),
+            .data          = data_prepared %>%
+                drop_single_point_panels(id_cols, distinct_index = TRUE) %>%
+                group_residual_series(id_cols),
             .date_var      = .index,
             .value         = .residuals,
 
@@ -208,4 +214,76 @@ group_residual_series <- function(data, id_cols = character()) {
         data$.model_desc <- forcats::as_factor(labels)
     }
     dplyr::group_by(data, .model_desc)
+}
+
+# The ACF diagnostics need two or more residuals in each panel, and the
+# seasonality diagnostics need two or more timestamps. timetk fails on a panel
+# with fewer, for example a series with one row in the calibration data, so
+# such panels are left out with a warning. Panels are models, or models and
+# ids when id_cols is not empty. With distinct_index = TRUE, rows with the
+# same .index in a panel count once.
+drop_single_point_panels <- function(data, id_cols = character(), distinct_index = FALSE) {
+
+    if (nrow(data) == 0) return(data)
+
+    model_cols <- intersect(c(".model_id", ".model_desc"), names(data))
+    key_cols   <- c(model_cols, intersect(id_cols, names(data)))
+    short      <- residual_group_size(data, key_cols, distinct_index) < 2
+
+    if (!any(short)) return(data)
+
+    point <- if (distinct_index) "timestamp" else "residual"
+
+    # Pooling the series helps when a left-out series belongs to a model
+    # that has two or more of them
+    pooled_size <- residual_group_size(data, model_cols, distinct_index)
+    hint <- if (length(id_cols) > 0 && any(short & pooled_size >= 2)) {
+        c("i" = "Use `.by_id = FALSE` to pool the series of each model into one panel.")
+    }
+
+    if (all(short)) {
+        rlang::abort(c(
+            paste0("plot_modeltime_residuals(): Every panel has a single ", point, ", so the plot cannot be drawn."),
+            hint
+        ))
+    }
+
+    label_cols  <- setdiff(key_cols, ".model_desc")
+    label_names <- ifelse(label_cols == ".model_id", "model", label_cols)
+    labels <- unique(do.call(paste, c(
+        purrr::map2(label_cols, label_names, function(col, name) {
+            paste(name, as.character(data[[col]][short]))
+        }),
+        sep = " / "
+    )))
+
+    rlang::warn(c(
+        paste0(
+            "plot_modeltime_residuals(): Left out ", length(labels),
+            if (length(labels) == 1) " panel" else " panels",
+            " with a single ", point, ": ", paste(labels, collapse = ", "), "."
+        ),
+        hint
+    ))
+
+    data <- dplyr::ungroup(data)[!short, , drop = FALSE]
+    if (is.factor(data$.model_desc)) {
+        data$.model_desc <- droplevels(data$.model_desc)
+    }
+    data
+}
+
+# For each row, the number of rows in its group (rows with the same values in
+# key_cols), or with distinct_index = TRUE the number of distinct .index
+# values in its group
+residual_group_size <- function(data, key_cols, distinct_index = FALSE) {
+    group_id <- dplyr::ungroup(data) %>%
+        dplyr::group_by(dplyr::across(dplyr::all_of(key_cols))) %>%
+        dplyr::group_indices()
+    counted <- if (distinct_index) {
+        group_id[!duplicated(data.frame(group_id = group_id, index = data$.index))]
+    } else {
+        group_id
+    }
+    tabulate(counted, nbins = max(group_id))[group_id]
 }
