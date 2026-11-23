@@ -902,3 +902,43 @@ test_that("P1-47: nested fit and extractors find the id column by name", {
     expect_equal(attr(fit_old, "id"), "id")
     expect_equal(extract_nested_test_accuracy(fit_old), extract_nested_test_accuracy(fit_ref))
 })
+
+
+# P1-47: WORKFLOWSET COLUMNS BY NAME ----
+
+test_that("P1-47: parallel workflowset fits take the workflow by name", {
+
+    skip_on_cran()
+    skip_if_not_installed("workflowsets")
+    skip_if_not_installed("future")
+    skip_if_not_installed("doFuture")
+
+    parallel_stop()
+    withr::defer(parallel_stop())
+
+    rec_num <- recipes::recipe(value ~ date, m750_p1) %>%
+        recipes::step_mutate(date_num = as.numeric(date)) %>%
+        recipes::step_rm(date)
+    rec_sq <- rec_num %>%
+        recipes::step_mutate(date_sq = (date_num - mean(date_num))^2)
+
+    wfsets <- workflowsets::workflow_set(
+        preproc = list(num = rec_num, sq = rec_sq),
+        models  = list(lm = parsnip::linear_reg() %>% parsnip::set_engine("lm"))
+    )
+
+    # A column in front of wflow_id used to put wflow_id in column 2, where the
+    # parallel loop looked for the info column, so no workflow was found
+    moved <- dplyr::mutate(wfsets, batch = 1L, .before = 1)
+    expect_s3_class(moved, "workflow_set")
+
+    ctrl      <- control_fit_workflowset(allow_par = TRUE, cores = 2)
+    fit_ref   <- modeltime_fit_workflowset(wfsets, m750_p1, control = ctrl)
+    fit_moved <- modeltime_fit_workflowset(moved, m750_p1, control = ctrl)
+
+    expect_false(any(purrr::map_lgl(fit_moved$.model, is.null)))
+    expect_equal(
+        purrr::map(fit_moved$.model, ~ predict(.x, m750_p1)$.pred),
+        purrr::map(fit_ref$.model, ~ predict(.x, m750_p1)$.pred)
+    )
+})

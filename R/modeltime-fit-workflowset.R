@@ -184,9 +184,8 @@ modeltime_fit_workflowset_parallel <- function(object, data, control, ...) {
         .verbose            = FALSE
     ) %op% {
 
-        mod <- this_model %>%
-            dplyr::pull(2) %>%
-            purrr::pluck(1, 'workflow', 1)
+        # Take the workflow by name: the set's columns can be in any order
+        mod <- this_model$info[[1]]$workflow[[1]]
 
         mod <- with_task_seed(seed, rng_kind = rng_kind, safe_fit(mod, data))
 
