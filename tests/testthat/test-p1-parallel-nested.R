@@ -750,6 +750,19 @@ test_that("P1-20: packages the tests call are declared in DESCRIPTION", {
     expect_equal(toString(undeclared), "")
 })
 
+test_that("P1-20: DESCRIPTION requires the R version that per-task seeds need", {
+
+    # with_task_seed() passes the third kind from RNGkind() to
+    # set.seed(sample.kind = ), and R 3.6.0 added both
+    expect_true("sample.kind" %in% names(formals(set.seed)))
+    expect_length(RNGkind(), 3)
+
+    depends <- utils::packageDescription("modeltime")$Depends
+    r_dep   <- regmatches(depends, regexpr("R \\(>= *[0-9.]+\\)", depends))
+    expect_length(r_dep, 1)
+    expect_true(package_version(gsub("[^0-9.]", "", r_dep)) >= "3.6.0")
+})
+
 
 # P1-19: OMP_THREAD_LIMIT ----
 
