@@ -67,7 +67,10 @@ was given to \code{\link[=modeltime_calibrate]{modeltime_calibrate()}}, or the \
 because it does not identify single series), these lag-1 changes run from one series
 into the next, so pooled MASE depends on the row order and the series levels.
 \code{modeltime_accuracy()} then warns when the metric set contains MASE. The other
-default metrics do not depend on the row order.
+default metrics do not depend on the row order. A global model on panel data
+meets this on every call, so the warning is shown at most once every 8 hours
+in an R session. Set \code{options(rlib_warning_verbosity = "verbose")} to see it
+on every call.
 
 \strong{Failed Models}
 

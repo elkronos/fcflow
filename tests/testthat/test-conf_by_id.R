@@ -55,7 +55,9 @@ test_that("Confidence and Accuracy by ID", {
 
     # ACCURACY BY ID ----
 
-    # Pooling the series makes MASE depend on row order, which is warned about
+    # Pooling the series makes MASE depend on row order, which is warned about.
+    # The warning is throttled, so show it even if an earlier call showed it.
+    rlang::local_options(rlib_warning_verbosity = "verbose")
     expect_warning(
         df_1 <- calib_tbl %>% modeltime_accuracy(acc_by_id = FALSE),
         "pools them"

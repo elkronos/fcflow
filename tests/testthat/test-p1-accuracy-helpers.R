@@ -390,15 +390,22 @@ test_that("parallel modeltime_fit_workflowset() selects workflows by name", {
 
 # P1-15: pooled MASE ----
 
-test_that("modeltime_accuracy() warns when MASE pools several series", {
-
+p1_panel_calibration <- function(id = "series") {
     panel_test <- dplyr::bind_rows(
         dplyr::mutate(p1_test, series = "A"),
         dplyr::mutate(p1_test, series = "B", value = value * 10)
     )
+    modeltime_table(p1_fit_lm) %>%
+        modeltime_calibrate(panel_test, id = id)
+}
 
-    calib_tbl <- modeltime_table(p1_fit_lm) %>%
-        modeltime_calibrate(panel_test, id = "series")
+test_that("modeltime_accuracy() warns when MASE pools several series", {
+
+    # The warning is throttled. Show it on every call, so this test does not
+    # depend on earlier calls in the session.
+    rlang::local_options(rlib_warning_verbosity = "verbose")
+
+    calib_tbl <- p1_panel_calibration()
 
     expect_warning(
         acc_pooled <- modeltime_accuracy(calib_tbl),
@@ -413,8 +420,7 @@ test_that("modeltime_accuracy() warns when MASE pools several series", {
     expect_equal(nrow(acc_by_id), 2)
 
     # No id, but repeated timestamps
-    calib_no_id <- modeltime_table(p1_fit_lm) %>%
-        modeltime_calibrate(panel_test)
+    calib_no_id <- p1_panel_calibration(id = NULL)
     expect_warning(modeltime_accuracy(calib_no_id), "pools them")
 
     # Without MASE in the metric set there is nothing to warn about
@@ -426,6 +432,27 @@ test_that("modeltime_accuracy() warns when MASE pools several series", {
     calib_single <- modeltime_table(p1_fit_lm) %>%
         modeltime_calibrate(p1_test)
     expect_no_warning(modeltime_accuracy(calib_single))
+})
+
+test_that("the pooled-MASE warning is shown at most once every 8 hours", {
+
+    rlang::local_options(rlib_warning_verbosity = NULL)
+
+    calib_tbl <- p1_panel_calibration()
+
+    # The first call warns unless an earlier call in this session did
+    suppressWarnings(modeltime_accuracy(calib_tbl))
+    expect_no_warning(modeltime_accuracy(calib_tbl))
+
+    # With verbose warnings it is shown on every call, and says how often
+    # it is shown otherwise
+    rlang::local_options(rlib_warning_verbosity = "verbose")
+    for (i in 1:2) {
+        w <- tryCatch(modeltime_accuracy(calib_tbl), warning = function(w) w)
+        expect_s3_class(w, "warning")
+        expect_match(conditionMessage(w), "pools them")
+        expect_match(conditionMessage(w), "once every 8 hours")
+    }
 })
 
 
@@ -626,6 +653,8 @@ test_that("an id with repeated timestamps warns and keeps the row order within t
     calib_region <- p1_ar_panel_calibration(id = "region")
     metrics      <- yardstick::metric_set(yardstick::mae, yardstick::mase)
 
+    # The pooled-MASE warning is throttled, so show it on every call
+    rlang::local_options(rlib_warning_verbosity = "verbose")
     expect_warning(
         modeltime_accuracy(calib_region, metric_set = metrics, acc_by_id = TRUE),
         "pools them"

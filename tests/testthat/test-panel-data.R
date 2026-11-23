@@ -64,7 +64,9 @@ test_that("Panel Data - Forecast Jumbled", {
     expect_equal(nrow(data_set), calibration_tbl %>% pluck(".calibration_data", 1) %>% nrow())
 
     # Accuracy
-    # Pooled panel without an id: MASE depends on row order, which is warned about
+    # Pooled panel without an id: MASE depends on row order, which is warned about.
+    # The warning is throttled, so show it even if an earlier call showed it.
+    rlang::local_options(rlib_warning_verbosity = "verbose")
     expect_warning(
         accuracy_tbl <- calibration_tbl %>%
             modeltime_accuracy(),

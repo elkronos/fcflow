@@ -50,7 +50,10 @@
 #' because it does not identify single series), these lag-1 changes run from one series
 #' into the next, so pooled MASE depends on the row order and the series levels.
 #' `modeltime_accuracy()` then warns when the metric set contains MASE. The other
-#' default metrics do not depend on the row order.
+#' default metrics do not depend on the row order. A global model on panel data
+#' meets this on every call, so the warning is shown at most once every 8 hours
+#' in an R session. Set `options(rlib_warning_verbosity = "verbose")` to see it
+#' on every call.
 #'
 #' __Failed Models__
 #'
@@ -277,11 +280,18 @@ warn_pooled_mase <- function(calibration_data, metric_set, acc_by_id) {
 
     if (!any(purrr::map_lgl(calibration_data, is_pooled))) return(invisible(FALSE))
 
-    rlang::warn(c(
-        "modeltime_accuracy(): The calibration data holds several time series (an id column, or repeated timestamps in the data or within an id), and the accuracy pools them.",
-        "!" = "`mase()` is scaled by the mean absolute lag-1 change of the pooled actual values. These changes run from one series into the next, so pooled MASE depends on the row order and the series levels.",
-        "i" = "Calibrate with an `id` that identifies single series and use `acc_by_id = TRUE` for one MASE per series, or remove `mase` from the metric set."
-    ))
+    # Global models on panel data hit this on every call, so the warning is
+    # shown at most once every 8 hours, or on every call with
+    # options(rlib_warning_verbosity = "verbose")
+    rlang::warn(
+        c(
+            "modeltime_accuracy(): The calibration data holds several time series (an id column, or repeated timestamps in the data or within an id), and the accuracy pools them.",
+            "!" = "`mase()` is scaled by the mean absolute lag-1 change of the pooled actual values. These changes run from one series into the next, so pooled MASE depends on the row order and the series levels.",
+            "i" = "Calibrate with an `id` that identifies single series and use `acc_by_id = TRUE` for one MASE per series, or remove `mase` from the metric set."
+        ),
+        .frequency    = "regularly",
+        .frequency_id = "modeltime_pooled_mase"
+    )
 
     invisible(TRUE)
 }
