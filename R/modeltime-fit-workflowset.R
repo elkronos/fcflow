@@ -85,6 +85,10 @@ modeltime_fit_workflowset_sequential <- function(object, data, control, ...) {
 
     safe_fit <- purrr::safely(parsnip::fit, otherwise = NULL, quiet = TRUE)
 
+    # One seed per model, drawn as in the parallel path
+    seeds    <- draw_task_seeds(length(.models))
+    rng_kind <- RNGkind()
+
     # Setup progress
 
     # BEGIN LOOP
@@ -103,11 +107,11 @@ modeltime_fit_workflowset_sequential <- function(object, data, control, ...) {
 
                 mod <- workflowsets::extract_workflow(object, id = as.character(obj$wflow_id))
 
-                ret <- safe_fit(mod, data = data)
+                ret <- with_task_seed(seeds[[id]], rng_kind = rng_kind, safe_fit(mod, data = data))
 
                 res <- ret %>% purrr::pluck("result")
 
-                if (!is.null(ret$error)) message(stringr::str_glue("Model {id} Error: {ret$error}"))
+                if (!is.null(ret$error)) message(stringr::str_glue("Model {id} Error: {conditionMessage(ret$error)}"))
 
                 if (control$verbose) {
                     if (is.null(res)) {
@@ -147,13 +151,19 @@ modeltime_fit_workflowset_parallel <- function(object, data, control, ...) {
         dplyr::group_by(wflow_id) %>%
         dplyr::group_split()
 
+    # One seed per model, drawn before the backend starts as in the sequential path
+    seeds    <- draw_task_seeds(length(.models))
+    rng_kind <- RNGkind()
+    # foreach exports objects from this frame only, so bind the helper here
+    with_task_seed <- with_task_seed
+
     # Parallel Detection
     is_par_setup <- foreach::getDoParWorkers() > 1
 
-    # If parallel processing is not set up, set up parallel backend
+    # If parallel processing is not set up, set up parallel backend.
+    # The teardown stops workers started here, also on error.
     par_setup_info <- setup_parallel_processing(control, is_par_setup, t1)
-    clusters_made  <- par_setup_info$clusters_made
-    cl             <- par_setup_info$cl
+    on.exit(par_setup_info$teardown(), add = TRUE)
 
     # Setup Foreach
     `%op%` <- get_operator(allow_par = control$allow_par)
@@ -169,24 +179,18 @@ modeltime_fit_workflowset_parallel <- function(object, data, control, ...) {
 
     ret <- foreach::foreach(
         this_model          = .models,
+        seed                = seeds,
         .inorder            = TRUE,
-        .packages           = control$packages,
-        .options.future     = list(seed = TRUE),
+        .packages           = get_foreach_packages(control),
         .verbose            = FALSE
     ) %op% {
 
-        mod <- this_model %>%
-            dplyr::pull(2) %>%
-            purrr::pluck(1, 'workflow', 1) %>%
-            safe_fit(data)
+        # Take the workflow by name: the set's columns can be in any order
+        mod <- this_model$info[[1]]$workflow[[1]]
 
-        res <- mod %>%
-            purrr::pluck("result")
+        mod <- with_task_seed(seed, rng_kind = rng_kind, safe_fit(mod, data))
 
-        err <- mod %>%
-            purrr::pluck("error")
-
-        return(list(res = res, err = err))
+        list(res = mod$result, err = mod$error)
 
     }
 
@@ -198,12 +202,15 @@ modeltime_fit_workflowset_parallel <- function(object, data, control, ...) {
     purrr::iwalk(
         error_messages,
         function (e, id) {
-            if (!is.null(e)) message(stringr::str_glue("Model {id} Error: {e}"))
+            if (!is.null(e)) message(stringr::str_glue("Model {id} Error: {conditionMessage(e)}"))
         }
     )
 
     # Finish Parallel Backend. Close clusters if we set up internally.
-    finish_parallel_processing(control, clusters_made, cl, t1)
+    finish_parallel_processing(
+        control, par_setup_info$clusters_made, par_setup_info$cl, t1,
+        teardown = par_setup_info$teardown, internal = par_setup_info$internal
+    )
 
     if (control$verbose) {
         t <- Sys.time()

@@ -45,13 +45,14 @@ control_nested_forecast(
 \item{allow_par}{Logical to allow parallel computation. Default: \code{FALSE} (single threaded).}
 
 \item{cores}{Number of cores for computation. If -1, uses all available physical cores.
+A number above \code{parallelly::availableCores()} is reduced to that number with a warning.
 Default: \code{1}.}
 
 \item{packages}{An optional character string of additional R package names that should be loaded
-during parallel processing.
+on the parallel workers. The packages must be installed; they are not attached to your session.
 \itemize{
-\item Packages in your namespace are loaded by default
-\item Key Packages are loaded by default: \code{modeltime}, \code{parsnip}, \code{workflows}, \code{dplyr}, \code{stats}, \code{lubridate}, \code{timetk}, \code{rsample}, \code{recipes} and \code{yardstick}.
+\item Packages attached in your session are loaded by default, except R's base and default packages
+\item Key Packages are loaded by default: \code{modeltime}, \code{parsnip}, \code{workflows}, \code{dplyr}, \code{lubridate}, \code{timetk}, \code{rsample}, \code{recipes} and \code{yardstick}.
 }}
 }
 \value{
@@ -68,6 +69,32 @@ training functions:
 \item \code{control_nested_forecast()}: Used with \code{\link[=modeltime_nested_forecast]{modeltime_nested_forecast()}}
 }
 }
+\details{
+\strong{Parallel backend}
+
+With \code{allow_par = TRUE} and \code{cores > 1}, the training functions use the foreach backend
+that is registered, for example with \code{\link[=parallel_start]{parallel_start()}}. If none with more than one worker
+is registered but a \code{future} plan with more than one worker is set, for example with
+\code{future::plan(future::multisession)}, and \code{doFuture} is installed, foreach is bridged to
+that plan for the call. The plan and its workers are kept, and its number of workers is
+used instead of \code{cores}. Otherwise they start a backend for the call: a
+\code{future::multisession} plan bridged with \code{doFuture} when \code{future} and \code{doFuture} are
+installed, otherwise a PSOCK cluster with \code{doParallel}. When the call ends, also on error,
+workers started for the call are stopped and the previous foreach backend and future plan
+are restored. Backends started with \code{\link[=parallel_start]{parallel_start()}} stay open until \code{\link[=parallel_stop]{parallel_stop()}}.
+
+Each call that starts its own backend pays the worker start-up cost, which includes
+loading the packages on every worker and can take several seconds. Repeated short calls,
+such as nested forecasts, can then be slower in parallel than sequentially. For repeated
+calls, start the workers once with \code{\link[=parallel_start]{parallel_start()}} and close them with
+\code{\link[=parallel_stop]{parallel_stop()}} when done.
+
+\strong{Reproducibility}
+
+Each model (or each id in the nested functions) runs with its own seed. The seeds are
+drawn from the session's random number generator before the loop starts, so after
+\code{set.seed()} sequential and parallel runs return the same results.
+}
 \examples{
 
 # No parallel processing by default
@@ -83,7 +110,9 @@ control_refit(verbose = TRUE)
 # - This is useful if your namespace does not load all needed packages
 #   to run models.
 # - An example is if I use `temporal_hierarchy()`, which depends on the `thief` package
-control_refit(allow_par = TRUE, packages = "thief")
+if (requireNamespace("thief", quietly = TRUE)) {
+    control_refit(allow_par = TRUE, packages = "thief")
+}
 
 }
 \seealso{

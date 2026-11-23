@@ -41,7 +41,8 @@ Fits one or more \code{tidymodels} workflow objects to nested time series data u
 \item Models are iteratively fit to training splits.
 \item Accuracy is calculated on testing splits and is logged.
 Accuracy results can be retrieved with \code{\link[=extract_nested_test_accuracy]{extract_nested_test_accuracy()}}
-\item Any model that returns an error is logged.
+\item Any model that returns an error while fitting, calibrating or forecasting the
+testing split is logged with the stage that failed.
 Error logs can be retrieved with \code{\link[=extract_nested_error_report]{extract_nested_error_report()}}
 \item Forecast is predicted on testing splits and is logged.
 Forecast results can be retrieved with \code{\link[=extract_nested_test_forecast]{extract_nested_test_forecast()}}
@@ -53,6 +54,11 @@ Forecast results can be retrieved with \code{\link[=extract_nested_test_forecast
 Use \code{\link[=extend_timeseries]{extend_timeseries()}}, \code{\link[=nest_timeseries]{nest_timeseries()}}, and \code{\link[=split_nested_timeseries]{split_nested_timeseries()}} for preparing
 data for Nested Forecasting. The structure must be a nested data frame, which is suppplied in
 \code{modeltime_nested_fit(nested_data)}.
+
+The id column is the one named in the \code{"id"} attribute that \code{\link[=nest_timeseries]{nest_timeseries()}} sets.
+Nested data without this attribute uses its first column as the id. That column must
+have one row per series and must not be a list column or a column whose name starts
+with a dot.
 }
 
 \subsection{Fitting Models}{
@@ -62,6 +68,11 @@ Models must be in the form of \verb{tidymodels workflow} objects. The models can
 \item Using \code{...} (dots): The workflow objects can be provided as dots.
 \item Using \code{model_list} parameter: You can supply one or more workflow objects that are wrapped in a \code{list()}.
 }
+
+Fitted parsnip models (\code{model_fit} objects) are also accepted, as are objects of any
+other class with its own \code{mdl_time_refit()} method. Extension packages register such
+methods for their model classes, as \code{modeltime.ensemble} does for its ensembles.
+Supplying no models, or an object without such a method, is an error.
 }
 
 \subsection{Controlling the fitting process}{

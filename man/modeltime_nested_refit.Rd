@@ -15,7 +15,8 @@ modeltime_nested_refit(object, control = control_nested_refit())
 Refits a Nested Modeltime Table to actual data using the following process:
 \enumerate{
 \item Models are iteratively refit to .actual_data.
-\item Any model that returns an error is logged.
+\item Any model that returns an error while refitting or forecasting the future data
+is logged with the stage that failed.
 Errors can be retrieved with \code{\link[=extract_nested_error_report]{extract_nested_error_report()}}
 \item Forecast is predicted on future_data and is logged.
 Forecast can be retrieved with \code{\link[=extract_nested_future_forecast]{extract_nested_future_forecast()}}

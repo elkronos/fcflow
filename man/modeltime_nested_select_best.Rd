@@ -7,7 +7,7 @@
 modeltime_nested_select_best(
   object,
   metric = "rmse",
-  minimize = TRUE,
+  minimize = NULL,
   filter_test_forecasts = TRUE
 )
 }
@@ -24,7 +24,11 @@ modeltime_nested_select_best(
 \item "rsq"
 }}
 
-\item{minimize}{Whether to minimize or maximize. Default: TRUE (minimize).}
+\item{minimize}{Whether to minimize or maximize. Default: \code{NULL}, which takes the
+direction from the metric set logged by \code{\link[=modeltime_nested_fit]{modeltime_nested_fit()}}: \code{"rsq"} is maximized and
+the error metrics are minimized. For a metric whose best value is zero, the value closest
+to zero is selected. A \code{TRUE} or \code{FALSE} that contradicts the metric's direction is used
+with a warning.}
 
 \item{filter_test_forecasts}{Whether or not to update the test forecast log to
 filter only the best forecasts. Default: TRUE.}

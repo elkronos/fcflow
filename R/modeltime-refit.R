@@ -285,6 +285,10 @@ modeltime_refit_sequential <- function(object, data, ..., control) {
     # Safely refit
     safe_modeltime_refit <- purrr::safely(mdl_time_refit, otherwise = NULL, quiet = TRUE)
 
+    # One seed per model, drawn as in the parallel path
+    seeds    <- draw_task_seeds(nrow(data))
+    rng_kind <- RNGkind()
+
     # BEGIN LOOP
     # if (control$verbose) {
     #     t <- Sys.time()
@@ -293,25 +297,24 @@ modeltime_refit_sequential <- function(object, data, ..., control) {
 
     ret <- data %>%
         dplyr::ungroup() %>%
-        dplyr::mutate(.model = purrr::map2(
-            .x         = .model,
-            .y         = .model_id,
-            .f         = function(obj, id) {
+        dplyr::mutate(.model = purrr::pmap(
+            .l         = list(.model, .model_id, seeds),
+            .f         = function(obj, id, seed) {
 
                 if (control$verbose) {
                     cli::cli_alert_info(cli::col_grey("Refitting Model: Model ID {id}"))
                 }
 
-                ret <- safe_modeltime_refit(
+                ret <- with_task_seed(seed, rng_kind = rng_kind, safe_modeltime_refit(
                     obj,
                     data    = new_data,
                     control = control,
                     ...
-                )
+                ))
 
                 res <- ret %>% purrr::pluck("result")
 
-                if (!is.null(ret$error)) message(stringr::str_glue("Model {id} Error: {ret$error}"))
+                if (!is.null(ret$error)) message(stringr::str_glue("Model {id} Error: {conditionMessage(ret$error)}"))
 
                 if (control$verbose) {
                     if (is.null(res)) {
@@ -342,14 +345,19 @@ modeltime_refit_parallel <- function(object, data, ..., control) {
     new_data <- data
     data     <- object # object is a Modeltime Table
 
+    # One seed per model, drawn before the backend starts as in the sequential path
+    seeds    <- draw_task_seeds(nrow(data))
+    rng_kind <- RNGkind()
+    # foreach exports objects from this frame only, so bind the helper here
+    with_task_seed <- with_task_seed
+
     # Parallel Detection
     is_par_setup <- foreach::getDoParWorkers() > 1
 
-    # If parallel processing is not set up, set up parallel backend
+    # If parallel processing is not set up, set up parallel backend.
+    # The teardown stops workers started here, also on error.
     par_setup_info <- setup_parallel_processing(control, is_par_setup, t1)
-    clusters_made  <- par_setup_info$clusters_made
-    cl             <- par_setup_info$cl
-    t              <- par_setup_info$t
+    on.exit(par_setup_info$teardown(), add = TRUE)
 
     # Setup Foreach
     `%op%` <- get_operator(allow_par = control$allow_par)
@@ -376,36 +384,31 @@ modeltime_refit_parallel <- function(object, data, ..., control) {
 
     mod_list <- foreach::foreach(
             i                   = seq_along(models),
+            seed                = seeds,
             .inorder            = TRUE,
-            .packages           = control$packages,
-            .options.future     = list(seed = TRUE),
+            .packages           = get_foreach_packages(control),
             .verbose            = FALSE
         ) %op% {
 
-            mod <- do.call(
+            mod <- with_task_seed(seed, rng_kind = rng_kind, do.call(
                 safe_modeltime_refit,
                 c(list(models[[i]], new_data, control = control), dots)
-            )
+            ))
 
-            res <- mod %>%
-                purrr::pluck("result")
-
-            err <- mod %>%
-                purrr::pluck("error")
-
-            return(list(res = res, err = err))
+            list(res = mod$result, err = mod$error)
 
         }
 
     # Collect models
     models <- mod_list %>% purrr::map(~ .x$res)
 
-    # Collect errors
+    # Collect errors, named by .model_id (not list position)
     error_messages <- mod_list %>% purrr::map(~ .x$err)
-    purrr::iwalk(
+    purrr::walk2(
         error_messages,
+        ret$.model_id,
         function (e, id) {
-            if (!is.null(e)) message(stringr::str_glue("Model {id} Error: {e}"))
+            if (!is.null(e)) message(stringr::str_glue("Model {id} Error: {conditionMessage(e)}"))
         }
     )
 
@@ -415,7 +418,10 @@ modeltime_refit_parallel <- function(object, data, ..., control) {
 
 
     # Finish Parallel Backend. Close clusters if we set up internally.
-    finish_parallel_processing(control, clusters_made, cl, t1)
+    finish_parallel_processing(
+        control, par_setup_info$clusters_made, par_setup_info$cl, t1,
+        teardown = par_setup_info$teardown, internal = par_setup_info$internal
+    )
 
     # PRINT TOTAL TIME
     if (control$verbose) {
