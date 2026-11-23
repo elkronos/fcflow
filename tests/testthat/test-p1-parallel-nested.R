@@ -818,12 +818,22 @@ test_that("P1-48: nested functions handle zero-length inputs", {
     expect_error(modeltime_nested_fit(nested_data), "No models were supplied")
     expect_error(
         modeltime_nested_fit(nested_data, "not a model"),
-        "must be tidymodels workflows or fitted parsnip models"
+        paste(
+            "All models must be tidymodels workflows, fitted parsnip models, or objects of a",
+            "class with its own `mdl_time_refit()` method. These are not: 1 <character>."
+        ),
+        fixed = TRUE
     )
     # A model specification has not been fitted, so it is rejected too
     expect_error(
-        modeltime_nested_fit(nested_data, parsnip::linear_reg()),
-        "must be tidymodels workflows or fitted parsnip models. These are not: 1."
+        modeltime_nested_fit(
+            nested_data,
+            lm_workflow_p1(extract_nested_train_split(nested_data)),
+            parsnip::linear_reg(),
+            3
+        ),
+        "These are not: 2 <linear_reg/model_spec>, 3 <numeric>.",
+        fixed = TRUE
     )
 
     # Zero rows used to give idx_test = c(1, 0); now there is nothing to split
@@ -850,6 +860,63 @@ test_that("P1-48: nested functions handle zero-length inputs", {
     fit_parsnip <- modeltime_nested_fit(nested_data, lm_fit)
     expect_equal(nrow(extract_nested_error_report(fit_parsnip)), 0)
     expect_equal(nrow(extract_nested_test_accuracy(fit_parsnip)), 3)
+})
+
+# Registers an S3 method for one of modeltime's generics, the way an extension
+# package such as modeltime.ensemble does, and removes it when `.env` ends
+local_modeltime_s3_method <- function(generic, class, method, .env = parent.frame()) {
+    ns    <- asNamespace("modeltime")
+    table <- get(".__S3MethodsTable__.", envir = ns, inherits = FALSE)
+    name  <- paste(generic, class, sep = ".")
+    registerS3method(generic, class, method, envir = ns)
+    withr::defer(rm(list = name, envir = table), envir = .env)
+}
+
+test_that("P1-48: nested fit accepts a class with its own mdl_time_refit() method", {
+
+    nested_data <- make_nested_p1(ids = c("a", "b"))
+    wflw        <- lm_workflow_p1(extract_nested_train_split(nested_data))
+
+    # Neither a workflow nor a model_fit, like the ensembles of modeltime.ensemble
+    wrapped <- structure(list(wflw = wflw), class = "p1_wrapped_model")
+
+    expect_error(
+        modeltime_nested_fit(nested_data, wrapped),
+        "These are not: 1 <p1_wrapped_model>.",
+        fixed = TRUE
+    )
+
+    local_modeltime_s3_method(
+        "mdl_time_refit", "p1_wrapped_model",
+        function(object, data, ..., control = NULL) {
+            mdl_time_refit(object$wflw, data, ..., control = control)
+        }
+    )
+    local_modeltime_s3_method(
+        "get_model_description", "p1_wrapped_model",
+        function(object, indicate_training = FALSE, upper_case = TRUE) "WRAPPED LM"
+    )
+
+    # Only the default method, which raises an error, is not enough
+    expect_error(
+        modeltime_nested_fit(nested_data, structure(list(), class = "default")),
+        "These are not: 1 <default>.",
+        fixed = TRUE
+    )
+
+    skip_on_cran()
+
+    # The method is used to fit the model for each id
+    fit_tbl <- modeltime_nested_fit(nested_data, wrapped, wflw)
+
+    expect_equal(nrow(extract_nested_error_report(fit_tbl)), 0)
+
+    acc <- extract_nested_test_accuracy(fit_tbl)
+    expect_equal(nrow(acc), 4)
+    expect_equal(
+        dplyr::select(dplyr::filter(acc, .model_id == 1), -.model_id),
+        dplyr::select(dplyr::filter(acc, .model_id == 2), -.model_id)
+    )
 })
 
 

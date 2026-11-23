@@ -43,8 +43,10 @@
 #'
 #' 2. Using `model_list` parameter: You can supply one or more workflow objects that are wrapped in a `list()`.
 #'
-#' Fitted parsnip models (`model_fit` objects) are also accepted. Supplying no models,
-#' or an object that is neither a workflow nor a fitted parsnip model, is an error.
+#' Fitted parsnip models (`model_fit` objects) are also accepted, as are objects of any
+#' other class with its own `mdl_time_refit()` method. Extension packages register such
+#' methods for their model classes, as `modeltime.ensemble` does for its ensembles.
+#' Supplying no models, or an object without such a method, is an error.
 #'
 #' ## Controlling the fitting process
 #'
@@ -530,23 +532,37 @@ nested_forecast_and_log <- function(log, object, is_fit, stage, id_text, id, ...
         tibble::add_column(!! id_text := id, .before = 1)
 }
 
-# Nested fit takes tidymodels workflows (or fitted parsnip models)
+# Nested fit refits each model with mdl_time_refit(). It takes tidymodels
+# workflows, fitted parsnip models and objects of any other class with its own
+# mdl_time_refit() method, such as the ensembles from modeltime.ensemble.
 check_nested_model_list <- function(model_list) {
 
     if (length(model_list) == 0) {
         rlang::abort("No models were supplied. Pass tidymodels workflow objects in `...` or `model_list`.")
     }
 
-    is_model <- purrr::map_lgl(model_list, function(m) inherits(m, c("workflow", "model_fit")))
+    is_model <- purrr::map_lgl(model_list, has_mdl_time_refit_method)
 
     if (!all(is_model)) {
-        bad <- paste(which(!is_model), collapse = ", ")
+        bad     <- which(!is_model)
+        classes <- purrr::map_chr(model_list[bad], function(m) paste(class(m), collapse = "/"))
+        bad_txt <- paste0(bad, " <", classes, ">", collapse = ", ")
         rlang::abort(stringr::str_glue(
-            "All models must be tidymodels workflows or fitted parsnip models. These are not: {bad}."
+            "All models must be tidymodels workflows, fitted parsnip models, or objects of a ",
+            "class with its own `mdl_time_refit()` method. These are not: {bad_txt}."
         ))
     }
 
     model_list
+}
+
+# TRUE if mdl_time_refit() dispatches to a method other than the default one,
+# which only raises an error
+has_mdl_time_refit_method <- function(object) {
+    classes <- setdiff(class(object), "default")
+    any(purrr::map_lgl(classes, function(cl) {
+        !is.null(utils::getS3method("mdl_time_refit", cl, optional = TRUE))
+    }))
 }
 
 #' @export
