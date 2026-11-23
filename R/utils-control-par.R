@@ -277,6 +277,7 @@ setup_parallel_processing <- function(control, is_par_setup, t1) {
 
             if (control$verbose) {
                 message(stringr::str_glue(" Starting future multisession backend with {control$cores} workers..."))
+                message_per_call_backend()
             }
 
             old_plan <- future::plan(future::multisession, workers = control$cores)
@@ -298,6 +299,7 @@ setup_parallel_processing <- function(control, is_par_setup, t1) {
             # Without doFuture a future plan is invisible to foreach, so use doParallel
             if (control$verbose) {
                 message(stringr::str_glue(" Starting parallel backend (doParallel) with {control$cores} clusters (cores)..."))
+                message_per_call_backend()
             }
             cl <- parallel::makeCluster(control$cores)
             clusters_made <- TRUE
@@ -331,6 +333,16 @@ setup_parallel_processing <- function(control, is_par_setup, t1) {
         internal      = internal,
         teardown      = run_once(teardown)
     )
+}
+
+
+# Verbose note for a backend that setup_parallel_processing() starts for one call
+message_per_call_backend <- function() {
+    message(paste(
+        " These workers are stopped when the call ends, so each call that starts its own",
+        "backend pays the worker start-up cost. For repeated calls, start the workers once",
+        "with `parallel_start()` and close them with `parallel_stop()`."
+    ))
 }
 
 
@@ -542,6 +554,12 @@ with_task_seed <- function(seed, expr, rng_kind = RNGkind()) {
 #' installed, otherwise a PSOCK cluster with `doParallel`. When the call ends, also on error,
 #' workers started for the call are stopped and the previous foreach backend and future plan
 #' are restored. Backends started with [parallel_start()] stay open until [parallel_stop()].
+#'
+#' Each call that starts its own backend pays the worker start-up cost, which includes
+#' loading the packages on every worker and can take several seconds. Repeated short calls,
+#' such as nested forecasts, can then be slower in parallel than sequentially. For repeated
+#' calls, start the workers once with [parallel_start()] and close them with
+#' [parallel_stop()] when done.
 #'
 #' __Reproducibility__
 #'

@@ -83,6 +83,12 @@ installed, otherwise a PSOCK cluster with \code{doParallel}. When the call ends,
 workers started for the call are stopped and the previous foreach backend and future plan
 are restored. Backends started with \code{\link[=parallel_start]{parallel_start()}} stay open until \code{\link[=parallel_stop]{parallel_stop()}}.
 
+Each call that starts its own backend pays the worker start-up cost, which includes
+loading the packages on every worker and can take several seconds. Repeated short calls,
+such as nested forecasts, can then be slower in parallel than sequentially. For repeated
+calls, start the workers once with \code{\link[=parallel_start]{parallel_start()}} and close them with
+\code{\link[=parallel_stop]{parallel_stop()}} when done.
+
 \strong{Reproducibility}
 
 Each model (or each id in the nested functions) runs with its own seed. The seeds are

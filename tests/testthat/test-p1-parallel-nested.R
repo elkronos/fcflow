@@ -230,6 +230,66 @@ test_that("P1-1: parallel_start('future') registers doFuture when it is installe
     expect_equal(foreach::getDoParWorkers(), 2)
 })
 
+per_call_note <- "each call that starts its own backend pays the worker start-up cost"
+
+test_that("P1-1: verbose setup of a future backend for the call recommends parallel_start()", {
+
+    skip_on_cran()
+    skip_if_not_installed("future")
+    skip_if_not_installed("doFuture")
+
+    parallel_stop()
+    withr::defer(parallel_stop())
+
+    ctrl <- control_refit(verbose = TRUE, allow_par = TRUE, cores = 2)
+
+    # A future multisession backend started for the call
+    msgs <- capture_messages(
+        info <- setup_parallel_processing(ctrl, is_par_setup = FALSE, t1 = Sys.time())
+    )
+    info$teardown()
+
+    expect_true(info$internal)
+    expect_true(any(grepl(per_call_note, msgs, fixed = TRUE)))
+    expect_true(any(grepl("start the workers once with `parallel_start()`", msgs, fixed = TRUE)))
+
+    # An existing future plan with several workers is kept, so there is no note.
+    # A multicore plan starts no processes until a future is created.
+    future::plan(future::multicore, workers = 2)
+    skip_if(future::nbrOfWorkers() < 2, "multicore futures are not supported here")
+
+    msgs <- capture_messages(
+        info <- setup_parallel_processing(ctrl, is_par_setup = FALSE, t1 = Sys.time())
+    )
+    info$teardown()
+
+    expect_false(info$internal)
+    expect_true(any(grepl("Using the existing future plan", msgs, fixed = TRUE)))
+    expect_false(any(grepl(per_call_note, msgs, fixed = TRUE)))
+})
+
+test_that("P1-1: verbose setup of a doParallel backend for the call recommends parallel_start()", {
+
+    skip_on_cran()
+
+    parallel_stop()
+    withr::defer(parallel_stop())
+
+    local_mocked_bindings(use_future_backend = function() FALSE)
+
+    msgs <- capture_messages(
+        info <- setup_parallel_processing(
+            control_refit(verbose = TRUE, allow_par = TRUE, cores = 2),
+            is_par_setup = FALSE, t1 = Sys.time()
+        )
+    )
+    info$teardown()
+
+    expect_true(info$internal)
+    expect_true(any(grepl(per_call_note, msgs, fixed = TRUE)))
+    expect_true(any(grepl("start the workers once with `parallel_start()`", msgs, fixed = TRUE)))
+})
+
 # P1-18: NO PACKAGES ATTACHED TO THE USER SESSION ----
 
 test_that("P1-18: control_*(allow_par = TRUE) does not attach packages", {
