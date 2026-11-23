@@ -87,10 +87,11 @@
 #' Lags are computed from `train_tail` followed by `new_data` in row order.
 #' Both must be sorted by date (within each `id` for panel data), and
 #' `new_data` must start one time step after the last date in `train_tail`.
-#' `predict()` warns when `train_tail` or `new_data` is out of date order, or
-#' when `new_data` starts on or before the last `train_tail` date. It does not
-#' detect missing dates between `train_tail` and `new_data`, because series
-#' that skip weekends, holidays or nights have regular jumps between dates.
+#' `predict()`, [modeltime_calibrate()] and [modeltime_forecast()] warn when
+#' `train_tail` or `new_data` is out of date order, or when `new_data` starts
+#' on or before the last `train_tail` date. They do not detect missing dates
+#' between `train_tail` and `new_data`, because series that skip weekends,
+#' holidays or nights have regular jumps between dates.
 #'
 #' [modeltime_refit()] replaces `train_tail` with the last rows of the refit
 #' data in date order. It keeps the number of rows of the old `train_tail`;

@@ -99,10 +99,11 @@ usually \code{NA}, with a warning.
 Lags are computed from \code{train_tail} followed by \code{new_data} in row order.
 Both must be sorted by date (within each \code{id} for panel data), and
 \code{new_data} must start one time step after the last date in \code{train_tail}.
-\code{predict()} warns when \code{train_tail} or \code{new_data} is out of date order, or
-when \code{new_data} starts on or before the last \code{train_tail} date. It does not
-detect missing dates between \code{train_tail} and \code{new_data}, because series
-that skip weekends, holidays or nights have regular jumps between dates.
+\code{predict()}, \code{\link[=modeltime_calibrate]{modeltime_calibrate()}} and \code{\link[=modeltime_forecast]{modeltime_forecast()}} warn when
+\code{train_tail} or \code{new_data} is out of date order, or when \code{new_data} starts
+on or before the last \code{train_tail} date. They do not detect missing dates
+between \code{train_tail} and \code{new_data}, because series that skip weekends,
+holidays or nights have regular jumps between dates.
 
 \code{\link[=modeltime_refit]{modeltime_refit()}} replaces \code{train_tail} with the last rows of the refit
 data in date order. It keeps the number of rows of the old \code{train_tail};

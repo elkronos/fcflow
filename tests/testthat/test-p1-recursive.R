@@ -358,6 +358,100 @@ test_that("recursive panel refit keeps the latest rows and predict names the ids
     }
 })
 
+test_that("calibrate and forecast check the date order of recursive workflows", {
+
+    skip_on_cran()
+
+    count_order_warnings <- function(expr) {
+        n <- 0
+        withCallingHandlers(expr, warning = function(w) {
+            if (grepl("lags from the wrong dates", conditionMessage(w))) {
+                n <<- n + 1
+                invokeRestart("muffleWarning")
+            }
+        })
+        n
+    }
+
+    full   <- p1_linear_series(35) %>% p1_lag2()
+    train  <- full %>% dplyr::slice(3:20)
+    test   <- full %>% dplyr::slice(21:25)
+    future <- p1_linear_series(35) %>%
+        dplyr::mutate(value = ifelse(date > as.Date("2020-01-30"), NA, value)) %>%
+        p1_lag2() %>%
+        dplyr::slice(31:35)
+
+    # The recipe leaves the date out, so the forged predictors have no date
+    wflw_rec <- workflows::workflow() %>%
+        workflows::add_recipe(recipes::recipe(value ~ value_lag2, train)) %>%
+        workflows::add_model(p1_lm_spec()) %>%
+        fit(train) %>%
+        recursive(transform = p1_lag2, train_tail = tail(train, 4))
+
+    # After a refit through day 30, the old test window lies inside the refit
+    # data. modeltime_calibrate() and modeltime_forecast() used to return
+    # 21 32 23 34 25 here without a warning.
+    refit_tbl <- modeltime_table(wflw_rec) %>%
+        modeltime_refit(full %>% dplyr::slice(3:30))
+
+    expect_warning(
+        modeltime_calibrate(refit_tbl, test),
+        "starts on or before the last `train_tail` date"
+    )
+    expect_equal(
+        count_order_warnings(modeltime_forecast(refit_tbl, new_data = test)),
+        1
+    )
+
+    expect_no_warning(fcast <- modeltime_forecast(refit_tbl, new_data = future))
+    expect_equal(fcast$.value, 31:35)
+
+    # With the date among the predictors, the check runs once, not twice
+    # (the sine term keeps the date and the lag from being collinear)
+    wiggle_full  <- p1_linear_series(35) %>%
+        dplyr::mutate(value = value + sin(value)) %>%
+        p1_lag2()
+    wiggle_train <- wiggle_full %>% dplyr::slice(3:20)
+    wflw_date <- workflows::workflow() %>%
+        workflows::add_recipe(recipes::recipe(value ~ date + value_lag2, wiggle_train)) %>%
+        workflows::add_model(p1_lm_spec()) %>%
+        fit(wiggle_train) %>%
+        recursive(transform = p1_lag2, train_tail = tail(wiggle_train, 4))
+
+    expect_equal(
+        count_order_warnings(
+            modeltime_table(wflw_date) %>%
+                modeltime_forecast(new_data = wiggle_full %>% dplyr::slice(15:19))
+        ),
+        1
+    )
+
+    # Panel workflow
+    panel_full  <- p1_linear_panel() %>% p1_lag2_panel()
+    panel_train <- panel_full %>% dplyr::filter(date <= as.Date("2020-01-20")) %>% tidyr::drop_na()
+    panel_test  <- panel_full %>% dplyr::filter(date > as.Date("2020-01-20"), date <= as.Date("2020-01-25"))
+
+    wflw_panel <- workflows::workflow() %>%
+        workflows::add_recipe(recipes::recipe(value ~ value_lag2 + id, panel_train)) %>%
+        workflows::add_model(p1_lm_spec()) %>%
+        fit(panel_train) %>%
+        recursive(id = "id", transform = p1_lag2_panel, train_tail = panel_tail(panel_train, id, 4))
+
+    expect_no_warning(modeltime_table(wflw_panel) %>% modeltime_calibrate(panel_test))
+
+    panel_refit_tbl <- modeltime_table(wflw_panel) %>%
+        modeltime_refit(panel_full %>% tidyr::drop_na())
+
+    expect_warning(
+        modeltime_calibrate(panel_refit_tbl, panel_test),
+        "starts on or before the last `train_tail` date for id A, B, C"
+    )
+    expect_equal(
+        count_order_warnings(modeltime_forecast(panel_refit_tbl, new_data = panel_test)),
+        1
+    )
+})
+
 test_that("recursive predict does not warn for series that skip weekends or nights", {
 
     skip_on_cran()
