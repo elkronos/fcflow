@@ -595,6 +595,41 @@ test_that("a recipe that changes the dates keeps each row with its id", {
     )
 })
 
+test_that("step_sample() rows are matched only by a date with unique values", {
+
+    withr::local_seed(1)
+    lm_spec <- parsnip::linear_reg() %>% parsnip::set_engine("lm")
+    fit_rec <- function(rec) {
+        workflows::workflow() %>%
+            workflows::add_recipe(rec) %>%
+            workflows::add_model(lm_spec) %>%
+            parsnip::fit(p1_train)
+    }
+
+    # Date kept as a predictor: the sampled rows are matched by date
+    wflw_date <- fit_rec(
+        recipes::recipe(value ~ date, p1_train) %>%
+            recipes::step_sample(size = 6, skip = FALSE)
+    )
+    fcast_tbl <- modeltime_table(wflw_date) %>%
+        modeltime_forecast(new_data = p1_test, keep_data = TRUE)
+    expect_equal(nrow(fcast_tbl), 6)
+    expect_equal(fcast_tbl$.index, fcast_tbl$date)
+
+    # Date removed: a second run of the recipe draws other rows, so the row
+    # numbers cannot be passed through it
+    wflw_nodate <- fit_rec(
+        recipes::recipe(value ~ date, p1_train) %>%
+            recipes::step_sample(size = 6, skip = FALSE) %>%
+            recipes::step_mutate(t = as.numeric(date)) %>%
+            recipes::step_rm(date)
+    )
+    expect_error(
+        modeltime_table(wflw_nodate) %>% modeltime_forecast(new_data = p1_test, keep_data = TRUE),
+        "added, removed or reordered"
+    )
+})
+
 test_that("rows sorted by step_ts_pad() keep their dates with a log outcome", {
 
     # new_data out of date order; step_ts_pad() sorts it and adds no rows

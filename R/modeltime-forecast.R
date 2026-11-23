@@ -189,12 +189,14 @@
 #' A workflow's recipe can remove rows (for example `step_naomit()`), add rows
 #' (`step_ts_pad()`) or reorder them (`step_arrange()`). The rows of `new_data` are then
 #' matched to the forecasts by their missing values or by date. Rows reordered by
-#' `step_arrange()`, `step_sample()` or `step_slice()` are matched by passing their row
+#' `step_arrange()` or selected by `step_slice()` are matched by passing their row
 #' numbers through the recipe in the outcome column, also when the recipe removes the date
 #' column or when dates repeat in panel data. Rows whose dates the recipe changes (for
 #' example `lubridate::floor_date()` in `step_mutate()`) are matched by their row numbers
 #' in the same way. The row numbers also pass through a step that transforms the outcome
-#' but keeps the order of its values, such as `step_log()`.
+#' but keeps the order of its values, such as `step_log()`. `step_sample()` draws different
+#' rows each time the recipe runs, so its rows can only be matched by a date predictor with
+#' unique values.
 #' When the rows cannot be matched, `keep_data = TRUE` stops with an error. A recipe that
 #' removes the date column then stops the forecast as well, because the dates come from
 #' the rows of `new_data`.

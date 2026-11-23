@@ -220,12 +220,14 @@ ID features related to the time series group that the forecast belongs to.
 A workflow's recipe can remove rows (for example \code{step_naomit()}), add rows
 (\code{step_ts_pad()}) or reorder them (\code{step_arrange()}). The rows of \code{new_data} are then
 matched to the forecasts by their missing values or by date. Rows reordered by
-\code{step_arrange()}, \code{step_sample()} or \code{step_slice()} are matched by passing their row
+\code{step_arrange()} or selected by \code{step_slice()} are matched by passing their row
 numbers through the recipe in the outcome column, also when the recipe removes the date
 column or when dates repeat in panel data. Rows whose dates the recipe changes (for
 example \code{lubridate::floor_date()} in \code{step_mutate()}) are matched by their row numbers
 in the same way. The row numbers also pass through a step that transforms the outcome
-but keeps the order of its values, such as \code{step_log()}.
+but keeps the order of its values, such as \code{step_log()}. \code{step_sample()} draws different
+rows each time the recipe runs, so its rows can only be matched by a date predictor with
+unique values.
 When the rows cannot be matched, \code{keep_data = TRUE} stops with an error. A recipe that
 removes the date column then stops the forecast as well, because the dates come from
 the rows of \code{new_data}.
