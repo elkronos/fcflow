@@ -19,7 +19,7 @@ parallel_stop()
 
 \item{.method}{The method to create the parallel backend. Supports:
 \itemize{
-\item "future"   - Uses the \code{future} package; foreach bridged via \code{doFuture}
+\item "future"   - Uses the \code{future} package; foreach bridged via \code{doFuture} when it is installed
 \item "parallel" - Uses the \code{parallel} + \code{doParallel} packages
 \item "spark"    - Uses the \code{sparklyr} package
 }}
@@ -34,14 +34,19 @@ Start parallel clusters / plans
 \details{
 \subsection{future (\code{.method = "future"})}{
 
-Sets a \code{future::multisession} plan (portable across OSes) and registers a foreach
-backend via \code{doFuture::registerDoFuture()}. This avoids the \code{tune} foreach/future warning.
-Requires the \code{future} and \code{doFuture} packages.
+Sets a \code{future::multisession} plan (portable across OSes) and, when the \code{doFuture}
+package is installed, registers a foreach backend via \code{doFuture::registerDoFuture()}.
+This avoids the \code{tune} foreach/future warning. Requires the \code{future} package.
 \itemize{
 \item Pass the first unnamed \code{...} argument as worker count (numeric) or omit to
 default to \code{parallelly::availableCores(logical = FALSE)} or 2 if unknown.
 \item A worker count above \code{parallelly::availableCores()} is reduced to that number with a warning.
 }
+
+Without \code{doFuture}, the plan is set with a warning. Packages that use \code{future} directly,
+such as \code{tune} 2.0 and later, use the plan, but modeltime's own foreach loops do not:
+calls with \code{allow_par = TRUE} and \code{cores > 1} start a PSOCK cluster with \code{doParallel}
+and stop it when the call ends, and other calls run sequentially (see \link{control_modeltime}).
 }
 
 \subsection{parallel (\code{.method = "parallel"})}{

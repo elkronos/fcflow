@@ -169,6 +169,67 @@ test_that("P1-1: an existing future plan with several workers is reused, not res
     expect_identical(backend_state(), before)
 })
 
+test_that("P1-1: parallel_start('future') without doFuture sets the plan and warns", {
+
+    skip_on_cran()
+    skip_if_not_installed("future")
+
+    parallel_stop()
+    withr::defer(parallel_stop())
+
+    local_mocked_bindings(has_dofuture = function() FALSE)
+
+    expect_warning(
+        parallel_start(2, .method = "future"),
+        "'doFuture' is not installed, so modeltime's own foreach loops will not use it"
+    )
+
+    # The plan is set for packages that use future directly, such as tune >= 2.0,
+    # but no foreach backend is registered
+    expect_true(inherits(future::plan(), "multisession"))
+    expect_equal(future::nbrOfWorkers(), 2)
+    expect_equal(foreach::getDoParName(), "doSEQ")
+    expect_false(use_dopar(allow_par = TRUE))
+
+    parallel_stop()
+
+    # As the warning says, a call with allow_par = TRUE starts its own doParallel
+    # cluster instead of using a plan with several workers. A multicore plan
+    # starts no processes until a future is created.
+    future::plan(future::multicore, workers = 2)
+    before <- backend_state()
+
+    info <- setup_parallel_processing(
+        control_refit(allow_par = TRUE, cores = 2), is_par_setup = FALSE, t1 = Sys.time()
+    )
+    withr::defer(info$teardown())
+
+    expect_true(info$internal)
+    expect_equal(foreach::getDoParName(), "doParallelSNOW")
+    expect_equal(foreach::getDoParWorkers(), 2)
+
+    info$teardown()
+
+    expect_identical(backend_state(), before)
+    expect_error(parallel::clusterEvalQ(info$cl, 1))
+})
+
+test_that("P1-1: parallel_start('future') registers doFuture when it is installed", {
+
+    skip_on_cran()
+    skip_if_not_installed("future")
+    skip_if_not_installed("doFuture")
+
+    parallel_stop()
+    withr::defer(parallel_stop())
+
+    expect_silent(parallel_start(2, .method = "future"))
+
+    expect_true(inherits(future::plan(), "multisession"))
+    expect_equal(foreach::getDoParName(), "doFuture")
+    expect_equal(foreach::getDoParWorkers(), 2)
+})
+
 # P1-18: NO PACKAGES ATTACHED TO THE USER SESSION ----
 
 test_that("P1-18: control_*(allow_par = TRUE) does not attach packages", {

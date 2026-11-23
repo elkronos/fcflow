@@ -10,7 +10,7 @@
 #' @param ... Parameters passed to underlying functions (See Details Section)
 #' @param .method The method to create the parallel backend. Supports:
 #'
-#'  - "future"   - Uses the `future` package; foreach bridged via `doFuture`
+#'  - "future"   - Uses the `future` package; foreach bridged via `doFuture` when it is installed
 #'  - "parallel" - Uses the `parallel` + `doParallel` packages
 #'  - "spark"    - Uses the `sparklyr` package
 #' @param .export_vars Environment variables that can be sent to the workers (not needed for "future")
@@ -18,12 +18,17 @@
 #'
 #' @details
 #' ## future (`.method = "future"`)
-#' Sets a `future::multisession` plan (portable across OSes) and registers a foreach
-#' backend via `doFuture::registerDoFuture()`. This avoids the `tune` foreach/future warning.
-#' Requires the `future` and `doFuture` packages.
+#' Sets a `future::multisession` plan (portable across OSes) and, when the `doFuture`
+#' package is installed, registers a foreach backend via `doFuture::registerDoFuture()`.
+#' This avoids the `tune` foreach/future warning. Requires the `future` package.
 #' - Pass the first unnamed `...` argument as worker count (numeric) or omit to
 #'   default to `parallelly::availableCores(logical = FALSE)` or 2 if unknown.
 #' - A worker count above `parallelly::availableCores()` is reduced to that number with a warning.
+#'
+#' Without `doFuture`, the plan is set with a warning. Packages that use `future` directly,
+#' such as `tune` 2.0 and later, use the plan, but modeltime's own foreach loops do not:
+#' calls with `allow_par = TRUE` and `cores > 1` start a PSOCK cluster with `doParallel`
+#' and stop it when the call ends, and other calls run sequentially (see [control_modeltime]).
 #'
 #' ## parallel (`.method = "parallel"`)
 #' 1) `parallel::makeCluster(...)`
@@ -70,11 +75,8 @@ parallel_start <- function(..., .method = c("parallel", "spark", "future"),
     }
 
     if (meth == "future") {
-        if (!use_future_backend()) {
-            rlang::abort(paste(
-                "The 'future' and 'doFuture' packages are required for `.method = 'future'`.",
-                "Without 'doFuture', modeltime's foreach loops cannot use the future plan."
-            ))
+        if (!has_future()) {
+            rlang::abort("The 'future' package is required for `.method = 'future'`.")
         }
         # choose workers: first unnamed arg if numeric; else physical cores; else 2
         dots <- list(...)
@@ -93,7 +95,18 @@ parallel_start <- function(..., .method = c("parallel", "spark", "future"),
         workers <- limit_cores(workers, where = "parallel_start()")
         # set plan
         future::plan(future::multisession, workers = workers)
-        doFuture::registerDoFuture()
+        if (has_dofuture()) {
+            doFuture::registerDoFuture()
+        } else {
+            # Other packages, such as tune >= 2.0, use the plan without doFuture
+            rlang::warn(paste(
+                "`parallel_start()` set the future plan, but 'doFuture' is not installed,",
+                "so modeltime's own foreach loops will not use it. Calls with `allow_par = TRUE`",
+                "and `cores > 1` instead start a PSOCK cluster with 'doParallel' and stop it when",
+                "the call ends, and other calls run sequentially.",
+                "Install 'doFuture' to run these loops on the plan's workers."
+            ))
+        }
         # 'future' auto-exports globals and attaches needed packages from the calling env.
         # We keep .export_vars / .packages for API compatibility but they are not required here.
         return(invisible(TRUE))
@@ -373,7 +386,15 @@ use_dopar <- function(allow_par = TRUE) {
 }
 
 use_future_backend <- function() {
-    requireNamespace("future", quietly = TRUE) && requireNamespace("doFuture", quietly = TRUE)
+    has_future() && has_dofuture()
+}
+
+has_future <- function() {
+    requireNamespace("future", quietly = TRUE)
+}
+
+has_dofuture <- function() {
+    requireNamespace("doFuture", quietly = TRUE)
 }
 
 # The registered foreach %dopar% backend, or NULL if none is registered
