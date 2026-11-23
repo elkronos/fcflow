@@ -838,3 +838,67 @@ test_that("P1-46: modeltime_nested_fit() accepts a list subclass as model_list",
         extract_nested_test_accuracy(modeltime_nested_fit(nested_data, model_list = list(wflw)))
     )
 })
+
+
+# P1-47: NESTED ID COLUMN BY NAME ----
+
+test_that("P1-47: nested data prep stores the id column name and split uses it", {
+
+    raw <- tidyr::crossing(
+        id   = c("a", "b"),
+        date = seq(as.Date("2020-01-05"), by = "week", length.out = 20)
+    ) %>%
+        dplyr::mutate(value = seq_len(dplyr::n())) %>%
+        dplyr::bind_rows(tibble::tibble(
+            id    = "short",
+            date  = seq(as.Date("2020-01-05"), by = "week", length.out = 3),
+            value = 1:3
+        )) %>%
+        extend_timeseries(.id_var = id, .date_var = date, .length_future = 4)
+
+    nested <- nest_timeseries(raw, .id_var = id, .length_future = 4)
+    expect_equal(attr(nested, "id"), "id")
+
+    # A column in front of the id used to be taken as the id
+    moved <- dplyr::mutate(nested, batch = "batch_1", .before = 1)
+    expect_warning(
+        split_tbl <- split_nested_timeseries(moved, .length_test = 3),
+        "Problem Splitting ID: short"
+    )
+    expect_equal(attr(split_tbl, "id"), "id")
+})
+
+test_that("P1-47: nested fit and extractors find the id column by name", {
+
+    skip_on_cran()
+
+    nested_data <- make_nested_p1(ids = c("a", "b"))
+    wflw        <- lm_workflow_p1(extract_nested_train_split(nested_data))
+
+    fit_ref <- modeltime_nested_fit(nested_data, wflw)
+
+    # A column in front of the id used to become the id of every log
+    moved     <- dplyr::mutate(nested_data, batch = 1L, .before = 1)
+    fit_moved <- modeltime_nested_fit(moved, wflw)
+
+    expect_equal(attr(fit_moved, "id"), "id")
+    expect_equal(names(fit_moved)[[1]], "id")
+    expect_equal(extract_nested_test_accuracy(fit_moved), extract_nested_test_accuracy(fit_ref))
+    expect_equal(
+        drop_time(extract_nested_test_forecast(fit_moved)),
+        drop_time(extract_nested_test_forecast(fit_ref))
+    )
+
+    # The extractor used to keep column 1 only, losing the id
+    mdl_tbl <- fit_ref %>%
+        dplyr::relocate(.modeltime_tables, .before = 1) %>%
+        extract_nested_modeltime_table(.row_id = 2)
+    expect_equal(mdl_tbl$id, "b")
+
+    # Nested data from older versions has no attribute: the first column is the id
+    old_data <- nested_data
+    attr(old_data, "id") <- NULL
+    fit_old <- modeltime_nested_fit(old_data, wflw)
+    expect_equal(attr(fit_old, "id"), "id")
+    expect_equal(extract_nested_test_accuracy(fit_old), extract_nested_test_accuracy(fit_ref))
+})

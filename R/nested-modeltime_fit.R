@@ -30,6 +30,9 @@
 #' data for Nested Forecasting. The structure must be a nested data frame, which is suppplied in
 #' `modeltime_nested_fit(nested_data)`.
 #'
+#' The id column is the one named in the `"id"` attribute that [nest_timeseries()] sets.
+#' Nested data without this attribute uses its first column as the id.
+#'
 #' ## Fitting Models
 #'
 #' Models must be in the form of `tidymodels workflow` objects. The models can be provided in two ways:
@@ -106,10 +109,10 @@ modeltime_nested_fit_parallel <- function(nested_data,
 
     # HANDLE INPUTS ----
 
-    nested_data <- nested_data %>%
-        dplyr::select(1, ".actual_data", ".future_data", ".splits")
+    id_text <- nested_id_text(nested_data)
 
-    id_text <- names(nested_data)[[1]]
+    nested_data <- nested_data %>%
+        dplyr::select(dplyr::all_of(c(id_text, ".actual_data", ".future_data", ".splits")))
 
     # One seed per id, drawn before the backend starts as in the sequential path
     seeds    <- draw_task_seeds(nrow(nested_data))
@@ -168,6 +171,7 @@ modeltime_nested_fit_parallel <- function(nested_data,
 
     nested_fit_results(
         nested_data   = nested_data,
+        id_text       = id_text,
         results       = ret,
         model_list    = model_list,
         metric_set    = metric_set,
@@ -190,10 +194,10 @@ modeltime_nested_fit_sequential <- function(nested_data,
 
     # HANDLE INPUTS ----
 
-    nested_data <- nested_data %>%
-        dplyr::select(1, ".actual_data", ".future_data", ".splits")
+    id_text <- nested_id_text(nested_data)
 
-    id_text <- names(nested_data)[[1]]
+    nested_data <- nested_data %>%
+        dplyr::select(dplyr::all_of(c(id_text, ".actual_data", ".future_data", ".splits")))
 
     n_ids   <- nrow(nested_data)
 
@@ -240,6 +244,7 @@ modeltime_nested_fit_sequential <- function(nested_data,
 
     nested_fit_results(
         nested_data   = nested_data,
+        id_text       = id_text,
         results       = ret,
         model_list    = model_list,
         metric_set    = metric_set,
@@ -367,10 +372,8 @@ nested_fit_id <- function(x, d, id, id_text, model_list, metric_set,
     )
 }
 
-nested_fit_results <- function(nested_data, results, model_list, metric_set,
+nested_fit_results <- function(nested_data, id_text, results, model_list, metric_set,
                                conf_interval, conf_method, control, t1) {
-
-    id_text <- names(nested_data)[[1]]
 
     model_list_tbl <- tibble::tibble(
         .model_id = seq_along(model_list),

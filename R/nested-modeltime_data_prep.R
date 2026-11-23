@@ -50,7 +50,11 @@
 #'   - The `.length_actual` can be used to slice the `.actual_data` to a most recent number of observations.
 #'
 #'
-#'   The result is a "nested data frame".
+#'   The result is a "nested data frame". The name of the id column is stored in its
+#'   `"id"` attribute. [split_nested_timeseries()] and [modeltime_nested_fit()] find the
+#'   id column by this name, so it does not need to be the first column. Nested data
+#'   without the attribute, such as data nested by hand or by an older version of
+#'   modeltime, uses its first column as the id.
 #'
 #'   It warns when rows of `.future_data` have no missing values, which happens when
 #'   `.length_future` is larger than the extension and moves actual data into `.future_data`,
@@ -239,9 +243,10 @@ nest_timeseries <- function(.data, .id_var, .length_future, .length_actual = NUL
 
     # JOIN
 
-    id_col_text <- names(ret_1)[[1]]
-
     ret <- dplyr::left_join(ret_1, ret_2, by = id_col_text)
+
+    # Later steps find the id column by this name, not by position
+    attr(ret, "id") <- id_col_text
 
     return(ret)
 
@@ -256,7 +261,7 @@ split_nested_timeseries <- function(.data, .length_test, .length_train = NULL, .
 
     if (!".actual_data" %in% names(.data)) rlang::abort("`.actual_data` column is not found. Try using `nest_timeseries()` to create a nested data frame with columns `.actual_data` and `.future_data`.")
 
-    id_text <- names(.data)[1]
+    id_text <- nested_id_text(.data)
 
     # cum <- FALSE
     # if (is.null(.length_train)) {
@@ -264,7 +269,7 @@ split_nested_timeseries <- function(.data, .length_test, .length_train = NULL, .
     #     .length_train <- 5
     # }
 
-    suppressMessages({
+    ret <- suppressMessages({
         .data %>%
             dplyr::mutate(.splits = purrr::map2(.actual_data, !!rlang::ensym(id_text), .f = function(x, i) {
 
@@ -286,11 +291,27 @@ split_nested_timeseries <- function(.data, .length_test, .length_train = NULL, .
             }))
     })
 
+    attr(ret, "id") <- id_text
+
+    ret
+
 }
 
 
 
 # Helpers ----
+
+# Name of the id column of nested data. nest_timeseries() and
+# split_nested_timeseries() store it in the "id" attribute, as does
+# modeltime_nested_fit() for Nested Modeltime Tables. Nested data built by
+# hand or by older versions has no attribute and uses the first column.
+nested_id_text <- function(.data) {
+    id_text <- attr(.data, "id", exact = TRUE)
+    if (rlang::is_string(id_text) && id_text %in% names(.data)) {
+        return(id_text)
+    }
+    names(.data)[[1]]
+}
 
 #' Generate a Time Series Train/Test Split Indicies
 #'

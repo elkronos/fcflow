@@ -54,6 +54,9 @@ Forecast results can be retrieved with \code{\link[=extract_nested_test_forecast
 Use \code{\link[=extend_timeseries]{extend_timeseries()}}, \code{\link[=nest_timeseries]{nest_timeseries()}}, and \code{\link[=split_nested_timeseries]{split_nested_timeseries()}} for preparing
 data for Nested Forecasting. The structure must be a nested data frame, which is suppplied in
 \code{modeltime_nested_fit(nested_data)}.
+
+The id column is the one named in the \code{"id"} attribute that \code{\link[=nest_timeseries]{nest_timeseries()}} sets.
+Nested data without this attribute uses its first column as the id.
 }
 
 \subsection{Fitting Models}{

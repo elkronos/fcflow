@@ -115,9 +115,10 @@ extract_nested_future_forecast <- function(object, .include_actual = TRUE, .id_s
 #' @export
 #' @rdname log_extractors
 extract_nested_modeltime_table <- function(object, .row_id = 1) {
+    id_text <- nested_id_text(object)
     object %>%
         dplyr::slice(.row_id) %>%
-        dplyr::select(1, .modeltime_tables) %>%
+        dplyr::select(dplyr::all_of(c(id_text, ".modeltime_tables"))) %>%
         tidyr::unnest(.modeltime_tables)
 }
 
