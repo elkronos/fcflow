@@ -416,3 +416,107 @@ test_that("recursive predict returns numeric predictions and rejects other types
         expect_error(predict(case$model, case$new_data, type = "raw"), "not `type = \"raw\"`")
     }
 })
+
+# RECURSIVE: CHUNK SIZE AND TEST ACTUALS (P1-26) ----
+
+# value = value_lag1 + 1 exactly
+p1_lag1 <- function(data) {
+    data %>% timetk::tk_augment_lags(value, .lags = 1)
+}
+
+p1_lag1_panel <- function(data) {
+    data %>%
+        dplyr::group_by(id) %>%
+        timetk::tk_augment_lags(value, .lags = 1) %>%
+        dplyr::ungroup()
+}
+
+test_that("recursive predictions never read outcome values in new_data after the first chunk", {
+
+    skip_on_cran()
+
+    full  <- p1_linear_series() %>% p1_lag1()
+    train <- full %>% dplyr::slice(2:20)
+    test  <- full %>% dplyr::slice(21:26)
+
+    # The actuals a calibration sees, no values (a forecast) and wrong values
+    variants <- list(
+        test,
+        test %>% dplyr::mutate(value = NA_real_),
+        test %>% dplyr::mutate(value = value + 1000)
+    )
+
+    make_models <- function(chunk_size) {
+        list(
+            p1_lm_spec() %>%
+                fit(value ~ value_lag1, data = train) %>%
+                recursive(transform = p1_lag1, train_tail = tail(train, 3), chunk_size = chunk_size),
+            workflows::workflow() %>%
+                workflows::add_recipe(recipes::recipe(value ~ value_lag1, train)) %>%
+                workflows::add_model(p1_lm_spec()) %>%
+                fit(train) %>%
+                recursive(transform = p1_lag1, train_tail = tail(train, 3), chunk_size = chunk_size)
+        )
+    }
+
+    # chunk_size equal to the smallest lag: every lag comes from a prediction
+    for (model in make_models(1)) {
+        for (new_data in variants) {
+            expect_no_warning(preds <- predict(model, new_data)$.pred)
+            expect_equal(preds, 21:26)
+        }
+    }
+
+    # chunk_size larger than the smallest lag: row 4 needs the prediction for
+    # row 3 of the same chunk. The model_fit path used to read the test actual
+    # there, so calibration returned 21:26 while a forecast returned NA.
+    for (model in make_models(2)) {
+        for (new_data in variants) {
+            expect_warning(
+                preds <- predict(model, new_data)$.pred,
+                "3 recursive predictions are NA after the first chunk"
+            )
+            expect_equal(preds, c(21, 22, 23, NA, NA, NA))
+        }
+    }
+
+    # Panel data
+    panel_full  <- p1_linear_panel() %>% p1_lag1_panel()
+    panel_train <- panel_full %>% dplyr::filter(date <= as.Date("2020-01-20")) %>% tidyr::drop_na()
+    panel_test  <- panel_full %>% dplyr::filter(date > as.Date("2020-01-20"), date <= as.Date("2020-01-26"))
+
+    panel_variants <- list(
+        panel_test,
+        panel_test %>% dplyr::mutate(value = NA_real_),
+        panel_test %>% dplyr::mutate(value = value + 1000)
+    )
+
+    panel_models <- list(
+        p1_lm_spec() %>%
+            fit(value ~ value_lag1, data = panel_train) %>%
+            recursive(
+                id = "id", transform = p1_lag1_panel,
+                train_tail = panel_tail(panel_train, id, 3), chunk_size = 2
+            ),
+        workflows::workflow() %>%
+            workflows::add_recipe(recipes::recipe(value ~ value_lag1 + id, panel_train)) %>%
+            workflows::add_model(p1_lm_spec()) %>%
+            fit(panel_train) %>%
+            recursive(
+                id = "id", transform = p1_lag1_panel,
+                train_tail = panel_tail(panel_train, id, 3), chunk_size = 2
+            )
+    )
+
+    expected <- c(c(21, 22, 23, NA, NA, NA), c(21, 22, 23, NA, NA, NA) + 100, c(21, 22, 23, NA, NA, NA) + 200)
+
+    for (model in panel_models) {
+        for (new_data in panel_variants) {
+            expect_warning(
+                preds <- predict(model, new_data)$.pred,
+                "9 recursive predictions are NA after the first chunk"
+            )
+            expect_equal(preds, expected)
+        }
+    }
+})

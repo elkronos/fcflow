@@ -26,7 +26,16 @@ A single quoted column name (e.g. \code{id = "id"}).}
 smallest lag necessary is n, the forecasts can be computed in chunks of n,
 which can dramatically improve performance. Defaults to 1. Non-integers are
 coerced to integer, e.g. \code{chunk_size = 3.5} will be coerced to integer via
-\code{as.integer()}.}
+\code{as.integer()}.
+
+\code{chunk_size} must not be larger than the smallest lag. The rows of a chunk
+are predicted together, so a lag that points to an earlier row of the same
+chunk has no value yet: those predictions, and later ones that depend on
+them, are \code{NA}, with a warning. The outcome values in \code{new_data} are never
+used after the first chunk. The first chunk is predicted from the lags
+already in \code{new_data}, so with a larger \code{chunk_size} its later rows use lags
+of actual values when calibrating on test data, which a real forecast does
+not have.}
 
 \item{...}{Not currently used.}
 }

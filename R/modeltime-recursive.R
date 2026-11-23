@@ -20,6 +20,15 @@
 #' coerced to integer, e.g. `chunk_size = 3.5` will be coerced to integer via
 #' `as.integer()`.
 #'
+#' `chunk_size` must not be larger than the smallest lag. The rows of a chunk
+#' are predicted together, so a lag that points to an earlier row of the same
+#' chunk has no value yet: those predictions, and later ones that depend on
+#' them, are `NA`, with a warning. The outcome values in `new_data` are never
+#' used after the first chunk. The first chunk is predicted from the lags
+#' already in `new_data`, so with a larger `chunk_size` its later rows use lags
+#' of actual values when calibrating on test data, which a real forecast does
+#' not have.
+#'
 #' @return An object with added `recursive` class
 #'
 #' @details
@@ -429,6 +438,12 @@ predict_recursive_model_fit <- function(object, new_data, type = NULL, opts = li
 
     .preds[idx_sets[[1]],] <- new_data[idx_sets[[1]], y_var] <- pred_values(.first_slice)
 
+    # Rows after the first chunk are not predicted yet. Their outcome values
+    # (the actuals when calibrating on test data) must not feed the lags, so
+    # they are NA as in a real forecast.
+    later_rows <- setdiff(seq_len(nrow(new_data)), idx_sets[[1]])
+    new_data[later_rows, y_var] <- NA
+
      .temp_new_data <- dplyr::bind_rows(
          train_tail,
          new_data
@@ -449,6 +464,8 @@ predict_recursive_model_fit <- function(object, new_data, type = NULL, opts = li
                  pred_values(.nth_slice[names(.first_slice)])
          }
      }
+
+    warn_recursive_na(.preds$.pred[later_rows], chunk_size)
 
     return(.preds)
 
@@ -567,6 +584,12 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
     n_tail_rows    <- nrow(train_tail)
     y_temp         <- .temp_new_data[[y_var]]
 
+    # Rows after the first chunk of each id are not predicted yet. Their
+    # outcome values (the actuals when calibrating on test data) must not
+    # feed the lags, so they are NA as in a real forecast.
+    later_rows <- setdiff(seq_len(nrow(new_data)), target_rows)
+    y_temp[n_tail_rows + later_rows] <- NA
+
     n_train_tail <- max(table(train_tail[[id]]))
 
     # Row positions of each id in .temp_new_data (train tail first, then new
@@ -611,6 +634,8 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
             y_temp[n_tail_rows + target_rows] <- preds_i
         }
     }
+
+    warn_recursive_na(.preds[later_rows], chunk_size)
 
     return(tibble::tibble(.pred = .preds))
 
@@ -782,6 +807,28 @@ recursive_pred_column <- function(ret) {
         rlang::abort("Recursive models need a numeric `.pred` column from the model's `predict()` method.")
     }
     ret$.pred
+}
+
+# NA PREDICTIONS ----
+# Predictions after the first chunk use lags built from earlier predictions.
+# They are NA when a lag points to a row that has no value yet: a row of the
+# same chunk (chunk_size larger than the smallest lag) or a row before
+# train_tail (train_tail shorter than the largest lag).
+
+warn_recursive_na <- function(later_preds, chunk_size) {
+    n_na <- sum(is.na(later_preds))
+    if (n_na == 0) return(invisible(NULL))
+    rlang::warn(c(
+        paste0(
+            n_na, " recursive prediction", if (n_na == 1) " is" else "s are",
+            " NA after the first chunk of `chunk_size` rows."
+        ),
+        "i" = paste0(
+            "Lags computed during the recursion are NA when `chunk_size` (", chunk_size,
+            ") is larger than the smallest lag in `transform`, or when `train_tail` ",
+            "has fewer rows than the largest lag."
+        )
+    ))
 }
 
 # DATE ORDER AND CONTINUITY ----
