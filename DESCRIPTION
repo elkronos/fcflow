@@ -48,7 +48,8 @@ Imports:
     xgboost (>= 1.2.0.1),
     prophet,
     methods,
-    cli
+    cli,
+    withr
 Suggests:
     tidymodels,
     gt,
@@ -62,7 +63,6 @@ Suggests:
     tune (>= 0.2.0),
     lubridate,
     testthat,
-    withr,
     codetools,
     kernlab,
     glmnet,

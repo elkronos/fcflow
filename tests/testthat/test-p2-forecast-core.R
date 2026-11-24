@@ -1151,6 +1151,32 @@ test_that("predictions are kept per model and new data object, only inside the s
     expect_identical(scoped_rng(), list(TRUE, "no prediction", 0L))
 })
 
+test_that("the prediction reuse calls only packages that DESCRIPTION imports", {
+
+    # modeltime_nested_fit() runs these functions for every id, so a package
+    # they call must be installed with modeltime
+    pkgs_used <- function(e) {
+        if (!is.call(e)) return(character())
+        out <- character()
+        if (identical(e[[1]], quote(`::`)) || identical(e[[1]], quote(`:::`))) {
+            out <- as.character(e[[2]])
+        }
+        c(out, unlist(lapply(as.list(e), pkgs_used)))
+    }
+    fns  <- list(nested_fit_id, local_prediction_reuse, reuse_predictions)
+    used <- unique(unlist(lapply(fns, function(f) {
+        c(pkgs_used(body(f)), unlist(lapply(formals(f), pkgs_used)))
+    })))
+
+    desc     <- utils::packageDescription("modeltime")
+    deps     <- unlist(desc[c("Depends", "Imports")])
+    imported <- trimws(sub("\\(.*$", "", unlist(strsplit(deps, ","))))
+    base     <- rownames(utils::installed.packages(lib.loc = .Library, priority = "base"))
+
+    expect_true("rlang" %in% used)
+    expect_equal(toString(setdiff(used, c(imported, base, "modeltime"))), "")
+})
+
 test_that("nested fit with reused predictions matches sequentially and in parallel", {
 
     skip_on_cran()
