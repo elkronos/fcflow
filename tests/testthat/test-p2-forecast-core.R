@@ -641,14 +641,17 @@ p2_wflw_date <- workflows::workflow() %>%
 
 p2_metrics <- default_forecast_accuracy_metric_set()
 
-# Counts the dplyr and tidyr verbs that the plumbing used for each model
+# Counts the dplyr and tidyr verbs that the plumbing used for each model.
+# Only calls made from modeltime's namespace count: recipes, hardhat, parsnip
+# and dplyr itself call these verbs too, as often as their versions do.
 p2_count_verbs <- function(env = parent.frame()) {
     counter <- new.env()
     counter$n <- 0
+    ns <- asNamespace("modeltime")
     counted <- function(f) {
         force(f)
         function(...) {
-            counter$n <- counter$n + 1
+            if (identical(topenv(parent.frame()), ns)) counter$n <- counter$n + 1
             f(...)
         }
     }
@@ -684,8 +687,20 @@ p2_summarize_verbs <- function(data, metric_set) {
 
 test_that("forecast, calibrate and accuracy do not run dplyr or tidyr verbs once per model", {
 
+    # Workflows with a step_mutate() recipe: recipes calls dplyr::mutate()
+    # in each forge, which the counter leaves out
+    wflw_rec <- p2_wflw(p2_rec)
+    wflw_panel_rec <- workflows::workflow() %>%
+        workflows::add_recipe(
+            recipes::recipe(value ~ date + id, data = p2_panel_train) %>%
+                recipes::step_mutate(t = as.numeric(date)) %>%
+                recipes::step_rm(date)
+        ) %>%
+        workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm")) %>%
+        parsnip::fit(p2_panel_train)
+
     count_single <- function(n_models) {
-        model_tbl <- do.call(modeltime_table, rep(list(p2_fit_lm, p2_wflw_date), length.out = n_models))
+        model_tbl <- do.call(modeltime_table, rep(list(p2_fit_lm, p2_wflw_date, wflw_rec), length.out = n_models))
         counter   <- p2_count_verbs()
 
         calib_tbl <- modeltime_calibrate(model_tbl, p2_test)
@@ -701,7 +716,7 @@ test_that("forecast, calibrate and accuracy do not run dplyr or tidyr verbs once
     }
 
     count_panel <- function(n_models) {
-        model_tbl <- do.call(modeltime_table, rep(list(p2_fit_panel), n_models))
+        model_tbl <- do.call(modeltime_table, rep(list(p2_fit_panel, wflw_panel_rec), length.out = n_models))
         counter   <- p2_count_verbs()
 
         calib_tbl <- modeltime_calibrate(model_tbl, p2_panel_test, id = "id")
@@ -716,8 +731,16 @@ test_that("forecast, calibrate and accuracy do not run dplyr or tidyr verbs once
         c(calibrate = n_calibrate, accuracy = n_accuracy, forecast = n_forecast)
     }
 
-    expect_equal(count_single(6), count_single(2))
-    expect_equal(count_panel(5), count_panel(1))
+    expect_equal(count_single(6), count_single(3))
+    expect_equal(count_panel(6), count_panel(2))
+
+    # The counter sees the verbs of modeltime's own code: with the vctrs
+    # paths turned off, the plumbing runs verbs for each model again
+    local_mocked_bindings(is_plain_tibble = function(x) FALSE, is_tbl_df_class = function(x) FALSE)
+    single_3 <- count_single(3)
+    panel_2  <- count_panel(2)
+    expect_true(all(count_single(6) > single_3))
+    expect_true(all(count_panel(6) > panel_2))
 })
 
 test_that("results of each model are combined as tidyr::unnest() combines them", {
