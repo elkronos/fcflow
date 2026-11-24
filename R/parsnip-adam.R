@@ -492,7 +492,6 @@ adam_fit_impl <- function(x, y, period = "auto", p = 0, d = 0, q = 0, P = 0, D =
                                    args = args)
 
     fit_adam <- rlang::eval_tidy(fit_call)
-    fit_adam <- drop_adam_call_data(fit_adam)
 
 
     # RETURN
@@ -521,29 +520,6 @@ adam_fit_impl <- function(x, y, period = "auto", p = 0, d = 0, q = 0, P = 0, D =
         desc = "ADAM Model"
     )
 
-}
-
-# smooth stores the call to adam() or auto.adam() in the model (and in each
-# model of a combination). The call made with parsnip::make_call() has the
-# training data written in, a second copy next to the model's $data. smooth
-# puts $data back into the call before it evaluates it again (as
-# coefbootstrap() does), so the stored calls keep only the symbol `data`.
-# The fit itself needs the data written in: adam() with select = TRUE passes
-# substitute(data) on to auto.adam(), which fails for a symbol.
-drop_adam_call_data <- function(fit) {
-    drop_data <- function(model) {
-        if (is.list(model) && is.call(model$call) && !is.null(model$call$data)) {
-            model$call$data <- quote(data)
-        }
-        model
-    }
-    fit <- drop_data(fit)
-    if (is.list(fit$models)) {
-        for (i in seq_along(fit$models)) {
-            fit$models[[i]] <- drop_data(fit$models[[i]])
-        }
-    }
-    fit
 }
 
 #' @export
@@ -758,7 +734,6 @@ auto_adam_fit_impl <- function(
                                    args = args)
 
     fit_adam <- rlang::eval_tidy(fit_call)
-    fit_adam <- drop_adam_call_data(fit_adam)
 
     # RETURN
     new_modeltime_bridge(

@@ -530,53 +530,64 @@ test_that("P2-8: arima_boost stores the ARIMA call without the series", {
     expect_identical(predict(round_trip_p2(fit_ab), test), preds)
 })
 
-test_that("P2-8: ADAM models store their calls without the training data", {
+test_that("P2-8: ADAM models with the slim xreg recipe predict the same after saveRDS()", {
 
     skip_if_not_installed("smooth")
 
     train <- m750_x_p2[1:280, ]
     test  <- m750_x_p2[281:306, ]
 
-    call_has_data <- function(model) {
-        any(vapply(as.list(model$call), is.data.frame, logical(1)))
-    }
-
     fit_adam <- adam_reg(seasonal_period = 12, ets_model = "ANN") %>%
         parsnip::set_engine("adam") %>%
         fit(value ~ date, data = train)
-    m <- fit_adam$fit$models$model_1
-    expect_identical(m$call$data, quote(data))
-    expect_false(call_has_data(m))
     expect_true(length(utils::capture.output(print(fit_adam))) > 0)
 
     preds <- predict(fit_adam, test)
     expect_identical(predict(round_trip_p2(fit_adam), test), preds)
 
-    # Combined models store a call in every model of the combination
+    # Combined models
     fit_comb <- adam_reg(seasonal_period = 12, ets_model = "CNN") %>%
         parsnip::set_engine("adam") %>%
         fit(value ~ date, data = train)
-    m_comb <- fit_comb$fit$models$model_1
-    expect_false(call_has_data(m_comb))
-    if (is.list(m_comb$models)) {
-        expect_false(any(vapply(m_comb$models, call_has_data, logical(1))))
-    }
     expect_equal(nrow(predict(fit_comb, test)), nrow(test))
 
     # Order selection hands the data on to auto.adam() during the fit
     fit_sel <- adam_reg(seasonal_period = 12, ets_model = "ANN", select_order = TRUE) %>%
         parsnip::set_engine("adam") %>%
         fit(value ~ date, data = train)
-    expect_false(call_has_data(fit_sel$fit$models$model_1))
     expect_equal(nrow(predict(fit_sel, test)), nrow(test))
 
     # auto_adam with a regressor
     fit_auto <- adam_reg(seasonal_period = 12) %>%
         parsnip::set_engine("auto_adam") %>%
         fit(value ~ date + x1, data = train)
-    expect_false(call_has_data(fit_auto$fit$models$model_1))
     preds_auto <- predict(fit_auto, test)
     expect_identical(predict(round_trip_p2(fit_auto), test), preds_auto)
+})
+
+test_that("P2-8: update() on the ADAM engine refits on the data in its call", {
+
+    skip_if_not_installed("smooth")
+
+    train <- m750_p2[1:60, ]
+
+    fit_adam <- adam_reg(seasonal_period = 12, ets_model = "ANN") %>%
+        parsnip::set_engine("adam") %>%
+        fit(value ~ date, data = train)
+    engine <- parsnip::extract_fit_engine(fit_adam)$models$model_1
+
+    # The stored call holds the training data, so update() and
+    # eval(getCall()) fit the same model again
+    expect_true(is.data.frame(engine$call$data))
+    expect_equal(as.numeric(stats::fitted(update(engine))), as.numeric(stats::fitted(engine)))
+    expect_equal(
+        as.numeric(stats::fitted(eval(stats::getCall(engine)))),
+        as.numeric(stats::fitted(engine))
+    )
+
+    # A workspace object named `data` is not used
+    data <- data.frame(..y = rev(train$value) * 2)
+    expect_equal(as.numeric(stats::fitted(update(engine))), as.numeric(stats::fitted(engine)))
 })
 
 test_that("P2-8: the best-model report is a plain tibble with every id", {
