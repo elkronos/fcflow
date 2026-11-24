@@ -478,6 +478,7 @@ adam_fit_impl <- function(x, y, period = "auto", p = 0, d = 0, q = 0, P = 0, D =
 
     xreg_recipe <- create_xreg_recipe(predictor, prepare = TRUE)
     xreg_tbl    <- juice_xreg_recipe(xreg_recipe, format = "tbl")
+    xreg_recipe <- drop_recipe_training_data(xreg_recipe)
 
     # Combine Xregs and data
     args[["data"]] <- dplyr::bind_cols(
@@ -720,6 +721,7 @@ auto_adam_fit_impl <- function(
     # # Clean names, get xreg recipe, process predictors
     xreg_recipe <- create_xreg_recipe(predictor, prepare = TRUE)
     xreg_tbl    <- juice_xreg_recipe(xreg_recipe, format = "tbl")
+    xreg_recipe <- drop_recipe_training_data(xreg_recipe)
 
     args[["data"]] <- dplyr::bind_cols(
         tibble::tibble(..y = y),

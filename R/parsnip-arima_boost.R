@@ -478,6 +478,7 @@ auto_arima_xgboost_fit_impl <- function(x, y, period = "auto",
     # Clean names, get xreg recipe, process predictors
     xreg_recipe <- create_xreg_recipe(predictor, prepare = TRUE, one_hot = FALSE)
     xreg_tbl    <- juice_xreg_recipe(xreg_recipe, format = "tbl")
+    xreg_recipe <- drop_recipe_training_data(xreg_recipe)
 
     # FIT
     outcome <- stats::ts(outcome, frequency = period)
@@ -505,6 +506,11 @@ auto_arima_xgboost_fit_impl <- function(x, y, period = "auto",
                                         allowdrift = allowdrift, allowmean = allowmean,
                                         lambda = lambda, biasadj = biasadj
                                         )
+
+    # auto.arima() stores its call with `y = outcome`, the name of the local
+    # series. Drop it, so a stored call that is evaluated again never reads
+    # an object named `outcome` from the caller's workspace.
+    fit_arima$call$y <- NULL
 
     # With a Box-Cox lambda, fit_arima$residuals are on the transformed scale
     # while fitted values and forecasts are on the data scale. XGBoost must
@@ -668,6 +674,7 @@ arima_xgboost_fit_impl <- function(x, y, period = "auto",
     # Clean names, get xreg recipe, process predictors
     xreg_recipe <- create_xreg_recipe(predictor, prepare = TRUE)
     xreg_tbl    <- juice_xreg_recipe(xreg_recipe, format = "tbl")
+    xreg_recipe <- drop_recipe_training_data(xreg_recipe)
 
     # FIT
     outcome <- stats::ts(outcome, frequency = period)
@@ -678,7 +685,6 @@ arima_xgboost_fit_impl <- function(x, y, period = "auto",
     }
 
     arima_args <- list(
-        outcome,
         order = c(p, d, q),
         seasonal = c(P, D, Q),
         include.mean = include.mean,
@@ -693,7 +699,17 @@ arima_xgboost_fit_impl <- function(x, y, period = "auto",
         arima_args$include.constant <- include.constant
     }
 
-    fit_arima <- do.call(forecast::Arima, arima_args)
+    # Call Arima by name with the series as the symbol `outcome`. Arima()
+    # stores its call and the deparsed series name: do.call() with the
+    # function and the series would store the function itself in the call
+    # and every observation in the series name, which print() shows.
+    fit_arima <- eval(rlang::call2("Arima", quote(outcome), !!!arima_args, .ns = "forecast"))
+
+    # The stored call then refers to the local `outcome`. Put the training
+    # series (fit_arima$x, before any Box-Cox transform) in its place, so
+    # update() on the extracted model refits on the training series and
+    # never reads an object named `outcome` from the caller's workspace.
+    fit_arima$call$y <- fit_arima$x
 
     # With a Box-Cox lambda, fit_arima$residuals are on the transformed scale
     # while fitted values and forecasts are on the data scale. XGBoost must

@@ -216,13 +216,18 @@ prepare_xreg_recipe_from_predictors <- function(data, prepare = TRUE,
 
         recipe_spec <- tryCatch({
 
-            # Create recipe for dummy variables
+            # Create recipe for dummy variables. The steps select columns
+            # with xreg_selector() so that they keep no reference to the
+            # training data in this frame.
             recipe_spec <- recipes::recipe(~ ., data = data)
 
             # Clean names
             if (clean_names) {
                 recipe_spec <- recipe_spec %>%
-                    recipes::step_rename_at(dplyr::everything(), fn = janitor::make_clean_names)
+                    recipes::step_rename_at(
+                        !!xreg_selector(dplyr::everything()),
+                        fn = janitor::make_clean_names
+                    )
 
             }
 
@@ -231,8 +236,10 @@ prepare_xreg_recipe_from_predictors <- function(data, prepare = TRUE,
 
             if (length(names_ordered) > 0) {
                 recipe_spec <- recipe_spec %>%
-                    recipes::step_mutate_at(dplyr::all_of(names_ordered),
-                                            fn = ~ factor(., ordered = FALSE))
+                    recipes::step_mutate_at(
+                        !!xreg_selector(dplyr::all_of(!!names_ordered)),
+                        fn = factor_unordered
+                    )
             }
 
             # Convert factors to dummies
@@ -242,7 +249,7 @@ prepare_xreg_recipe_from_predictors <- function(data, prepare = TRUE,
 
             if (length(c(names_factor, names_character)) > 0 && dummy_encode) {
                 recipe_spec <- recipe_spec %>%
-                    recipes::step_dummy(recipes::all_nominal(), one_hot = one_hot)
+                    recipes::step_dummy(!!xreg_selector(recipes::all_nominal()), one_hot = one_hot)
             }
 
             # Drop any date features
@@ -250,12 +257,12 @@ prepare_xreg_recipe_from_predictors <- function(data, prepare = TRUE,
 
             if (length(c(names_date)) > 0) {
                 recipe_spec <- recipe_spec %>%
-                    recipes::step_rm(dplyr::all_of(names_date))
+                    recipes::step_rm(!!xreg_selector(dplyr::all_of(!!names_date)))
             }
 
             # Remove any zero variance predictors
             recipe_spec <- recipe_spec %>%
-                recipes::step_zv(recipes::all_predictors())
+                recipes::step_zv(!!xreg_selector(recipes::all_predictors()))
 
             if (prepare) {
                 recipe_spec <- recipe_spec %>%
@@ -286,6 +293,35 @@ prepare_xreg_recipe_from_predictors <- function(data, prepare = TRUE,
 
     return(recipe_spec)
 
+}
+
+# Column selector for the steps of the xreg recipe. A step keeps its
+# selectors as quosures, and a quosure keeps the environment it was created
+# in. Created in prepare_xreg_recipe_from_predictors(), that environment holds
+# the training data and the recipe itself, and every fitted model would carry
+# them. These quosures keep the base environment instead, so column names go
+# into the expression with `!!`.
+xreg_selector <- function(expr) {
+    rlang::new_quosure(rlang::enexpr(expr), env = baseenv())
+}
+
+# Ordered factors become regular factors before dummy encoding. The lambda
+# is made with the base environment: one written in
+# prepare_xreg_recipe_from_predictors() would keep that frame.
+factor_unordered <- stats::as.formula("~ factor(., ordered = FALSE)", env = baseenv())
+
+# A fitted model keeps its xreg recipe only to bake new data. After prep(),
+# the template holds the processed training data, and bake() uses only its
+# columns, so fitted models store the recipe with a zero-row template and
+# retained = FALSE. (This is what prep(retain = FALSE) stores, but that warns
+# when a step has skip = TRUE.) juice() and bake(new_data = NULL) then fail
+# with recipes' own error instead of returning zero rows.
+drop_recipe_training_data <- function(recipe) {
+    if (!is.null(recipe) && !is.null(recipe$template)) {
+        recipe$template <- recipe$template[0, ]
+        recipe$retained <- FALSE
+    }
+    recipe
 }
 
 # Dropping constant regressors leaves the model unchanged for the engines

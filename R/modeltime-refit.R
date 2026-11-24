@@ -367,8 +367,6 @@ modeltime_refit_parallel <- function(object, data, ..., control) {
     # One seed per model, drawn before the backend starts as in the sequential path
     seeds    <- draw_task_seeds(nrow(data))
     rng_kind <- RNGkind()
-    # foreach exports objects from this frame only, so bind the helper here
-    with_task_seed <- with_task_seed
 
     # Parallel Detection
     is_par_setup <- foreach::getDoParWorkers() > 1
@@ -392,34 +390,21 @@ modeltime_refit_parallel <- function(object, data, ..., control) {
         message(stringr::str_glue(" Beginning Parallel Loop | {round(t-t1, 3)} seconds"))
     }
 
-    # Capture dots so they can be exported to workers (`...` can't be used in foreach body)
-    dots <- list(...)
-
-    # Ship only the models (not the whole modeltime table with its
-    # calibration data) to the workers. Iterate over indices: iterating over
-    # the model objects makes doFuture scan them for globals, which fails on
-    # purrr lambdas stored inside fitted workflows.
-    models <- ret$.model
-
     # Tasks seed themselves, so skip doFuture's check for undeclared RNG use
     local_task_seed_loop()
 
-    mod_list <- foreach::foreach(
-            i                   = seq_along(models),
-            seed                = seeds,
-            .inorder            = TRUE,
-            .packages           = get_foreach_packages(control),
-            .verbose            = FALSE
-        ) %op% {
-
-            mod <- with_task_seed(seed, rng_kind = rng_kind, do.call(
-                safe_modeltime_refit,
-                c(list(models[[i]], new_data, control = control), dots)
-            ))
-
-            list(res = mod$result, err = mod$error)
-
-        }
+    # Ship only the models (not the whole modeltime table with its
+    # calibration data) to the workers
+    mod_list <- refit_models_foreach(
+        models     = ret$.model,
+        seeds      = seeds,
+        new_data   = new_data,
+        control    = control,
+        dots       = list(...),
+        rng_kind   = rng_kind,
+        safe_refit = safe_modeltime_refit,
+        `%op%`     = `%op%`
+    )
 
     # Collect models
     models <- mod_list %>% purrr::map(~ .x$res)
@@ -455,8 +440,114 @@ modeltime_refit_parallel <- function(object, data, ..., control) {
 
 }
 
+# Refit the models in a foreach loop whose form depends on the backend
+# (refit_model_tasks()).
+#
+# doParallel with a cluster (doParallelSNOW), any backend not named below,
+# and `%do%` run main's loop: an iteration per model position that reads
+# models[[i]]. doParallel exports the model list once to each worker and
+# hands each task to the next free worker (clusterApplyLB), so uneven refit
+# times balance out. A task per model would make doParallel serialize each
+# task by itself, so models that share an environment (models fitted inside
+# one function, a workflow set fitted in a function) would send that
+# environment again with each model, up to 4 times main's bytes. Chunks of
+# models avoided part of that but lost the balancing: 1.3 to 1.5 times
+# main's time on uneven tables, and still 1.5 to 1.9 times main's bytes. A
+# check for shared environments costs a serialization pass over every
+# model.
+#
+# doFuture and the fork backends (doParallel started with `cores` on Unix,
+# and doMC) run a task per model, each model in an environment of its own.
+# doFuture makes one future per worker from consecutive iterations and sends
+# the globals of the loop body with each future, so main's loop sent the
+# whole model list to every worker; a task per model sends each model once,
+# to the worker that refits it. Fork backends serialize no task, so a task
+# per model costs them nothing.
+#
+# Median seconds of 24 runs (4 rounds of main and this version, each in its
+# own process, alternating, 6 runs each; 2 workers on 4 shared CPUs) and MB
+# sent to the busiest worker (traced in parallel:::sendData):
+#
+#                                 doParallel              doFuture
+#                                 main        now         main        now
+#                                 s     MB    s     MB    s     MB    s     MB
+#   20 lm workflows, 0.06 MB      0.68  1.2   0.68  1.2   0.89  1.2   0.89  0.7
+#   20 lm workflows, 6.4 MB       2.00  128   1.89  128   1.86  128   1.58  65
+#   8 lm, one 40 MB frame         1.42  38    1.36  38    0.48  38    0.49  38
+#   6 models, slowest first       0.90  0.6   0.88  0.6   1.38  0.7   1.45  0.6
+#
+# With doParallel both loops send the same messages and bytes. Model sizes
+# are serialized sizes. The 6 models are ets, an xgboost workflow,
+# auto_arima, prophet, snaive and lm on M750.
+#
+# In a task per model, each model travels in an environment of its own,
+# not as the iterated value itself. doFuture scans iterated values for
+# globals, and for a fitted model that takes 10 to 90 ms and collects
+# objects from the user's workspace whose names appear in stored calls
+# (such as `data` or `x`). It does not look inside environments.
+#
+# The names doFuture finds are looked up from this function's frame. A stored
+# call that contains `..1` (as a purrr lambda kept in a recipe step does)
+# cannot be looked up from a frame whose `...` is empty, so this function has
+# no `...`.
+refit_models_foreach <- function(models, seeds, new_data, control, dots,
+                                 rng_kind, safe_refit, `%op%`) {
 
+    # foreach exports objects from this frame only, so bind the helper here
+    with_task_seed <- with_task_seed
 
+    if (!refit_model_tasks(control$allow_par)) {
+        return(
+            foreach::foreach(
+                i         = seq_along(models),
+                seed      = seeds,
+                .inorder  = TRUE,
+                .packages = get_foreach_packages(control),
+                .verbose  = FALSE
+            ) %op% {
+
+                mod <- with_task_seed(seed, rng_kind = rng_kind, do.call(
+                    safe_refit,
+                    c(list(models[[i]], new_data, control = control), dots)
+                ))
+
+                list(res = mod$result, err = mod$error)
+
+            }
+        )
+    }
+
+    model_envs <- lapply(models, function(model) {
+        env <- new.env(parent = emptyenv())
+        env$model <- model
+        env
+    })
+
+    foreach::foreach(
+        model_env = model_envs,
+        seed      = seeds,
+        .inorder  = TRUE,
+        .packages = get_foreach_packages(control),
+        .verbose  = FALSE
+    ) %op% {
+
+        mod <- with_task_seed(seed, rng_kind = rng_kind, do.call(
+            safe_refit,
+            c(list(model_env$model, new_data, control = control), dots)
+        ))
+
+        list(res = mod$result, err = mod$error)
+
+    }
+}
+
+# TRUE when refit_models_foreach() runs a task per model: with `%dopar%` on
+# doFuture or on a fork backend (doParallel started with `cores` on Unix, or
+# doMC). FALSE for doParallel with a cluster, other backends and `%do%`.
+refit_model_tasks <- function(allow_par) {
+    use_dopar(allow_par) &&
+        isTRUE(foreach::getDoParName() %in% c("doFuture", "doParallelMC", "doMC"))
+}
 
 
 # #' @export

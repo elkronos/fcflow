@@ -324,6 +324,10 @@ nested_fit_id <- function(x, d, id, id_text, model_list, metric_set,
 
     test_data <- if (is.null(x)) d[0, , drop = FALSE] else dplyr::slice(d, x$idx_test)
 
+    # Calibration and the test forecast predict test_data with the same
+    # models: the forecast reuses the predictions of the calibration
+    local_prediction_reuse()
+
     # Calibration ----
     if (any(is_fit)) {
 

@@ -187,10 +187,13 @@ modeltime_calibrate.mdl_time_tbl <- function(object, new_data, id = NULL,
         ret %>% purrr::pluck("result")
     })
 
-    ret <- data %>%
-        dplyr::mutate(.nested.col = calibration_list) %>%
-        # dplyr::select(-.model) %>%
-        tidyr::unnest(cols = .nested.col)
+    ret <- unnest_model_results(data, calibration_list)
+    if (is.null(ret)) {
+        ret <- data %>%
+            dplyr::mutate(.nested.col = calibration_list) %>%
+            # dplyr::select(-.model) %>%
+            tidyr::unnest(cols = .nested.col)
+    }
 
     # Stop when errors are Fatal (all calibrations fail)
     # - Example: New levels in the testing(splits) are present
@@ -203,10 +206,15 @@ modeltime_calibrate.mdl_time_tbl <- function(object, new_data, id = NULL,
     }
 
     # Handle NULL .calibration_data - happens when NA values are present
-    ret <- ret %>%
-        dplyr::mutate(.is_null = purrr::map_lgl(.calibration_data, is.null)) %>%
-        dplyr::mutate(.calibration_data = ifelse(.is_null, list(NA), .calibration_data)) %>%
-        dplyr::select(-.is_null)
+    if (is_tbl_df_class(ret) && !".is_null" %in% names(ret)) {
+        is_null <- purrr::map_lgl(ret$.calibration_data, is.null)
+        ret$.calibration_data <- ifelse(is_null, list(NA), ret$.calibration_data)
+    } else {
+        ret <- ret %>%
+            dplyr::mutate(.is_null = purrr::map_lgl(.calibration_data, is.null)) %>%
+            dplyr::mutate(.calibration_data = ifelse(.is_null, list(NA), .calibration_data)) %>%
+            dplyr::select(-.is_null)
+    }
 
     # Workflow actuals come from the processed outcome: warn when recipe
     # steps cleaned it. Models that failed to calibrate have no actuals.
@@ -228,9 +236,8 @@ modeltime_calibrate.mdl_time_tbl <- function(object, new_data, id = NULL,
     if (!quiet) {
         alert_modeltime_calibration(ret)
     } else {
-        check_bad_type_tbl <- check_type_not_missing(ret) %>%
-            dplyr::filter(fail_check)
-        if (nrow(check_bad_type_tbl) > 0) rlang::warn("Some models failed during calibration. Re-run with `modeltime_calibrate(quiet = FALSE)` to find the exact cause.")
+        failed_type <- if (".type" %in% names(ret)) is.na(ret$.type) else check_type_not_missing(ret)$fail_check
+        if (any(failed_type)) rlang::warn("Some models failed during calibration. Re-run with `modeltime_calibrate(quiet = FALSE)` to find the exact cause.")
     }
 
     if (!"mdl_time_tbl" %in% class(ret)) {
@@ -318,16 +325,17 @@ mdl_time_forecast_to_residuals <- function(forecast_data, test_data, idx_var_tex
     # A recipe can reorder the rows (step_arrange), so the dates and ids come
     # from the prediction rows, not from the order of test_data. With
     # keep_data, the prediction rows carry the columns of test_data.
-    actual_rows <- forecast_data %>% dplyr::filter(.key == "actual")
-    pred_rows   <- forecast_data %>% dplyr::filter(.key == "prediction")
-    ret <- tibble::tibble(
-        !!idx_var_text   := pred_rows$.index,
-        .actual           = actual_rows$.value,
-        .prediction       = pred_rows$.value
-    ) %>%
-        dplyr::mutate(
-            .residuals    = .actual - .prediction
-        )
+    # The rows of each kind, sliced as dplyr::filter() slices them
+    key <- forecast_data[[".key"]]
+    if (is.factor(key) || is.character(key)) {
+        actual_rows <- dplyr::dplyr_row_slice(forecast_data, which(key == "actual"))
+        pred_rows   <- dplyr::dplyr_row_slice(forecast_data, which(key == "prediction"))
+    } else {
+        actual_rows <- forecast_data %>% dplyr::filter(.key == "actual")
+        pred_rows   <- forecast_data %>% dplyr::filter(.key == "prediction")
+    }
+
+    ret <- new_residual_tbl(actual_rows, pred_rows, idx_var_text)
 
     if (!is.null(id_var_text)) {
         kept_cols <- setdiff(names(pred_rows), c(".key", ".index", ".value"))
@@ -336,12 +344,58 @@ mdl_time_forecast_to_residuals <- function(forecast_data, test_data, idx_var_tex
         } else {
             dplyr::pull(test_data, !! rlang::ensym(id_var_text))
         }
-        ret <- ret %>%
-            dplyr::mutate(!! rlang::ensym(id_var_text) := ids)
+        if (is_tbl_df_class(ret) && !id_var_text %in% names(ret) &&
+            is.atomic(ids) && !is.null(ids) && length(ids) == nrow(ret)) {
+            ret[[id_var_text]] <- ids
+        } else {
+            ret <- ret %>%
+                dplyr::mutate(!! rlang::ensym(id_var_text) := ids)
+        }
     }
 
     return(ret)
 
+}
+
+# The calibration rows
+#   tibble::tibble(
+#       !!idx_var_text := pred_rows$.index,
+#       .actual         = actual_rows$.value,
+#       .prediction     = pred_rows$.value
+#   ) %>%
+#       dplyr::mutate(.residuals = .actual - .prediction)
+# built directly when the three columns exist, have the same size and the
+# names are valid. Other inputs use these calls with these expressions, which
+# recycle or give their errors.
+new_residual_tbl <- function(actual_rows, pred_rows, idx_var_text) {
+
+    index      <- pred_rows[[".index"]]
+    actual     <- actual_rows[[".value"]]
+    prediction <- pred_rows[[".value"]]
+
+    nms <- c(idx_var_text, ".actual", ".prediction", ".residuals")
+    direct <- length(idx_var_text) == 1 && is_check_unique_names(nms) &&
+        is.numeric(actual) && is.numeric(prediction) &&
+        is.atomic(index) && !is.null(index) &&
+        length(actual) == length(prediction) && length(index) == length(prediction)
+
+    if (!direct) {
+        return(
+            tibble::tibble(
+                !!idx_var_text   := pred_rows$.index,
+                .actual           = actual_rows$.value,
+                .prediction       = pred_rows$.value
+            ) %>%
+                dplyr::mutate(
+                    .residuals    = .actual - .prediction
+                )
+        )
+    }
+
+    tibble::new_tibble(
+        stats::setNames(list(index, actual, prediction, actual - prediction), nms),
+        nrow = length(prediction)
+    )
 }
 
 # Recipe steps of a workflow that change the outcome's values on new data in a
@@ -555,9 +609,9 @@ is_grouped_baseline <- function(object) {
 mdl_time_residuals_to_calibration <- function(residuals_data, .type = "Test") {
 
     # Return nested calibration tbl
-    tibble::tibble(
-        .type = .type,
-        .calibration_data = list(residuals_data)
+    tibble::new_tibble(
+        list(.type = .type, .calibration_data = list(residuals_data)),
+        nrow = 1L
     )
 
 }
@@ -580,8 +634,15 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ...) {
         if (is_modeltime_model(object)) {
             # Is Modeltime Object
 
-            residual_tbl <- pull_modeltime_residuals(object) %>%
-                dplyr::rename(.prediction = .fitted)
+            residual_tbl <- pull_modeltime_residuals(object)
+            residual_nms <- names(residual_tbl)
+            if (is_tbl_df_class(residual_tbl) && sum(residual_nms == ".fitted") == 1 &&
+                !".prediction" %in% residual_nms) {
+                names(residual_tbl)[residual_nms == ".fitted"] <- ".prediction"
+            } else {
+                residual_tbl <- residual_tbl %>%
+                    dplyr::rename(.prediction = .fitted)
+            }
 
             idx_resid <- timetk::tk_index(residual_tbl)
             idx_test  <- timetk::tk_index(test_data)
