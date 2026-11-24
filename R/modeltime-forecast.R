@@ -935,7 +935,7 @@ safe_conf_interval_map <- function(data, data_calibration, conf_interval, conf_m
     )
 
     other_cols <- setdiff(names(data), ".model_id")
-    tibble::new_tibble(c(as.list(data)[c(".model_id", other_cols)], ci), nrow = nrow(data))
+    bind_conf_cols(as.list(data)[c(".model_id", other_cols)], ci, nrow(data))
 }
 
 safe_conf_interval_map_by_id <- function(data, data_calibration, conf_interval, id, conf_method) {
@@ -989,7 +989,22 @@ safe_conf_interval_map_by_id <- function(data, data_calibration, conf_interval, 
     )
 
     other_cols <- setdiff(names(data), group_cols)
-    tibble::new_tibble(c(as.list(keys)[group_cols], as.list(data)[other_cols], ci), nrow = nrow(data))
+    bind_conf_cols(c(as.list(keys)[group_cols], as.list(data)[other_cols]), ci, nrow(data))
+}
+
+# The forecast columns `cols` followed by the interval columns `ci`. The former
+# nest() and unnest() version stopped when the forecast already had an
+# interval column (kept from new_data); give its error instead of returning
+# two columns with the same name.
+bind_conf_cols <- function(cols, ci, n) {
+    if (any(names(ci) %in% names(cols))) {
+        tibble::tibble(
+            data = list(tibble::new_tibble(cols, nrow = n)),
+            .ci  = list(tibble::new_tibble(ci, nrow = n))
+        ) %>%
+            tidyr::unnest(cols = c(data, .ci))
+    }
+    tibble::new_tibble(c(cols, ci), nrow = n)
 }
 
 # * CONF INTERVAL HELPERS ----

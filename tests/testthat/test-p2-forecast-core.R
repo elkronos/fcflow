@@ -12,6 +12,17 @@ p2_fit_lm <- parsnip::linear_reg() %>%
     parsnip::set_engine("lm") %>%
     parsnip::fit(value ~ as.numeric(date), data = p2_train)
 
+# Two series: id a, and id b with twice its values
+p2_panel <- dplyr::bind_rows(
+    dplyr::mutate(p2_tbl, id = "a"),
+    dplyr::mutate(p2_tbl, id = "b", value = 2 * value)
+)
+p2_panel_train <- dplyr::filter(p2_panel, date <= as.Date("1958-12-01"))
+p2_panel_test  <- dplyr::filter(p2_panel, date >= as.Date("1959-01-01"))
+p2_fit_panel <- parsnip::linear_reg() %>%
+    parsnip::set_engine("lm") %>%
+    parsnip::fit(value ~ as.numeric(date) + id, data = p2_panel_train)
+
 
 # P2-1: interval mapping ----
 
@@ -245,6 +256,35 @@ test_that("forecast columns named like interval variables do not change the inte
         )
         expect_identical(kept$.conf_lo, plain$.conf_lo)
         expect_identical(kept$.conf_hi, plain$.conf_hi)
+    }
+})
+
+test_that("a kept new_data column named .conf_lo or .conf_hi gives the error of tidyr::unnest()", {
+
+    calib_tbl   <- modeltime_table(p2_fit_lm) %>% modeltime_calibrate(p2_test)
+    calib_panel <- modeltime_table(p2_fit_panel) %>% modeltime_calibrate(p2_panel_test, id = "id")
+    msg <- "Can't duplicate names within the affected columns"
+
+    for (method in c("conformal_default", "conformal_split")) {
+        for (col in c(".conf_lo", ".conf_hi")) {
+            new_data  <- p2_test
+            new_panel <- p2_panel_test
+            new_data[[col]]  <- -1
+            new_panel[[col]] <- -1
+
+            expect_error(
+                modeltime_forecast(calib_tbl, new_data = new_data, keep_data = TRUE, conf_method = method),
+                msg
+            )
+            expect_error(
+                modeltime_forecast(calib_panel, new_data = new_panel, conf_by_id = TRUE, conf_method = method),
+                msg
+            )
+            expect_error(
+                modeltime_forecast(calib_panel, new_data = new_panel, conf_by_id = TRUE, keep_data = TRUE, conf_method = method),
+                msg
+            )
+        }
     }
 })
 
@@ -536,16 +576,6 @@ p2_wflw_date <- workflows::workflow() %>%
     workflows::add_recipe(recipes::recipe(value ~ date, data = p2_train)) %>%
     workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm")) %>%
     parsnip::fit(p2_train)
-
-p2_panel <- dplyr::bind_rows(
-    dplyr::mutate(p2_tbl, id = "a"),
-    dplyr::mutate(p2_tbl, id = "b", value = 2 * value)
-)
-p2_panel_train <- dplyr::filter(p2_panel, date <= as.Date("1958-12-01"))
-p2_panel_test  <- dplyr::filter(p2_panel, date >= as.Date("1959-01-01"))
-p2_fit_panel <- parsnip::linear_reg() %>%
-    parsnip::set_engine("lm") %>%
-    parsnip::fit(value ~ as.numeric(date) + id, data = p2_panel_train)
 
 p2_metrics <- default_forecast_accuracy_metric_set()
 
