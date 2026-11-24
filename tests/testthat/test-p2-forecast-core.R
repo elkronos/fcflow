@@ -470,3 +470,423 @@ test_that("future frames are reused only inside one modeltime_forecast() call", 
     expect_identical(f3, f1)
     expect_identical(cache$entries, list())
 })
+
+
+# P2-2: forecast, calibrate and accuracy without per-model verbs ----
+
+p2_wflw_date <- workflows::workflow() %>%
+    workflows::add_recipe(recipes::recipe(value ~ date, data = p2_train)) %>%
+    workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm")) %>%
+    parsnip::fit(p2_train)
+
+p2_panel <- dplyr::bind_rows(
+    dplyr::mutate(p2_tbl, id = "a"),
+    dplyr::mutate(p2_tbl, id = "b", value = 2 * value)
+)
+p2_panel_train <- dplyr::filter(p2_panel, date <= as.Date("1958-12-01"))
+p2_panel_test  <- dplyr::filter(p2_panel, date >= as.Date("1959-01-01"))
+p2_fit_panel <- parsnip::linear_reg() %>%
+    parsnip::set_engine("lm") %>%
+    parsnip::fit(value ~ as.numeric(date) + id, data = p2_panel_train)
+
+p2_metrics <- default_forecast_accuracy_metric_set()
+
+# Counts the dplyr and tidyr verbs that the plumbing used for each model
+p2_count_verbs <- function(env = parent.frame()) {
+    counter <- new.env()
+    counter$n <- 0
+    counted <- function(f) {
+        force(f)
+        function(...) {
+            counter$n <- counter$n + 1
+            f(...)
+        }
+    }
+    local_mocked_bindings(
+        mutate   = counted(dplyr::mutate),
+        select   = counted(dplyr::select),
+        filter   = counted(dplyr::filter),
+        rename   = counted(dplyr::rename),
+        relocate = counted(dplyr::relocate),
+        slice    = counted(dplyr::slice),
+        .package = "dplyr",
+        .env     = env
+    )
+    local_mocked_bindings(
+        unnest      = counted(tidyr::unnest),
+        pivot_wider = counted(tidyr::pivot_wider),
+        .package    = "tidyr",
+        .env        = env
+    )
+    counter
+}
+
+# The former summarize_accuracy_metrics() pipeline
+p2_summarize_verbs <- function(data, metric_set) {
+    group_nms <- dplyr::group_vars(data)
+    metric_set(data, truth, estimate) %>%
+        dplyr::select(-dplyr::any_of(".estimator")) %>%
+        dplyr::group_by(!!!rlang::syms(group_nms)) %>%
+        dplyr::mutate(.metric = make.unique(.metric, sep = "_")) %>%
+        dplyr::ungroup() %>%
+        tidyr::pivot_wider(names_from = .metric, values_from = .estimate)
+}
+
+test_that("forecast, calibrate and accuracy do not run dplyr or tidyr verbs once per model", {
+
+    count_single <- function(n_models) {
+        model_tbl <- do.call(modeltime_table, rep(list(p2_fit_lm, p2_wflw_date), length.out = n_models))
+        counter   <- p2_count_verbs()
+
+        calib_tbl <- modeltime_calibrate(model_tbl, p2_test)
+        n_calibrate <- counter$n
+        counter$n <- 0
+        modeltime_accuracy(calib_tbl, metric_set = p2_metrics)
+        n_accuracy <- counter$n
+        counter$n <- 0
+        modeltime_forecast(calib_tbl, new_data = p2_test, actual_data = p2_tbl)
+        n_forecast <- counter$n
+
+        c(calibrate = n_calibrate, accuracy = n_accuracy, forecast = n_forecast)
+    }
+
+    count_panel <- function(n_models) {
+        model_tbl <- do.call(modeltime_table, rep(list(p2_fit_panel), n_models))
+        counter   <- p2_count_verbs()
+
+        calib_tbl <- modeltime_calibrate(model_tbl, p2_panel_test, id = "id")
+        n_calibrate <- counter$n
+        counter$n <- 0
+        modeltime_accuracy(calib_tbl, metric_set = p2_metrics, acc_by_id = TRUE)
+        n_accuracy <- counter$n
+        counter$n <- 0
+        modeltime_forecast(calib_tbl, new_data = p2_panel_test, conf_by_id = TRUE, keep_data = TRUE)
+        n_forecast <- counter$n
+
+        c(calibrate = n_calibrate, accuracy = n_accuracy, forecast = n_forecast)
+    }
+
+    expect_equal(count_single(6), count_single(2))
+    expect_equal(count_panel(5), count_panel(1))
+})
+
+test_that("results of each model are combined as tidyr::unnest() combines them", {
+
+    data <- tibble::tibble(
+        .model_id         = 1:3,
+        .model            = list("m1", "m2", "m3"),
+        .model_desc       = c("A", "B", "C"),
+        .type             = "Test",
+        .calibration_data = list(1, 2, 3),
+        .extra            = factor(c("u", "v", "u"))
+    )
+    data <- structure(data, class = c("mdl_time_tbl", class(data)), modeltime_refit = list(a = 1))
+
+    rows <- function(n, value = seq_len(n) + 0.5, ...) {
+        tibble::tibble(
+            .key   = factor(rep("prediction", n), levels = c("actual", "prediction")),
+            .index = as.Date("2020-01-01") + seq_len(n) - 1,
+            .value = value,
+            ...
+        )
+    }
+    drop <- c(".model", ".type", ".calibration_data")
+    unnest_verbs <- function(results, drop) {
+        data %>%
+            dplyr::mutate(.nested.col = results) %>%
+            dplyr::select(-dplyr::all_of(drop)) %>%
+            tidyr::unnest(cols = .nested.col)
+    }
+    expect_same <- function(results, drop) {
+        expect_identical(modeltime:::unnest_model_results(data, results, drop), unnest_verbs(results, drop))
+    }
+
+    # Failed model (NA) in the middle, integer and double values
+    expect_same(list(rows(2), NA, rows(3, value = 1:3)), drop)
+    # Every model failed: a logical .nested.col
+    expect_same(list(NA, NA, NA), drop)
+    # Forecasts without rows, a failed model, and a data.frame with another column
+    expect_same(list(rows(0), NA, as.data.frame(rows(2, note = "x"))), drop)
+    expect_same(list(rows(0), rows(0), rows(0)), drop)
+    # Calibration results: one row with a list column, NA for a failed model
+    cal_row <- function(x) tibble::tibble(.type = "Test", .calibration_data = list(x))
+    expect_same(list(cal_row(rows(2)), NA, cal_row(rows(1))), c(".type", ".calibration_data"))
+    # Accuracy results with an id column
+    acc_row <- function(m) tibble::tibble(id = c("a", "b"), mae = m, rmse = m + 1)
+    expect_same(list(acc_row(1), acc_row(2), NA), c(".model", ".calibration_data"))
+
+    # Other shapes are left to the verbs
+    expect_null(modeltime:::unnest_model_results(data, list(rows(1), NULL, rows(1)), drop))
+    expect_null(modeltime:::unnest_model_results(data, list(rows(1), rows(1, value = "a"), NA), drop))
+    expect_null(modeltime:::unnest_model_results(data, list(rows(1, .model_desc = "x"), NA, NA), drop))
+    dot_dot <- rows(1, extra = 1)
+    attr(dot_dot, "names")[4] <- "..1"
+    expect_null(modeltime:::unnest_model_results(data, list(dot_dot, NA, NA), drop))
+    expect_null(modeltime:::unnest_model_results(data, list(rows(1), NA, NA), c(drop, ".missing")))
+    expect_null(modeltime:::unnest_model_results(dplyr::group_by(data, .extra), list(rows(1), NA, NA), drop))
+})
+
+test_that("a forecast column named like a table column gives the error of tidyr::unnest()", {
+
+    model_tbl <- modeltime_table(p2_fit_lm, p2_fit_lm2) %>%
+        dplyr::mutate(.value = 1)
+
+    expect_error(
+        modeltime_forecast(model_tbl, new_data = p2_test),
+        "Can't duplicate names between the affected columns"
+    )
+})
+
+test_that("summarize_accuracy_metrics() gives the table of the pivot verbs", {
+
+    data <- tibble::tibble(
+        g1       = c("a", "a", "b", "b", NA, NA, "b"),
+        g2       = factor(c("x", "y", "x", "y", "x", "x", "y"), levels = c("z", "y", "x")),
+        truth    = c(1, 2, 3, 4, 5, 6, 7),
+        estimate = c(1.1, 2.2, 2.9, 4.5, 5, 7, 6.5)
+    )
+    small <- yardstick::metric_set(yardstick::mae, yardstick::rmse)
+    dup   <- yardstick::metric_set(yardstick::mae, yardstick::rmse, yardstick::mae)
+
+    expect_same <- function(data, metric_set) {
+        expect_identical(
+            summarize_accuracy_metrics(data, truth, estimate, metric_set),
+            p2_summarize_verbs(data, metric_set)
+        )
+    }
+
+    expect_same(data, p2_metrics)
+    expect_same(dplyr::group_by(data, g1), p2_metrics)
+    expect_same(dplyr::group_by(data, g2, g1), small)
+    expect_same(dplyr::group_by(data, g1, g2), small)
+    expect_same(as.data.frame(data), small)
+    # Repeated metric names get suffixes per group (left to the verbs)
+    expect_same(dplyr::group_by(data, g1), dup)
+    expect_identical(names(summarize_accuracy_metrics(data, truth, estimate, dup)), c("mae", "rmse", "mae_1"))
+    # A group column named like a metric is refused by the verbs
+    expect_error(
+        summarize_accuracy_metrics(dplyr::group_by(dplyr::rename(data, mae = g1), mae), truth, estimate, small),
+        "Names must be unique"
+    )
+})
+
+test_that("forecast rows hold the predictions, the dates and the actual values", {
+
+    keys <- function(n_act, n_pred) factor(rep(c("actual", "prediction"), c(n_act, n_pred)), levels = c("actual", "prediction"))
+    pred_lm <- stats::predict(p2_fit_lm, new_data = p2_test)$.pred
+
+    # model_fit without and with actual data
+    fc <- mdl_time_forecast(p2_fit_lm, NA, new_data = p2_test, bind_actual = FALSE)
+    expect_identical(fc, tibble::tibble(.key = keys(0, 24), .index = p2_test$date, .value = pred_lm))
+
+    fc <- mdl_time_forecast(p2_fit_lm, NA, new_data = p2_test, actual_data = p2_train)
+    expect_identical(fc, tibble::tibble(
+        .key   = keys(120, 24),
+        .index = c(p2_train$date, p2_test$date),
+        .value = c(p2_train$value, pred_lm)
+    ))
+
+    # A formula outcome transformation applies to the actual values
+    fit_log <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        parsnip::fit(log(value) ~ as.numeric(date), data = p2_train)
+    fc <- mdl_time_forecast(fit_log, NA, new_data = p2_test, actual_data = p2_test)
+    expect_identical(fc$.value[fc$.key == "actual"], log(p2_test$value))
+
+    # An integer outcome and a missing prediction keep the types of ifelse()
+    test_int <- dplyr::mutate(p2_test, value = as.integer(value))
+    fit_x <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        parsnip::fit(value ~ x, data = dplyr::mutate(p2_train, x = seq_along(date)))
+    test_x <- dplyr::mutate(test_int, x = c(NA, seq_len(23) + 120))
+    fc <- mdl_time_forecast(fit_x, NA, new_data = test_x, actual_data = test_int)
+    expect_type(fc$.value, "double")
+    expect_identical(fc$.value[1:24], as.double(test_int$value))
+    expect_true(is.na(fc$.value[25]))
+    expect_identical(fc$.index, c(test_int$date, test_x$date))
+
+    # A data.frame of actual data still gives a data.frame, as with bind_rows()
+    fc_df <- mdl_time_forecast(p2_fit_lm, NA, new_data = p2_test, actual_data = as.data.frame(p2_test))
+    expect_s3_class(fc_df, "data.frame", exact = TRUE)
+    expect_identical(fc_df$.value, c(p2_test$value, pred_lm))
+
+    # Workflow with the date as a predictor, and without it (rows from the forge)
+    pred_wf <- stats::predict(p2_wflw_date, new_data = p2_test)$.pred
+    fc <- mdl_time_forecast(p2_wflw_date, NA, new_data = p2_test, actual_data = p2_test, keep_data = TRUE)
+    expect_identical(fc, dplyr::bind_cols(
+        tibble::tibble(.key = keys(24, 24), .index = rep(p2_test$date, 2), .value = c(p2_test$value, pred_wf)),
+        dplyr::bind_rows(p2_test, p2_test)
+    ))
+
+    wflw_nodate <- p2_wflw(p2_rec)
+    pred_nodate <- stats::predict(wflw_nodate, new_data = p2_test)$.pred
+    fc <- mdl_time_forecast(wflw_nodate, NA, new_data = p2_test, actual_data = p2_test)
+    expect_identical(fc, tibble::tibble(
+        .key = keys(24, 24), .index = rep(p2_test$date, 2), .value = c(p2_test$value, pred_nodate)
+    ))
+
+    # Dates of new data and actual data are combined with the vctrs rules
+    test_posix <- dplyr::mutate(p2_test, date = as.POSIXct(date, tz = "UTC"))
+    fc <- mdl_time_forecast(p2_fit_lm, NA, new_data = p2_test, actual_data = test_posix)
+    expect_s3_class(fc$.index, "POSIXct")
+    expect_error(
+        mdl_time_forecast(p2_fit_lm, NA, new_data = p2_test, actual_data = dplyr::mutate(p2_test, date = as.character(date))),
+        "No date or date-time identified"
+    )
+
+    # No rows
+    fc <- mdl_time_forecast(p2_fit_lm, NA, new_data = p2_test[0, ], actual_data = p2_test, keep_data = TRUE)
+    expect_identical(fc$.key, keys(24, 0))
+    expect_identical(names(fc), c(".key", ".index", ".value", "date", "value"))
+})
+
+test_that("calibration data keeps ids, failed models and the errors of mismatched rows", {
+
+    # Ids come with the rows of the forecast
+    calib_tbl <- modeltime_table(p2_fit_panel) %>%
+        modeltime_calibrate(p2_panel_test, id = "id")
+    cal <- calib_tbl$.calibration_data[[1]]
+    expect_identical(names(cal), c("date", ".actual", ".prediction", ".residuals", "id"))
+    expect_identical(cal$id, p2_panel_test$id)
+    expect_identical(cal$.residuals, cal$.actual - cal$.prediction)
+
+    # Ids from the test data when it has forecast column names (no keep_data)
+    test_value <- dplyr::mutate(p2_panel_test, .value = 0)
+    calib_tbl <- modeltime_table(p2_fit_panel) %>%
+        modeltime_calibrate(test_value, id = "id")
+    expect_identical(calib_tbl$.calibration_data[[1]]$id, p2_panel_test$id)
+
+    # A model that fails keeps an NA calibration, with the usual warning
+    fit_x <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        parsnip::fit(value ~ x, data = dplyr::mutate(p2_train, x = seq_along(date)))
+    expect_warning(
+        calib_tbl <- modeltime_calibrate(modeltime_table(p2_fit_lm, fit_x), p2_test),
+        "Some models failed during calibration"
+    )
+    expect_identical(calib_tbl$.type, c("Test", NA))
+    expect_identical(calib_tbl$.calibration_data[[2]], NA)
+    expect_s3_class(calib_tbl, "mdl_time_tbl")
+
+    # Actual and prediction rows that do not pair up give the error of tibble()
+    fc <- tibble::tibble(
+        .key   = factor(c("actual", "prediction", "prediction"), levels = c("actual", "prediction")),
+        .index = p2_test$date[c(1, 1, 2)],
+        .value = c(1, 2, 3)
+    )
+    res <- modeltime:::mdl_time_forecast_to_residuals(fc, p2_test, "date")
+    expect_identical(res$.actual, c(1, 1))
+    fc$.key[1] <- "prediction"
+    expect_error(
+        modeltime:::mdl_time_forecast_to_residuals(fc, p2_test, "date"),
+        "Tibble columns must have compatible sizes"
+    )
+})
+
+test_that("the forecast table keeps its columns, row order and failed-model rules", {
+
+    calib_tbl <- modeltime_table(p2_fit_lm, p2_wflw_date, p2_fit_lm2) %>%
+        modeltime_calibrate(p2_test)
+
+    fc <- modeltime_forecast(calib_tbl, new_data = p2_test, actual_data = p2_tbl, keep_data = TRUE)
+    expect_identical(names(fc), c(".model_id", ".model_desc", ".key", ".index", ".value", ".conf_lo", ".conf_hi", "date", "value"))
+    expect_identical(fc$.model_id, c(rep(NA_integer_, 144), rep(1:3, each = 24)))
+    expect_identical(fc$.model_desc[1:144], rep("ACTUAL", 144))
+
+    # Columns starting with .conf_ (in any case) move after .value, as
+    # relocate(starts_with(".conf_")) moves them
+    test_conf <- dplyr::mutate(p2_test, .CONF_note = 1, .conf_x = 2)
+    fc <- modeltime_forecast(calib_tbl, new_data = test_conf, keep_data = TRUE)
+    expect_identical(
+        names(fc),
+        c(".model_id", ".model_desc", ".key", ".index", ".value", ".CONF_note", ".conf_x", ".conf_lo", ".conf_hi", "date", "value")
+    )
+
+    # When the first model fails, the actual rows come from the next one
+    fit_x <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        parsnip::fit(value ~ x, data = dplyr::mutate(p2_train, x = seq_along(date)))
+    model_tbl <- modeltime_table(fit_x, p2_fit_lm)
+    expect_warning(
+        fc <- modeltime_forecast(model_tbl, new_data = p2_test, actual_data = p2_test),
+        "Some models failed to forecast"
+    )
+    expect_identical(fc$.model_id, c(rep(NA_integer_, 24), rep(2L, 24)))
+    expect_identical(fc$.key, factor(rep(c("actual", "prediction"), each = 24), levels = c("actual", "prediction")))
+    expect_identical(attr(fc, "error_tbl")$.model_id, 1L)
+
+    # A forecast without rows stops as before
+    expect_error(modeltime_forecast(calib_tbl, new_data = p2_test[0, ]), "Column `.value` doesn't exist")
+})
+
+test_that("forecast rows keep the attributes and classes that the verbs keep", {
+
+    # Attributes of the actual data stay on the rows, as with dplyr::bind_rows()
+    act_attr <- structure(p2_test, note = "kept")
+    fc <- mdl_time_forecast(p2_fit_lm, NA, new_data = p2_test, actual_data = act_attr)
+    expect_identical(attr(fc, "note"), "kept")
+    expect_identical(fc$.value[1:24], p2_test$value)
+    fc <- mdl_time_forecast(p2_fit_lm, NA, new_data = p2_test, actual_data = act_attr, keep_data = TRUE)
+    expect_identical(attr(fc, "note"), "kept")
+
+    # Attributes of the predictions stay when there is no actual data
+    registerS3method("predict", "p2_attr_fit", function(object, new_data, ...) {
+        structure(tibble::tibble(.pred = seq_len(nrow(new_data)) + 0.5), note = "pred")
+    }, envir = asNamespace("stats"))
+    stub <- structure(
+        list(spec = list(method = list(fit = list(interface = "formula"))),
+             fit = list(formula = value ~ date), preproc = list(y_var = "value")),
+        class = c("p2_attr_fit", "model_fit")
+    )
+    fc <- mdl_time_forecast(stub, NA, new_data = p2_test, bind_actual = FALSE)
+    expect_identical(attr(fc, "note"), "pred")
+    expect_identical(fc$.value, seq_len(24) + 0.5)
+
+    # Rowwise actual data still fails in mutate(), as before
+    expect_error(
+        mdl_time_forecast(p2_fit_lm, NA, new_data = p2_test, actual_data = dplyr::rowwise(p2_test)),
+        "must be size 1"
+    )
+})
+
+test_that("calibration and accuracy by id keep the name of the id column", {
+
+    panel <- dplyr::rename(p2_panel_test, series = id)
+    fit   <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        parsnip::fit(value ~ as.numeric(date) + series, data = dplyr::rename(p2_panel_train, series = id))
+
+    calib_tbl <- modeltime_calibrate(modeltime_table(fit, fit), panel, id = "series")
+    cal <- calib_tbl$.calibration_data[[2]]
+    expect_identical(names(cal), c("date", ".actual", ".prediction", ".residuals", "series"))
+    expect_identical(cal$series, panel$series)
+
+    acc <- modeltime_accuracy(calib_tbl, metric_set = p2_metrics, acc_by_id = TRUE)
+    expect_identical(names(acc)[1:4], c(".model_id", ".model_desc", ".type", "series"))
+    expect_identical(acc$series, rep(c("a", "b"), 2))
+})
+
+test_that("residual extraction gives the errors of dplyr::filter() and tibble::tibble()", {
+
+    fc <- tibble::tibble(
+        .key   = factor(c("actual", "prediction"), levels = c("actual", "prediction")),
+        .index = p2_test$date[1:2],
+        .value = c(1, 2)
+    )
+
+    expect_error(
+        modeltime:::mdl_time_forecast_to_residuals(fc[c(".index", ".value")], p2_test, "date"),
+        "object '.key' not found"
+    )
+    expect_error(
+        modeltime:::mdl_time_forecast_to_residuals(fc, p2_test, ".actual"),
+        "must not be duplicated"
+    )
+
+    # A data.frame or grouped forecast gives the same rows as a tibble
+    res <- modeltime:::mdl_time_forecast_to_residuals(fc, p2_test, "date")
+    expect_identical(modeltime:::mdl_time_forecast_to_residuals(as.data.frame(fc), p2_test, "date"), res)
+    grouped <- dplyr::group_by(dplyr::mutate(fc, g = 1), g)
+    expect_identical(modeltime:::mdl_time_forecast_to_residuals(grouped, p2_test, "date"), res)
+    expect_identical(res$.residuals, -1)
+})
