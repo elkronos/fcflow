@@ -33,13 +33,14 @@ count_fitted_models <- function(x) {
     walk(x)
 }
 
-# A foreach backend that reports two workers, so modeltime runs its parallel
-# loop, and runs the tasks in this session. It records
+# A foreach backend that reports two workers and the backend name `name`, so
+# modeltime runs its parallel loop and picks the loop for that backend, and
+# runs the tasks in this session. It records
 # - `exported`: the objects of the calling frame that the loop body uses,
 #   found with foreach::getexports() as doParallel does. doParallel sends
-#   them to every worker, and doFuture to every chunk of tasks.
+#   them to every worker once per loop.
 # - `tasks`: the values each task is given, recorded as the task starts.
-local_recording_backend <- function(record, frame = parent.frame()) {
+local_recording_backend <- function(record, name = "p2_recording", frame = parent.frame()) {
 
     old <- get_foreach_backend()
     withr::defer(set_foreach_backend(old), envir = frame)
@@ -65,7 +66,7 @@ local_recording_backend <- function(record, frame = parent.frame()) {
         },
         data = NULL,
         info = function(data, item) {
-            switch(item, workers = 2L, name = "p2_recording", version = "1", NULL)
+            switch(item, workers = 2L, name = name, version = "1", NULL)
         }
     )
 }
@@ -83,7 +84,7 @@ preds_p2 <- function(model_tbl, new_data = m750_p2) {
 }
 
 
-# P2-7: EACH MODEL GOES ONLY TO THE WORKER THAT REFITS IT ----
+# P2-7: THE REFIT LOOP DEPENDS ON THE BACKEND ----
 
 # Coefficients of each refit lm model
 coefs_p2 <- function(model_tbl) {
@@ -100,7 +101,7 @@ formulas_p2 <- list(
 )
 
 # lm models whose formulas keep the global environment, which serialize()
-# never writes: the models share nothing that a task would send
+# never writes
 lm_fits_global <- function(formulas) {
     lapply(formulas, function(f) {
         environment(f) <- globalenv()
@@ -108,74 +109,99 @@ lm_fits_global <- function(formulas) {
     })
 }
 
-# lm models whose formulas all keep one environment that holds `mb` MB, as
-# models fitted in a user function keep its frame. One task per model would
-# send that environment again with each model.
-lm_fits_sharing_env <- function(formulas, mb = 4) {
-    shared <- new.env(parent = globalenv())
-    shared$held <- numeric(mb * 2^17)
-    lapply(formulas, function(f) {
-        environment(f) <- shared
-        lm_fit_p2(f)
-    })
-}
+test_that("P2-7: doParallel clusters run main's refit loop, doFuture a task per model", {
 
-test_that("P2-7: parallel refit sends each model to one worker, once", {
+    skip_on_cran()
 
-    record <- new.env()
-    local_recording_backend(record)
+    old <- get_foreach_backend()
+    withr::defer(set_foreach_backend(old))
+
+    fake_backend <- function(name, workers = 2L) {
+        foreach::setDoPar(
+            fun  = function(obj, expr, envir, data) stop("not run"),
+            data = NULL,
+            info = function(data, item) {
+                switch(item, workers = workers, name = name, version = "1", NULL)
+            }
+        )
+    }
+
+    # doFuture and the fork backends: a task per model
+    for (name in c("doFuture", "doParallelMC", "doMC")) {
+        fake_backend(name)
+        expect_true(refit_model_tasks(allow_par = TRUE))
+        expect_false(refit_model_tasks(allow_par = FALSE))
+    }
+
+    # doParallel with a cluster and any other backend: main's loop
+    for (name in c("doParallelSNOW", "doSNOW", "doMPI", "doRedis")) {
+        fake_backend(name)
+        expect_false(refit_model_tasks(allow_par = TRUE))
+    }
+
+    # One worker: the loop runs with %do%
+    fake_backend("doFuture", workers = 1L)
+    expect_false(refit_model_tasks(allow_par = TRUE))
 
     model_tbl <- do.call(modeltime_table, lm_fits_global(formulas_p2))
-
     set.seed(123)
-    refit_par <- modeltime_refit(model_tbl, m750_p2, control = control_refit_recording())
+    refit_seq <- modeltime_refit(model_tbl, m750_p2)
 
-    # Nothing that goes to every worker holds a model
+    # doParallel with a cluster: the model list goes to each worker once, and
+    # each task is a model position and its seed, so doParallel gives each
+    # model to the next free worker
+    record <- new.env()
+    local_recording_backend(record, name = "doParallelSNOW")
+    set.seed(123)
+    refit_snow <- modeltime_refit(model_tbl, m750_p2, control = control_refit_recording())
+
+    expect_identical(record$exported$models, model_tbl$.model)
+    expect_equal(count_fitted_models(record$exported), 6L)
+    expect_equal(length(record$tasks), 6L)
+    expect_equal(vapply(record$tasks, count_fitted_models, integer(1)), rep(0L, 6))
+    expect_equal(vapply(record$tasks, function(task) task$i, integer(1)), 1:6)
+    expect_equal(preds_p2(refit_snow), preds_p2(refit_seq))
+
+    # doFuture: nothing that goes with every task holds a model, and each
+    # task holds its own model
+    record <- new.env()
+    local_recording_backend(record, name = "doFuture")
+    set.seed(123)
+    refit_future <- modeltime_refit(model_tbl, m750_p2, control = control_refit_recording())
+
     expect_true(length(record$exported) > 0)
     expect_equal(count_fitted_models(record$exported), 0L)
-
-    # The models share no environment, so each model is a task of its own,
-    # and a backend such as doParallel gives each task to the next free worker
     expect_equal(length(record$tasks), 6L)
     expect_equal(vapply(record$tasks, count_fitted_models, integer(1)), rep(1L, 6))
-
-    set.seed(123)
-    refit_seq <- modeltime_refit(model_tbl, m750_p2)
-
-    expect_equal(preds_p2(refit_par), preds_p2(refit_seq))
-    expect_equal(refit_par$.model_desc, refit_seq$.model_desc)
+    expect_equal(preds_p2(refit_future), preds_p2(refit_seq))
+    expect_equal(refit_future$.model_desc, refit_seq$.model_desc)
 })
 
-test_that("P2-7: parallel refit sends models that share an environment in chunks", {
+test_that("P2-7: fork backends refit a model per task, other backends run main's loop", {
 
-    record <- new.env()
-    local_recording_backend(record)
-
-    model_tbl <- do.call(modeltime_table, lm_fits_sharing_env(formulas_p2))
-
-    set.seed(123)
-    refit_par <- modeltime_refit(model_tbl, m750_p2, control = control_refit_recording())
-
-    expect_true(length(record$exported) > 0)
-    expect_equal(count_fitted_models(record$exported), 0L)
-
-    # Two chunks per worker (the recording backend reports two workers):
-    # model i goes to task ((i - 1) %% 4) + 1, so the tasks carry models 1
-    # and 5, 2 and 6, 3, and 4
-    expect_equal(length(record$tasks), 4L)
-    expect_equal(vapply(record$tasks, count_fitted_models, integer(1)), c(2L, 2L, 1L, 1L))
-
+    model_tbl <- do.call(modeltime_table, lm_fits_global(formulas_p2))
     set.seed(123)
     refit_seq <- modeltime_refit(model_tbl, m750_p2)
 
-    expect_equal(preds_p2(refit_par), preds_p2(refit_seq))
-    expect_equal(refit_par$.model_desc, refit_seq$.model_desc)
+    for (name in c("doParallelMC", "doMC", "p2_recording")) {
+        record <- new.env()
+        local_recording_backend(record, name = name)
+
+        set.seed(123)
+        refit_par <- modeltime_refit(model_tbl, m750_p2, control = control_refit_recording())
+
+        models_per_task <- if (name == "p2_recording") 0L else 1L
+        expect_equal(count_fitted_models(record$exported), 6L * (1L - models_per_task))
+        expect_equal(length(record$tasks), 6L)
+        expect_equal(
+            vapply(record$tasks, count_fitted_models, integer(1)),
+            rep(models_per_task, 6)
+        )
+        expect_equal(preds_p2(refit_par), preds_p2(refit_seq))
+    }
 })
 
 test_that("P2-7: parallel refit keeps ids, failed models and their messages", {
-
-    record <- new.env()
-    local_recording_backend(record)
 
     data_extra <- m750_p2 %>% dplyr::mutate(extra = seq_len(dplyr::n()))
 
@@ -203,48 +229,55 @@ test_that("P2-7: parallel refit keeps ids, failed models and their messages", {
     }
 
     # The failure report is printed
-    utils::capture.output(out_par <- run_refit(control_refit_recording()))
     utils::capture.output(out_seq <- run_refit(control_refit()))
 
-    expect_equal(length(record$tasks), 3L)
-    expect_equal(out_par$res$.model_id, c(2L, 3L, 4L))
-    expect_null(out_par$res$.model[[2]])
-    expect_false(is.null(out_par$res$.model[[1]]))
-    expect_false(is.null(out_par$res$.model[[3]]))
+    for (name in c("doParallelSNOW", "doFuture")) {
+        record <- new.env()
+        local_recording_backend(record, name = name)
 
-    expect_true(any(grepl("Model 3 Error", out_par$msgs)))
-    expect_false(any(grepl("Model 2 Error|Model 4 Error", out_par$msgs)))
-    expect_equal(
-        grep("^Model [0-9]+ Error", out_par$msgs, value = TRUE),
-        grep("^Model [0-9]+ Error", out_seq$msgs, value = TRUE)
-    )
+        utils::capture.output(out_par <- run_refit(control_refit_recording()))
 
-    expect_equal(out_par$res$.model_id, out_seq$res$.model_id)
-    expect_equal(
-        preds_p2(out_par$res[c(1, 3), ]),
-        preds_p2(out_seq$res[c(1, 3), ])
-    )
+        expect_equal(length(record$tasks), 3L)
+        expect_equal(out_par$res$.model_id, c(2L, 3L, 4L))
+        expect_null(out_par$res$.model[[2]])
+        expect_false(is.null(out_par$res$.model[[1]]))
+        expect_false(is.null(out_par$res$.model[[3]]))
+
+        expect_true(any(grepl("Model 3 Error", out_par$msgs)))
+        expect_false(any(grepl("Model 2 Error|Model 4 Error", out_par$msgs)))
+        expect_equal(
+            grep("^Model [0-9]+ Error", out_par$msgs, value = TRUE),
+            grep("^Model [0-9]+ Error", out_seq$msgs, value = TRUE)
+        )
+
+        expect_equal(out_par$res$.model_id, out_seq$res$.model_id)
+        expect_equal(
+            preds_p2(out_par$res[c(1, 3), ]),
+            preds_p2(out_seq$res[c(1, 3), ])
+        )
+    }
 })
 
-test_that("P2-7: models that share a worker keep their own seeds", {
+test_that("P2-7: each model keeps its own seed with either loop", {
 
-    record <- new.env()
-    local_recording_backend(record)
-
-    # The formula draws a noise column, so each refit depends on its seed.
-    # The models share an environment, so they go in chunks.
-    model_tbl <- do.call(modeltime_table, lm_fits_sharing_env(
+    # The formula draws a noise column, so each refit depends on its seed
+    model_tbl <- do.call(modeltime_table, lm_fits_global(
         rep(list(value ~ date + I(stats::rnorm(length(date)))), 5)
     ))
 
     set.seed(123)
-    refit_par <- modeltime_refit(model_tbl, m750_p2, control = control_refit_recording())
-    set.seed(123)
     refit_seq <- modeltime_refit(model_tbl, m750_p2)
 
-    # Models 1 and 5 share a task
-    expect_equal(length(record$tasks), 4L)
-    expect_identical(coefs_p2(refit_par), coefs_p2(refit_seq))
+    for (name in c("doParallelSNOW", "doFuture")) {
+        record <- new.env()
+        local_recording_backend(record, name = name)
+
+        set.seed(123)
+        refit_par <- modeltime_refit(model_tbl, m750_p2, control = control_refit_recording())
+
+        expect_equal(length(record$tasks), 5L)
+        expect_identical(coefs_p2(refit_par), coefs_p2(refit_seq))
+    }
 
     # The models draw different numbers
     coefs <- coefs_p2(refit_seq)
@@ -252,144 +285,40 @@ test_that("P2-7: models that share a worker keep their own seeds", {
     expect_false(isTRUE(all.equal(coefs[[1]], coefs[[3]])))
 })
 
-test_that("P2-7: refit chunks per backend", {
-
-    old <- get_foreach_backend()
-    withr::defer(set_foreach_backend(old))
-
-    fake_backend <- function(name) {
-        foreach::setDoPar(
-            fun  = function(obj, expr, envir, data) stop("not run"),
-            data = NULL,
-            info = function(data, item) {
-                switch(item, workers = 3L, name = name, version = "1", NULL)
-            }
-        )
-    }
-
-    global_fits <- lm_fits_global(rep(list(value ~ date), 8))
-    shared_fits <- lm_fits_sharing_env(rep(list(value ~ date), 8))
-    small_fits  <- lm_fits_sharing_env(rep(list(value ~ date), 8), mb = 0)
-
-    expect_false(refit_models_share_envs(global_fits))
-    expect_true(refit_models_share_envs(shared_fits))
-    # Sending a small environment again with each model costs less than 1 MB
-    expect_false(refit_models_share_envs(small_fits))
-    expect_false(refit_models_share_envs(list()))
-
-    # Backends that give each task to the next free worker: one task per
-    # model, so the backend can balance uneven refit times. Models that share
-    # an environment go in two chunks per worker, so a task does not send the
-    # environment again with each model.
-    fake_backend("doParallelSNOW")
-    expect_equal(refit_n_chunks(global_fits, allow_par = TRUE), 8L)
-    expect_equal(refit_n_chunks(small_fits, allow_par = TRUE), 8L)
-    expect_equal(refit_n_chunks(shared_fits, allow_par = TRUE), 6L)
-
-    # doFuture groups consecutive iterations itself: one model per chunk
-    fake_backend("doFuture")
-    expect_equal(refit_n_chunks(shared_fits, allow_par = TRUE), 8L)
-
-    # %do%: one model per chunk
-    expect_equal(refit_n_chunks(shared_fits, allow_par = FALSE), 8L)
-})
-
-test_that("P2-7: fork backends refit one model per task without the check", {
-
-    old <- get_foreach_backend()
-    withr::defer(set_foreach_backend(old))
-
-    fake_backend <- function(name) {
-        foreach::setDoPar(
-            fun  = function(obj, expr, envir, data) stop("not run"),
-            data = NULL,
-            info = function(data, item) {
-                switch(item, workers = 3L, name = name, version = "1", NULL)
-            }
-        )
-    }
-
-    shared_fits <- lm_fits_sharing_env(rep(list(value ~ date), 8))
-
-    # doParallel started with `cores` on Unix, and doMC, fork the session and
-    # send no task to the workers: chunks save nothing there, and the check
-    # would only cost time and memory
-    local_mocked_bindings(
-        refit_models_share_envs = function(models) stop("check ran")
-    )
-    for (name in c("doParallelMC", "doMC")) {
-        fake_backend(name)
-        expect_equal(refit_n_chunks(shared_fits, allow_par = TRUE), 8L)
-    }
-
-    # Backends that send tasks still run it
-    fake_backend("doParallelSNOW")
-    expect_error(refit_n_chunks(shared_fits, allow_par = TRUE), "check ran")
-})
-
-test_that("P2-7: the shared-environment check makes no serialized copy of the models", {
-
-    # Three models that each hold 16 MB of their own and share nothing
-    fits <- lapply(lm_fits_global(rep(list(value ~ date), 3)), function(m) {
-        m$own <- stats::runif(2^21)
-        m
-    })
-    one_model_mb <- as.numeric(utils::object.size(fits[[1]])) / 2^20
-    expect_gt(one_model_mb, 16)
-
-    # Peak vector heap during the call, above the heap in use before it. A
-    # Vcell is 8 bytes. Columns go by name: gc() adds a limit column when a
-    # heap limit is set, as R on macOS does by default.
-    peak_mb <- function() {
-        gc(full = TRUE)
-        start <- gc(reset = TRUE, full = TRUE)
-        res <- refit_models_share_envs(fits)
-        end <- gc()
-        cells <- end["Vcells", "max used"] - start["Vcells", "used"]
-        list(res = res, mb = cells * 8 / 2^20)
-    }
-
-    # The first calls compile the functions they run
-    peak_mb()
-    peak_mb()
-    rounds <- list(peak_mb(), peak_mb())
-
-    expect_false(rounds[[1]]$res)
-    # Serializing each model to a raw vector raised the peak by about 48 MB
-    expect_lt(min(vapply(rounds, function(r) r$mb, numeric(1))), one_model_mb / 2)
-})
-
 test_that("P2-7: parallel refit of one model and of an empty table", {
 
-    record <- new.env()
-    local_recording_backend(record)
-
     one_tbl <- modeltime_table(lm_fit_p2(value ~ date))
-
-    set.seed(123)
-    one_par <- modeltime_refit(one_tbl, m750_p2, control = control_refit_recording())
     set.seed(123)
     one_seq <- modeltime_refit(one_tbl, m750_p2)
 
-    expect_equal(length(record$tasks), 1L)
-    expect_equal(preds_p2(one_par), preds_p2(one_seq))
-
     empty_tbl <- one_tbl[0, ]
-    empty_par <- tryCatch(
-        modeltime_refit(empty_tbl, m750_p2, control = control_refit_recording()),
-        error = function(e) e
-    )
     empty_seq <- tryCatch(
         modeltime_refit(empty_tbl, m750_p2),
         error = function(e) e
     )
 
-    if (inherits(empty_seq, "error")) {
-        expect_s3_class(empty_par, "error")
-        expect_equal(conditionMessage(empty_par), conditionMessage(empty_seq))
-    } else {
-        expect_equal(nrow(empty_par), 0L)
-        expect_equal(names(empty_par), names(empty_seq))
+    for (name in c("doParallelSNOW", "doFuture")) {
+        record <- new.env()
+        local_recording_backend(record, name = name)
+
+        set.seed(123)
+        one_par <- modeltime_refit(one_tbl, m750_p2, control = control_refit_recording())
+
+        expect_equal(length(record$tasks), 1L)
+        expect_equal(preds_p2(one_par), preds_p2(one_seq))
+
+        empty_par <- tryCatch(
+            modeltime_refit(empty_tbl, m750_p2, control = control_refit_recording()),
+            error = function(e) e
+        )
+
+        if (inherits(empty_seq, "error")) {
+            expect_s3_class(empty_par, "error")
+            expect_equal(conditionMessage(empty_par), conditionMessage(empty_seq))
+        } else {
+            expect_equal(nrow(empty_par), 0L)
+            expect_equal(names(empty_par), names(empty_seq))
+        }
     }
 })
 
@@ -450,6 +379,7 @@ test_that("P2-7: parallel refit on doParallel workers matches sequential", {
 
     parallel_start(2, .method = "parallel")
     expect_equal(foreach::getDoParName(), "doParallelSNOW")
+    expect_false(refit_model_tasks(allow_par = TRUE))
 
     set.seed(123)
     refit_par <- modeltime_refit(

@@ -394,7 +394,7 @@ modeltime_refit_parallel <- function(object, data, ..., control) {
     local_task_seed_loop()
 
     # Ship only the models (not the whole modeltime table with its
-    # calibration data) to the workers, each model to the worker that refits it
+    # calibration data) to the workers
     mod_list <- refit_models_foreach(
         models     = ret$.model,
         seeds      = seeds,
@@ -403,8 +403,7 @@ modeltime_refit_parallel <- function(object, data, ..., control) {
         dots       = list(...),
         rng_kind   = rng_kind,
         safe_refit = safe_modeltime_refit,
-        `%op%`     = `%op%`,
-        n_chunks   = refit_n_chunks(ret$.model, allow_par = control$allow_par)
+        `%op%`     = `%op%`
     )
 
     # Collect models
@@ -441,211 +440,113 @@ modeltime_refit_parallel <- function(object, data, ..., control) {
 
 }
 
-# Refit the models in a foreach loop over chunks of models, so each worker
-# receives only the models it refits, each model once.
+# Refit the models in a foreach loop whose form depends on the backend
+# (refit_model_tasks()).
 #
-# Model i goes to chunk ((i - 1) %% n_chunks) + 1, and each chunk is one
-# foreach task that refits its models in turn, each with its own seed. The
-# results go back in table order, so they match the sequential refit. A chunk
-# is one message: an environment that its models share, such as the frame of
-# a function that fitted them, is serialized once per chunk.
+# doParallel with a cluster (doParallelSNOW), any backend not named below,
+# and `%do%` run main's loop: an iteration per model position that reads
+# models[[i]]. doParallel exports the model list once to each worker and
+# hands each task to the next free worker (clusterApplyLB), so uneven refit
+# times balance out. A task per model would make doParallel serialize each
+# task by itself, so models that share an environment (models fitted inside
+# one function, a workflow set fitted in a function) would send that
+# environment again with each model, up to 4 times main's bytes. Chunks of
+# models avoided part of that but lost the balancing: 1.3 to 1.5 times
+# main's time on uneven tables, and still 1.5 to 1.9 times main's bytes. A
+# check for shared environments costs a serialization pass over every
+# model.
 #
-# refit_n_chunks() sets the number of chunks. Main exported every model to
-# every worker and handed out one model per task to the next free worker.
-# P2-7 first sent each model as a task of its own, and doParallel serializes
-# each task by itself: 8 lm models fitted in one function whose frame holds
-# 40 MB sent 153 MB to each worker instead of 38 MB, and took 2.5 times as
-# long. Time relative to main's loop run alternately in the same process
-# (median of 9 to 27 rounds, 2 workers on 4 shared CPUs), and MB sent to the
-# busiest worker:
+# doFuture and the fork backends (doParallel started with `cores` on Unix,
+# and doMC) run a task per model, each model in an environment of its own.
+# doFuture makes one future per worker from consecutive iterations and sends
+# the globals of the loop body with each future, so main's loop sent the
+# whole model list to every worker; a task per model sends each model once,
+# to the worker that refits it. Fork backends serialize no task, so a task
+# per model costs them nothing.
 #
-#                          20 lm      8 lm, one   6 models,   the same,    5 models of
-#                          workflows  40 MB frame ets 5th     slow first   the P2 timings
-#   doParallel  main        1    1.2  1    38     1    0.6    1    0.6     1    1.0
-#     a task per model      1.15 0.8  2.54 153    1.07 0.5    1.09 0.6     1.07 1.0
-#     one chunk per worker  0.92 0.6  0.53 38     1.12 0.5    1.30 0.5     1.22 0.5
-#     preschedule = TRUE    0.86 0.6  0.45 38     0.81 0.5    1.49 0.5     1.09 0.9
-#     two chunks per worker 0.97 0.6  1.16 76     0.91 0.5    1.13 0.6     1.04 1.0
-#   doFuture    main        1    1.2  1    38     1    0.7    1    0.7     1    1.0
-#     a task per model      1.00 0.7  0.99 38     1.05 0.6    1.02 0.6     1.02 0.9
-#     one chunk per worker  0.96 0.7  1.00 38     1.18 0.6    0.93 0.6     1.09 0.6
-#     two chunks per worker 0.99 0.7  1.03 38     1.16 0.5    0.97 0.6     1.21 0.6
+# Median seconds of 24 runs (4 rounds of main and this version, each in its
+# own process, alternating, 6 runs each; 2 workers on 4 shared CPUs) and MB
+# sent to the busiest worker (traced in parallel:::sendData):
 #
-# No split stays within 5 percent of main in every case, and a fixed split
-# cannot follow uneven refit times. One chunk per worker sends the least but
-# was up to 49 percent slower with doParallel. Two chunks per worker leave
-# each worker about two tasks. A workflow set also lists its models
-# preprocessor by preprocessor, so when the number of model specs divides the
-# number of chunks, the interleaved split puts every model of one spec in one
-# chunk, and one worker refits all the slow ones. With doParallel and 2
-# workers (median of 5 to 7 refits, one process per version), seconds and MB
-# sent to the busiest worker:
+#                                 doParallel              doFuture
+#                                 main        now         main        now
+#                                 s     MB    s     MB    s     MB    s     MB
+#   20 lm workflows, 0.06 MB      0.68  1.2   0.68  1.2   0.89  1.2   0.89  0.7
+#   20 lm workflows, 6.4 MB       2.00  128   1.89  128   1.86  128   1.58  65
+#   8 lm, one 40 MB frame         1.42  38    1.36  38    0.48  38    0.49  38
+#   6 models, slowest first       0.90  0.6   0.88  0.6   1.38  0.7   1.45  0.6
 #
-#                                      main          two chunks    as now
-#                                      s     MB      s     MB      s     MB
-#   8 models, every 4th takes 1 s      1.65  0.6     2.47  0.3     1.61  0.5
-#   12 models, every 4th takes 0.8 s   2.19  0.9     3.05  0.5     2.22  0.5
-#   24 models, lognormal times         4.77  1.7     6.20  0.9     4.79  1.2
-#   20 lm workflows                    0.69  1.2     0.68  0.6     0.67  0.8
-#   workflow set, 2 slow RF of 8       1.80  38      2.49  38      1.76  20
-#   8 lm, one 40 MB frame              1.07  38      0.89  76      0.97  76
-#   16 lm, one 40 MB frame             1.36  39      0.94  77      0.80  77
+# With doParallel both loops send the same messages and bytes. Model sizes
+# are serialized sizes. The 6 models are ets, an xgboost workflow,
+# auto_arima, prophet, snaive and lm on M750.
 #
-# So refit_n_chunks() keeps one task per model, which lets doParallel give
-# each model to the next free worker and still sends each model once. Only
-# when the models share environments that per-model tasks would send again,
-# for more than half the size of the models (refit_models_share_envs()), does
-# it ask for two chunks per worker, as for the last two rows. A shared
-# environment then goes out once per chunk. clusterApplyLB can hand one
-# worker up to w + 1 of the 2w chunks, so that worker can receive it up to
-# w + 1 times, and these chunks keep the models of one spec together.
-# doFuture makes one future per worker from consecutive iterations, as on
-# main, so there each model stays a chunk of its own; other splits only
-# changed which models share a future. Fork backends (doParallel started
-# with `cores` on Unix, and doMC) send no task to their workers, so there
-# each model stays a chunk of its own too, and the check is skipped.
-#
-# Each chunk travels in an environment of its own. doFuture scans iterated
-# values for globals, and for a fitted model that takes 10 to 90 ms and
-# collects objects from the user's workspace whose names appear in stored
-# calls (such as `data` or `x`). It does not look inside environments.
+# In a task per model, each model travels in an environment of its own,
+# not as the iterated value itself. doFuture scans iterated values for
+# globals, and for a fitted model that takes 10 to 90 ms and collects
+# objects from the user's workspace whose names appear in stored calls
+# (such as `data` or `x`). It does not look inside environments.
 #
 # The names doFuture finds are looked up from this function's frame. A stored
 # call that contains `..1` (as a purrr lambda kept in a recipe step does)
 # cannot be looked up from a frame whose `...` is empty, so this function has
 # no `...`.
 refit_models_foreach <- function(models, seeds, new_data, control, dots,
-                                 rng_kind, safe_refit, `%op%`,
-                                 n_chunks = length(models)) {
+                                 rng_kind, safe_refit, `%op%`) {
 
     # foreach exports objects from this frame only, so bind the helper here
     with_task_seed <- with_task_seed
 
-    # Model i goes to chunk ((i - 1) %% n_chunks) + 1
-    n_models <- length(models)
-    if (!is.finite(n_chunks) || n_chunks < 1) n_chunks <- n_models
-    n_chunks <- min(n_models, as.integer(n_chunks))
-    chunk_of <- (seq_len(n_models) - 1L) %% n_chunks + 1L
+    if (!refit_model_tasks(control$allow_par)) {
+        return(
+            foreach::foreach(
+                i         = seq_along(models),
+                seed      = seeds,
+                .inorder  = TRUE,
+                .packages = get_foreach_packages(control),
+                .verbose  = FALSE
+            ) %op% {
 
-    # doParallel exports every name of the loop body that this frame holds,
-    # also a name after `$`, so the chunk fields have names of their own
-    chunk_envs <- lapply(seq_len(n_chunks), function(j) {
+                mod <- with_task_seed(seed, rng_kind = rng_kind, do.call(
+                    safe_refit,
+                    c(list(models[[i]], new_data, control = control), dots)
+                ))
+
+                list(res = mod$result, err = mod$error)
+
+            }
+        )
+    }
+
+    model_envs <- lapply(models, function(model) {
         env <- new.env(parent = emptyenv())
-        env$chunk_models <- models[chunk_of == j]
-        env$chunk_seeds  <- seeds[chunk_of == j]
+        env$model <- model
         env
     })
 
-    chunk_results <- foreach::foreach(
-        chunk     = chunk_envs,
+    foreach::foreach(
+        model_env = model_envs,
+        seed      = seeds,
         .inorder  = TRUE,
         .packages = get_foreach_packages(control),
         .verbose  = FALSE
     ) %op% {
 
-        # Each model with its own seed, as in the sequential refit
-        lapply(seq_along(chunk$chunk_models), function(pos) {
-            mod <- with_task_seed(chunk$chunk_seeds[[pos]], rng_kind = rng_kind, do.call(
-                safe_refit,
-                c(list(chunk$chunk_models[[pos]], new_data, control = control), dots)
-            ))
-            list(res = mod$result, err = mod$error)
-        })
+        mod <- with_task_seed(seed, rng_kind = rng_kind, do.call(
+            safe_refit,
+            c(list(model_env$model, new_data, control = control), dots)
+        ))
+
+        list(res = mod$result, err = mod$error)
 
     }
-
-    # Back to table order
-    mod_list <- vector("list", n_models)
-    for (j in seq_len(n_chunks)) {
-        mod_list[chunk_of == j] <- chunk_results[[j]]
-    }
-    mod_list
 }
 
-
-
-# Number of chunks for refit_models_foreach(). Without a parallel backend
-# (`%do%`), each model is a chunk of its own. doFuture makes one future per
-# worker from consecutive iterations, as it did on main, so there each model
-# is an iteration of its own and doFuture groups them. Fork backends
-# (doParallelMC, doMC) hand the workers a forked copy of this session and
-# serialize no task, so splitting saves nothing and each model is a chunk of
-# its own, as on main. Other backends, such as doParallel with a cluster, give
-# each task to the next free worker: one task per model keeps that balancing
-# and sends each model once. Only when the models share environments that
-# each of those tasks would send again do they go in two chunks per worker.
-refit_n_chunks <- function(models, allow_par) {
-    n_models <- length(models)
-    if (!use_dopar(allow_par)) {
-        return(n_models)
-    }
-    backend <- foreach::getDoParName()
-    if (isTRUE(backend %in% c("doFuture", "doParallelMC", "doMC"))) {
-        return(n_models)
-    }
-    if (!refit_models_share_envs(models)) {
-        return(n_models)
-    }
-    2L * foreach::getDoParWorkers()
-}
-
-# TRUE when one task per model would send environments that several models
-# reach again, for more than half the size of the models and for at least
-# 1 MB.
-#
-# A first pass streams each model to the null device with a reference hook
-# that records which models reach each environment. An environment that an
-# earlier model reached is recorded for this model too and not written again.
-# The pass makes no serialized copy of a model: serializing each model to a
-# raw vector, as 210ee00 did, took 0.6 s and raised the peak heap by 518 MB
-# on a table of 4 xgboost workflows of 125 MB each, whose recipes keep the
-# training data. Only the environments that several models reach are then
-# serialized, to measure them. The size of the models is the sum of
-# utils::object.size(), which leaves out the environments a model reaches,
-# plus each shared environment once. Global, base, empty, namespace and
-# package environments are never serialized, so they never count.
-refit_models_share_envs <- function(models) {
-
-    envs    <- new.env(parent = emptyenv()) # address -> environment
-    owners  <- new.env(parent = emptyenv()) # address -> models that reach it
-    current <- 0L
-
-    hook <- function(x) {
-        # serialize() also passes external pointers and weak references
-        if (!is.environment(x)) return(NULL)
-        key <- rlang::obj_address(x)
-        if (is.null(envs[[key]])) {
-            envs[[key]]   <- x
-            owners[[key]] <- current
-            return(NULL)
-        }
-        owners[[key]] <- union(owners[[key]], current)
-        key
-    }
-
-    # nullfile() needs R >= 3.6.0, which DESCRIPTION requires
-    con <- file(nullfile(), open = "wb")
-    on.exit(close(con), add = TRUE)
-    for (i in seq_along(models)) {
-        current <- i
-        serialize(models[[i]], con, xdr = FALSE, refhook = hook)
-    }
-
-    shared <- Filter(
-        function(key) length(owners[[key]]) > 1L,
-        ls(owners, all.names = TRUE, sorted = FALSE)
-    )
-    if (length(shared) == 0L) return(FALSE)
-
-    env_bytes <- vapply(shared, function(key) {
-        as.numeric(length(serialize(envs[[key]], NULL, xdr = FALSE)))
-    }, numeric(1))
-    n_owners <- vapply(shared, function(key) length(owners[[key]]), integer(1))
-
-    model_bytes <- vapply(models, function(m) as.numeric(utils::object.size(m)), numeric(1))
-    total <- sum(model_bytes) + sum(env_bytes)
-    extra <- sum((n_owners - 1L) * env_bytes)
-    extra > max(0.5 * total, 2^20)
+# TRUE when refit_models_foreach() runs a task per model: with `%dopar%` on
+# doFuture or on a fork backend (doParallel started with `cores` on Unix, or
+# doMC). FALSE for doParallel with a cluster, other backends and `%do%`.
+refit_model_tasks <- function(allow_par) {
+    use_dopar(allow_par) &&
+        isTRUE(foreach::getDoParName() %in% c("doFuture", "doParallelMC", "doMC"))
 }
 
 
