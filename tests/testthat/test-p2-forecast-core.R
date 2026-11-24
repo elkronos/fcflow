@@ -288,6 +288,36 @@ test_that("a kept new_data column named .conf_lo or .conf_hi gives the error of 
     }
 })
 
+test_that("a kept new_data column named .value gives the error of the column selection and no warning", {
+
+    calib_tbl   <- modeltime_table(p2_fit_lm) %>% modeltime_calibrate(p2_test)
+    calib_panel <- modeltime_table(p2_fit_panel) %>% modeltime_calibrate(p2_panel_test, id = "id")
+    new_data    <- dplyr::mutate(p2_test, .value = 1)
+    new_panel   <- dplyr::mutate(p2_panel_test, .value = 1)
+
+    for (method in c("conformal_default", "conformal_split")) {
+        forecasts <- list(
+            function() modeltime_forecast(calib_tbl, new_data = new_data, keep_data = TRUE, conf_method = method),
+            function() modeltime_forecast(calib_panel, new_data = new_panel, conf_by_id = TRUE, conf_method = method)
+        )
+        for (forecast in forecasts) {
+            # bind_cols() renames both .value columns, with a message
+            warnings <- character()
+            expect_error(
+                withCallingHandlers(
+                    suppressMessages(forecast()),
+                    warning = function(w) {
+                        warnings <<- c(warnings, conditionMessage(w))
+                        invokeRestart("muffleWarning")
+                    }
+                ),
+                "Column `.value` doesn't exist"
+            )
+            expect_identical(warnings, character())
+        }
+    }
+})
+
 
 # P2-4: one forge of the calibration data ----
 

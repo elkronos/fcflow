@@ -927,7 +927,7 @@ safe_conf_interval_map <- function(data, data_calibration, conf_interval, conf_m
     })
 
     ci <- conformal_interval_cols(
-        value         = data$.value,
+        value         = forecast_values(data),
         residuals     = residuals,
         set           = match(data$.model_id, data_calibration$.model_id),
         conf_interval = conf_interval,
@@ -981,7 +981,7 @@ safe_conf_interval_map_by_id <- function(data, data_calibration, conf_interval, 
     keys <- dplyr::left_join(data[group_cols], sets, by = group_cols)
 
     ci <- conformal_interval_cols(
-        value         = data$.value,
+        value         = forecast_values(data),
         residuals     = set_residuals,
         set           = keys$.set,
         conf_interval = conf_interval,
@@ -1005,6 +1005,14 @@ bind_conf_cols <- function(cols, ci, n) {
             tidyr::unnest(cols = c(data, .ci))
     }
     tibble::new_tibble(c(cols, ci), nrow = n)
+}
+
+# The .value column of a forecast. Without one (a kept new_data column took
+# its name), NA, so that the interval columns are added and the column
+# selection that follows stops as the former version did.
+forecast_values <- function(data) {
+    value <- data[[".value"]]
+    if (is.null(value)) rep(NA_real_, nrow(data)) else value
 }
 
 # * CONF INTERVAL HELPERS ----
