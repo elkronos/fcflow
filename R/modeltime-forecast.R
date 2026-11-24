@@ -397,6 +397,14 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
         ))
     }
 
+    # The models usually share their calibration dates: extend each set of
+    # dates with `h` once during this call (see future_frame_h())
+    if (!is.null(h)) {
+        cached_before <- future_frame_cache$entries
+        future_frame_cache$entries <- list()
+        on.exit(future_frame_cache$entries <- cached_before, add = TRUE)
+    }
+
     # HANDLE CALIBRATION DATA
     if (!all(c(".type", ".calibration_data") %in% names(data))) {
         # cli::cli_abort("Expecting columns '.type' and '.calibration_data'. Try running 'modeltime_calibrate()' before using 'modeltime_forecast()'.")
@@ -1078,6 +1086,38 @@ conformal_interval_cols <- function(value, residuals, set, conf_interval, conf_m
 }
 
 
+# FUTURE FRAME FOR `h` ----
+
+# The future frames made during one modeltime_forecast() call with `h`, NULL
+# outside such a call
+future_frame_cache <- new.env(parent = emptyenv())
+
+# New data for `h`: `data` extended `h` periods after its date column, with
+# timetk::future_frame() and its date column message suppressed. For an
+# ungrouped data frame, future_frame() reads only the date column, so within
+# modeltime_forecast() the result is reused for data with the same date
+# column name and values. Other future_frame() arguments skip the reuse.
+future_frame_h <- function(data, h, ...) {
+
+    cache    <- future_frame_cache$entries
+    reusable <- !is.null(cache) && ...length() == 0 && !inherits(data, "grouped_df")
+    date_col <- if (reusable) timetk::tk_get_timeseries_variables(data)[1] else NA_character_
+
+    if (is.na(date_col)) {
+        return(suppressMessages(timetk::future_frame(data, .length_out = h, ...)))
+    }
+
+    key <- list(date_col, data[[date_col]], h)
+    for (entry in cache) {
+        if (identical(entry$key, key)) return(entry$value)
+    }
+
+    value <- suppressMessages(timetk::future_frame(data, .length_out = h))
+    future_frame_cache$entries <- c(cache, list(list(key = key, value = value)))
+    value
+}
+
+
 # FORECAST UTILITIES ----
 
 #' Modeltime Forecast Helpers
@@ -1122,15 +1162,13 @@ mdl_time_forecast.model_fit <- function(object, calibration_data, new_data = NUL
     if (!is.null(h)) {
         if (is.data.frame(calibration_data)) {
             tryCatch({
-                # Suppress date selection
-                suppressMessages(new_data <- timetk::future_frame(calibration_data, .length_out = h, ...))
+                new_data <- future_frame_h(calibration_data, h, ...)
             }, error = function(e) {
                 rlang::abort("Attempt to extend '.calibration_data' into the future using 'h' has failed.", parent = e)
             })
         } else if (is.data.frame(actual_data)) {
             tryCatch({
-                # Suppress date selection
-                suppressMessages(new_data <- timetk::future_frame(actual_data, .length_out = h, ...))
+                new_data <- future_frame_h(actual_data, h, ...)
             }, error = function(e) {
                 rlang::abort("Attempt to extend 'actual_data' into the future using 'h' has failed.", parent = e)
             })
@@ -1370,15 +1408,13 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
     if (!is.null(h)) {
         if (is.data.frame(calibration_data)) {
             tryCatch({
-                # Suppress date selection
-                suppressMessages(new_data <- timetk::future_frame(calibration_data, .length_out = h, ...))
+                new_data <- future_frame_h(calibration_data, h, ...)
             }, error = function(e) {
                 rlang::abort("Attempt to extend '.calibration_data' into the future using 'h' has failed.", parent = e)
             })
         } else if (is.data.frame(actual_data)) {
             tryCatch({
-                # Suppress date selection
-                suppressMessages(new_data <- timetk::future_frame(actual_data, .length_out = h, ...))
+                new_data <- future_frame_h(actual_data, h, ...)
             }, error = function(e) {
                 rlang::abort("Attempt to extend 'actual_data' into the future using 'h' has failed.", parent = e)
             })

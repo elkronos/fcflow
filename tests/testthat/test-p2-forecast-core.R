@@ -359,3 +359,114 @@ test_that("new data without the outcome is not reused for the actual data", {
     expect_equal(fcst$.value[fcst$.key == "actual"], p2_test$value)
     expect_equal(sum(fcst$.key == "prediction"), nrow(p2_test))
 })
+
+
+# P2-5: one future frame per set of calibration dates ----
+
+p2_fit_lm2 <- parsnip::linear_reg() %>%
+    parsnip::set_engine("lm") %>%
+    parsnip::fit(value ~ as.numeric(date) + I(as.numeric(date)^2), data = p2_train)
+
+# Counts timetk::future_frame() calls in the calling test
+p2_count_future_frame <- function(env = parent.frame()) {
+    counter <- new.env()
+    counter$n <- 0
+    future_frame_orig <- timetk::future_frame
+    local_mocked_bindings(
+        future_frame = function(...) {
+            counter$n <- counter$n + 1
+            future_frame_orig(...)
+        },
+        .package = "timetk",
+        .env = env
+    )
+    counter
+}
+
+test_that("forecasting with h extends shared calibration dates once", {
+
+    calib_tbl <- modeltime_table(p2_fit_lm, p2_fit_lm2, p2_wflw(p2_rec)) %>%
+        modeltime_calibrate(p2_test)
+    counter <- p2_count_future_frame()
+
+    fcst <- modeltime_forecast(calib_tbl, h = 6)
+
+    expect_equal(counter$n, 1)
+    expected_dates <- seq(as.Date("1961-01-01"), by = "month", length.out = 6)
+    for (id in 1:3) {
+        expect_equal(fcst$.index[fcst$.model_id %in% id], expected_dates)
+    }
+    expect_null(modeltime:::future_frame_cache$entries)
+})
+
+test_that("models with other calibration dates get their own future frame", {
+
+    calib_tbl <- modeltime_table(p2_fit_lm, p2_fit_lm2, p2_fit_lm) %>%
+        modeltime_calibrate(p2_test)
+    calib_tbl$.calibration_data[[2]] <- calib_tbl$.calibration_data[[2]][1:18, ]
+    counter <- p2_count_future_frame()
+
+    fcst <- modeltime_forecast(calib_tbl, h = 3)
+
+    expect_equal(counter$n, 2)
+    expect_equal(fcst$.index[fcst$.model_id %in% 1], seq(as.Date("1961-01-01"), by = "month", length.out = 3))
+    expect_equal(fcst$.index[fcst$.model_id %in% 2], seq(as.Date("1960-07-01"), by = "month", length.out = 3))
+    expect_equal(fcst$.index[fcst$.model_id %in% 3], fcst$.index[fcst$.model_id %in% 1])
+
+    # Each model's forecast is the one it gives alone
+    for (id in 1:3) {
+        alone <- modeltime_forecast(calib_tbl[id, ], h = 3)
+        expect_identical(fcst$.value[fcst$.model_id %in% id], alone$.value)
+        expect_identical(fcst$.conf_lo[fcst$.model_id %in% id], alone$.conf_lo)
+    }
+})
+
+test_that("h with actual_data on an uncalibrated table extends the actual data once", {
+
+    model_tbl <- modeltime_table(p2_fit_lm, p2_fit_lm2)
+    counter   <- p2_count_future_frame()
+
+    fcst <- modeltime_forecast(model_tbl, h = 4, actual_data = p2_train)
+
+    expect_equal(counter$n, 1)
+    pred <- fcst[fcst$.key == "prediction", ]
+    expect_equal(pred$.index, rep(seq(as.Date("1959-01-01"), by = "month", length.out = 4), 2))
+})
+
+test_that("future frames are reused only inside one modeltime_forecast() call", {
+
+    calib_tbl <- modeltime_table(p2_fit_lm) %>% modeltime_calibrate(p2_test)
+    cal_data  <- calib_tbl$.calibration_data[[1]]
+    counter   <- p2_count_future_frame()
+
+    # Direct calls do not reuse
+    f1 <- mdl_time_forecast(p2_fit_lm, cal_data, h = 2)
+    f2 <- mdl_time_forecast(p2_fit_lm, cal_data, h = 2)
+    expect_equal(counter$n, 2)
+    expect_identical(f1, f2)
+
+    # The cache of an enclosing call is restored, also after an error
+    cache <- modeltime:::future_frame_cache
+    cache$entries <- list("outer")
+    on.exit(cache$entries <- NULL, add = TRUE)
+    modeltime_forecast(calib_tbl, h = 2)
+    expect_identical(cache$entries, list("outer"))
+
+    # A model with a regressor cannot forecast from `h` alone
+    fit_x <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        parsnip::fit(value ~ as.numeric(date) + x, data = dplyr::mutate(p2_train, x = sin(seq_along(date))))
+    x_tbl <- modeltime_table(fit_x) %>%
+        modeltime_calibrate(dplyr::mutate(p2_test, x = sin(seq_along(date))))
+    expect_error(modeltime_forecast(x_tbl, h = 2), "All models failed to forecast")
+    expect_identical(cache$entries, list("outer"))
+
+    # Other future_frame() arguments are passed on and skip the cache
+    cache$entries <- list()
+    counter$n <- 0
+    f3 <- mdl_time_forecast(p2_fit_lm, cal_data, h = 2, .bind_data = FALSE)
+    f4 <- mdl_time_forecast(p2_fit_lm, cal_data, h = 2, .bind_data = FALSE)
+    expect_equal(counter$n, 2)
+    expect_identical(f3, f1)
+    expect_identical(cache$entries, list())
+})
