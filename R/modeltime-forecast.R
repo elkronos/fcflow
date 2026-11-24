@@ -1160,8 +1160,17 @@ future_frame_h <- function(data, h, ...) {
         if (identical(entry$key, key)) return(entry$value)
     }
 
-    value <- suppressMessages(timetk::future_frame(data, .length_out = h))
-    future_frame_cache$entries <- c(cache, list(list(key = key, value = value)))
+    # A frame whose computation warned is not kept, so that each model gives
+    # the warning, as without the reuse. The handler only sets the flag, so
+    # the warning still reaches the caller.
+    warned <- FALSE
+    value <- withCallingHandlers(
+        suppressMessages(timetk::future_frame(data, .length_out = h)),
+        warning = function(w) warned <<- TRUE
+    )
+    if (!warned) {
+        future_frame_cache$entries <- c(cache, list(list(key = key, value = value)))
+    }
     value
 }
 

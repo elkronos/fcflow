@@ -506,6 +506,29 @@ test_that("future frames are reused only inside one modeltime_forecast() call", 
     expect_identical(cache$entries, list())
 })
 
+test_that("a future frame that warned is made again for each model", {
+
+    calib_tbl <- modeltime_table(p2_fit_lm, p2_fit_lm2, p2_fit_lm) %>%
+        modeltime_calibrate(p2_test)
+    counter <- p2_count_future_frame()
+
+    # future_frame() warns for an h of length 2, once for each model as before
+    # the reuse
+    warnings <- character()
+    fcst <- withCallingHandlers(
+        modeltime_forecast(calib_tbl, h = c(2, 3)),
+        warning = function(w) {
+            warnings <<- c(warnings, conditionMessage(w))
+            invokeRestart("muffleWarning")
+        }
+    )
+
+    expect_equal(counter$n, 3)
+    expect_equal(sum(grepl("has 2 elements", warnings)), 3)
+    expect_equal(fcst$.index[fcst$.model_id %in% 3], fcst$.index[fcst$.model_id %in% 1])
+    expect_equal(nrow(fcst), 6)
+})
+
 
 # P2-2: forecast, calibrate and accuracy without per-model verbs ----
 
