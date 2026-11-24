@@ -12,5 +12,5 @@ utils::globalVariables(
       "id", ".id", "this_model", "wflow_id", "rowid", "value.x", "value.y",
       "..rowid", ".actual_data", "n", ".modeltime_tables", ".error_desc",
       "x", "d", "f", "i", "seed", ".forecast", ".pred_res", "n_finite",
-      "model_env")
+      "chunk")
 )

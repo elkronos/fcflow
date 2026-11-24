@@ -85,7 +85,12 @@ preds_p2 <- function(model_tbl, new_data = m750_p2) {
 
 # P2-7: EACH MODEL GOES ONLY TO THE WORKER THAT REFITS IT ----
 
-test_that("P2-7: parallel refit sends each model with its own task only", {
+# Coefficients of each refit lm model
+coefs_p2 <- function(model_tbl) {
+    purrr::map(model_tbl$.model, ~ stats::coef(parsnip::extract_fit_engine(.x)))
+}
+
+test_that("P2-7: parallel refit sends each model to one worker, once", {
 
     record <- new.env()
     local_recording_backend(record)
@@ -93,6 +98,9 @@ test_that("P2-7: parallel refit sends each model with its own task only", {
     model_tbl <- modeltime_table(
         lm_fit_p2(value ~ date),
         lm_fit_p2(value ~ splines::ns(as.numeric(date), df = 3)),
+        lm_fit_p2(value ~ 1),
+        lm_fit_p2(value ~ date),
+        lm_fit_p2(value ~ splines::ns(as.numeric(date), df = 2)),
         lm_fit_p2(value ~ 1)
     )
 
@@ -103,8 +111,11 @@ test_that("P2-7: parallel refit sends each model with its own task only", {
     expect_true(length(record$exported) > 0)
     expect_equal(count_fitted_models(record$exported), 0L)
 
-    # Each task carries exactly one model, in table order
-    expect_equal(vapply(record$tasks, count_fitted_models, integer(1)), c(1L, 1L, 1L))
+    # Two tasks per worker (the recording backend reports two workers):
+    # model i goes to task ((i - 1) %% 4) + 1, so the tasks carry models 1
+    # and 5, 2 and 6, 3, and 4
+    expect_equal(length(record$tasks), 4L)
+    expect_equal(vapply(record$tasks, count_fitted_models, integer(1)), c(2L, 2L, 1L, 1L))
 
     set.seed(123)
     refit_seq <- modeltime_refit(model_tbl, m750_p2)
@@ -165,6 +176,59 @@ test_that("P2-7: parallel refit keeps ids, failed models and their messages", {
         preds_p2(out_par$res[c(1, 3), ]),
         preds_p2(out_seq$res[c(1, 3), ])
     )
+})
+
+test_that("P2-7: models that share a worker keep their own seeds", {
+
+    record <- new.env()
+    local_recording_backend(record)
+
+    # The formula draws a noise column, so each refit depends on its seed
+    model_tbl <- do.call(modeltime_table, lapply(1:5, function(i) {
+        lm_fit_p2(value ~ date + I(stats::rnorm(length(date))))
+    }))
+
+    set.seed(123)
+    refit_par <- modeltime_refit(model_tbl, m750_p2, control = control_refit_recording())
+    set.seed(123)
+    refit_seq <- modeltime_refit(model_tbl, m750_p2)
+
+    # Models 1 and 5 share a task
+    expect_equal(length(record$tasks), 4L)
+    expect_identical(coefs_p2(refit_par), coefs_p2(refit_seq))
+
+    # The models draw different numbers
+    coefs <- coefs_p2(refit_seq)
+    expect_false(isTRUE(all.equal(coefs[[1]], coefs[[2]])))
+    expect_false(isTRUE(all.equal(coefs[[1]], coefs[[3]])))
+})
+
+test_that("P2-7: refit chunks per backend", {
+
+    old <- get_foreach_backend()
+    withr::defer(set_foreach_backend(old))
+
+    fake_backend <- function(name) {
+        foreach::setDoPar(
+            fun  = function(obj, expr, envir, data) stop("not run"),
+            data = NULL,
+            info = function(data, item) {
+                switch(item, workers = 3L, name = name, version = "1", NULL)
+            }
+        )
+    }
+
+    # Backends that give each task to the next free worker: two chunks per
+    # worker
+    fake_backend("doParallelSNOW")
+    expect_equal(refit_n_chunks(20L, allow_par = TRUE), 6L)
+
+    # doFuture groups consecutive iterations itself: one model per chunk
+    fake_backend("doFuture")
+    expect_equal(refit_n_chunks(20L, allow_par = TRUE), 20L)
+
+    # %do%: one model per chunk
+    expect_equal(refit_n_chunks(20L, allow_par = FALSE), 20L)
 })
 
 test_that("P2-7: parallel refit of one model and of an empty table", {
@@ -247,10 +311,13 @@ test_that("P2-7: parallel refit on doParallel workers matches sequential", {
     parallel_stop()
     withr::defer(parallel_stop())
 
+    # Models 4 and 5 draw a noise column, so their refits depend on the seed
     model_tbl <- modeltime_table(
         lm_fit_p2(value ~ date),
         lm_fit_p2(value ~ 1),
-        lm_fit_p2(value ~ splines::ns(as.numeric(date), df = 3))
+        lm_fit_p2(value ~ splines::ns(as.numeric(date), df = 3)),
+        lm_fit_p2(value ~ date + I(stats::rnorm(length(date)))),
+        lm_fit_p2(value ~ date + I(stats::rnorm(length(date))))
     )
 
     parallel_start(2, .method = "parallel")
@@ -266,7 +333,9 @@ test_that("P2-7: parallel refit on doParallel workers matches sequential", {
     set.seed(123)
     refit_seq <- modeltime_refit(model_tbl, m750_p2)
 
-    expect_equal(preds_p2(refit_par), preds_p2(refit_seq))
+    expect_equal(preds_p2(refit_par[1:3, ]), preds_p2(refit_seq[1:3, ]))
+    expect_identical(coefs_p2(refit_par), coefs_p2(refit_seq))
+    expect_false(isTRUE(all.equal(coefs_p2(refit_seq)[[4]], coefs_p2(refit_seq)[[5]])))
 })
 
 
