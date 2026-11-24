@@ -1164,6 +1164,54 @@ future_frame_h <- function(data, h, ...) {
 }
 
 
+# PREDICTION REUSE ----
+
+# modeltime_nested_fit() calibrates each model on the test split and then
+# forecasts the same rows with the same models. local_prediction_reuse() keeps
+# the prediction rows that mdl_time_forecast() computes for a model and new
+# data until the calling function returns, so the forecast reuses those of the
+# calibration. `entries` is NULL outside that scope.
+prediction_reuse <- new.env(parent = emptyenv())
+
+local_prediction_reuse <- function(frame = parent.frame()) {
+    entries_before <- prediction_reuse$entries
+    prediction_reuse$entries <- list()
+    withr::defer(prediction_reuse$entries <- entries_before, envir = frame)
+    invisible(NULL)
+}
+
+# The prediction rows that `value` computes (a forge, if any, and the
+# prediction) for the model `object` and `new_data`. Within the scope, a model
+# object that predicts the same new data object again gets the kept result,
+# and `value` is not evaluated. Entries hold both objects, so their addresses
+# cannot be reused by other objects. Errors are not kept. A result is kept
+# only when computing it left the random number state unchanged: predicting
+# again would draw other numbers, and skipping it would change the state for
+# the code that follows.
+reuse_predictions <- function(object, new_data, value) {
+
+    if (is.null(prediction_reuse$entries)) return(value)
+
+    key <- c(rlang::obj_address(object), rlang::obj_address(new_data))
+    for (entry in prediction_reuse$entries) {
+        if (identical(entry$key, key)) return(entry$value)
+    }
+
+    seed_before <- get0(".Random.seed", envir = globalenv(), inherits = FALSE)
+    force(value)
+    if (identical(get0(".Random.seed", envir = globalenv(), inherits = FALSE), seed_before)) {
+        prediction_reuse$entries <- c(prediction_reuse$entries, list(list(
+            key      = key,
+            object   = object,
+            new_data = new_data,
+            value    = value
+        )))
+    }
+
+    value
+}
+
+
 # FORECAST UTILITIES ----
 
 #' Modeltime Forecast Helpers
@@ -1257,8 +1305,9 @@ mdl_time_forecast.model_fit <- function(object, calibration_data, new_data = NUL
     #     )
     # })
 
-    # Prediction rows: .key, .pred and .index
-    data_formatted <- tryCatch({
+    # Prediction rows: .key, .pred and .index. In modeltime_nested_fit(), the
+    # test forecast reuses those of the calibration (see reuse_predictions()).
+    data_formatted <- reuse_predictions(object, new_data, tryCatch({
 
         if (detect_net(object) && inherits(object, "recursive")) {
             predictions_tbl <- object %>% predict.recursive(new_data = new_data)
@@ -1280,7 +1329,7 @@ mdl_time_forecast.model_fit <- function(object, calibration_data, new_data = NUL
         } else {
             rlang::abort("Problem occurred during prediction.", parent = e)
         }
-    })
+    }))
 
     # COMBINE ACTUAL DATA
 
@@ -1499,145 +1548,29 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
     actual_data_unprocessed <- actual_data
     new_data_unprocessed    <- new_data
 
-    # Issue - Forge processes all recipe steps at once, so need to have outcomes
-    # Reference: https://tidymodels.github.io/hardhat/articles/forge.html
-
-    # Prep for Forge (Assign dummy y_var if needed)
-    y_var <- names(mld$outcomes)
-    outcome_placeholder <- !any(y_var %in% names(new_data))
-
     # Calibration passes the same data as new_data and actual_data. Then the
     # forge of new_data (with its own outcome, no placeholder) also serves
     # the actual rows.
+    y_var <- names(mld$outcomes)
     actual_is_new_data <- !is.null(actual_data) && bind_actual &&
         all(y_var %in% names(new_data)) && identical(actual_data, new_data)
 
-    if (outcome_placeholder) {
-        new_data[,y_var] <- 1000
-    }
+    # Forge new_data and predict. In modeltime_nested_fit(), the test forecast
+    # reuses the result of the calibration (see reuse_predictions()).
+    predicted <- reuse_predictions(
+        object, new_data,
+        workflow_prediction_rows(object, mld, new_data, h_provided, calib_provided)
+    )
+    new_data_forged <- predicted$new_data_forged
+    row_map         <- predicted$row_map
+    data_formatted  <- predicted$data_formatted
 
-    # Apply forge just to get predictors. A recipe that draws random numbers
-    # (step_shuffle(), or step_sample() with skip = FALSE) gives other rows on
-    # each forge, so its forge is not reused.
-    seed_before <- get0(".Random.seed", envir = globalenv(), inherits = FALSE)
-    new_data_forged <- tryCatch({
-        hardhat::forge(new_data, mld$blueprint, outcomes = TRUE)
-    }, error = function(e) {
-        if (any(c(h_provided, calib_provided))) {
-            # Most likely issue: need to provide external regressors
-            rlang::abort(c(
-                "Problem occurred in getting predictors from new data.",
-                i = "Most likely cause is missing external regressors. Try using 'new_data' and supply a dataset containing all required columns."
-            ), parent = e)
-        } else {
-            rlang::abort("Problem occurred getting predictors from new data.", parent = e)
-        }
-    })
-
-    if (!identical(get0(".Random.seed", envir = globalenv(), inherits = FALSE), seed_before)) {
+    # A recipe that draws random numbers (step_shuffle(), or step_sample()
+    # with skip = FALSE) gives other rows on each forge, so its forge is not
+    # reused for the actual rows
+    if (predicted$forge_used_rng) {
         actual_is_new_data <- FALSE
     }
-
-    # Predictors computed from the placeholder outcome are not valid
-    if (outcome_placeholder) {
-        abort_if_predictors_use_outcome(new_data, mld$blueprint, new_data_forged$predictors, y_var)
-    }
-
-    # TIMESTAMP + PREDICTORS
-
-    nms_time_stamp_predictors <- timetk::tk_get_timeseries_variables(new_data_forged$predictors)[1]
-
-    # Row of new_data behind each forged row (NULL if unknown). Recipes can
-    # drop rows (step_naomit) or reorder them (step_arrange).
-    row_map <- forged_row_map(new_data, new_data_forged$predictors, nms_time_stamp_predictors, mld$blueprint)
-
-    predictors_tbl_df <- is_tbl_df_class(new_data_forged$predictors)
-
-    if (!is.na(nms_time_stamp_predictors)) {
-        if (predictors_tbl_df) {
-            time_stamp_predictors_tbl <- tibble::new_tibble(
-                list(.index = new_data_forged$predictors[[nms_time_stamp_predictors]]),
-                nrow = nrow(new_data_forged$predictors)
-            )
-        } else {
-            time_stamp_predictors_tbl <- new_data_forged$predictors %>%
-                dplyr::select(!! rlang::sym(nms_time_stamp_predictors)) %>%
-                dplyr::rename(.index = !! rlang::sym(nms_time_stamp_predictors))
-        }
-    } else {
-        # Most ML algorithms won't have time stamp
-        idx <- new_data %>% timetk::tk_index()
-
-        if (is.null(row_map)) {
-            cli::cli_abort("Problem occurred combining processed data with timestamps. Most likely cause is rows being added, removed or reordered during preprocessing. Try imputing missing values to retain the full number of rows.")
-        }
-
-        if (predictors_tbl_df) {
-            time_stamp_predictors_tbl <- new_data_forged$predictors
-            time_stamp_predictors_tbl$.index <- idx[row_map]
-        } else {
-            time_stamp_predictors_tbl <- new_data_forged$predictors %>%
-                dplyr::mutate(.index = idx[row_map])
-        }
-    }
-
-    # FORGE NEW DATA -----
-
-    # Fix - When ID is dummied
-    id <- object$fit$fit$spec$id
-    df_id <- NULL
-    if (!is.null(id)) {
-        df_id = new_data %>% dplyr::select(dplyr::all_of(id))
-        if (!is.null(row_map)) df_id <- df_id[row_map, , drop = FALSE]
-    }
-
-    # Issue - hardhat::forge defaults to outcomes = FALSE, which creates an error at predict.workflow()
-    # Reuse the forge above (same data, blueprint and outcomes = TRUE)
-    forged    <- new_data_forged
-    new_data  <- forged$predictors
-    fit       <- object$fit$fit
-
-    # PREDICTIONS ----
-
-    # Comment this out ----
-    # obj <<- object
-    # print({
-    #     list(
-    #         object   = object,
-    #         class    = class(object),
-    #         new_data = new_data,
-    #         id       = id,
-    #         df_id    = df_id
-    #     )
-    # })
-
-    # Fix - When ID is dummied
-    df <- new_data
-    if (!is.null(id)) {
-        if (!id %in% names(new_data)) {
-            df <- new_data %>%
-                dplyr::bind_cols(df_id)
-            fit$spec$remove_id <- TRUE
-        }
-    }
-
-    # Single-series bridges ignore the dates of new_data
-    warn_positional_bridge_dates(fit, time_stamp_predictors_tbl$.index)
-
-    # PREDICT
-    # Recursive models check the date order on the raw new_data, because the
-    # forged predictors often do not include the date column
-    if (inherits(fit, "recursive")) {
-        check_recursive_continuity(fit$spec$train_tail, new_data_unprocessed)
-        data_formatted <- fit %>% predict.recursive(new_data = df, .check_order = FALSE)
-    } else if (inherits(fit, "recursive_panel")) {
-        check_recursive_continuity(fit$spec$train_tail, new_data_unprocessed, id = fit$spec$id)
-        data_formatted <- fit %>% predict.recursive_panel(new_data = df, .check_order = FALSE)
-    } else {
-        data_formatted <- fit %>% stats::predict(new_data = df)
-    }
-
-    data_formatted <- prediction_rows(data_formatted, time_stamp_predictors_tbl)
 
 
     # COMBINE ACTUAL DATA
@@ -1820,6 +1753,156 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
 
 }
 
+
+
+# WORKFLOW PREDICTIONS ----
+
+# Forge `new_data` with the workflow's blueprint and predict. Returns the
+# forged data, the row of new_data behind each forged row (NULL if unknown),
+# the prediction rows, and whether the forge drew random numbers. Errors name
+# the mdl_time_forecast() call (`call`).
+workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_provided,
+                                     call = rlang::caller_env()) {
+
+    new_data_unprocessed <- new_data
+
+    # Issue - Forge processes all recipe steps at once, so need to have outcomes
+    # Reference: https://tidymodels.github.io/hardhat/articles/forge.html
+
+    # Prep for Forge (Assign dummy y_var if needed)
+    y_var <- names(mld$outcomes)
+    outcome_placeholder <- !any(y_var %in% names(new_data))
+
+    if (outcome_placeholder) {
+        new_data[,y_var] <- 1000
+    }
+
+    # Apply forge just to get predictors
+    seed_before <- get0(".Random.seed", envir = globalenv(), inherits = FALSE)
+    new_data_forged <- tryCatch({
+        hardhat::forge(new_data, mld$blueprint, outcomes = TRUE)
+    }, error = function(e) {
+        if (any(c(h_provided, calib_provided))) {
+            # Most likely issue: need to provide external regressors
+            rlang::abort(c(
+                "Problem occurred in getting predictors from new data.",
+                i = "Most likely cause is missing external regressors. Try using 'new_data' and supply a dataset containing all required columns."
+            ), parent = e, call = call)
+        } else {
+            rlang::abort("Problem occurred getting predictors from new data.", parent = e, call = call)
+        }
+    })
+
+    forge_used_rng <- !identical(get0(".Random.seed", envir = globalenv(), inherits = FALSE), seed_before)
+
+    # Predictors computed from the placeholder outcome are not valid
+    if (outcome_placeholder) {
+        abort_if_predictors_use_outcome(new_data, mld$blueprint, new_data_forged$predictors, y_var)
+    }
+
+    # TIMESTAMP + PREDICTORS
+
+    nms_time_stamp_predictors <- timetk::tk_get_timeseries_variables(new_data_forged$predictors)[1]
+
+    # Row of new_data behind each forged row (NULL if unknown). Recipes can
+    # drop rows (step_naomit) or reorder them (step_arrange).
+    row_map <- forged_row_map(new_data, new_data_forged$predictors, nms_time_stamp_predictors, mld$blueprint)
+
+    predictors_tbl_df <- is_tbl_df_class(new_data_forged$predictors)
+
+    if (!is.na(nms_time_stamp_predictors)) {
+        if (predictors_tbl_df) {
+            time_stamp_predictors_tbl <- tibble::new_tibble(
+                list(.index = new_data_forged$predictors[[nms_time_stamp_predictors]]),
+                nrow = nrow(new_data_forged$predictors)
+            )
+        } else {
+            time_stamp_predictors_tbl <- new_data_forged$predictors %>%
+                dplyr::select(!! rlang::sym(nms_time_stamp_predictors)) %>%
+                dplyr::rename(.index = !! rlang::sym(nms_time_stamp_predictors))
+        }
+    } else {
+        # Most ML algorithms won't have time stamp
+        idx <- new_data %>% timetk::tk_index()
+
+        if (is.null(row_map)) {
+            cli::cli_abort("Problem occurred combining processed data with timestamps. Most likely cause is rows being added, removed or reordered during preprocessing. Try imputing missing values to retain the full number of rows.", call = call)
+        }
+
+        if (predictors_tbl_df) {
+            time_stamp_predictors_tbl <- new_data_forged$predictors
+            time_stamp_predictors_tbl$.index <- idx[row_map]
+        } else {
+            time_stamp_predictors_tbl <- new_data_forged$predictors %>%
+                dplyr::mutate(.index = idx[row_map])
+        }
+    }
+
+    # FORGE NEW DATA -----
+
+    # Fix - When ID is dummied
+    id <- object$fit$fit$spec$id
+    df_id <- NULL
+    if (!is.null(id)) {
+        df_id = new_data %>% dplyr::select(dplyr::all_of(id))
+        if (!is.null(row_map)) df_id <- df_id[row_map, , drop = FALSE]
+    }
+
+    # Issue - hardhat::forge defaults to outcomes = FALSE, which creates an error at predict.workflow()
+    # Reuse the forge above (same data, blueprint and outcomes = TRUE)
+    forged    <- new_data_forged
+    new_data  <- forged$predictors
+    fit       <- object$fit$fit
+
+    # PREDICTIONS ----
+
+    # Comment this out ----
+    # obj <<- object
+    # print({
+    #     list(
+    #         object   = object,
+    #         class    = class(object),
+    #         new_data = new_data,
+    #         id       = id,
+    #         df_id    = df_id
+    #     )
+    # })
+
+    # Fix - When ID is dummied
+    df <- new_data
+    if (!is.null(id)) {
+        if (!id %in% names(new_data)) {
+            df <- new_data %>%
+                dplyr::bind_cols(df_id)
+            fit$spec$remove_id <- TRUE
+        }
+    }
+
+    # Single-series bridges ignore the dates of new_data
+    warn_positional_bridge_dates(fit, time_stamp_predictors_tbl$.index)
+
+    # PREDICT
+    # Recursive models check the date order on the raw new_data, because the
+    # forged predictors often do not include the date column
+    if (inherits(fit, "recursive")) {
+        check_recursive_continuity(fit$spec$train_tail, new_data_unprocessed)
+        data_formatted <- fit %>% predict.recursive(new_data = df, .check_order = FALSE)
+    } else if (inherits(fit, "recursive_panel")) {
+        check_recursive_continuity(fit$spec$train_tail, new_data_unprocessed, id = fit$spec$id)
+        data_formatted <- fit %>% predict.recursive_panel(new_data = df, .check_order = FALSE)
+    } else {
+        data_formatted <- fit %>% stats::predict(new_data = df)
+    }
+
+    data_formatted <- prediction_rows(data_formatted, time_stamp_predictors_tbl)
+
+    list(
+        new_data_forged = new_data_forged,
+        row_map         = row_map,
+        data_formatted  = data_formatted,
+        forge_used_rng  = forge_used_rng
+    )
+}
 
 
 # FORECAST ROW HELPERS ----

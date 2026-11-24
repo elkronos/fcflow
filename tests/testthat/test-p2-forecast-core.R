@@ -890,3 +890,214 @@ test_that("residual extraction gives the errors of dplyr::filter() and tibble::t
     expect_identical(modeltime:::mdl_time_forecast_to_residuals(grouped, p2_test, "date"), res)
     expect_identical(res$.residuals, -1)
 })
+
+
+# P2-3: one prediction of the test split in nested fits ----
+
+# Ids a and b (144 months: 132 for training, 12 for testing) and id c, too
+# short for a split
+p2_nested <- suppressWarnings(
+    dplyr::bind_rows(p2_panel, dplyr::mutate(p2_tbl[1:10, ], id = "c")) %>%
+        extend_timeseries(.id_var = id, .date_var = date, .length_future = 12) %>%
+        nest_timeseries(.id_var = id, .length_future = 12) %>%
+        split_nested_timeseries(.length_test = 12)
+)
+
+p2_nested_wflw <- function(...) {
+    workflows::workflow() %>%
+        workflows::add_recipe(
+            recipes::recipe(value ~ date, data = p2_train) %>%
+                recipes::step_mutate(t = as.numeric(date), ...) %>%
+                recipes::step_rm(date)
+        ) %>%
+        workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm"))
+}
+
+p2_nested_models <- list(
+    lm       = p2_nested_wflw(),
+    # Its forge works on the training and test rows (132 and 12) but not on
+    # all 144 rows of an id, which the test forecast takes the actual rows from
+    fail_act = p2_nested_wflw(z = if (dplyr::n() > 140) stop("forge of all rows failed") else 1),
+    # Fails on the test dates: calibration and test forecast
+    fail_cal = p2_nested_wflw(z = if (min(date) >= as.Date("1960-01-01")) stop("no test dates") else 1),
+    # Its forge draws random numbers, so each prediction differs
+    noise    = p2_nested_wflw(noise = stats::rnorm(dplyr::n()))
+)
+
+# Counts parsnip::predict_numeric() calls: one per prediction of a parsnip
+# model, also of the model inside a workflow
+p2_count_predictions <- function(env = parent.frame()) {
+    counter <- new.env()
+    counter$n <- 0
+    predict_numeric_orig <- parsnip::predict_numeric
+    local_mocked_bindings(
+        predict_numeric = function(...) {
+            counter$n <- counter$n + 1
+            predict_numeric_orig(...)
+        },
+        .package = "parsnip",
+        .env = env
+    )
+    counter
+}
+
+# A nested fit result without the fitted models, the run time and the metric
+# set (a new function in each call)
+p2_nested_results <- function(x) {
+    x$.modeltime_tables <- purrr::map(x$.modeltime_tables, function(tbl) {
+        tbl$.model <- NULL
+        tbl
+    })
+    attr(x, "time_elapsed") <- NULL
+    attr(x, "metric_set")   <- NULL
+    x
+}
+
+test_that("nested fit predicts the test split once per model", {
+
+    counter <- p2_count_predictions()
+
+    nested_fit <- suppressWarnings(modeltime_nested_fit(
+        p2_nested, p2_nested_models$lm, p2_fit_lm
+    ))
+
+    # 2 ids with a split x 2 models: the test forecast reuses the predictions
+    # of the calibration
+    expect_equal(counter$n, 4)
+
+    fc <- extract_nested_test_forecast(nested_fit)
+    expect_equal(sum(fc$.key == "actual"), 2 * 144)
+    expect_equal(sum(fc$.key == "prediction"), 2 * 2 * 12)
+    for (id in c("a", "b")) {
+        cal <- extract_nested_modeltime_table(nested_fit, which(nested_fit$id == id))$.calibration_data
+        for (model_id in 1:2) {
+            expect_equal(fc$.value[fc$id == id & fc$.model_id %in% model_id], cal[[model_id]]$.prediction)
+        }
+    }
+    expect_null(modeltime:::prediction_reuse$entries)
+})
+
+test_that("reused predictions give the nested results of separate predictions", {
+
+    m <- p2_nested_models
+    model_lists <- list(
+        mixed      = list(m$fail_act, m$lm, p2_fit_lm, m$fail_cal, m$noise),
+        all_failed = list(m$fail_cal)
+    )
+
+    run <- function(models) {
+        set.seed(42)
+        res <- suppressWarnings(modeltime_nested_fit(
+            p2_nested, model_list = models,
+            conf_interval = 0.8, conf_method = "conformal_split"
+        ))
+        list(results = p2_nested_results(res), seed = .Random.seed)
+    }
+    run_without_reuse <- function(models) {
+        local_mocked_bindings(local_prediction_reuse = function(frame = parent.frame()) invisible(NULL))
+        run(models)
+    }
+
+    for (nm in names(model_lists)) {
+        expect_identical(run(model_lists[[nm]]), run_without_reuse(model_lists[[nm]]), info = nm)
+    }
+
+    # Model 1 cannot forge all rows of an id: the actual rows come from model
+    # 2. Model 4 fails calibration and test forecast. Id c has no split.
+    res    <- run(model_lists$mixed)$results
+    errors <- extract_nested_error_report(res)
+    fc     <- extract_nested_test_forecast(res)
+
+    expect_identical(errors$.stage[errors$id == "a"], c("calibration", "test_forecast", "test_forecast"))
+    expect_identical(errors$.model_id[errors$id == "a"], c(4L, 1L, 4L))
+    expect_identical(unique(errors$.stage[errors$id == "c"]), "fit")
+    expect_equal(sum(fc$.key == "actual" & fc$id == "a"), 144)
+    expect_identical(unique(fc$.model_id[fc$.key == "prediction"]), c(2L, 3L, 5L))
+    expect_false(anyNA(fc$.conf_lo[fc$.key == "prediction"]))
+})
+
+test_that("a model whose forge draws random numbers predicts the test split again", {
+
+    counter <- p2_count_predictions()
+
+    set.seed(1)
+    nested_fit <- modeltime_nested_fit(p2_nested[1, ], p2_nested_models$lm, p2_nested_models$noise)
+
+    # lm once; the noise model in the calibration and again in the forecast
+    expect_equal(counter$n, 3)
+
+    cal <- nested_fit$.modeltime_tables[[1]]$.calibration_data
+    fc  <- extract_nested_test_forecast(nested_fit)
+    expect_equal(fc$.value[fc$.model_id %in% 1], cal[[1]]$.prediction)
+    expect_false(isTRUE(all.equal(fc$.value[fc$.model_id %in% 2], cal[[2]]$.prediction)))
+})
+
+test_that("predictions are kept per model and new data object, only inside the scope", {
+
+    counter <- new.env()
+    counter$n <- 0
+    compute <- function() {
+        counter$n <- counter$n + 1
+        counter$n
+    }
+    model_a <- list("a")
+    model_b <- list("b")
+    data_copy <- p2_test
+    data_copy$value <- data_copy$value + 0
+
+    # Outside the scope every call computes and nothing is kept
+    expect_equal(reuse_predictions(model_a, p2_test, compute()), 1)
+    expect_equal(reuse_predictions(model_a, p2_test, compute()), 2)
+    expect_null(prediction_reuse$entries)
+
+    scoped <- function() {
+        local_prediction_reuse()
+        out <- c(
+            reuse_predictions(model_a, p2_test, compute()),
+            reuse_predictions(model_a, p2_test, compute()),
+            reuse_predictions(model_b, p2_test, compute()),
+            # Equal data in another object is predicted again
+            reuse_predictions(model_a, data_copy, compute())
+        )
+        inner <- function() {
+            local_prediction_reuse()
+            reuse_predictions(model_a, p2_test, compute())
+        }
+        c(out, inner(), reuse_predictions(model_a, p2_test, compute()), length(prediction_reuse$entries))
+    }
+    expect_equal(scoped(), c(3, 3, 4, 5, 6, 3, 3))
+    expect_null(prediction_reuse$entries)
+
+    # Errors and results that drew random numbers are not kept
+    scoped_rng <- function() {
+        local_prediction_reuse()
+        first  <- reuse_predictions(model_a, p2_test, stats::runif(1))
+        second <- reuse_predictions(model_a, p2_test, stats::runif(1))
+        err    <- tryCatch(reuse_predictions(model_b, p2_test, stop("no prediction")), error = conditionMessage)
+        list(first != second, err, length(prediction_reuse$entries))
+    }
+    expect_identical(scoped_rng(), list(TRUE, "no prediction", 0L))
+})
+
+test_that("nested fit with reused predictions matches sequentially and in parallel", {
+
+    skip_on_cran()
+    skip_if_not_installed("future")
+    skip_if_not_installed("doFuture")
+
+    parallel_stop()
+    withr::defer(parallel_stop())
+
+    m      <- p2_nested_models
+    models <- list(m$fail_act, m$lm, p2_fit_lm, m$fail_cal, m$noise)
+
+    run <- function(cores) {
+        set.seed(42)
+        p2_nested_results(suppressWarnings(modeltime_nested_fit(
+            p2_nested, model_list = models,
+            control = control_nested_fit(allow_par = cores > 1, cores = cores)
+        )))
+    }
+
+    expect_identical(run(2), run(1))
+})
