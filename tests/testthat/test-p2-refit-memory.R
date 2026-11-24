@@ -173,6 +173,13 @@ test_that("P2-7: doParallel clusters run main's refit loop, doFuture a task per 
     expect_equal(count_fitted_models(record$exported), 0L)
     expect_equal(length(record$tasks), 6L)
     expect_equal(vapply(record$tasks, count_fitted_models, integer(1)), rep(1L, 6))
+    # Each model travels in an environment of its own, which doFuture does
+    # not scan for globals. count_fitted_models() looks into environments, so
+    # it counts a model passed by itself the same way.
+    expect_true(all(vapply(
+        record$tasks, function(task) is.environment(task$model_env), logical(1)
+    )))
+    expect_identical(lapply(record$tasks, function(task) task$model_env$model), model_tbl$.model)
     expect_equal(preds_p2(refit_future), preds_p2(refit_seq))
     expect_equal(refit_future$.model_desc, refit_seq$.model_desc)
 })
