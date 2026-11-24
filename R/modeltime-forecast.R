@@ -836,27 +836,11 @@ safe_modeltime_forecast_map <- function(data, new_data = NULL, h = NULL, actual_
 
 # SAFE CONF INTERVAL MAPPERS ----
 
+# Both mappers give each forecast row a calibration set (the calibration data
+# of its model, or with conf_by_id the rows of its model and id), compute one
+# interval scale per set, and then compute the bounds of all rows at once.
+
 safe_conf_interval_map <- function(data, data_calibration, conf_interval, conf_method) {
-
-    empty_ci_tbl <- tibble::tibble(
-        .conf_lo = NA,
-        .conf_hi = NA
-    )
-
-    if (conf_method == "conformal_default") {
-        safe_ci <- purrr::safely(
-            conformal_default_func,
-            otherwise = empty_ci_tbl,
-            quiet = FALSE
-        )
-    }
-    if (conf_method == "conformal_split") {
-        safe_ci <- purrr::safely(
-            conformal_split_func,
-            otherwise = empty_ci_tbl,
-            quiet = FALSE
-        )
-    }
 
     # Only models that forecast (failed models leave an NA placeholder row)
     pred_model_ids   <- if (".key" %in% names(data)) unique(data$.model_id[data$.key %in% "prediction"]) else unique(data$.model_id)
@@ -868,91 +852,88 @@ safe_conf_interval_map <- function(data, data_calibration, conf_interval, conf_m
         conf_method      = conf_method
     )
 
-    data %>%
-        dplyr::group_by(.model_id) %>%
-        tidyr::nest() %>%
-        dplyr::left_join(data_calibration, by = ".model_id") %>%
-        dplyr::mutate(.ci = purrr::map2(data, .calibration_data, .f = function(data_1, data_2) {
-            res <- safe_ci(data_1, data_2, conf_interval = conf_interval)
-            res %>% purrr::pluck("result")
-        })
-        ) %>%
-        dplyr::select(-.calibration_data) %>%
-        tidyr::unnest(cols = c(data, .ci)) %>%
-        dplyr::ungroup()
+    # A forecast without rows: the former nest() and unnest() version returned
+    # no .value column here, so modeltime_forecast() stops when it moves the
+    # interval columns. Keep that until zero-row forecasts get their own fix.
+    if (nrow(data) == 0) {
+        return(data[".model_id"])
+    }
+
+    # Rows of each model together, models in order of first appearance
+    model_group <- match(data$.model_id, unique(data$.model_id))
+    if (is.unsorted(model_group)) {
+        data <- data[order(model_group), ]
+    }
+
+    # A failed calibration (NA) has no residuals to read
+    residuals <- lapply(data_calibration$.calibration_data, function(calibration) {
+        tryCatch(finite_residuals(calibration$.residuals), error = function(e) NULL)
+    })
+
+    ci <- conformal_interval_cols(
+        value         = data$.value,
+        residuals     = residuals,
+        set           = match(data$.model_id, data_calibration$.model_id),
+        conf_interval = conf_interval,
+        conf_method   = conf_method
+    )
+
+    other_cols <- setdiff(names(data), ".model_id")
+    tibble::new_tibble(c(as.list(data)[c(".model_id", other_cols)], ci), nrow = nrow(data))
 }
 
 safe_conf_interval_map_by_id <- function(data, data_calibration, conf_interval, id, conf_method) {
 
-    empty_ci_tbl <- tibble::tibble(
-        .conf_lo = NA,
-        .conf_hi = NA
-    )
+    id_col     <- rlang::as_string(rlang::ensym(id))
+    group_cols <- c(".model_id", id_col)
 
-    if (conf_method == "conformal_default") {
-        safe_ci <- purrr::safely(
-            conformal_default_func,
-            otherwise = empty_ci_tbl,
-            quiet = FALSE
-        )
-    }
-    if (conf_method == "conformal_split") {
-        safe_ci <- purrr::safely(
-            conformal_split_func,
-            otherwise = empty_ci_tbl,
-            quiet = FALSE
-        )
-    }
+    # Calibration rows of all models. A failed calibration (NA) unnests to one
+    # row of NA values.
+    calibration_tbl <- data_calibration %>%
+        tidyr::unnest(.calibration_data)
 
-    forecast_nested_tbl <- data %>%
-        tibble::rowid_to_column(var = "..rowid") %>%
-        dplyr::group_by(.model_id, !! rlang::ensym(id)) %>%
-        tidyr::nest()
+    # One calibration set per model and id, in order of first appearance
+    sets <- calibration_tbl %>%
+        dplyr::distinct(dplyr::across(dplyr::all_of(group_cols))) %>%
+        dplyr::mutate(.set = dplyr::row_number())
+    set_of_row <- dplyr::left_join(calibration_tbl[group_cols], sets, by = group_cols)$.set
 
-    calibration_nested_tbl <- data_calibration %>%
-        tidyr::unnest(.calibration_data) %>%
-        dplyr::group_by(.model_id, !! rlang::ensym(id)) %>%
-        tidyr::nest() %>%
-        dplyr::rename(.calibration_data = data)
+    residuals <- as.numeric(calibration_tbl$.residuals)
+    finite    <- is.finite(residuals)
+    set_residuals <- unname(split(
+        residuals[finite],
+        factor(set_of_row[finite], levels = sets$.set)
+    ))
 
-    # Only (model, id) groups with prediction rows. A failed calibration unnests
-    # to an NA id, which must not match a failed model's NA placeholder row.
-    group_cols  <- names(forecast_nested_tbl)[1:2]
+    # Warn only for sets with prediction rows. A failed calibration unnests to
+    # an NA id, which must not match a failed model's NA placeholder row.
     pred_groups <- data %>%
         dplyr::filter(.key %in% "prediction") %>%
         dplyr::distinct(dplyr::across(dplyr::all_of(group_cols)))
-    used_calibration <- dplyr::semi_join(
-        calibration_nested_tbl,
-        pred_groups,
-        by         = group_cols,
-        na_matches = "never"
-    )
-    warn_conf_interval_residuals(
-        calibration_list = used_calibration$.calibration_data,
-        labels           = paste0("model ", used_calibration$.model_id, " (", used_calibration[[2]], ")"),
-        conf_interval    = conf_interval,
-        conf_method      = conf_method
+    used <- dplyr::semi_join(sets, pred_groups, by = group_cols, na_matches = "never")
+    warn_conf_interval_counts(
+        n_total       = tabulate(set_of_row, nbins = nrow(sets))[used$.set],
+        n_finite      = lengths(set_residuals)[used$.set],
+        labels        = paste0("model ", used$.model_id, " (", used[[id_col]], ")"),
+        conf_interval = conf_interval,
+        conf_method   = conf_method
     )
 
-    forecast_nested_tbl %>%
-        dplyr::left_join(
-            calibration_nested_tbl
-            ,
-            by = names(forecast_nested_tbl)[1:2]
-        ) %>%
-        dplyr::mutate(.ci = purrr::map2(data, .calibration_data, .f = function(data_1, data_2) {
-            res <- safe_ci(data_1, data_2, conf_interval = conf_interval)
-            res %>% purrr::pluck("result")
-        })
-        ) %>%
-        dplyr::select(-.calibration_data) %>%
-        tidyr::unnest(cols = c(data, .ci)) %>%
-        dplyr::ungroup() %>%
-        dplyr::arrange(..rowid) %>%
-        dplyr::select(
-            -..rowid
-            # , - !! rlang::ensym(id)
-        )
+    # The join gives the keys the common type of both sides, as the former
+    # join of the nested tables did (a factor id becomes character when the
+    # calibration id is character)
+    keys <- dplyr::left_join(data[group_cols], sets, by = group_cols)
+
+    ci <- conformal_interval_cols(
+        value         = data$.value,
+        residuals     = set_residuals,
+        set           = keys$.set,
+        conf_interval = conf_interval,
+        conf_method   = conf_method
+    )
+
+    other_cols <- setdiff(names(data), group_cols)
+    tibble::new_tibble(c(as.list(keys)[group_cols], as.list(data)[other_cols], ci), nrow = nrow(data))
 }
 
 # * CONF INTERVAL HELPERS ----
@@ -973,13 +954,20 @@ conformal_split_rank <- function(conf_interval, n) {
 # `labels` names each calibration set (model id, plus series id when by id).
 warn_conf_interval_residuals <- function(calibration_list, labels, conf_interval, conf_method) {
 
-    is_df    <- purrr::map_lgl(calibration_list, is.data.frame)
     n_total  <- purrr::map_int(calibration_list, function(x) if (is.data.frame(x)) nrow(x) else 0L)
     n_finite <- purrr::map_int(calibration_list, function(x) {
         if (is.data.frame(x)) length(finite_residuals(x$.residuals)) else 0L
     })
 
-    dropped <- is_df & n_finite < n_total & n_finite >= 2
+    warn_conf_interval_counts(n_total, n_finite, labels, conf_interval, conf_method)
+}
+
+# The warnings of warn_conf_interval_residuals() from the number of residuals
+# (`n_total`) and of finite residuals (`n_finite`) in each calibration set.
+# A set that is not a data frame (a failed calibration) counts 0 and 0.
+warn_conf_interval_counts <- function(n_total, n_finite, labels, conf_interval, conf_method) {
+
+    dropped <- n_finite < n_total & n_finite >= 2
     if (any(dropped)) {
         rlang::warn(paste0(
             "Dropped ", sum(n_total[dropped] - n_finite[dropped]),
@@ -988,7 +976,7 @@ warn_conf_interval_residuals <- function(calibration_list, labels, conf_interval
         ))
     }
 
-    no_residuals <- is_df & n_total > 0 & n_finite == 0
+    no_residuals <- n_total > 0 & n_finite == 0
     if (any(no_residuals)) {
         rlang::warn(paste0(
             "No finite calibration residuals, so intervals are NA for: ",
@@ -996,7 +984,7 @@ warn_conf_interval_residuals <- function(calibration_list, labels, conf_interval
         ))
     }
 
-    one_residual <- is_df & n_finite == 1
+    one_residual <- n_finite == 1
     if (any(one_residual)) {
         rlang::warn(paste0(
             "Only 1 finite calibration residual, so the interval width comes from a single value for: ",
@@ -1010,7 +998,7 @@ warn_conf_interval_residuals <- function(calibration_list, labels, conf_interval
         isTRUE(conf_interval > 0 && conf_interval < 1)
 
     if (conf_method == "conformal_split" && valid_level) {
-        small <- is_df & n_finite >= 2 & conformal_split_rank(conf_interval, n_finite) > n_finite
+        small <- n_finite >= 2 & conformal_split_rank(conf_interval, n_finite) > n_finite
         if (any(small)) {
             n_min <- as.integer(ceiling(conf_interval / (1 - conf_interval) - 1e-8))
             rlang::warn(paste0(
@@ -1025,71 +1013,68 @@ warn_conf_interval_residuals <- function(calibration_list, labels, conf_interval
     invisible(NULL)
 }
 
-# * DEFAULT CI METHOD: QUANTILE OF NORMAL DISTRIBUTION AROUND PREDICTIONS ----
-conformal_default_func <- function(data_1, data_2, conf_interval) {
+# Interval scale of one calibration set from its finite residuals. NULL when
+# the set gives no interval: its residuals could not be read (`residuals` is
+# NULL), or conformal_split has no residual.
+# - conformal_default: the standard deviation of the residuals and their
+#   negatives, for a normal interval around each prediction (NA without
+#   residuals).
+# - conformal_split: the split conformal quantile (Lei et al. 2018), the
+#   ceiling(level * (n + 1))-th smallest absolute residual. With too few
+#   residuals that rank exceeds n, and the largest residual is the best
+#   available value. See
+#   https://github.com/tidymodels/probably/blob/c46326651109fb2ebd1b3762b3cb086cfb96ac88/R/conformal_infer_split.R#L99
+conformal_scale <- function(residuals, conf_interval, conf_method) {
 
-    # Collect absolute residuals
-    ret <- tryCatch({
+    if (is.null(residuals)) return(NULL)
 
-        residuals <- finite_residuals(data_2$.residuals)
-        s <- stats::sd(c(residuals, -residuals))
+    if (conf_method == "conformal_default") {
+        return(stats::sd(c(residuals, -residuals)))
+    }
 
-        ci_tbl <- data_1 %>%
-            dplyr::mutate(
-                .conf_lo = stats::qnorm((1-conf_interval)/2, mean = .value, sd = s),
-                .conf_hi = stats::qnorm((1+conf_interval)/2, mean = .value, sd = s)
-            ) %>%
-            dplyr::select(.conf_lo, .conf_hi)
+    n <- length(residuals)
+    if (n == 0) return(NULL)
 
-        ci_tbl
-
-    }, error = function(e) {
-        tibble::tibble(
-            .conf_lo = NA,
-            .conf_hi = NA
-        )
-    })
-
-    return(ret)
-
+    residuals_sorted <- sort(abs(residuals), decreasing = FALSE)
+    residuals_sorted[min(conformal_split_rank(conf_interval, n), n)]
 }
 
-# * CONFORMAL PREDICTION VIA SPLIT METHOD ----
-# https://github.com/tidymodels/probably/blob/c46326651109fb2ebd1b3762b3cb086cfb96ac88/R/conformal_infer_split.R#L99
-conformal_split_func <- function(data_1, data_2, conf_interval) {
+# The .conf_lo and .conf_hi columns for the forecast values `value`.
+# `residuals` holds the finite residuals of each calibration set (NULL when
+# they could not be read) and `set` the calibration set of each value (NA for
+# values without calibration data, such as actual rows).
+#
+# Values whose set gives no interval get NA. When no value gets an interval,
+# the bounds are logical NA, as in the former group-by-group version.
+conformal_interval_cols <- function(value, residuals, set, conf_interval, conf_method) {
 
-    # Collect absolute residuals
-    ret <- tryCatch({
+    # Values without calibration data use an empty set
+    residuals <- c(residuals, list(numeric(0)))
+    set[is.na(set)] <- length(residuals)
 
-        residuals_sorted <- finite_residuals(data_2$.residuals) %>%
-            abs() %>%
-            sort(decreasing = FALSE)
+    scales <- lapply(residuals, conformal_scale, conf_interval = conf_interval, conf_method = conf_method)
+    has_ci <- !vapply(scales, is.null, logical(1))
+    scale  <- rep(NA_real_, length(scales))
+    scale[has_ci] <- unlist(scales[has_ci], use.names = FALSE)
 
-        # Split conformal quantile (Lei et al. 2018): the ceiling(level * (n + 1))-th
-        # smallest absolute residual. With too few residuals that rank exceeds n,
-        # and the largest residual is the best available value.
-        n     <- length(residuals_sorted)
-        q_ind <- min(conformal_split_rank(conf_interval, n), n)
-        q_val <- residuals_sorted[q_ind]
+    rows <- has_ci[set]
+    if (!any(rows)) {
+        return(list(.conf_lo = rep(NA, length(value)), .conf_hi = rep(NA, length(value))))
+    }
 
-        ci_tbl <- data_1 %>%
-            dplyr::mutate(
-                .conf_lo = .value - q_val,
-                .conf_hi = .value + q_val
-            ) %>%
-            dplyr::select(.conf_lo, .conf_hi)
+    v  <- value[rows]
+    s  <- scale[set[rows]]
+    lo <- rep(NA_real_, length(value))
+    hi <- lo
+    if (conf_method == "conformal_default") {
+        lo[rows] <- stats::qnorm((1 - conf_interval) / 2, mean = v, sd = s)
+        hi[rows] <- stats::qnorm((1 + conf_interval) / 2, mean = v, sd = s)
+    } else {
+        lo[rows] <- v - s
+        hi[rows] <- v + s
+    }
 
-        ci_tbl
-
-    }, error = function(e) {
-        tibble::tibble(
-            .conf_lo = NA,
-            .conf_hi = NA
-        )
-    })
-
-    return(ret)
-
+    list(.conf_lo = lo, .conf_hi = hi)
 }
 
 
