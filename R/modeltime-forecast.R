@@ -397,6 +397,14 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
         ))
     }
 
+    # The models usually share their calibration dates: extend each set of
+    # dates with `h` once during this call (see future_frame_h())
+    if (!is.null(h)) {
+        cached_before <- future_frame_cache$entries
+        future_frame_cache$entries <- list()
+        on.exit(future_frame_cache$entries <- cached_before, add = TRUE)
+    }
+
     # HANDLE CALIBRATION DATA
     if (!all(c(".type", ".calibration_data") %in% names(data))) {
         # cli::cli_abort("Expecting columns '.type' and '.calibration_data'. Try running 'modeltime_calibrate()' before using 'modeltime_forecast()'.")
@@ -417,10 +425,12 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
 
     # CREATE FORECAST ----
 
+    # Rows are taken with dplyr_row_slice(), which dplyr::slice() calls
+    data <- dplyr::ungroup(data)
+
     # Compute first model with actual data
     ret_1 <- data %>%
-        dplyr::ungroup() %>%
-        dplyr::slice(1) %>%
+        dplyr::dplyr_row_slice(seq_len(min(nrow(data), 1L))) %>%
         safe_modeltime_forecast_map(
             new_data      = new_data,
             h             = h,
@@ -443,8 +453,7 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
     if (nrow(data) > 1) {
 
         ret_2 <- data %>%
-            dplyr::ungroup() %>%
-            dplyr::slice(2:dplyr::n()) %>%
+            dplyr::dplyr_row_slice(2:nrow(data)) %>%
             safe_modeltime_forecast_map(
                 new_data      = new_data,
                 h             = h,
@@ -570,8 +579,12 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
                 data_cols <- if (!is.null(new_data)) names(new_data) else setdiff(names(ret), std_cols)
                 keep_cols <- if (keep_data) unique(c(id_col, data_cols)) else id_col
 
-                ret <- ret %>%
-                    dplyr::select(dplyr::all_of(std_cols), dplyr::any_of(keep_cols))
+                if (is_tbl_df_class(ret) && all(std_cols %in% names(ret)) && !anyDuplicated(names(ret))) {
+                    ret <- ret[unique(c(std_cols, intersect(keep_cols, names(ret))))]
+                } else {
+                    ret <- ret %>%
+                        dplyr::select(dplyr::all_of(std_cols), dplyr::any_of(keep_cols))
+                }
 
             } else {
 
@@ -588,13 +601,10 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
                         conf_interval = conf_interval,
                         conf_method   = conf_method
                     ) %>%
-                    dplyr::relocate(dplyr::starts_with(".conf_"), .after = .value)
+                    relocate_conf_cols()
 
                 # Remove unnecessary columns if `keep_data = FALSE`
-                if (!keep_data) {
-                    ret <- ret %>%
-                        dplyr::select(.model_id:.conf_hi)
-                }
+                if (!keep_data) ret <- select_model_id_to_conf_hi(ret)
             }
 
 
@@ -606,13 +616,10 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
                     conf_interval = conf_interval,
                     conf_method   = conf_method
                 ) %>%
-                dplyr::relocate(dplyr::starts_with(".conf_"), .after = .value)
+                relocate_conf_cols()
 
             # Remove unnecessary columns if `keep_data = FALSE`
-            if (!keep_data) {
-                ret <- ret %>%
-                    dplyr::select(.model_id:.conf_hi)
-            }
+            if (!keep_data) ret <- select_model_id_to_conf_hi(ret)
         }
 
         # One interval width covers every horizon: say so when the forecast
@@ -623,9 +630,15 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
 
     # REMOVE ANY EXTRA-ACTUAL DATA ----
     # - Happens when ensembling
+    # - Also drops the NA row of a failed model
 
-    ret <- ret %>%
-        dplyr::filter(.model_desc == "ACTUAL" | .key == "prediction")
+    if (all(c(".model_desc", ".key") %in% names(ret))) {
+        keep <- ret$.model_desc == "ACTUAL" | ret$.key == "prediction"
+        ret  <- dplyr::dplyr_row_slice(ret, !is.na(keep) & keep)
+    } else {
+        ret <- ret %>%
+            dplyr::filter(.model_desc == "ACTUAL" | .key == "prediction")
+    }
 
 
     # STRUCTURE ----
@@ -747,11 +760,47 @@ inform_h_inside_data <- function(calibration_data, actual_data, refit_range) {
 # Relabel actual rows bound by the first model
 label_actual_rows <- function(x) {
     if (".key" %in% names(x) && "actual" %in% x$.key) {
-        x <- x %>%
-            dplyr::mutate(.model_desc = ifelse(.key == "actual", "ACTUAL", .model_desc)) %>%
-            dplyr::mutate(.model_id   = ifelse(.key == "actual", NA_integer_, .model_id))
+        if (is_tbl_df_class(x) && all(c(".model_desc", ".model_id") %in% names(x))) {
+            is_actual     <- x$.key == "actual"
+            x$.model_desc <- ifelse(is_actual, "ACTUAL", x$.model_desc)
+            x$.model_id   <- ifelse(is_actual, NA_integer_, x$.model_id)
+        } else {
+            x <- x %>%
+                dplyr::mutate(.model_desc = ifelse(.key == "actual", "ACTUAL", .model_desc)) %>%
+                dplyr::mutate(.model_id   = ifelse(.key == "actual", NA_integer_, .model_id))
+        }
     }
     x
+}
+
+# dplyr::relocate(x, dplyr::starts_with(".conf_"), .after = .value) for a
+# tibble with one `.value` column and unique names. starts_with() ignores case.
+relocate_conf_cols <- function(x) {
+
+    nms <- names(x)
+    if (!is_tbl_df_class(x) || sum(nms == ".value") != 1 || anyDuplicated(nms)) {
+        return(dplyr::relocate(x, dplyr::starts_with(".conf_"), .after = .value))
+    }
+
+    conf  <- which(startsWith(tolower(nms), ".conf_"))
+    after <- which(nms == ".value")
+    lhs   <- setdiff(seq_len(after), conf)
+    rhs   <- setdiff(seq_len(length(nms))[-seq_len(after)], conf)
+
+    x[c(lhs, conf, rhs)]
+}
+
+# dplyr::select(x, .model_id:.conf_hi) for a tibble with unique names
+select_model_id_to_conf_hi <- function(x) {
+
+    nms  <- names(x)
+    from <- match(".model_id", nms)
+    to   <- match(".conf_hi", nms)
+    if (!is_tbl_df_class(x) || is.na(from) || is.na(to) || anyDuplicated(nms)) {
+        return(dplyr::select(x, .model_id:.conf_hi))
+    }
+
+    x[seq(from, to)]
 }
 
 # Name of the id column in calibration data, or NULL. Calibration data holds the
@@ -812,13 +861,20 @@ safe_modeltime_forecast_map <- function(data, new_data = NULL, h = NULL, actual_
         }
     )
 
-    failed <- purrr::map_lgl(results, function(r) !is.null(r$error))
+    failed    <- purrr::map_lgl(results, function(r) !is.null(r$error))
+    forecasts <- purrr::map(results, "result")
 
-    ret <- data %>%
-        dplyr::mutate(.nested.col = purrr::map(results, "result")) %>%
-        # Drop unnecessary columns
-        dplyr::select(-.model, -.type, -.calibration_data) %>%
-        tidyr::unnest(cols = .nested.col)
+    # Rows of each forecast after the model's columns, without the
+    # unnecessary columns (see unnest_model_results()). The verbs keep the
+    # expression of the former code: dplyr evaluates it among the columns of
+    # `data` and shows it in its errors.
+    ret <- unnest_model_results(data, forecasts, drop = c(".model", ".type", ".calibration_data"))
+    if (is.null(ret)) {
+        ret <- data %>%
+            dplyr::mutate(.nested.col = purrr::map(results, "result")) %>%
+            dplyr::select(-.model, -.type, -.calibration_data) %>%
+            tidyr::unnest(cols = .nested.col)
+    }
 
     # Keep the errors so modeltime_forecast() can report them
     attr(ret, "forecast_errors") <- tibble::tibble(
@@ -836,27 +892,11 @@ safe_modeltime_forecast_map <- function(data, new_data = NULL, h = NULL, actual_
 
 # SAFE CONF INTERVAL MAPPERS ----
 
+# Both mappers give each forecast row a calibration set (the calibration data
+# of its model, or with conf_by_id the rows of its model and id), compute one
+# interval scale per set, and then compute the bounds of all rows at once.
+
 safe_conf_interval_map <- function(data, data_calibration, conf_interval, conf_method) {
-
-    empty_ci_tbl <- tibble::tibble(
-        .conf_lo = NA,
-        .conf_hi = NA
-    )
-
-    if (conf_method == "conformal_default") {
-        safe_ci <- purrr::safely(
-            conformal_default_func,
-            otherwise = empty_ci_tbl,
-            quiet = FALSE
-        )
-    }
-    if (conf_method == "conformal_split") {
-        safe_ci <- purrr::safely(
-            conformal_split_func,
-            otherwise = empty_ci_tbl,
-            quiet = FALSE
-        )
-    }
 
     # Only models that forecast (failed models leave an NA placeholder row)
     pred_model_ids   <- if (".key" %in% names(data)) unique(data$.model_id[data$.key %in% "prediction"]) else unique(data$.model_id)
@@ -868,91 +908,111 @@ safe_conf_interval_map <- function(data, data_calibration, conf_interval, conf_m
         conf_method      = conf_method
     )
 
-    data %>%
-        dplyr::group_by(.model_id) %>%
-        tidyr::nest() %>%
-        dplyr::left_join(data_calibration, by = ".model_id") %>%
-        dplyr::mutate(.ci = purrr::map2(data, .calibration_data, .f = function(data_1, data_2) {
-            res <- safe_ci(data_1, data_2, conf_interval = conf_interval)
-            res %>% purrr::pluck("result")
-        })
-        ) %>%
-        dplyr::select(-.calibration_data) %>%
-        tidyr::unnest(cols = c(data, .ci)) %>%
-        dplyr::ungroup()
+    # A forecast without rows: the former nest() and unnest() version returned
+    # no .value column here, so modeltime_forecast() stops when it moves the
+    # interval columns. Keep that until zero-row forecasts get their own fix.
+    if (nrow(data) == 0) {
+        return(data[".model_id"])
+    }
+
+    # Rows of each model together, models in order of first appearance
+    model_group <- match(data$.model_id, unique(data$.model_id))
+    if (is.unsorted(model_group)) {
+        data <- data[order(model_group), ]
+    }
+
+    # A failed calibration (NA) has no residuals to read
+    residuals <- lapply(data_calibration$.calibration_data, function(calibration) {
+        tryCatch(finite_residuals(calibration$.residuals), error = function(e) NULL)
+    })
+
+    ci <- conformal_interval_cols(
+        value         = forecast_values(data),
+        residuals     = residuals,
+        set           = match(data$.model_id, data_calibration$.model_id),
+        conf_interval = conf_interval,
+        conf_method   = conf_method
+    )
+
+    other_cols <- setdiff(names(data), ".model_id")
+    bind_conf_cols(as.list(data)[c(".model_id", other_cols)], ci, nrow(data))
 }
 
 safe_conf_interval_map_by_id <- function(data, data_calibration, conf_interval, id, conf_method) {
 
-    empty_ci_tbl <- tibble::tibble(
-        .conf_lo = NA,
-        .conf_hi = NA
-    )
+    id_col     <- rlang::as_string(rlang::ensym(id))
+    group_cols <- c(".model_id", id_col)
 
-    if (conf_method == "conformal_default") {
-        safe_ci <- purrr::safely(
-            conformal_default_func,
-            otherwise = empty_ci_tbl,
-            quiet = FALSE
-        )
-    }
-    if (conf_method == "conformal_split") {
-        safe_ci <- purrr::safely(
-            conformal_split_func,
-            otherwise = empty_ci_tbl,
-            quiet = FALSE
-        )
-    }
+    # Calibration rows of all models. A failed calibration (NA) unnests to one
+    # row of NA values.
+    calibration_tbl <- data_calibration %>%
+        tidyr::unnest(.calibration_data)
 
-    forecast_nested_tbl <- data %>%
-        tibble::rowid_to_column(var = "..rowid") %>%
-        dplyr::group_by(.model_id, !! rlang::ensym(id)) %>%
-        tidyr::nest()
+    # One calibration set per model and id, in order of first appearance
+    sets <- calibration_tbl %>%
+        dplyr::distinct(dplyr::across(dplyr::all_of(group_cols))) %>%
+        dplyr::mutate(.set = dplyr::row_number())
+    set_of_row <- dplyr::left_join(calibration_tbl[group_cols], sets, by = group_cols)$.set
 
-    calibration_nested_tbl <- data_calibration %>%
-        tidyr::unnest(.calibration_data) %>%
-        dplyr::group_by(.model_id, !! rlang::ensym(id)) %>%
-        tidyr::nest() %>%
-        dplyr::rename(.calibration_data = data)
+    residuals <- as.numeric(calibration_tbl$.residuals)
+    finite    <- is.finite(residuals)
+    set_residuals <- unname(split(
+        residuals[finite],
+        factor(set_of_row[finite], levels = sets$.set)
+    ))
 
-    # Only (model, id) groups with prediction rows. A failed calibration unnests
-    # to an NA id, which must not match a failed model's NA placeholder row.
-    group_cols  <- names(forecast_nested_tbl)[1:2]
+    # Warn only for sets with prediction rows. A failed calibration unnests to
+    # an NA id, which must not match a failed model's NA placeholder row.
     pred_groups <- data %>%
         dplyr::filter(.key %in% "prediction") %>%
         dplyr::distinct(dplyr::across(dplyr::all_of(group_cols)))
-    used_calibration <- dplyr::semi_join(
-        calibration_nested_tbl,
-        pred_groups,
-        by         = group_cols,
-        na_matches = "never"
-    )
-    warn_conf_interval_residuals(
-        calibration_list = used_calibration$.calibration_data,
-        labels           = paste0("model ", used_calibration$.model_id, " (", used_calibration[[2]], ")"),
-        conf_interval    = conf_interval,
-        conf_method      = conf_method
+    used <- dplyr::semi_join(sets, pred_groups, by = group_cols, na_matches = "never")
+    warn_conf_interval_counts(
+        n_total       = tabulate(set_of_row, nbins = nrow(sets))[used$.set],
+        n_finite      = lengths(set_residuals)[used$.set],
+        labels        = paste0("model ", used$.model_id, " (", used[[id_col]], ")"),
+        conf_interval = conf_interval,
+        conf_method   = conf_method
     )
 
-    forecast_nested_tbl %>%
-        dplyr::left_join(
-            calibration_nested_tbl
-            ,
-            by = names(forecast_nested_tbl)[1:2]
+    # The join gives the keys the common type of both sides, as the former
+    # join of the nested tables did (a factor id becomes character when the
+    # calibration id is character)
+    keys <- dplyr::left_join(data[group_cols], sets, by = group_cols)
+
+    ci <- conformal_interval_cols(
+        value         = forecast_values(data),
+        residuals     = set_residuals,
+        set           = keys$.set,
+        conf_interval = conf_interval,
+        conf_method   = conf_method
+    )
+
+    other_cols <- setdiff(names(data), group_cols)
+    bind_conf_cols(c(as.list(keys)[group_cols], as.list(data)[other_cols]), ci, nrow(data))
+}
+
+# The forecast columns `cols` followed by the interval columns `ci`. The former
+# nest() and unnest() version stopped when the forecast already had an
+# interval column (kept from new_data); give its error instead of returning
+# two columns with the same name.
+bind_conf_cols <- function(cols, ci, n) {
+    if (any(names(ci) %in% names(cols))) {
+        tibble::tibble(
+            data = list(tibble::new_tibble(cols, nrow = n)),
+            .ci  = list(tibble::new_tibble(ci, nrow = n))
         ) %>%
-        dplyr::mutate(.ci = purrr::map2(data, .calibration_data, .f = function(data_1, data_2) {
-            res <- safe_ci(data_1, data_2, conf_interval = conf_interval)
-            res %>% purrr::pluck("result")
-        })
-        ) %>%
-        dplyr::select(-.calibration_data) %>%
-        tidyr::unnest(cols = c(data, .ci)) %>%
-        dplyr::ungroup() %>%
-        dplyr::arrange(..rowid) %>%
-        dplyr::select(
-            -..rowid
-            # , - !! rlang::ensym(id)
-        )
+            tidyr::unnest(cols = c(data, .ci))
+    }
+    tibble::new_tibble(c(cols, ci), nrow = n)
+}
+
+# The .value column of a forecast. Without one (a kept new_data column took
+# its name), NA, so that the interval columns are added and the column
+# selection that follows stops as the former version did.
+forecast_values <- function(data) {
+    value <- data[[".value"]]
+    if (is.null(value)) rep(NA_real_, nrow(data)) else value
 }
 
 # * CONF INTERVAL HELPERS ----
@@ -973,13 +1033,20 @@ conformal_split_rank <- function(conf_interval, n) {
 # `labels` names each calibration set (model id, plus series id when by id).
 warn_conf_interval_residuals <- function(calibration_list, labels, conf_interval, conf_method) {
 
-    is_df    <- purrr::map_lgl(calibration_list, is.data.frame)
     n_total  <- purrr::map_int(calibration_list, function(x) if (is.data.frame(x)) nrow(x) else 0L)
     n_finite <- purrr::map_int(calibration_list, function(x) {
         if (is.data.frame(x)) length(finite_residuals(x$.residuals)) else 0L
     })
 
-    dropped <- is_df & n_finite < n_total & n_finite >= 2
+    warn_conf_interval_counts(n_total, n_finite, labels, conf_interval, conf_method)
+}
+
+# The warnings of warn_conf_interval_residuals() from the number of residuals
+# (`n_total`) and of finite residuals (`n_finite`) in each calibration set.
+# A set that is not a data frame (a failed calibration) counts 0 and 0.
+warn_conf_interval_counts <- function(n_total, n_finite, labels, conf_interval, conf_method) {
+
+    dropped <- n_finite < n_total & n_finite >= 2
     if (any(dropped)) {
         rlang::warn(paste0(
             "Dropped ", sum(n_total[dropped] - n_finite[dropped]),
@@ -988,7 +1055,7 @@ warn_conf_interval_residuals <- function(calibration_list, labels, conf_interval
         ))
     }
 
-    no_residuals <- is_df & n_total > 0 & n_finite == 0
+    no_residuals <- n_total > 0 & n_finite == 0
     if (any(no_residuals)) {
         rlang::warn(paste0(
             "No finite calibration residuals, so intervals are NA for: ",
@@ -996,7 +1063,7 @@ warn_conf_interval_residuals <- function(calibration_list, labels, conf_interval
         ))
     }
 
-    one_residual <- is_df & n_finite == 1
+    one_residual <- n_finite == 1
     if (any(one_residual)) {
         rlang::warn(paste0(
             "Only 1 finite calibration residual, so the interval width comes from a single value for: ",
@@ -1010,7 +1077,7 @@ warn_conf_interval_residuals <- function(calibration_list, labels, conf_interval
         isTRUE(conf_interval > 0 && conf_interval < 1)
 
     if (conf_method == "conformal_split" && valid_level) {
-        small <- is_df & n_finite >= 2 & conformal_split_rank(conf_interval, n_finite) > n_finite
+        small <- n_finite >= 2 & conformal_split_rank(conf_interval, n_finite) > n_finite
         if (any(small)) {
             n_min <- as.integer(ceiling(conf_interval / (1 - conf_interval) - 1e-8))
             rlang::warn(paste0(
@@ -1025,71 +1092,157 @@ warn_conf_interval_residuals <- function(calibration_list, labels, conf_interval
     invisible(NULL)
 }
 
-# * DEFAULT CI METHOD: QUANTILE OF NORMAL DISTRIBUTION AROUND PREDICTIONS ----
-conformal_default_func <- function(data_1, data_2, conf_interval) {
+# Interval scale of one calibration set from its finite residuals. NULL when
+# the set gives no interval: its residuals could not be read (`residuals` is
+# NULL), or conformal_split has no residual.
+# - conformal_default: the standard deviation of the residuals and their
+#   negatives, for a normal interval around each prediction (NA without
+#   residuals).
+# - conformal_split: the split conformal quantile (Lei et al. 2018), the
+#   ceiling(level * (n + 1))-th smallest absolute residual. With too few
+#   residuals that rank exceeds n, and the largest residual is the best
+#   available value. See
+#   https://github.com/tidymodels/probably/blob/c46326651109fb2ebd1b3762b3cb086cfb96ac88/R/conformal_infer_split.R#L99
+conformal_scale <- function(residuals, conf_interval, conf_method) {
 
-    # Collect absolute residuals
-    ret <- tryCatch({
+    if (is.null(residuals)) return(NULL)
 
-        residuals <- finite_residuals(data_2$.residuals)
-        s <- stats::sd(c(residuals, -residuals))
+    if (conf_method == "conformal_default") {
+        return(stats::sd(c(residuals, -residuals)))
+    }
 
-        ci_tbl <- data_1 %>%
-            dplyr::mutate(
-                .conf_lo = stats::qnorm((1-conf_interval)/2, mean = .value, sd = s),
-                .conf_hi = stats::qnorm((1+conf_interval)/2, mean = .value, sd = s)
-            ) %>%
-            dplyr::select(.conf_lo, .conf_hi)
+    n <- length(residuals)
+    if (n == 0) return(NULL)
 
-        ci_tbl
-
-    }, error = function(e) {
-        tibble::tibble(
-            .conf_lo = NA,
-            .conf_hi = NA
-        )
-    })
-
-    return(ret)
-
+    residuals_sorted <- sort(abs(residuals), decreasing = FALSE)
+    residuals_sorted[min(conformal_split_rank(conf_interval, n), n)]
 }
 
-# * CONFORMAL PREDICTION VIA SPLIT METHOD ----
-# https://github.com/tidymodels/probably/blob/c46326651109fb2ebd1b3762b3cb086cfb96ac88/R/conformal_infer_split.R#L99
-conformal_split_func <- function(data_1, data_2, conf_interval) {
+# The .conf_lo and .conf_hi columns for the forecast values `value`.
+# `residuals` holds the finite residuals of each calibration set (NULL when
+# they could not be read) and `set` the calibration set of each value (NA for
+# values without calibration data, such as actual rows).
+#
+# Values whose set gives no interval get NA. When no value gets an interval,
+# the bounds are logical NA, as in the former group-by-group version.
+conformal_interval_cols <- function(value, residuals, set, conf_interval, conf_method) {
 
-    # Collect absolute residuals
-    ret <- tryCatch({
+    # Values without calibration data use an empty set
+    residuals <- c(residuals, list(numeric(0)))
+    set[is.na(set)] <- length(residuals)
 
-        residuals_sorted <- finite_residuals(data_2$.residuals) %>%
-            abs() %>%
-            sort(decreasing = FALSE)
+    scales <- lapply(residuals, conformal_scale, conf_interval = conf_interval, conf_method = conf_method)
+    has_ci <- !vapply(scales, is.null, logical(1))
+    scale  <- rep(NA_real_, length(scales))
+    scale[has_ci] <- unlist(scales[has_ci], use.names = FALSE)
 
-        # Split conformal quantile (Lei et al. 2018): the ceiling(level * (n + 1))-th
-        # smallest absolute residual. With too few residuals that rank exceeds n,
-        # and the largest residual is the best available value.
-        n     <- length(residuals_sorted)
-        q_ind <- min(conformal_split_rank(conf_interval, n), n)
-        q_val <- residuals_sorted[q_ind]
+    rows <- has_ci[set]
+    if (!any(rows)) {
+        return(list(.conf_lo = rep(NA, length(value)), .conf_hi = rep(NA, length(value))))
+    }
 
-        ci_tbl <- data_1 %>%
-            dplyr::mutate(
-                .conf_lo = .value - q_val,
-                .conf_hi = .value + q_val
-            ) %>%
-            dplyr::select(.conf_lo, .conf_hi)
+    v  <- value[rows]
+    s  <- scale[set[rows]]
+    lo <- rep(NA_real_, length(value))
+    hi <- lo
+    if (conf_method == "conformal_default") {
+        lo[rows] <- stats::qnorm((1 - conf_interval) / 2, mean = v, sd = s)
+        hi[rows] <- stats::qnorm((1 + conf_interval) / 2, mean = v, sd = s)
+    } else {
+        lo[rows] <- v - s
+        hi[rows] <- v + s
+    }
 
-        ci_tbl
+    list(.conf_lo = lo, .conf_hi = hi)
+}
 
-    }, error = function(e) {
-        tibble::tibble(
-            .conf_lo = NA,
-            .conf_hi = NA
-        )
-    })
 
-    return(ret)
+# FUTURE FRAME FOR `h` ----
 
+# The future frames made during one modeltime_forecast() call with `h`, NULL
+# outside such a call
+future_frame_cache <- new.env(parent = emptyenv())
+
+# New data for `h`: `data` extended `h` periods after its date column, with
+# timetk::future_frame() and its date column message suppressed. For an
+# ungrouped data frame, future_frame() reads only the date column, so within
+# modeltime_forecast() the result is reused for data with the same date
+# column name and values. Other future_frame() arguments skip the reuse.
+future_frame_h <- function(data, h, ...) {
+
+    cache    <- future_frame_cache$entries
+    reusable <- !is.null(cache) && ...length() == 0 && !inherits(data, "grouped_df")
+    date_col <- if (reusable) timetk::tk_get_timeseries_variables(data)[1] else NA_character_
+
+    if (is.na(date_col)) {
+        return(suppressMessages(timetk::future_frame(data, .length_out = h, ...)))
+    }
+
+    key <- list(date_col, data[[date_col]], h)
+    for (entry in cache) {
+        if (identical(entry$key, key)) return(entry$value)
+    }
+
+    # A frame whose computation warned is not kept, so that each model gives
+    # the warning, as without the reuse. The handler only sets the flag, so
+    # the warning still reaches the caller.
+    warned <- FALSE
+    value <- withCallingHandlers(
+        suppressMessages(timetk::future_frame(data, .length_out = h)),
+        warning = function(w) warned <<- TRUE
+    )
+    if (!warned) {
+        future_frame_cache$entries <- c(cache, list(list(key = key, value = value)))
+    }
+    value
+}
+
+
+# PREDICTION REUSE ----
+
+# modeltime_nested_fit() calibrates each model on the test split and then
+# forecasts the same rows with the same models. local_prediction_reuse() keeps
+# the prediction rows that mdl_time_forecast() computes for a model and new
+# data until the calling function returns, so the forecast reuses those of the
+# calibration. `entries` is NULL outside that scope.
+prediction_reuse <- new.env(parent = emptyenv())
+
+local_prediction_reuse <- function(frame = parent.frame()) {
+    entries_before <- prediction_reuse$entries
+    prediction_reuse$entries <- list()
+    withr::defer(prediction_reuse$entries <- entries_before, envir = frame)
+    invisible(NULL)
+}
+
+# The prediction rows that `value` computes (a forge, if any, and the
+# prediction) for the model `object` and `new_data`. Within the scope, a model
+# object that predicts the same new data object again gets the kept result,
+# and `value` is not evaluated. Entries hold both objects, so their addresses
+# cannot be reused by other objects. Errors are not kept. A result is kept
+# only when computing it left the random number state unchanged: predicting
+# again would draw other numbers, and skipping it would change the state for
+# the code that follows.
+reuse_predictions <- function(object, new_data, value) {
+
+    if (is.null(prediction_reuse$entries)) return(value)
+
+    key <- c(rlang::obj_address(object), rlang::obj_address(new_data))
+    for (entry in prediction_reuse$entries) {
+        if (identical(entry$key, key)) return(entry$value)
+    }
+
+    seed_before <- get0(".Random.seed", envir = globalenv(), inherits = FALSE)
+    force(value)
+    if (identical(get0(".Random.seed", envir = globalenv(), inherits = FALSE), seed_before)) {
+        prediction_reuse$entries <- c(prediction_reuse$entries, list(list(
+            key      = key,
+            object   = object,
+            new_data = new_data,
+            value    = value
+        )))
+    }
+
+    value
 }
 
 
@@ -1137,15 +1290,13 @@ mdl_time_forecast.model_fit <- function(object, calibration_data, new_data = NUL
     if (!is.null(h)) {
         if (is.data.frame(calibration_data)) {
             tryCatch({
-                # Suppress date selection
-                suppressMessages(new_data <- timetk::future_frame(calibration_data, .length_out = h, ...))
+                new_data <- future_frame_h(calibration_data, h, ...)
             }, error = function(e) {
                 rlang::abort("Attempt to extend '.calibration_data' into the future using 'h' has failed.", parent = e)
             })
         } else if (is.data.frame(actual_data)) {
             tryCatch({
-                # Suppress date selection
-                suppressMessages(new_data <- timetk::future_frame(actual_data, .length_out = h, ...))
+                new_data <- future_frame_h(actual_data, h, ...)
             }, error = function(e) {
                 rlang::abort("Attempt to extend 'actual_data' into the future using 'h' has failed.", parent = e)
             })
@@ -1162,9 +1313,16 @@ mdl_time_forecast.model_fit <- function(object, calibration_data, new_data = NUL
 
     # Setup data for predictions
     nms_time_stamp_predictors <- timetk::tk_get_timeseries_variables(new_data)[1]
-    time_stamp_predictors_tbl <- new_data %>%
-        dplyr::select(!! rlang::sym(nms_time_stamp_predictors)) %>%
-        dplyr::rename(.index = !! rlang::sym(nms_time_stamp_predictors))
+    if (!is.na(nms_time_stamp_predictors) && is_tbl_df_class(new_data)) {
+        time_stamp_predictors_tbl <- tibble::new_tibble(
+            list(.index = new_data[[nms_time_stamp_predictors]]),
+            nrow = nrow(new_data)
+        )
+    } else {
+        time_stamp_predictors_tbl <- new_data %>%
+            dplyr::select(!! rlang::sym(nms_time_stamp_predictors)) %>%
+            dplyr::rename(.index = !! rlang::sym(nms_time_stamp_predictors))
+    }
 
     # Single-series bridges ignore the dates of new_data
     warn_positional_bridge_dates(object, time_stamp_predictors_tbl$.index)
@@ -1181,7 +1339,9 @@ mdl_time_forecast.model_fit <- function(object, calibration_data, new_data = NUL
     #     )
     # })
 
-    modeltime_forecast <- tryCatch({
+    # Prediction rows: .key, .pred and .index. In modeltime_nested_fit(), the
+    # test forecast reuses those of the calibration (see reuse_predictions()).
+    data_formatted <- reuse_predictions(object, new_data, tryCatch({
 
         if (detect_net(object) && inherits(object, "recursive")) {
             predictions_tbl <- object %>% predict.recursive(new_data = new_data)
@@ -1191,8 +1351,7 @@ mdl_time_forecast.model_fit <- function(object, calibration_data, new_data = NUL
             predictions_tbl <- object %>% stats::predict(new_data = new_data)
         }
 
-        modeltime_forecast <- predictions_tbl %>%
-            dplyr::bind_cols(time_stamp_predictors_tbl)
+        prediction_rows(predictions_tbl, time_stamp_predictors_tbl)
 
     }, error = function(e) {
         if (any(c(h_provided, calib_provided))) {
@@ -1204,11 +1363,7 @@ mdl_time_forecast.model_fit <- function(object, calibration_data, new_data = NUL
         } else {
             rlang::abort("Problem occurred during prediction.", parent = e)
         }
-    })
-
-    # Format data
-    data_formatted <- modeltime_forecast %>%
-        dplyr::mutate(.key = "prediction", .before = 0)
+    }))
 
     # COMBINE ACTUAL DATA
 
@@ -1225,6 +1380,8 @@ mdl_time_forecast.model_fit <- function(object, calibration_data, new_data = NUL
             fit_interface <- "xy"
         }
 
+        vctrs_bind <- FALSE
+
         if (fit_interface == "formula") {
             nm_target <- object$preproc$y_var
 
@@ -1233,9 +1390,7 @@ mdl_time_forecast.model_fit <- function(object, calibration_data, new_data = NUL
             target_sym <- rlang::sym(object$preproc$y_var)
 
             # Set ID & Index
-            actual_data <- actual_data %>%
-                dplyr::mutate(.key = "actual") %>%
-                dplyr::mutate(.index = idx)
+            actual_data <- add_actual_key_index(actual_data, idx)
 
             # Common for Data.Frame Style - Apply transformation to target variable if needed
             # If preproc, rename first variable the target name
@@ -1243,8 +1398,10 @@ mdl_time_forecast.model_fit <- function(object, calibration_data, new_data = NUL
             if (any(pp_names == "terms") | any(pp_names == "x_var")) {
                 formula_lhs <- find_formula_lhs(object$preproc)
                 if (!is.null(formula_lhs)) {
-                    actual_data <- actual_data %>%
-                        dplyr::mutate(!! target_sym := eval(formula_lhs))
+                    if (!is_unchanged_outcome(formula_lhs, target_sym, actual_data)) {
+                        actual_data <- actual_data %>%
+                            dplyr::mutate(!! target_sym := eval(formula_lhs))
+                    }
                 } else {
                     warning(call. = FALSE, paste0("Cannot determine if transformation is required on 'actual_data'"))
                 }
@@ -1257,29 +1414,46 @@ mdl_time_forecast.model_fit <- function(object, calibration_data, new_data = NUL
 
                 formula_lhs <- find_formula_lhs(object$fit)
                 if (!is.null(formula_lhs)) {
-                    actual_data <- actual_data %>%
-                        dplyr::mutate(!! target_sym := eval(formula_lhs))
+                    if (!is_unchanged_outcome(formula_lhs, target_sym, actual_data)) {
+                        actual_data <- actual_data %>%
+                            dplyr::mutate(!! target_sym := eval(formula_lhs))
+                    }
                 } else {
                     warning(call. = FALSE, paste0("Cannot determine if transformation is required on 'actual_data'"))
                 }
             }
 
-            # Issure #228 - fix `.pred_res`
-            data_formatted <- actual_data %>%
-                dplyr::bind_rows(data_formatted)
+            # The usual shapes are bound with vctrs (see bind_actual_values())
+            vctrs_bind <- is_simple_prediction_rows(data_formatted) &&
+                is_plain_tibble(actual_data) &&
+                nm_target %in% names(actual_data) &&
+                !nm_target %in% c(".key", ".pred", ".pred_res", ".index") &&
+                !any(c(".pred", ".pred_res") %in% names(actual_data)) &&
+                index_types_combine(actual_data$.index, data_formatted$.index)
 
-            if (".pred_res" %in% colnames(data_formatted)) {
+            if (vctrs_bind) {
+
+                data_formatted <- bind_actual_values(data_formatted, actual_data[[nm_target]], actual_data$.index)
+
+            } else {
+
+                # Issure #228 - fix `.pred_res`
+                data_formatted <- actual_data %>%
+                    dplyr::bind_rows(data_formatted)
+
+                if (".pred_res" %in% colnames(data_formatted)) {
+                    data_formatted <- data_formatted %>%
+                        dplyr::rename(.pred = .pred_res)
+                }
+
+                if (".pred_res" %in% nms_final) {
+                    nms_final <- stringr::str_replace(nms_final, ".pred_res", ".pred")
+                }
+
                 data_formatted <- data_formatted %>%
-                    dplyr::rename(.pred = .pred_res)
+                    dplyr::mutate(.pred = ifelse(is.na(.pred), !! target_sym, .pred)) %>%
+                    dplyr::select(!!! rlang::syms(nms_final))
             }
-
-            if (".pred_res" %in% nms_final) {
-                nms_final <- stringr::str_replace(nms_final, ".pred_res", ".pred")
-            }
-
-            data_formatted <- data_formatted %>%
-                dplyr::mutate(.pred = ifelse(is.na(.pred), !! target_sym, .pred)) %>%
-                dplyr::select(!!! rlang::syms(nms_final))
 
         } else {
             # XY Interface
@@ -1293,25 +1467,27 @@ mdl_time_forecast.model_fit <- function(object, calibration_data, new_data = NUL
 
         }
 
-        # Issue #228 - fix .pred_res
-        if (".pred_res" %in% colnames(data_formatted)) {
+        # The vctrs bind gives the final columns
+        if (!vctrs_bind) {
+
+            # Issue #228 - fix .pred_res
+            if (".pred_res" %in% colnames(data_formatted)) {
+                data_formatted <- data_formatted %>%
+                    dplyr::rename(.pred = .pred_res)
+            }
+
+            if (".pred_res" %in% nms_final) {
+                nms_final <- stringr::str_replace(nms_final, ".pred_res", ".pred")
+            }
+
             data_formatted <- data_formatted %>%
-                dplyr::rename(.pred = .pred_res)
+                dplyr::select(!!! rlang::syms(nms_final))
         }
-
-        if (".pred_res" %in% nms_final) {
-            nms_final <- stringr::str_replace(nms_final, ".pred_res", ".pred")
-        }
-
-        data_formatted <- data_formatted %>%
-            dplyr::select(!!! rlang::syms(nms_final))
 
     }
 
     # FINALIZE
-    ret <- data_formatted %>%
-        dplyr::select(.key, .index, .value = .pred) %>%
-        dplyr::mutate(.key = factor(.key, levels = c("actual", "prediction")))
+    ret <- finalize_forecast_rows(data_formatted)
 
     # Keep Data
     act_tbl  <- NULL
@@ -1320,12 +1496,12 @@ mdl_time_forecast.model_fit <- function(object, calibration_data, new_data = NUL
 
         if (!is.null(actual_data) && bind_actual) {
             act_tbl <- ret %>%
-                dplyr::filter(.key == "actual") %>%
+                dplyr::dplyr_row_slice(which(ret$.key == "actual")) %>%
                 dplyr::bind_cols(actual_data_unprocessed)
         }
 
         pred_tbl <- ret %>%
-            dplyr::filter(.key == "prediction") %>%
+            dplyr::dplyr_row_slice(which(ret$.key == "prediction")) %>%
             dplyr::bind_cols(new_data_unprocessed)
 
         ret <- dplyr::bind_rows(act_tbl, pred_tbl)
@@ -1385,15 +1561,13 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
     if (!is.null(h)) {
         if (is.data.frame(calibration_data)) {
             tryCatch({
-                # Suppress date selection
-                suppressMessages(new_data <- timetk::future_frame(calibration_data, .length_out = h, ...))
+                new_data <- future_frame_h(calibration_data, h, ...)
             }, error = function(e) {
                 rlang::abort("Attempt to extend '.calibration_data' into the future using 'h' has failed.", parent = e)
             })
         } else if (is.data.frame(actual_data)) {
             tryCatch({
-                # Suppress date selection
-                suppressMessages(new_data <- timetk::future_frame(actual_data, .length_out = h, ...))
+                new_data <- future_frame_h(actual_data, h, ...)
             }, error = function(e) {
                 rlang::abort("Attempt to extend 'actual_data' into the future using 'h' has failed.", parent = e)
             })
@@ -1408,119 +1582,30 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
     actual_data_unprocessed <- actual_data
     new_data_unprocessed    <- new_data
 
-    # Issue - Forge processes all recipe steps at once, so need to have outcomes
-    # Reference: https://tidymodels.github.io/hardhat/articles/forge.html
-
-    # Prep for Forge (Assign dummy y_var if needed)
+    # Calibration passes the same data as new_data and actual_data. Then the
+    # forge of new_data (with its own outcome, no placeholder) also serves
+    # the actual rows.
     y_var <- names(mld$outcomes)
-    outcome_placeholder <- !any(y_var %in% names(new_data))
-    if (outcome_placeholder) {
-        new_data[,y_var] <- 1000
+    actual_is_new_data <- !is.null(actual_data) && bind_actual &&
+        all(y_var %in% names(new_data)) && identical(actual_data, new_data)
+
+    # Forge new_data and predict. In modeltime_nested_fit(), the test forecast
+    # reuses the result of the calibration (see reuse_predictions()).
+    predicted <- reuse_predictions(
+        object, new_data,
+        workflow_prediction_rows(object, mld, new_data, h_provided, calib_provided)
+    )
+    new_data_forged <- predicted$new_data_forged
+    row_map         <- predicted$row_map
+    data_formatted  <- predicted$data_formatted
+
+    # A recipe that draws random numbers (step_shuffle(), or step_sample()
+    # with skip = FALSE) gives other rows on each forge, so its forge is not
+    # reused for the actual rows. A forge that warned or sent a message is
+    # not reused either, so the second forge raises its conditions again.
+    if (predicted$forge_used_rng || predicted$forge_signalled) {
+        actual_is_new_data <- FALSE
     }
-
-    # Apply forge just to get predictors
-    new_data_forged <- tryCatch({
-        hardhat::forge(new_data, mld$blueprint, outcomes = TRUE)
-    }, error = function(e) {
-        if (any(c(h_provided, calib_provided))) {
-            # Most likely issue: need to provide external regressors
-            rlang::abort(c(
-                "Problem occurred in getting predictors from new data.",
-                i = "Most likely cause is missing external regressors. Try using 'new_data' and supply a dataset containing all required columns."
-            ), parent = e)
-        } else {
-            rlang::abort("Problem occurred getting predictors from new data.", parent = e)
-        }
-    })
-
-    # Predictors computed from the placeholder outcome are not valid
-    if (outcome_placeholder) {
-        abort_if_predictors_use_outcome(new_data, mld$blueprint, new_data_forged$predictors, y_var)
-    }
-
-    # TIMESTAMP + PREDICTORS
-
-    nms_time_stamp_predictors <- timetk::tk_get_timeseries_variables(new_data_forged$predictors)[1]
-
-    # Row of new_data behind each forged row (NULL if unknown). Recipes can
-    # drop rows (step_naomit) or reorder them (step_arrange).
-    row_map <- forged_row_map(new_data, new_data_forged$predictors, nms_time_stamp_predictors, mld$blueprint)
-
-    if (!is.na(nms_time_stamp_predictors)) {
-        time_stamp_predictors_tbl <- new_data_forged$predictors %>%
-            dplyr::select(!! rlang::sym(nms_time_stamp_predictors)) %>%
-            dplyr::rename(.index = !! rlang::sym(nms_time_stamp_predictors))
-    } else {
-        # Most ML algorithms won't have time stamp
-        idx <- new_data %>% timetk::tk_index()
-
-        if (is.null(row_map)) {
-            cli::cli_abort("Problem occurred combining processed data with timestamps. Most likely cause is rows being added, removed or reordered during preprocessing. Try imputing missing values to retain the full number of rows.")
-        }
-
-        time_stamp_predictors_tbl <- new_data_forged$predictors %>%
-            dplyr::mutate(.index = idx[row_map])
-    }
-
-    # FORGE NEW DATA -----
-
-    # Fix - When ID is dummied
-    id <- object$fit$fit$spec$id
-    df_id <- NULL
-    if (!is.null(id)) {
-        df_id = new_data %>% dplyr::select(dplyr::all_of(id))
-        if (!is.null(row_map)) df_id <- df_id[row_map, , drop = FALSE]
-    }
-
-    # Issue - hardhat::forge defaults to outcomes = FALSE, which creates an error at predict.workflow()
-    # Reuse the forge above (same data, blueprint and outcomes = TRUE)
-    forged    <- new_data_forged
-    new_data  <- forged$predictors
-    fit       <- object$fit$fit
-
-    # PREDICTIONS ----
-
-    # Comment this out ----
-    # obj <<- object
-    # print({
-    #     list(
-    #         object   = object,
-    #         class    = class(object),
-    #         new_data = new_data,
-    #         id       = id,
-    #         df_id    = df_id
-    #     )
-    # })
-
-    # Fix - When ID is dummied
-    df <- new_data
-    if (!is.null(id)) {
-        if (!id %in% names(new_data)) {
-            df <- new_data %>%
-                dplyr::bind_cols(df_id)
-            fit$spec$remove_id <- TRUE
-        }
-    }
-
-    # Single-series bridges ignore the dates of new_data
-    warn_positional_bridge_dates(fit, time_stamp_predictors_tbl$.index)
-
-    # PREDICT
-    # Recursive models check the date order on the raw new_data, because the
-    # forged predictors often do not include the date column
-    if (inherits(fit, "recursive")) {
-        check_recursive_continuity(fit$spec$train_tail, new_data_unprocessed)
-        data_formatted <- fit %>% predict.recursive(new_data = df, .check_order = FALSE)
-    } else if (inherits(fit, "recursive_panel")) {
-        check_recursive_continuity(fit$spec$train_tail, new_data_unprocessed, id = fit$spec$id)
-        data_formatted <- fit %>% predict.recursive_panel(new_data = df, .check_order = FALSE)
-    } else {
-        data_formatted <- fit %>% stats::predict(new_data = df)
-    }
-
-    data_formatted <- data_formatted %>%
-        dplyr::bind_cols(time_stamp_predictors_tbl) %>%
-        dplyr::mutate(.key = "prediction", .before = 0)
 
 
     # COMBINE ACTUAL DATA
@@ -1531,11 +1616,27 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
 
         # mld <- object %>% workflows::extract_mold()
 
-        actual_data_forged <- hardhat::forge(new_data = actual_data, blueprint = mld$blueprint, outcomes = TRUE)
+        actual_data_forged <- if (actual_is_new_data) {
+            new_data_forged
+        } else {
+            hardhat::forge(new_data = actual_data, blueprint = mld$blueprint, outcomes = TRUE)
+        }
 
-        actual_data_prepped <- actual_data_forged$outcomes %>%
-            dplyr::bind_cols(actual_data_forged$predictors) %>%
-            dplyr::mutate(.key = "actual")
+        # The usual shapes are bound with vctrs (see bind_actual_values()).
+        # The dates are then needed first; binding these shapes with the
+        # verbs could not fail.
+        idx_actual <- NULL
+        vctrs_bind <- is_simple_actual_forge(actual_data_forged, new_data_forged, data_formatted)
+        if (vctrs_bind) {
+            idx_actual <- timetk::tk_index(actual_data)
+            vctrs_bind <- index_types_combine(idx_actual, data_formatted$.index)
+        }
+
+        if (!vctrs_bind) {
+            actual_data_prepped <- actual_data_forged$outcomes %>%
+                dplyr::bind_cols(actual_data_forged$predictors) %>%
+                dplyr::mutate(.key = "actual")
+        }
 
         # ---- BUG: if NROWs before/after don't match ----
         # - This situation is likely due to missing values in predictors
@@ -1544,21 +1645,35 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
         #   rows will be dropped.
 
         nrow_before <- nrow(actual_data)
-        nrow_after  <- nrow(actual_data_prepped)
-        idx_actual  <- timetk::tk_index(actual_data)
+        nrow_after  <- nrow(actual_data_forged$outcomes)
+        if (is.null(idx_actual)) idx_actual <- timetk::tk_index(actual_data)
 
         if (nrow_after == nrow_before) {
 
-            # Rows can come back reordered (step_arrange)
-            actual_map <- forged_row_map(
-                actual_data, actual_data_forged$predictors,
-                timetk::tk_get_timeseries_variables(actual_data_forged$predictors)[1],
-                mld$blueprint
-            )
+            # Rows can come back reordered (step_arrange). For the same data,
+            # the map is the one found for new_data.
+            actual_map <- if (actual_is_new_data) {
+                row_map
+            } else {
+                forged_row_map(
+                    actual_data, actual_data_forged$predictors,
+                    timetk::tk_get_timeseries_variables(actual_data_forged$predictors)[1],
+                    mld$blueprint
+                )
+            }
             if (is.null(actual_map)) actual_map <- seq_len(nrow_before)
 
-            actual_data_prepped <- actual_data_prepped %>%
-                dplyr::mutate(.index = idx_actual[actual_map])
+            if (vctrs_bind) {
+                data_formatted <- bind_actual_values(
+                    data_formatted,
+                    actual_value = actual_data_forged$outcomes[[1]],
+                    actual_index = idx_actual[actual_map]
+                )
+                actual_data_prepped <- NULL
+            } else {
+                actual_data_prepped <- actual_data_prepped %>%
+                    dplyr::mutate(.index = idx_actual[actual_map])
+            }
             actual_data_unprocessed <- actual_data_unprocessed[actual_map, , drop = FALSE]
 
         } else if (nrow_after < nrow_before) {
@@ -1631,9 +1746,7 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
             dplyr::rename(.pred = .pred_res)
     }
 
-    ret <- data_formatted %>%
-        dplyr::select(.key, .index, .value = .pred) %>%
-        dplyr::mutate(.key = factor(.key, levels = c("actual", "prediction")))
+    ret <- finalize_forecast_rows(data_formatted)
 
     # Keep Data
     act_tbl  <- NULL
@@ -1650,7 +1763,7 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
 
         if (!is.null(actual_data) && bind_actual) {
             act_rows <- ret %>%
-                dplyr::filter(.key == "actual")
+                dplyr::dplyr_row_slice(which(ret$.key == "actual"))
             # Actual rows are left out when they could not be reconciled
             if (nrow(act_rows) == nrow(actual_data_unprocessed)) {
                 act_tbl <- act_rows %>%
@@ -1659,7 +1772,7 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
         }
 
         pred_tbl <- ret %>%
-            dplyr::filter(.key == "prediction") %>%
+            dplyr::dplyr_row_slice(which(ret$.key == "prediction")) %>%
             dplyr::bind_cols(new_data_unprocessed[row_map, , drop = FALSE])
 
         ret <- dplyr::bind_rows(act_tbl, pred_tbl)
@@ -1676,6 +1789,313 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
 }
 
 
+
+# WORKFLOW PREDICTIONS ----
+
+# Forge `new_data` with the workflow's blueprint and predict. Returns the
+# forged data, the row of new_data behind each forged row (NULL if unknown),
+# the prediction rows, and whether the forge drew random numbers or raised
+# warnings or messages. Errors name the mdl_time_forecast() call (`call`).
+workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_provided,
+                                     call = rlang::caller_env()) {
+
+    new_data_unprocessed <- new_data
+
+    # Issue - Forge processes all recipe steps at once, so need to have outcomes
+    # Reference: https://tidymodels.github.io/hardhat/articles/forge.html
+
+    # Prep for Forge (Assign dummy y_var if needed)
+    y_var <- names(mld$outcomes)
+    outcome_placeholder <- !any(y_var %in% names(new_data))
+
+    if (outcome_placeholder) {
+        new_data[,y_var] <- 1000
+    }
+
+    # Apply forge just to get predictors. The handlers only note whether the
+    # forge warned or sent a message; the condition goes on to the caller.
+    seed_before <- get0(".Random.seed", envir = globalenv(), inherits = FALSE)
+    forge_signalled <- FALSE
+    new_data_forged <- withCallingHandlers(
+        tryCatch({
+            hardhat::forge(new_data, mld$blueprint, outcomes = TRUE)
+        }, error = function(e) {
+            if (any(c(h_provided, calib_provided))) {
+                # Most likely issue: need to provide external regressors
+                rlang::abort(c(
+                    "Problem occurred in getting predictors from new data.",
+                    i = "Most likely cause is missing external regressors. Try using 'new_data' and supply a dataset containing all required columns."
+                ), parent = e, call = call)
+            } else {
+                rlang::abort("Problem occurred getting predictors from new data.", parent = e, call = call)
+            }
+        }),
+        warning = function(w) forge_signalled <<- TRUE,
+        message = function(m) forge_signalled <<- TRUE
+    )
+
+    forge_used_rng <- !identical(get0(".Random.seed", envir = globalenv(), inherits = FALSE), seed_before)
+
+    # Predictors computed from the placeholder outcome are not valid
+    if (outcome_placeholder) {
+        abort_if_predictors_use_outcome(new_data, mld$blueprint, new_data_forged$predictors, y_var)
+    }
+
+    # TIMESTAMP + PREDICTORS
+
+    nms_time_stamp_predictors <- timetk::tk_get_timeseries_variables(new_data_forged$predictors)[1]
+
+    # Row of new_data behind each forged row (NULL if unknown). Recipes can
+    # drop rows (step_naomit) or reorder them (step_arrange).
+    row_map <- forged_row_map(new_data, new_data_forged$predictors, nms_time_stamp_predictors, mld$blueprint)
+
+    predictors_tbl_df <- is_tbl_df_class(new_data_forged$predictors)
+
+    if (!is.na(nms_time_stamp_predictors)) {
+        if (predictors_tbl_df) {
+            time_stamp_predictors_tbl <- tibble::new_tibble(
+                list(.index = new_data_forged$predictors[[nms_time_stamp_predictors]]),
+                nrow = nrow(new_data_forged$predictors)
+            )
+        } else {
+            time_stamp_predictors_tbl <- new_data_forged$predictors %>%
+                dplyr::select(!! rlang::sym(nms_time_stamp_predictors)) %>%
+                dplyr::rename(.index = !! rlang::sym(nms_time_stamp_predictors))
+        }
+    } else {
+        # Most ML algorithms won't have time stamp
+        idx <- new_data %>% timetk::tk_index()
+
+        if (is.null(row_map)) {
+            cli::cli_abort("Problem occurred combining processed data with timestamps. Most likely cause is rows being added, removed or reordered during preprocessing. Try imputing missing values to retain the full number of rows.", call = call)
+        }
+
+        if (predictors_tbl_df) {
+            time_stamp_predictors_tbl <- new_data_forged$predictors
+            time_stamp_predictors_tbl$.index <- idx[row_map]
+        } else {
+            time_stamp_predictors_tbl <- new_data_forged$predictors %>%
+                dplyr::mutate(.index = idx[row_map])
+        }
+    }
+
+    # FORGE NEW DATA -----
+
+    # Fix - When ID is dummied
+    id <- object$fit$fit$spec$id
+    df_id <- NULL
+    if (!is.null(id)) {
+        df_id = new_data %>% dplyr::select(dplyr::all_of(id))
+        if (!is.null(row_map)) df_id <- df_id[row_map, , drop = FALSE]
+    }
+
+    # Issue - hardhat::forge defaults to outcomes = FALSE, which creates an error at predict.workflow()
+    # Reuse the forge above (same data, blueprint and outcomes = TRUE)
+    forged    <- new_data_forged
+    new_data  <- forged$predictors
+    fit       <- object$fit$fit
+
+    # PREDICTIONS ----
+
+    # Comment this out ----
+    # obj <<- object
+    # print({
+    #     list(
+    #         object   = object,
+    #         class    = class(object),
+    #         new_data = new_data,
+    #         id       = id,
+    #         df_id    = df_id
+    #     )
+    # })
+
+    # Fix - When ID is dummied
+    df <- new_data
+    if (!is.null(id)) {
+        if (!id %in% names(new_data)) {
+            df <- new_data %>%
+                dplyr::bind_cols(df_id)
+            fit$spec$remove_id <- TRUE
+        }
+    }
+
+    # Single-series bridges ignore the dates of new_data
+    warn_positional_bridge_dates(fit, time_stamp_predictors_tbl$.index)
+
+    # PREDICT
+    # Recursive models check the date order on the raw new_data, because the
+    # forged predictors often do not include the date column
+    if (inherits(fit, "recursive")) {
+        check_recursive_continuity(fit$spec$train_tail, new_data_unprocessed)
+        data_formatted <- fit %>% predict.recursive(new_data = df, .check_order = FALSE)
+    } else if (inherits(fit, "recursive_panel")) {
+        check_recursive_continuity(fit$spec$train_tail, new_data_unprocessed, id = fit$spec$id)
+        data_formatted <- fit %>% predict.recursive_panel(new_data = df, .check_order = FALSE)
+    } else {
+        data_formatted <- fit %>% stats::predict(new_data = df)
+    }
+
+    data_formatted <- prediction_rows(data_formatted, time_stamp_predictors_tbl)
+
+    list(
+        new_data_forged = new_data_forged,
+        row_map         = row_map,
+        data_formatted  = data_formatted,
+        forge_used_rng  = forge_used_rng,
+        forge_signalled = forge_signalled
+    )
+}
+
+
+# FORECAST ROW HELPERS ----
+
+# The prediction rows that mdl_time_forecast() makes with
+#   predictions %>%
+#       dplyr::bind_cols(time_stamp_tbl) %>%
+#       dplyr::mutate(.key = "prediction", .before = 0)
+# built directly for the usual shapes: a tibble with only `.pred`, and a
+# tibble of time stamps with `.index` (for a workflow without a date
+# predictor, the processed predictors and `.index`) with as many rows and no
+# column that bind_cols() would rename. Other shapes use these verbs.
+prediction_rows <- function(predictions, time_stamp_tbl) {
+
+    ts_names <- names(time_stamp_tbl)
+    simple <- is_plain_tibble(predictions) &&
+        identical(names(predictions), ".pred") &&
+        is_tbl_df_class(time_stamp_tbl) &&
+        ".index" %in% ts_names &&
+        !any(c(".key", ".pred", ".pred_res") %in% ts_names) &&
+        !anyDuplicated(ts_names) &&
+        nrow(predictions) == nrow(time_stamp_tbl)
+
+    if (!simple) {
+        return(
+            predictions %>%
+                dplyr::bind_cols(time_stamp_tbl) %>%
+                dplyr::mutate(.key = "prediction", .before = 0)
+        )
+    }
+
+    n <- nrow(predictions)
+    tibble::new_tibble(
+        c(list(.key = rep("prediction", n), .pred = predictions$.pred), as.list(time_stamp_tbl)),
+        nrow = n
+    )
+}
+
+# TRUE for prediction rows built by prediction_rows() without the verbs
+is_simple_prediction_rows <- function(data_formatted) {
+    nms <- names(data_formatted)
+    is_plain_tibble(data_formatted) &&
+        identical(nms[1:2], c(".key", ".pred")) &&
+        ".index" %in% nms &&
+        !any(c(".key", ".pred", ".pred_res") %in% nms[-(1:2)]) &&
+        !anyDuplicated(nms)
+}
+
+# TRUE when the forged actual data of a workflow has the usual shapes for
+# bind_actual_values(): tibbles of outcomes (the first one is the actual
+# value) and predictors with as many rows and no shared or reserved names.
+# Without a date predictor the prediction rows hold the predictors of new
+# data, which the actual rows share; their types must then be the same, so
+# that binding them could not fail.
+is_simple_actual_forge <- function(actual_forged, new_forged, data_formatted) {
+
+    outcomes   <- actual_forged$outcomes
+    predictors <- actual_forged$predictors
+    shared     <- setdiff(names(data_formatted), c(".key", ".pred", ".index"))
+
+    is_simple_prediction_rows(data_formatted) &&
+        is_plain_tibble(outcomes) && is_plain_tibble(predictors) &&
+        ncol(outcomes) >= 1 &&
+        nrow(outcomes) == nrow(predictors) &&
+        !any(names(outcomes) %in% names(predictors)) &&
+        !any(c(".key", ".pred", ".pred_res", ".index") %in% names(outcomes)) &&
+        !any(c(".key", ".pred", ".pred_res") %in% names(predictors)) &&
+        (length(shared) == 0 ||
+             identical(vctrs::vec_ptype(predictors), vctrs::vec_ptype(new_forged$predictors)))
+}
+
+# TRUE when the dates of the actual and prediction rows can be bound
+index_types_combine <- function(actual_index, pred_index) {
+    tryCatch({
+        vctrs::vec_ptype2(actual_index, pred_index)
+        TRUE
+    }, error = function(e) FALSE)
+}
+
+# TRUE when the left-hand side of a model formula is the outcome column of
+# `data` itself, so evaluating it would leave the column unchanged
+is_unchanged_outcome <- function(formula_lhs, target_sym, data) {
+    identical(formula_lhs, target_sym) && rlang::as_string(target_sym) %in% names(data)
+}
+
+# actual_data %>%
+#     dplyr::mutate(.key = "actual") %>%
+#     dplyr::mutate(.index = idx)
+# with base assignment when actual_data is a plain tibble and idx has one
+# date per row
+add_actual_key_index <- function(actual_data, idx) {
+
+    if (!is_tbl_df_class(actual_data) || !is.atomic(idx) || length(idx) != nrow(actual_data)) {
+        return(
+            actual_data %>%
+                dplyr::mutate(.key = "actual") %>%
+                dplyr::mutate(.index = idx)
+        )
+    }
+
+    actual_data[[".key"]]   <- rep("actual", nrow(actual_data))
+    actual_data[[".index"]] <- idx
+    actual_data
+}
+
+# The actual rows bound in front of the prediction rows. With the verbs, the
+# actual data is bound with dplyr::bind_rows(), `.pred` takes the actual value
+# where it is missing (on all actual rows), and only `.key`, `.pred` and
+# `.index` are used afterwards. This builds those three columns with the same
+# vctrs type rules. index_types_combine() must hold.
+bind_actual_values <- function(data_formatted, actual_value, actual_index) {
+
+    pred   <- data_formatted$.pred
+    n_act  <- length(actual_value)
+    n_pred <- length(pred)
+
+    pred_all   <- vctrs::vec_c(vctrs::vec_init(pred, n_act), pred)
+    actual_all <- vctrs::vec_c(actual_value, vctrs::vec_init(actual_value, n_pred))
+
+    tibble::new_tibble(
+        list(
+            .key   = c(rep("actual", n_act), data_formatted$.key),
+            .pred  = ifelse(is.na(pred_all), actual_all, pred_all),
+            .index = vctrs::vec_c(actual_index, data_formatted$.index)
+        ),
+        nrow = n_act + n_pred
+    )
+}
+
+# The forecast tibble from the formatted rows:
+#   data_formatted %>%
+#       dplyr::select(.key, .index, .value = .pred) %>%
+#       dplyr::mutate(.key = factor(.key, levels = c("actual", "prediction")))
+finalize_forecast_rows <- function(data_formatted) {
+
+    nms <- names(data_formatted)
+    if (is_plain_tibble(data_formatted) && all(c(".key", ".index", ".pred") %in% nms) && !anyDuplicated(nms)) {
+        return(tibble::new_tibble(
+            list(
+                .key   = factor(data_formatted$.key, levels = c("actual", "prediction")),
+                .index = data_formatted$.index,
+                .value = data_formatted$.pred
+            ),
+            nrow = nrow(data_formatted)
+        ))
+    }
+
+    data_formatted %>%
+        dplyr::select(.key, .index, .value = .pred) %>%
+        dplyr::mutate(.key = factor(.key, levels = c("actual", "prediction")))
+}
 
 detect_net <- function(object){
     if (inherits(object, "_fishnet") || inherits(object, "_elnet") || inherits(object, "_multnet") || inherits(object, "_lognet")){

@@ -208,17 +208,28 @@ test_that("modeltime_nested_select_best assigns each id its own best model", {
 
 # CONFORMAL INTERVALS ----
 
+# Intervals for the forecast values in `fcst` from one calibration set
+ci_one_set <- function(fcst, calib, conf_interval, conf_method) {
+    modeltime:::conformal_interval_cols(
+        value         = fcst$.value,
+        residuals     = list(modeltime:::finite_residuals(calib$.residuals)),
+        set           = rep(1L, nrow(fcst)),
+        conf_interval = conf_interval,
+        conf_method   = conf_method
+    )
+}
+
 test_that("conformal intervals ignore NA residuals", {
 
     fcst  <- tibble::tibble(.value = c(10, 20))
     calib <- tibble::tibble(.residuals = c(stats::rnorm(24), NA))
 
-    ci_default <- modeltime:::conformal_default_func(fcst, calib, conf_interval = 0.95)
+    ci_default <- ci_one_set(fcst, calib, 0.95, "conformal_default")
     expect_false(anyNA(ci_default$.conf_lo))
 
     # Counting NA rows in n asked for rank 25 of 24 sorted values, which is NA
     calib_split <- tibble::tibble(.residuals = c(1:24, NA, NA))
-    ci_split    <- modeltime:::conformal_split_func(fcst, calib_split, conf_interval = 0.95)
+    ci_split    <- ci_one_set(fcst, calib_split, 0.95, "conformal_split")
     expect_equal(ci_split$.conf_hi - fcst$.value, c(24, 24))
 
 })
@@ -229,16 +240,16 @@ test_that("conformal_split uses the ceiling(level * (n + 1)) rank", {
     calib <- tibble::tibble(.residuals = 1:24)
 
     # ceiling(0.8 * 25) = 20, so the half-width is the 20th smallest |residual|
-    ci <- modeltime:::conformal_split_func(fcst, calib, conf_interval = 0.8)
+    ci <- ci_one_set(fcst, calib, 0.8, "conformal_split")
     expect_equal(ci$.conf_hi, 20)
 
     # ceiling(0.95 * 25) = 24, where the old ceiling(0.95 * 24) rule gave 23
-    ci_95 <- modeltime:::conformal_split_func(fcst, calib, conf_interval = 0.95)
+    ci_95 <- ci_one_set(fcst, calib, 0.95, "conformal_split")
     expect_equal(ci_95$.conf_hi, 24)
 
     # 0.95 with 12 residuals asks for rank 13: use the largest residual
     calib_small <- tibble::tibble(.residuals = 1:12)
-    ci_small <- modeltime:::conformal_split_func(fcst, calib_small, conf_interval = 0.95)
+    ci_small <- ci_one_set(fcst, calib_small, 0.95, "conformal_split")
     expect_equal(ci_small$.conf_hi, 12)
 
     expect_warning(

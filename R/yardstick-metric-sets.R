@@ -163,8 +163,13 @@ summarize_accuracy_metrics <- function(data, truth, estimate, metric_set) {
     estimate_expr <- rlang::enquo(estimate)
     metric_summarizer_fun <- metric_set
     group_nms <- dplyr::group_vars(data_tbl)
-    data_tbl %>%
-        metric_summarizer_fun(!!truth_expr, !!estimate_expr) %>%
+    metrics_tbl <- data_tbl %>%
+        metric_summarizer_fun(!!truth_expr, !!estimate_expr)
+
+    ret <- pivot_metrics_wider(metrics_tbl, group_nms)
+    if (!is.null(ret)) return(ret)
+
+    metrics_tbl %>%
         dplyr::select(-dplyr::any_of(".estimator")) %>%
         dplyr::group_by(!!!rlang::syms(group_nms)) %>%
         dplyr::mutate(.metric = make.unique(.metric, sep = "_")) %>%
@@ -173,6 +178,48 @@ summarize_accuracy_metrics <- function(data, truth, estimate, metric_set) {
             names_from = .metric,
             values_from = .estimate
         )
+}
+
+# One row per group with one column per metric, for the usual yardstick
+# output (the group columns, `.metric`, `.estimator` and `.estimate`, one row
+# per group and metric). This is what summarize_accuracy_metrics() gets from
+# dropping `.estimator`, making repeated metric names unique within a group
+# and tidyr::pivot_wider(), built with the vctrs calls of pivot_wider(): rows
+# and columns in order of first appearance, NA for a missing pair. NULL for
+# other shapes, repeated metric names, or names pivot_wider() would refuse;
+# the caller then uses the verbs.
+pivot_metrics_wider <- function(metrics_tbl, group_nms) {
+
+    nms     <- setdiff(names(metrics_tbl), ".estimator")
+    id_cols <- setdiff(nms, c(".metric", ".estimate"))
+
+    usual <- is_plain_tibble(metrics_tbl) &&
+        all(c(".metric", ".estimate") %in% nms) &&
+        setequal(id_cols, group_nms) &&
+        !anyDuplicated(names(metrics_tbl)) &&
+        is.character(metrics_tbl$.metric) && !anyNA(metrics_tbl$.metric)
+    if (!usual) return(NULL)
+
+    keys   <- metrics_tbl[id_cols]
+    row_id <- vctrs::vec_group_id(keys)
+    if (vctrs::vec_duplicate_any(data.frame(row = row_id, metric = metrics_tbl$.metric))) return(NULL)
+
+    n_rows  <- attr(row_id, "n")
+    metrics <- vctrs::vec_unique(metrics_tbl$.metric)
+    col_id  <- vctrs::vec_match(metrics_tbl$.metric, metrics)
+
+    values <- vctrs::vec_init(metrics_tbl$.estimate, n_rows * length(metrics))
+    values <- vctrs::vec_assign(values, row_id + n_rows * (col_id - 1L), metrics_tbl$.estimate)
+    value_cols <- lapply(seq_along(metrics), function(j) {
+        vctrs::vec_slice(values, seq_len(n_rows) + n_rows * (j - 1L))
+    })
+    names(value_cols) <- metrics
+
+    out <- c(as.list(vctrs::vec_slice(keys, vctrs::vec_unique_loc(row_id))), value_cols)
+
+    if (!is_check_unique_names(names(out))) return(NULL)
+
+    tibble::new_tibble(out, nrow = n_rows)
 }
 
 # -------------------------------------------------------------------------
