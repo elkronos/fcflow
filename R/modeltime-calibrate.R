@@ -335,10 +335,7 @@ mdl_time_forecast_to_residuals <- function(forecast_data, test_data, idx_var_tex
         pred_rows   <- forecast_data %>% dplyr::filter(.key == "prediction")
     }
 
-    index      <- pred_rows$.index
-    actual     <- actual_rows$.value
-    prediction <- pred_rows$.value
-    ret <- new_residual_tbl(index, actual, prediction, idx_var_text)
+    ret <- new_residual_tbl(actual_rows, pred_rows, idx_var_text)
 
     if (!is.null(id_var_text)) {
         kept_cols <- setdiff(names(pred_rows), c(".key", ".index", ".value"))
@@ -361,11 +358,20 @@ mdl_time_forecast_to_residuals <- function(forecast_data, test_data, idx_var_tex
 }
 
 # The calibration rows
-#   tibble::tibble(!!idx_var_text := index, .actual = actual, .prediction = prediction) %>%
+#   tibble::tibble(
+#       !!idx_var_text := pred_rows$.index,
+#       .actual         = actual_rows$.value,
+#       .prediction     = pred_rows$.value
+#   ) %>%
 #       dplyr::mutate(.residuals = .actual - .prediction)
-# built directly when the three vectors have the same size and the names are
-# valid. Other inputs use these calls, which recycle or give their errors.
-new_residual_tbl <- function(index, actual, prediction, idx_var_text) {
+# built directly when the three columns exist, have the same size and the
+# names are valid. Other inputs use these calls with these expressions, which
+# recycle or give their errors.
+new_residual_tbl <- function(actual_rows, pred_rows, idx_var_text) {
+
+    index      <- pred_rows[[".index"]]
+    actual     <- actual_rows[[".value"]]
+    prediction <- pred_rows[[".value"]]
 
     nms <- c(idx_var_text, ".actual", ".prediction", ".residuals")
     direct <- length(idx_var_text) == 1 && is_check_unique_names(nms) &&
@@ -376,9 +382,9 @@ new_residual_tbl <- function(index, actual, prediction, idx_var_text) {
     if (!direct) {
         return(
             tibble::tibble(
-                !!idx_var_text   := index,
-                .actual           = actual,
-                .prediction       = prediction
+                !!idx_var_text   := pred_rows$.index,
+                .actual           = actual_rows$.value,
+                .prediction       = pred_rows$.value
             ) %>%
                 dplyr::mutate(
                     .residuals    = .actual - .prediction

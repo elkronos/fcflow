@@ -168,11 +168,13 @@ modeltime_accuracy.mdl_time_tbl <- function(object, new_data = NULL,
         }
     )
 
+    # The verbs keep the expression of the former code (see
+    # safe_modeltime_forecast_map())
     acc_tbls <- purrr::map(acc_results, "result")
     ret <- unnest_model_results(data, acc_tbls, drop = c(".model", ".calibration_data"))
     if (is.null(ret)) {
         ret <- data %>%
-            dplyr::mutate(.nested.col = acc_tbls) %>%
+            dplyr::mutate(.nested.col = purrr::map(acc_results, "result")) %>%
             dplyr::select(-.model, -.calibration_data) %>%
             tidyr::unnest(cols = .nested.col)
     }

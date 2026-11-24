@@ -926,6 +926,43 @@ test_that("residual extraction gives the errors of dplyr::filter() and tibble::t
     expect_identical(res$.residuals, -1)
 })
 
+test_that("the verb fallbacks evaluate the expressions of the former verbs", {
+
+    calib_tbl <- modeltime_calibrate(modeltime_table(p2_fit_lm), p2_test)
+
+    # A table without .model fails in the forecast fallback's mutate(), and
+    # dplyr names the expression in its error
+    no_model <- calib_tbl
+    no_model$.model <- NULL
+    expect_error(
+        suppressWarnings(modeltime_forecast(no_model, new_data = p2_test)),
+        'purrr::map(results, "result")', fixed = TRUE
+    )
+
+    # A `.nested.col` column sends the tables to the fallbacks, which
+    # evaluate their expressions among the columns of the table
+    masked <- calib_tbl
+    masked$.nested.col <- NA
+    masked$forecasts   <- "x"
+    masked$acc_tbls    <- "x"
+    expect_identical(
+        modeltime_forecast(masked, new_data = p2_test)$.value,
+        modeltime_forecast(calib_tbl, new_data = p2_test)$.value
+    )
+    expect_identical(modeltime_accuracy(masked)$mae, modeltime_accuracy(calib_tbl)$mae)
+
+    # Residuals of mismatched rows, with a date column named `actual`
+    fc <- tibble::tibble(
+        .key   = factor(c("actual", "actual", "prediction"), levels = c("actual", "prediction")),
+        .index = p2_test$date[1:3],
+        .value = c(1, 2, 3)
+    )
+    res <- modeltime:::mdl_time_forecast_to_residuals(fc, p2_test, "actual")
+    expect_identical(res$actual, rep(p2_test$date[3], 2))
+    expect_identical(res$.actual, c(1, 2))
+    expect_identical(res$.residuals, c(-2, -1))
+})
+
 
 # P2-3: one prediction of the test split in nested fits ----
 
