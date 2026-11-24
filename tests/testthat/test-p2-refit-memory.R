@@ -294,6 +294,71 @@ test_that("P2-7: refit chunks per backend", {
     expect_equal(refit_n_chunks(shared_fits, allow_par = FALSE), 8L)
 })
 
+test_that("P2-7: fork backends refit one model per task without the check", {
+
+    old <- get_foreach_backend()
+    withr::defer(set_foreach_backend(old))
+
+    fake_backend <- function(name) {
+        foreach::setDoPar(
+            fun  = function(obj, expr, envir, data) stop("not run"),
+            data = NULL,
+            info = function(data, item) {
+                switch(item, workers = 3L, name = name, version = "1", NULL)
+            }
+        )
+    }
+
+    shared_fits <- lm_fits_sharing_env(rep(list(value ~ date), 8))
+
+    # doParallel started with `cores` on Unix, and doMC, fork the session and
+    # send no task to the workers: chunks save nothing there, and the check
+    # would only cost time and memory
+    local_mocked_bindings(
+        refit_models_share_envs = function(models) stop("check ran")
+    )
+    for (name in c("doParallelMC", "doMC")) {
+        fake_backend(name)
+        expect_equal(refit_n_chunks(shared_fits, allow_par = TRUE), 8L)
+    }
+
+    # Backends that send tasks still run it
+    fake_backend("doParallelSNOW")
+    expect_error(refit_n_chunks(shared_fits, allow_par = TRUE), "check ran")
+})
+
+test_that("P2-7: the shared-environment check makes no serialized copy of the models", {
+
+    # Three models that each hold 16 MB of their own and share nothing
+    fits <- lapply(lm_fits_global(rep(list(value ~ date), 3)), function(m) {
+        m$own <- stats::runif(2^21)
+        m
+    })
+    one_model_mb <- as.numeric(utils::object.size(fits[[1]])) / 2^20
+    expect_gt(one_model_mb, 16)
+
+    # Peak vector heap during the call, above the heap in use before it. A
+    # Vcell is 8 bytes. Columns go by name: gc() adds a limit column when a
+    # heap limit is set, as R on macOS does by default.
+    peak_mb <- function() {
+        gc(full = TRUE)
+        start <- gc(reset = TRUE, full = TRUE)
+        res <- refit_models_share_envs(fits)
+        end <- gc()
+        cells <- end["Vcells", "max used"] - start["Vcells", "used"]
+        list(res = res, mb = cells * 8 / 2^20)
+    }
+
+    # The first calls compile the functions they run
+    peak_mb()
+    peak_mb()
+    rounds <- list(peak_mb(), peak_mb())
+
+    expect_false(rounds[[1]]$res)
+    # Serializing each model to a raw vector raised the peak by about 48 MB
+    expect_lt(min(vapply(rounds, function(r) r$mb, numeric(1))), one_model_mb / 2)
+})
+
 test_that("P2-7: parallel refit of one model and of an empty table", {
 
     record <- new.env()

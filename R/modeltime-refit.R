@@ -501,7 +501,9 @@ modeltime_refit_parallel <- function(object, data, ..., control) {
 # w + 1 times, and these chunks keep the models of one spec together.
 # doFuture makes one future per worker from consecutive iterations, as on
 # main, so there each model stays a chunk of its own; other splits only
-# changed which models share a future.
+# changed which models share a future. Fork backends (doParallel started
+# with `cores` on Unix, and doMC) send no task to their workers, so there
+# each model stays a chunk of its own too, and the check is skipped.
 #
 # Each chunk travels in an environment of its own. doFuture scans iterated
 # values for globals, and for a fitted model that takes 10 to 90 ms and
@@ -565,14 +567,20 @@ refit_models_foreach <- function(models, seeds, new_data, control, dots,
 # Number of chunks for refit_models_foreach(). Without a parallel backend
 # (`%do%`), each model is a chunk of its own. doFuture makes one future per
 # worker from consecutive iterations, as it did on main, so there each model
-# is an iteration of its own and doFuture groups them. Other backends, such as
-# doParallel, give each task to the next free worker: one task per model keeps
-# that balancing and sends each model once. Only when the models share
-# environments that each of those tasks would send again do they go in two
-# chunks per worker.
+# is an iteration of its own and doFuture groups them. Fork backends
+# (doParallelMC, doMC) hand the workers a forked copy of this session and
+# serialize no task, so splitting saves nothing and each model is a chunk of
+# its own, as on main. Other backends, such as doParallel with a cluster, give
+# each task to the next free worker: one task per model keeps that balancing
+# and sends each model once. Only when the models share environments that
+# each of those tasks would send again do they go in two chunks per worker.
 refit_n_chunks <- function(models, allow_par) {
     n_models <- length(models)
-    if (!use_dopar(allow_par) || identical(foreach::getDoParName(), "doFuture")) {
+    if (!use_dopar(allow_par)) {
+        return(n_models)
+    }
+    backend <- foreach::getDoParName()
+    if (isTRUE(backend %in% c("doFuture", "doParallelMC", "doMC"))) {
         return(n_models)
     }
     if (!refit_models_share_envs(models)) {
@@ -582,11 +590,20 @@ refit_n_chunks <- function(models, allow_par) {
 }
 
 # TRUE when one task per model would send environments that several models
-# reach again, for more than half the serialized size of the models and for
-# at least 1 MB. Serializes each model once: an environment that an earlier
-# model reached is recorded for this model too and not serialized again.
-# Global, base, empty, namespace and package environments are never
-# serialized, so they never count.
+# reach again, for more than half the size of the models and for at least
+# 1 MB.
+#
+# A first pass streams each model to the null device with a reference hook
+# that records which models reach each environment. An environment that an
+# earlier model reached is recorded for this model too and not written again.
+# The pass makes no serialized copy of a model: serializing each model to a
+# raw vector, as 210ee00 did, took 0.6 s and raised the peak heap by 518 MB
+# on a table of 4 xgboost workflows of 125 MB each, whose recipes keep the
+# training data. Only the environments that several models reach are then
+# serialized, to measure them. The size of the models is the sum of
+# utils::object.size(), which leaves out the environments a model reaches,
+# plus each shared environment once. Global, base, empty, namespace and
+# package environments are never serialized, so they never count.
 refit_models_share_envs <- function(models) {
 
     envs    <- new.env(parent = emptyenv()) # address -> environment
@@ -606,24 +623,29 @@ refit_models_share_envs <- function(models) {
         key
     }
 
-    total <- 0
+    # nullfile() needs R >= 3.6.0, which DESCRIPTION requires
+    con <- file(nullfile(), open = "wb")
+    on.exit(close(con), add = TRUE)
     for (i in seq_along(models)) {
         current <- i
-        bytes   <- serialize(models[[i]], NULL, xdr = FALSE, refhook = hook)
-        total   <- total + length(bytes)
+        serialize(models[[i]], con, xdr = FALSE, refhook = hook)
     }
 
-    limit <- max(0.5 * total, 2^20)
-    extra <- 0
-    for (key in ls(owners, all.names = TRUE, sorted = FALSE)) {
-        n_owners <- length(owners[[key]])
-        if (n_owners > 1L) {
-            bytes <- serialize(envs[[key]], NULL, xdr = FALSE)
-            extra <- extra + (n_owners - 1L) * length(bytes)
-            if (extra > limit) return(TRUE)
-        }
-    }
-    FALSE
+    shared <- Filter(
+        function(key) length(owners[[key]]) > 1L,
+        ls(owners, all.names = TRUE, sorted = FALSE)
+    )
+    if (length(shared) == 0L) return(FALSE)
+
+    env_bytes <- vapply(shared, function(key) {
+        as.numeric(length(serialize(envs[[key]], NULL, xdr = FALSE)))
+    }, numeric(1))
+    n_owners <- vapply(shared, function(key) length(owners[[key]]), integer(1))
+
+    model_bytes <- vapply(models, function(m) as.numeric(utils::object.size(m)), numeric(1))
+    total <- sum(model_bytes) + sum(env_bytes)
+    extra <- sum((n_owners - 1L) * env_bytes)
+    extra > max(0.5 * total, 2^20)
 }
 
 
