@@ -346,6 +346,16 @@ test_that("P2-8: fitted models keep the xreg recipe without the training data", 
     expect_equal(nrow(stored$template), 0L)
     expect_false(holds_rows(stored, nrow(train)))
 
+    # Without its training data the recipe cannot be juiced, and says so
+    # instead of returning zero rows
+    expect_false(stored$retained)
+    expect_error(recipes::juice(stored), "retain = TRUE")
+    expect_error(recipes::bake(stored, new_data = NULL), "retain = TRUE")
+    expect_warning(
+        expect_null(juice_xreg_recipe(stored)),
+        "Failed to process regressors"
+    )
+
     # The stored recipe bakes the regressors the model was fitted on
     predictors <- train %>% dplyr::select(-value)
     expect_equal(
@@ -377,6 +387,8 @@ test_that("P2-8: the zero-row template bakes like the full one", {
 
     expect_equal(nrow(slim$template), 0L)
     expect_equal(names(slim$template), names(full$template))
+    expect_false(slim$retained)
+    expect_true(full$retained)
 
     # Character columns become factors from the template's column types; new
     # levels, NA values and zero rows bake the same way
@@ -449,6 +461,7 @@ test_that("P2-8: recursive recipe transforms keep only the prepped recipe", {
     closure_env <- environment(fit_rec$spec$transform)
     expect_false(exists(".transform", envir = closure_env, inherits = FALSE))
     expect_equal(nrow(closure_env$.recipe$template), 0L)
+    expect_error(recipes::juice(closure_env$.recipe), "retain = TRUE")
 
     preds   <- predict(fit_rec, future)
     fit_rds <- round_trip_p2(fit_rec)

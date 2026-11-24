@@ -312,12 +312,14 @@ factor_unordered <- stats::as.formula("~ factor(., ordered = FALSE)", env = base
 
 # A fitted model keeps its xreg recipe only to bake new data. After prep(),
 # the template holds the processed training data, and bake() uses only its
-# columns, so fitted models store the recipe with a zero-row template. (This
-# is what prep(retain = FALSE) stores, but that warns when a step has
-# skip = TRUE.) The recipe can then no longer be juiced.
+# columns, so fitted models store the recipe with a zero-row template and
+# retained = FALSE. (This is what prep(retain = FALSE) stores, but that warns
+# when a step has skip = TRUE.) juice() and bake(new_data = NULL) then fail
+# with recipes' own error instead of returning zero rows.
 drop_recipe_training_data <- function(recipe) {
     if (!is.null(recipe) && !is.null(recipe$template)) {
         recipe$template <- recipe$template[0, ]
+        recipe$retained <- FALSE
     }
     recipe
 }
