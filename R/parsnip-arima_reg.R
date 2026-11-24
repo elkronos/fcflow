@@ -348,6 +348,7 @@ Arima_fit_impl <- function(x, y, period = "auto",
     # Clean names, get xreg recipe, process predictors
     xreg_recipe <- create_xreg_recipe(predictor, prepare = TRUE)
     xreg_matrix <- juice_xreg_recipe(xreg_recipe, format = "matrix")
+    xreg_recipe <- drop_recipe_training_data(xreg_recipe)
 
     # FIT
     outcome <- stats::ts(outcome, frequency = period)
@@ -432,6 +433,7 @@ auto_arima_fit_impl <- function(x, y, period = "auto",
     # Clean names, get xreg recipe, process predictors
     xreg_recipe <- create_xreg_recipe(predictor, prepare = TRUE)
     xreg_matrix <- juice_xreg_recipe(xreg_recipe, format = "matrix")
+    xreg_recipe <- drop_recipe_training_data(xreg_recipe)
 
     # FIT
     outcome <- stats::ts(outcome, frequency = period)

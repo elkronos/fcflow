@@ -781,6 +781,12 @@ panel_tail <- function(data, id, n){
             .recipe <- recipes::prep(.recipe)
         }
 
+        # The closure below keeps this frame. It only bakes new data, so keep
+        # neither the unprepped recipe (whose template is the data given to
+        # recipe()) nor the processed training data in the prepped template.
+        .recipe <- drop_recipe_training_data(.recipe)
+        rm(.transform)
+
         .derived_features <- .recipe$term_info %>%
             dplyr::filter(source == "derived") %>%
             .$variable
