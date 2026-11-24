@@ -92,8 +92,10 @@ modeltime_nested_select_best <- function(object, metric = "rmse", minimize = NUL
         dplyr::slice(1) %>%
         dplyr::ungroup()
 
-    best_model_by_id_tbl <- object %>%
-        dplyr::select(!! id_expr) %>%
+    # One row per id, as a plain tibble: a selection from `object` would keep
+    # its class and every log in its attributes, and the report would store
+    # them a second time
+    best_model_by_id_tbl <- tibble::tibble(!! id_text := object[[id_text]]) %>%
         dplyr::left_join(
             best_model_by_id_tbl,
             by = c(id_text)

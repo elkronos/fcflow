@@ -268,3 +268,352 @@ test_that("P2-7: parallel refit on doParallel workers matches sequential", {
 
     expect_equal(preds_p2(refit_par), preds_p2(refit_seq))
 })
+
+
+# P2-8: FITTED OBJECTS WITHOUT EXTRA COPIES OF THE TRAINING DATA ----
+
+# TRUE when a data frame or matrix with at least `n` rows can be reached from
+# `x` through lists, attributes, functions and environments other than
+# package, namespace and global environments (quosures and formulas keep
+# their environments in attributes)
+holds_rows <- function(x, n) {
+    seen  <- list()
+    found <- FALSE
+    walk <- function(x) {
+        if (found) return(invisible())
+        if (is.environment(x)) {
+            if (isNamespace(x) || environmentName(x) != "" ||
+                identical(x, globalenv()) || identical(x, emptyenv())) {
+                return(invisible())
+            }
+            for (s in seen) if (identical(s, x)) return(invisible())
+            seen[[length(seen) + 1L]] <<- x
+            for (v in ls(x, all.names = TRUE)) walk(get(v, envir = x))
+            walk(parent.env(x))
+            return(invisible())
+        }
+        if (is.data.frame(x) || is.matrix(x)) {
+            if (NROW(x) >= n) found <<- TRUE
+        }
+        if (is.symbol(x)) return(invisible())
+        if (rlang::is_quosure(x)) {
+            walk(rlang::quo_get_env(x))
+            walk(rlang::quo_get_expr(x))
+            return(invisible())
+        }
+        if (is.function(x)) walk(environment(x))
+        for (a in attributes(x)) walk(a)
+        if (is.list(x) || is.pairlist(x) || is.call(x)) {
+            for (i in seq_along(x)) {
+                el <- x[[i]]
+                if (!is.symbol(el)) walk(el)
+            }
+        }
+        invisible()
+    }
+    walk(x)
+    found
+}
+
+m750_x_p2 <- m750_p2 %>%
+    dplyr::mutate(
+        month = lubridate::month(date, label = TRUE),
+        x1    = as.numeric(date) %% 7
+    )
+
+round_trip_p2 <- function(x) {
+    path <- tempfile(fileext = ".rds")
+    on.exit(unlink(path))
+    saveRDS(x, path)
+    readRDS(path)
+}
+
+test_that("P2-8: fitted models keep the xreg recipe without the training data", {
+
+    train <- m750_x_p2[1:280, ]
+    test  <- m750_x_p2[281:306, ]
+
+    fit_arima <- arima_reg(
+        seasonal_period = 12, non_seasonal_ar = 1, non_seasonal_differences = 1,
+        non_seasonal_ma = 1, seasonal_ar = 0, seasonal_differences = 0, seasonal_ma = 0
+    ) %>%
+        parsnip::set_engine("arima") %>%
+        fit(value ~ date + month + x1, data = train)
+
+    stored <- fit_arima$fit$extras$xreg_recipe
+
+    expect_s3_class(stored, "recipe")
+    expect_equal(nrow(stored$template), 0L)
+    expect_false(holds_rows(stored, nrow(train)))
+
+    # The stored recipe bakes the regressors the model was fitted on
+    predictors <- train %>% dplyr::select(-value)
+    expect_equal(
+        bake_xreg_recipe(stored, predictors, format = "matrix"),
+        juice_xreg_recipe(create_xreg_recipe(predictors), format = "matrix")
+    )
+
+    # Predictions and refits from the slimmer model, also after saveRDS()
+    preds <- predict(fit_arima, test)
+    fit_rds <- round_trip_p2(fit_arima)
+    expect_identical(predict(fit_rds, test), preds)
+
+    refit_tbl <- modeltime_table(fit_rds) %>% modeltime_refit(m750_x_p2)
+    refit_new <- refit_tbl$.model[[1]]
+    expect_equal(nrow(refit_new$fit$extras$xreg_recipe$template), 0L)
+    expect_equal(nrow(predict(refit_new, test)), nrow(test))
+})
+
+test_that("P2-8: the zero-row template bakes like the full one", {
+
+    predictors <- tibble::tibble(
+        date  = seq(as.Date("2020-01-01"), by = "month", length.out = 24),
+        shop  = rep(c("a", "b", "c"), 8),
+        promo = factor(rep(c("no", "yes"), 12)),
+        x1    = c(NA, stats::rnorm(23))
+    )
+    full <- create_xreg_recipe(predictors, prepare = TRUE)
+    slim <- drop_recipe_training_data(full)
+
+    expect_equal(nrow(slim$template), 0L)
+    expect_equal(names(slim$template), names(full$template))
+
+    # Character columns become factors from the template's column types; new
+    # levels, NA values and zero rows bake the same way
+    new_data <- tibble::tibble(
+        date  = seq(as.Date("2022-01-01"), by = "month", length.out = 4),
+        shop  = c("a", "d", NA, "c"),
+        promo = factor(c("yes", NA, "no", "no"), levels = c("no", "yes")),
+        x1    = c(1, NA, 3, 4)
+    )
+    suppressWarnings({
+        baked_full <- bake_xreg_recipe(full, new_data, format = "tbl")
+        baked_slim <- bake_xreg_recipe(slim, new_data, format = "tbl")
+    })
+    expect_identical(baked_slim, baked_full)
+    expect_identical(
+        bake_xreg_recipe(slim, new_data[0, ], format = "matrix"),
+        bake_xreg_recipe(full, new_data[0, ], format = "matrix")
+    )
+
+    # create_xreg_recipe() still returns a recipe that can be juiced
+    expect_equal(nrow(juice_xreg_recipe(full)), nrow(predictors))
+
+    # No regressors: nothing to trim
+    expect_null(drop_recipe_training_data(NULL))
+})
+
+test_that("P2-8: create_xreg_recipe() steps keep no environment with the data", {
+
+    predictors <- m750_x_p2 %>% dplyr::select(-value)
+
+    # Selectors resolve when the unprepped recipe is prepped later
+    spec <- create_xreg_recipe(predictors, prepare = FALSE)
+    for (step in spec$steps) {
+        for (q in step$terms) expect_identical(rlang::quo_get_env(q), baseenv())
+    }
+    expect_false(holds_rows(spec$steps, nrow(predictors)))
+
+    prepped <- recipes::prep(spec)
+    expect_identical(
+        juice_xreg_recipe(prepped),
+        juice_xreg_recipe(create_xreg_recipe(predictors, prepare = TRUE))
+    )
+
+    # Ordered factors still become regular factors before dummy encoding
+    no_dummies <- create_xreg_recipe(predictors, dummy_encode = FALSE)
+    month_col  <- juice_xreg_recipe(no_dummies)$month
+    expect_s3_class(month_col, "factor")
+    expect_false(is.ordered(month_col))
+})
+
+test_that("P2-8: recursive recipe transforms keep only the prepped recipe", {
+
+    horizon <- 6
+    ext <- m750_p2 %>%
+        dplyr::select(date, value) %>%
+        timetk::future_frame(date, .length_out = horizon, .bind_data = TRUE)
+
+    recipe_lag <- recipes::recipe(value ~ date, data = ext) %>%
+        recipes::step_lag(value, lag = 1:horizon)
+
+    lagged   <- recipe_lag %>% recipes::prep() %>% recipes::juice()
+    full     <- tidyr::drop_na(lagged)
+    future   <- dplyr::filter(lagged, is.na(value))
+
+    fit_rec <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        fit(value ~ ., data = full) %>%
+        recursive(transform = recipe_lag, train_tail = utils::tail(full, horizon))
+
+    closure_env <- environment(fit_rec$spec$transform)
+    expect_false(exists(".transform", envir = closure_env, inherits = FALSE))
+    expect_equal(nrow(closure_env$.recipe$template), 0L)
+
+    preds   <- predict(fit_rec, future)
+    fit_rds <- round_trip_p2(fit_rec)
+    expect_identical(predict(fit_rds, future), preds)
+    expect_equal(nrow(predict(fit_rds, future[0, ])), 0L)
+
+    # A prepped recipe from the user is copied, not changed
+    prepped <- recipes::prep(recipe_lag)
+    fit_prepped <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        fit(value ~ ., data = full) %>%
+        recursive(transform = prepped, train_tail = utils::tail(full, horizon))
+    expect_equal(nrow(prepped$template), nrow(ext))
+    expect_identical(predict(fit_prepped, future), preds)
+
+    # Refit keeps the slim transform
+    refit_tbl <- modeltime_table(fit_rds) %>% modeltime_refit(full)
+    refit_env <- environment(refit_tbl$.model[[1]]$spec$transform)
+    expect_equal(nrow(refit_env$.recipe$template), 0L)
+
+    # Function transforms still need their function
+    lag_fun <- function(data) {
+        data %>% timetk::tk_augment_lags(value, .lags = 1:horizon)
+    }
+    fit_fun <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        fit(value ~ ., data = full %>% dplyr::rename_with(~ gsub("lag_", "value_lag", .x))) %>%
+        recursive(transform = lag_fun, train_tail = utils::tail(full, horizon))
+    expect_true(exists(".transform", envir = environment(fit_fun$spec$transform), inherits = FALSE))
+})
+
+test_that("P2-8: arima_boost stores the ARIMA call without the series", {
+
+    train <- m750_x_p2[1:280, ]
+    test  <- m750_x_p2[281:306, ]
+
+    set.seed(123)
+    fit_ab <- arima_boost(
+        seasonal_period = 12, non_seasonal_ar = 1, non_seasonal_differences = 1,
+        non_seasonal_ma = 1, seasonal_ar = 0, seasonal_differences = 1, seasonal_ma = 1,
+        trees = 20, learn_rate = 0.1
+    ) %>%
+        parsnip::set_engine("arima_xgboost", nthread = 1) %>%
+        fit(value ~ date + month + x1, data = train)
+
+    arima_fit <- fit_ab$fit$models$model_1
+
+    expect_identical(arima_fit$series, "outcome")
+    expect_identical(arima_fit$call[[1]], quote(forecast::Arima))
+    expect_identical(arima_fit$call[[2]], quote(outcome))
+    expect_false(holds_rows(arima_fit$call, 2))
+    expect_false(any(lengths(as.list(arima_fit$call)) >= nrow(train)))
+
+    # Same model as a direct call to Arima() on the series
+    direct <- forecast::Arima(
+        stats::ts(train$value, frequency = 12),
+        order = c(1, 1, 1), seasonal = c(0, 1, 1)
+    )
+    expect_equal(stats::coef(arima_fit), stats::coef(direct))
+
+    printed <- utils::capture.output(print(fit_ab))
+    expect_true(any(grepl("Series: outcome", printed, fixed = TRUE)))
+    expect_false(any(grepl("structure(", printed, fixed = TRUE)))
+
+    preds <- predict(fit_ab, test)
+    expect_identical(predict(round_trip_p2(fit_ab), test), preds)
+})
+
+test_that("P2-8: ADAM models store their calls without the training data", {
+
+    skip_if_not_installed("smooth")
+
+    train <- m750_x_p2[1:280, ]
+    test  <- m750_x_p2[281:306, ]
+
+    call_has_data <- function(model) {
+        any(vapply(as.list(model$call), is.data.frame, logical(1)))
+    }
+
+    fit_adam <- adam_reg(seasonal_period = 12, ets_model = "ANN") %>%
+        parsnip::set_engine("adam") %>%
+        fit(value ~ date, data = train)
+    m <- fit_adam$fit$models$model_1
+    expect_identical(m$call$data, quote(data))
+    expect_false(call_has_data(m))
+    expect_true(length(utils::capture.output(print(fit_adam))) > 0)
+
+    preds <- predict(fit_adam, test)
+    expect_identical(predict(round_trip_p2(fit_adam), test), preds)
+
+    # Combined models store a call in every model of the combination
+    fit_comb <- adam_reg(seasonal_period = 12, ets_model = "CNN") %>%
+        parsnip::set_engine("adam") %>%
+        fit(value ~ date, data = train)
+    m_comb <- fit_comb$fit$models$model_1
+    expect_false(call_has_data(m_comb))
+    if (is.list(m_comb$models)) {
+        expect_false(any(vapply(m_comb$models, call_has_data, logical(1))))
+    }
+    expect_equal(nrow(predict(fit_comb, test)), nrow(test))
+
+    # Order selection hands the data on to auto.adam() during the fit
+    fit_sel <- adam_reg(seasonal_period = 12, ets_model = "ANN", select_order = TRUE) %>%
+        parsnip::set_engine("adam") %>%
+        fit(value ~ date, data = train)
+    expect_false(call_has_data(fit_sel$fit$models$model_1))
+    expect_equal(nrow(predict(fit_sel, test)), nrow(test))
+
+    # auto_adam with a regressor
+    fit_auto <- adam_reg(seasonal_period = 12) %>%
+        parsnip::set_engine("auto_adam") %>%
+        fit(value ~ date + x1, data = train)
+    expect_false(call_has_data(fit_auto$fit$models$model_1))
+    preds_auto <- predict(fit_auto, test)
+    expect_identical(predict(round_trip_p2(fit_auto), test), preds_auto)
+})
+
+test_that("P2-8: the best-model report is a plain tibble with every id", {
+
+    make_tbl <- function(id) {
+        tbl <- tibble::tibble(
+            .model_id         = 1:2,
+            .model            = list(paste0("m1_", id), paste0("m2_", id)),
+            .model_desc       = c("M1", "M2"),
+            .type             = "Test",
+            .calibration_data = list(paste0("c1_", id), paste0("c2_", id))
+        )
+        class(tbl) <- c("mdl_time_tbl", class(tbl))
+        tbl
+    }
+
+    # "A" has no usable metric
+    ids <- c("C", "A", "B")
+    obj <- tibble::tibble(id = ids, .modeltime_tables = lapply(ids, make_tbl))
+    attr(obj, "id") <- "id"
+    acc <- tibble::tibble(
+        id          = rep(ids, each = 2),
+        .model_id   = rep(1:2, 3),
+        .model_desc = rep(c("M1", "M2"), 3),
+        .type       = "Test",
+        rmse        = c(1, 3, NA, NA, 2, 1)
+    )
+    attr(obj, "accuracy_tbl")      <- acc
+    attr(obj, "test_forecast_tbl") <- tibble::tibble(id = ids, .model_id = 1L, .value = 1)
+    class(obj) <- c("nested_mdl_time", class(obj))
+
+    expect_warning(
+        best <- modeltime_nested_select_best(obj, metric = "rmse", filter_test_forecasts = FALSE),
+        "did not have a best local model"
+    )
+    report <- extract_nested_best_model_report(best)
+
+    expect_identical(class(report), c("tbl_df", "tbl", "data.frame"))
+    expect_setequal(names(attributes(report)), c("names", "row.names", "class"))
+
+    expected <- tibble::tibble(
+        id          = ids,
+        .model_id   = c(1L, NA, 2L),
+        .model_desc = c("M1", NA, "M2"),
+        .type       = c("Test", NA, "Test"),
+        rmse        = c(1, NA, 1)
+    )
+    expect_identical(report, expected)
+
+    # Saved once: the logs stay attributes of the nested table only
+    expect_false(holds_rows(attributes(report)[c("names", "class")], 1))
+    expect_null(attr(report, "test_forecast_tbl"))
+})
