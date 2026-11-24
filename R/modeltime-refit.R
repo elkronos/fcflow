@@ -403,7 +403,8 @@ modeltime_refit_parallel <- function(object, data, ..., control) {
         dots       = list(...),
         rng_kind   = rng_kind,
         safe_refit = safe_modeltime_refit,
-        `%op%`     = `%op%`
+        `%op%`     = `%op%`,
+        n_chunks   = refit_n_chunks(nrow(ret), allow_par = control$allow_par)
     )
 
     # Collect models
@@ -440,10 +441,46 @@ modeltime_refit_parallel <- function(object, data, ..., control) {
 
 }
 
-# Refit each model in a foreach loop over the models, so each worker receives
-# only the models it refits.
+# Refit the models in a foreach loop over chunks of models, so each worker
+# receives only the models it refits, each model once.
 #
-# Each model travels in an environment of its own. doFuture scans iterated
+# Model i goes to chunk ((i - 1) %% n_chunks) + 1, and each chunk is one
+# foreach task that refits its models in turn, each with its own seed. The
+# results go back in table order, so they match the sequential refit. A chunk
+# is one message: an environment that its models share, such as the frame of
+# a function that fitted them, is serialized once per chunk.
+#
+# refit_n_chunks() sets the number of chunks. Main exported every model to
+# every worker and handed out one model per task to the next free worker.
+# P2-7 first sent each model as a task of its own, and doParallel serializes
+# each task by itself: 8 lm models fitted in one function whose frame holds
+# 40 MB sent 153 MB to each worker instead of 38 MB, and took 2.5 times as
+# long. Time relative to main's loop run alternately in the same process
+# (median of 9 to 27 rounds, 2 workers on 4 shared CPUs), and MB sent to the
+# busiest worker:
+#
+#                          20 lm      8 lm, one   6 models,   the same,    5 models of
+#                          workflows  40 MB frame ets 5th     slow first   the P2 timings
+#   doParallel  main        1    1.2  1    38     1    0.6    1    0.6     1    1.0
+#     a task per model      1.15 0.8  2.54 153    1.07 0.5    1.09 0.6     1.07 1.0
+#     one chunk per worker  0.92 0.6  0.53 38     1.12 0.5    1.30 0.5     1.22 0.5
+#     preschedule = TRUE    0.86 0.6  0.45 38     0.81 0.5    1.49 0.5     1.09 0.9
+#     two chunks per worker 0.97 0.6  1.16 76     0.91 0.5    1.13 0.6     1.04 1.0
+#   doFuture    main        1    1.2  1    38     1    0.7    1    0.7     1    1.0
+#     a task per model      1.00 0.7  0.99 38     1.05 0.6    1.02 0.6     1.02 0.9
+#     one chunk per worker  0.96 0.7  1.00 38     1.18 0.6    0.93 0.6     1.09 0.6
+#     two chunks per worker 0.99 0.7  1.03 38     1.16 0.5    0.97 0.6     1.21 0.6
+#
+# No split stays within 5 percent of main in every case. One chunk per worker
+# sends the least, but a fixed split cannot follow uneven refit times and was
+# up to 49 percent slower with doParallel. Two chunks per worker keep most of
+# doParallel's balancing; they send a shared environment twice per worker,
+# which cost 16 percent in the 40 MB case (in separate processes, that case
+# ran 14 percent faster than main). doFuture makes one future per worker from
+# consecutive iterations, as on main, so there each model stays a chunk of its
+# own; other splits only changed which models share a future.
+#
+# Each chunk travels in an environment of its own. doFuture scans iterated
 # values for globals, and for a fitted model that takes 10 to 90 ms and
 # collects objects from the user's workspace whose names appear in stored
 # calls (such as `data` or `x`). It does not look inside environments.
@@ -453,35 +490,67 @@ modeltime_refit_parallel <- function(object, data, ..., control) {
 # cannot be looked up from a frame whose `...` is empty, so this function has
 # no `...`.
 refit_models_foreach <- function(models, seeds, new_data, control, dots,
-                                 rng_kind, safe_refit, `%op%`) {
+                                 rng_kind, safe_refit, `%op%`,
+                                 n_chunks = length(models)) {
 
     # foreach exports objects from this frame only, so bind the helper here
     with_task_seed <- with_task_seed
 
-    model_envs <- lapply(models, function(model) {
+    # Model i goes to chunk ((i - 1) %% n_chunks) + 1
+    n_models <- length(models)
+    if (!is.finite(n_chunks) || n_chunks < 1) n_chunks <- n_models
+    n_chunks <- min(n_models, as.integer(n_chunks))
+    chunk_of <- (seq_len(n_models) - 1L) %% n_chunks + 1L
+
+    # doParallel exports every name of the loop body that this frame holds,
+    # also a name after `$`, so the chunk fields have names of their own
+    chunk_envs <- lapply(seq_len(n_chunks), function(j) {
         env <- new.env(parent = emptyenv())
-        env$model <- model
+        env$chunk_models <- models[chunk_of == j]
+        env$chunk_seeds  <- seeds[chunk_of == j]
         env
     })
 
-    foreach::foreach(
-        model_env = model_envs,
-        seed      = seeds,
+    chunk_results <- foreach::foreach(
+        chunk     = chunk_envs,
         .inorder  = TRUE,
         .packages = get_foreach_packages(control),
         .verbose  = FALSE
     ) %op% {
 
-        mod <- with_task_seed(seed, rng_kind = rng_kind, do.call(
-            safe_refit,
-            c(list(model_env$model, new_data, control = control), dots)
-        ))
-
-        list(res = mod$result, err = mod$error)
+        # Each model with its own seed, as in the sequential refit
+        lapply(seq_along(chunk$chunk_models), function(pos) {
+            mod <- with_task_seed(chunk$chunk_seeds[[pos]], rng_kind = rng_kind, do.call(
+                safe_refit,
+                c(list(chunk$chunk_models[[pos]], new_data, control = control), dots)
+            ))
+            list(res = mod$result, err = mod$error)
+        })
 
     }
+
+    # Back to table order
+    mod_list <- vector("list", n_models)
+    for (j in seq_len(n_chunks)) {
+        mod_list[chunk_of == j] <- chunk_results[[j]]
+    }
+    mod_list
 }
 
+
+
+# Number of chunks for refit_models_foreach(). doFuture makes one future per
+# worker from consecutive iterations, as it did on main, so each model is an
+# iteration of its own and doFuture groups them. Other backends, such as
+# doParallel, give each task to the next free worker: two chunks per worker
+# keep most of that balancing, and a chunk sends its models once. Without a
+# parallel backend (`%do%`), each model is a chunk of its own.
+refit_n_chunks <- function(n_models, allow_par) {
+    if (!use_dopar(allow_par) || identical(foreach::getDoParName(), "doFuture")) {
+        return(n_models)
+    }
+    2L * foreach::getDoParWorkers()
+}
 
 
 # #' @export

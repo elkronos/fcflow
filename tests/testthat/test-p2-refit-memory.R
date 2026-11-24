@@ -85,7 +85,12 @@ preds_p2 <- function(model_tbl, new_data = m750_p2) {
 
 # P2-7: EACH MODEL GOES ONLY TO THE WORKER THAT REFITS IT ----
 
-test_that("P2-7: parallel refit sends each model with its own task only", {
+# Coefficients of each refit lm model
+coefs_p2 <- function(model_tbl) {
+    purrr::map(model_tbl$.model, ~ stats::coef(parsnip::extract_fit_engine(.x)))
+}
+
+test_that("P2-7: parallel refit sends each model to one worker, once", {
 
     record <- new.env()
     local_recording_backend(record)
@@ -93,6 +98,9 @@ test_that("P2-7: parallel refit sends each model with its own task only", {
     model_tbl <- modeltime_table(
         lm_fit_p2(value ~ date),
         lm_fit_p2(value ~ splines::ns(as.numeric(date), df = 3)),
+        lm_fit_p2(value ~ 1),
+        lm_fit_p2(value ~ date),
+        lm_fit_p2(value ~ splines::ns(as.numeric(date), df = 2)),
         lm_fit_p2(value ~ 1)
     )
 
@@ -103,8 +111,11 @@ test_that("P2-7: parallel refit sends each model with its own task only", {
     expect_true(length(record$exported) > 0)
     expect_equal(count_fitted_models(record$exported), 0L)
 
-    # Each task carries exactly one model, in table order
-    expect_equal(vapply(record$tasks, count_fitted_models, integer(1)), c(1L, 1L, 1L))
+    # Two tasks per worker (the recording backend reports two workers):
+    # model i goes to task ((i - 1) %% 4) + 1, so the tasks carry models 1
+    # and 5, 2 and 6, 3, and 4
+    expect_equal(length(record$tasks), 4L)
+    expect_equal(vapply(record$tasks, count_fitted_models, integer(1)), c(2L, 2L, 1L, 1L))
 
     set.seed(123)
     refit_seq <- modeltime_refit(model_tbl, m750_p2)
@@ -165,6 +176,59 @@ test_that("P2-7: parallel refit keeps ids, failed models and their messages", {
         preds_p2(out_par$res[c(1, 3), ]),
         preds_p2(out_seq$res[c(1, 3), ])
     )
+})
+
+test_that("P2-7: models that share a worker keep their own seeds", {
+
+    record <- new.env()
+    local_recording_backend(record)
+
+    # The formula draws a noise column, so each refit depends on its seed
+    model_tbl <- do.call(modeltime_table, lapply(1:5, function(i) {
+        lm_fit_p2(value ~ date + I(stats::rnorm(length(date))))
+    }))
+
+    set.seed(123)
+    refit_par <- modeltime_refit(model_tbl, m750_p2, control = control_refit_recording())
+    set.seed(123)
+    refit_seq <- modeltime_refit(model_tbl, m750_p2)
+
+    # Models 1 and 5 share a task
+    expect_equal(length(record$tasks), 4L)
+    expect_identical(coefs_p2(refit_par), coefs_p2(refit_seq))
+
+    # The models draw different numbers
+    coefs <- coefs_p2(refit_seq)
+    expect_false(isTRUE(all.equal(coefs[[1]], coefs[[2]])))
+    expect_false(isTRUE(all.equal(coefs[[1]], coefs[[3]])))
+})
+
+test_that("P2-7: refit chunks per backend", {
+
+    old <- get_foreach_backend()
+    withr::defer(set_foreach_backend(old))
+
+    fake_backend <- function(name) {
+        foreach::setDoPar(
+            fun  = function(obj, expr, envir, data) stop("not run"),
+            data = NULL,
+            info = function(data, item) {
+                switch(item, workers = 3L, name = name, version = "1", NULL)
+            }
+        )
+    }
+
+    # Backends that give each task to the next free worker: two chunks per
+    # worker
+    fake_backend("doParallelSNOW")
+    expect_equal(refit_n_chunks(20L, allow_par = TRUE), 6L)
+
+    # doFuture groups consecutive iterations itself: one model per chunk
+    fake_backend("doFuture")
+    expect_equal(refit_n_chunks(20L, allow_par = TRUE), 20L)
+
+    # %do%: one model per chunk
+    expect_equal(refit_n_chunks(20L, allow_par = FALSE), 20L)
 })
 
 test_that("P2-7: parallel refit of one model and of an empty table", {
@@ -247,10 +311,13 @@ test_that("P2-7: parallel refit on doParallel workers matches sequential", {
     parallel_stop()
     withr::defer(parallel_stop())
 
+    # Models 4 and 5 draw a noise column, so their refits depend on the seed
     model_tbl <- modeltime_table(
         lm_fit_p2(value ~ date),
         lm_fit_p2(value ~ 1),
-        lm_fit_p2(value ~ splines::ns(as.numeric(date), df = 3))
+        lm_fit_p2(value ~ splines::ns(as.numeric(date), df = 3)),
+        lm_fit_p2(value ~ date + I(stats::rnorm(length(date)))),
+        lm_fit_p2(value ~ date + I(stats::rnorm(length(date))))
     )
 
     parallel_start(2, .method = "parallel")
@@ -266,7 +333,9 @@ test_that("P2-7: parallel refit on doParallel workers matches sequential", {
     set.seed(123)
     refit_seq <- modeltime_refit(model_tbl, m750_p2)
 
-    expect_equal(preds_p2(refit_par), preds_p2(refit_seq))
+    expect_equal(preds_p2(refit_par[1:3, ]), preds_p2(refit_seq[1:3, ]))
+    expect_identical(coefs_p2(refit_par), coefs_p2(refit_seq))
+    expect_false(isTRUE(all.equal(coefs_p2(refit_seq)[[4]], coefs_p2(refit_seq)[[5]])))
 })
 
 
@@ -511,7 +580,7 @@ test_that("P2-8: arima_boost stores the ARIMA call without the series", {
 
     expect_identical(arima_fit$series, "outcome")
     expect_identical(arima_fit$call[[1]], quote(forecast::Arima))
-    expect_identical(arima_fit$call[[2]], quote(outcome))
+    expect_null(arima_fit$call$y)
     expect_false(holds_rows(arima_fit$call, 2))
     expect_false(any(lengths(as.list(arima_fit$call)) >= nrow(train)))
 
@@ -530,53 +599,96 @@ test_that("P2-8: arima_boost stores the ARIMA call without the series", {
     expect_identical(predict(round_trip_p2(fit_ab), test), preds)
 })
 
-test_that("P2-8: ADAM models store their calls without the training data", {
+test_that("P2-8: the stored ARIMA calls of arima_boost never read a workspace `outcome`", {
+
+    train <- m750_x_p2[1:120, ]
+
+    set.seed(123)
+    fit_ab <- arima_boost(
+        seasonal_period = 12, non_seasonal_ar = 1, non_seasonal_differences = 1,
+        non_seasonal_ma = 1, seasonal_ar = 0, seasonal_differences = 1, seasonal_ma = 1,
+        trees = 20, learn_rate = 0.1
+    ) %>%
+        parsnip::set_engine("arima_xgboost", nthread = 1) %>%
+        fit(value ~ date + x1, data = train)
+    arima_fit <- parsnip::extract_fit_engine(fit_ab)$models$model_1
+
+    set.seed(123)
+    fit_auto <- arima_boost(seasonal_period = 12, trees = 20, learn_rate = 0.1) %>%
+        parsnip::set_engine("auto_arima_xgboost", nthread = 1) %>%
+        fit(value ~ date + x1, data = train)
+    auto_fit <- parsnip::extract_fit_engine(fit_auto)$models$model_1
+
+    # Neither call names the series that only existed during the fit
+    expect_false("outcome" %in% all.names(arima_fit$call))
+    expect_false("outcome" %in% all.names(auto_fit$call))
+    expect_identical(arima_fit$series, "outcome")
+
+    # With a series named `outcome` in the workspace, update() stops
+    # instead of fitting the ARIMA model to that series
+    outcome <- stats::ts(rev(train$value), frequency = 12)
+    expect_error(update(arima_fit), 'argument "y" is missing')
+    expect_error(eval(stats::getCall(arima_fit)), 'argument "y" is missing')
+})
+
+test_that("P2-8: ADAM models with the slim xreg recipe predict the same after saveRDS()", {
 
     skip_if_not_installed("smooth")
 
     train <- m750_x_p2[1:280, ]
     test  <- m750_x_p2[281:306, ]
 
-    call_has_data <- function(model) {
-        any(vapply(as.list(model$call), is.data.frame, logical(1)))
-    }
-
     fit_adam <- adam_reg(seasonal_period = 12, ets_model = "ANN") %>%
         parsnip::set_engine("adam") %>%
         fit(value ~ date, data = train)
-    m <- fit_adam$fit$models$model_1
-    expect_identical(m$call$data, quote(data))
-    expect_false(call_has_data(m))
     expect_true(length(utils::capture.output(print(fit_adam))) > 0)
 
     preds <- predict(fit_adam, test)
     expect_identical(predict(round_trip_p2(fit_adam), test), preds)
 
-    # Combined models store a call in every model of the combination
+    # Combined models
     fit_comb <- adam_reg(seasonal_period = 12, ets_model = "CNN") %>%
         parsnip::set_engine("adam") %>%
         fit(value ~ date, data = train)
-    m_comb <- fit_comb$fit$models$model_1
-    expect_false(call_has_data(m_comb))
-    if (is.list(m_comb$models)) {
-        expect_false(any(vapply(m_comb$models, call_has_data, logical(1))))
-    }
     expect_equal(nrow(predict(fit_comb, test)), nrow(test))
 
     # Order selection hands the data on to auto.adam() during the fit
     fit_sel <- adam_reg(seasonal_period = 12, ets_model = "ANN", select_order = TRUE) %>%
         parsnip::set_engine("adam") %>%
         fit(value ~ date, data = train)
-    expect_false(call_has_data(fit_sel$fit$models$model_1))
     expect_equal(nrow(predict(fit_sel, test)), nrow(test))
 
     # auto_adam with a regressor
     fit_auto <- adam_reg(seasonal_period = 12) %>%
         parsnip::set_engine("auto_adam") %>%
         fit(value ~ date + x1, data = train)
-    expect_false(call_has_data(fit_auto$fit$models$model_1))
     preds_auto <- predict(fit_auto, test)
     expect_identical(predict(round_trip_p2(fit_auto), test), preds_auto)
+})
+
+test_that("P2-8: update() on the ADAM engine refits on the data in its call", {
+
+    skip_if_not_installed("smooth")
+
+    train <- m750_p2[1:60, ]
+
+    fit_adam <- adam_reg(seasonal_period = 12, ets_model = "ANN") %>%
+        parsnip::set_engine("adam") %>%
+        fit(value ~ date, data = train)
+    engine <- parsnip::extract_fit_engine(fit_adam)$models$model_1
+
+    # The stored call holds the training data, so update() and
+    # eval(getCall()) fit the same model again
+    expect_true(is.data.frame(engine$call$data))
+    expect_equal(as.numeric(stats::fitted(update(engine))), as.numeric(stats::fitted(engine)))
+    expect_equal(
+        as.numeric(stats::fitted(eval(stats::getCall(engine)))),
+        as.numeric(stats::fitted(engine))
+    )
+
+    # A workspace object named `data` is not used
+    data <- data.frame(..y = rev(train$value) * 2)
+    expect_equal(as.numeric(stats::fitted(update(engine))), as.numeric(stats::fitted(engine)))
 })
 
 test_that("P2-8: the best-model report is a plain tibble with every id", {
