@@ -404,7 +404,7 @@ modeltime_refit_parallel <- function(object, data, ..., control) {
         rng_kind   = rng_kind,
         safe_refit = safe_modeltime_refit,
         `%op%`     = `%op%`,
-        n_chunks   = refit_n_chunks(nrow(ret), allow_par = control$allow_par)
+        n_chunks   = refit_n_chunks(ret$.model, allow_par = control$allow_par)
     )
 
     # Collect models
@@ -471,14 +471,37 @@ modeltime_refit_parallel <- function(object, data, ..., control) {
 #     one chunk per worker  0.96 0.7  1.00 38     1.18 0.6    0.93 0.6     1.09 0.6
 #     two chunks per worker 0.99 0.7  1.03 38     1.16 0.5    0.97 0.6     1.21 0.6
 #
-# No split stays within 5 percent of main in every case. One chunk per worker
-# sends the least, but a fixed split cannot follow uneven refit times and was
-# up to 49 percent slower with doParallel. Two chunks per worker keep most of
-# doParallel's balancing; they send a shared environment twice per worker,
-# which cost 16 percent in the 40 MB case (in separate processes, that case
-# ran 14 percent faster than main). doFuture makes one future per worker from
-# consecutive iterations, as on main, so there each model stays a chunk of its
-# own; other splits only changed which models share a future.
+# No split stays within 5 percent of main in every case, and a fixed split
+# cannot follow uneven refit times. One chunk per worker sends the least but
+# was up to 49 percent slower with doParallel. Two chunks per worker leave
+# each worker about two tasks. A workflow set also lists its models
+# preprocessor by preprocessor, so when the number of model specs divides the
+# number of chunks, the interleaved split puts every model of one spec in one
+# chunk, and one worker refits all the slow ones. With doParallel and 2
+# workers (median of 5 to 7 refits, one process per version), seconds and MB
+# sent to the busiest worker:
+#
+#                                      main          two chunks    as now
+#                                      s     MB      s     MB      s     MB
+#   8 models, every 4th takes 1 s      1.65  0.6     2.47  0.3     1.61  0.5
+#   12 models, every 4th takes 0.8 s   2.19  0.9     3.05  0.5     2.22  0.5
+#   24 models, lognormal times         4.77  1.7     6.20  0.9     4.79  1.2
+#   20 lm workflows                    0.69  1.2     0.68  0.6     0.67  0.8
+#   workflow set, 2 slow RF of 8       1.80  38      2.49  38      1.76  20
+#   8 lm, one 40 MB frame              1.07  38      0.89  76      0.97  76
+#   16 lm, one 40 MB frame             1.36  39      0.94  77      0.80  77
+#
+# So refit_n_chunks() keeps one task per model, which lets doParallel give
+# each model to the next free worker and still sends each model once. Only
+# when the models share environments that per-model tasks would send again,
+# for more than half the size of the models (refit_models_share_envs()), does
+# it ask for two chunks per worker, as for the last two rows. A shared
+# environment then goes out once per chunk. clusterApplyLB can hand one
+# worker up to w + 1 of the 2w chunks, so that worker can receive it up to
+# w + 1 times, and these chunks keep the models of one spec together.
+# doFuture makes one future per worker from consecutive iterations, as on
+# main, so there each model stays a chunk of its own; other splits only
+# changed which models share a future.
 #
 # Each chunk travels in an environment of its own. doFuture scans iterated
 # values for globals, and for a fitted model that takes 10 to 90 ms and
@@ -539,17 +562,68 @@ refit_models_foreach <- function(models, seeds, new_data, control, dots,
 
 
 
-# Number of chunks for refit_models_foreach(). doFuture makes one future per
-# worker from consecutive iterations, as it did on main, so each model is an
-# iteration of its own and doFuture groups them. Other backends, such as
-# doParallel, give each task to the next free worker: two chunks per worker
-# keep most of that balancing, and a chunk sends its models once. Without a
-# parallel backend (`%do%`), each model is a chunk of its own.
-refit_n_chunks <- function(n_models, allow_par) {
+# Number of chunks for refit_models_foreach(). Without a parallel backend
+# (`%do%`), each model is a chunk of its own. doFuture makes one future per
+# worker from consecutive iterations, as it did on main, so there each model
+# is an iteration of its own and doFuture groups them. Other backends, such as
+# doParallel, give each task to the next free worker: one task per model keeps
+# that balancing and sends each model once. Only when the models share
+# environments that each of those tasks would send again do they go in two
+# chunks per worker.
+refit_n_chunks <- function(models, allow_par) {
+    n_models <- length(models)
     if (!use_dopar(allow_par) || identical(foreach::getDoParName(), "doFuture")) {
         return(n_models)
     }
+    if (!refit_models_share_envs(models)) {
+        return(n_models)
+    }
     2L * foreach::getDoParWorkers()
+}
+
+# TRUE when one task per model would send environments that several models
+# reach again, for more than half the serialized size of the models and for
+# at least 1 MB. Serializes each model once: an environment that an earlier
+# model reached is recorded for this model too and not serialized again.
+# Global, base, empty, namespace and package environments are never
+# serialized, so they never count.
+refit_models_share_envs <- function(models) {
+
+    envs    <- new.env(parent = emptyenv()) # address -> environment
+    owners  <- new.env(parent = emptyenv()) # address -> models that reach it
+    current <- 0L
+
+    hook <- function(x) {
+        # serialize() also passes external pointers and weak references
+        if (!is.environment(x)) return(NULL)
+        key <- rlang::obj_address(x)
+        if (is.null(envs[[key]])) {
+            envs[[key]]   <- x
+            owners[[key]] <- current
+            return(NULL)
+        }
+        owners[[key]] <- union(owners[[key]], current)
+        key
+    }
+
+    total <- 0
+    for (i in seq_along(models)) {
+        current <- i
+        bytes   <- serialize(models[[i]], NULL, xdr = FALSE, refhook = hook)
+        total   <- total + length(bytes)
+    }
+
+    limit <- max(0.5 * total, 2^20)
+    extra <- 0
+    for (key in ls(owners, all.names = TRUE, sorted = FALSE)) {
+        n_owners <- length(owners[[key]])
+        if (n_owners > 1L) {
+            bytes <- serialize(envs[[key]], NULL, xdr = FALSE)
+            extra <- extra + (n_owners - 1L) * length(bytes)
+            if (extra > limit) return(TRUE)
+        }
+    }
+    FALSE
 }
 
 

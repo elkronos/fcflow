@@ -90,19 +90,42 @@ coefs_p2 <- function(model_tbl) {
     purrr::map(model_tbl$.model, ~ stats::coef(parsnip::extract_fit_engine(.x)))
 }
 
+formulas_p2 <- list(
+    value ~ date,
+    value ~ splines::ns(as.numeric(date), df = 3),
+    value ~ 1,
+    value ~ date,
+    value ~ splines::ns(as.numeric(date), df = 2),
+    value ~ 1
+)
+
+# lm models whose formulas keep the global environment, which serialize()
+# never writes: the models share nothing that a task would send
+lm_fits_global <- function(formulas) {
+    lapply(formulas, function(f) {
+        environment(f) <- globalenv()
+        lm_fit_p2(f)
+    })
+}
+
+# lm models whose formulas all keep one environment that holds `mb` MB, as
+# models fitted in a user function keep its frame. One task per model would
+# send that environment again with each model.
+lm_fits_sharing_env <- function(formulas, mb = 4) {
+    shared <- new.env(parent = globalenv())
+    shared$held <- numeric(mb * 2^17)
+    lapply(formulas, function(f) {
+        environment(f) <- shared
+        lm_fit_p2(f)
+    })
+}
+
 test_that("P2-7: parallel refit sends each model to one worker, once", {
 
     record <- new.env()
     local_recording_backend(record)
 
-    model_tbl <- modeltime_table(
-        lm_fit_p2(value ~ date),
-        lm_fit_p2(value ~ splines::ns(as.numeric(date), df = 3)),
-        lm_fit_p2(value ~ 1),
-        lm_fit_p2(value ~ date),
-        lm_fit_p2(value ~ splines::ns(as.numeric(date), df = 2)),
-        lm_fit_p2(value ~ 1)
-    )
+    model_tbl <- do.call(modeltime_table, lm_fits_global(formulas_p2))
 
     set.seed(123)
     refit_par <- modeltime_refit(model_tbl, m750_p2, control = control_refit_recording())
@@ -111,7 +134,32 @@ test_that("P2-7: parallel refit sends each model to one worker, once", {
     expect_true(length(record$exported) > 0)
     expect_equal(count_fitted_models(record$exported), 0L)
 
-    # Two tasks per worker (the recording backend reports two workers):
+    # The models share no environment, so each model is a task of its own,
+    # and a backend such as doParallel gives each task to the next free worker
+    expect_equal(length(record$tasks), 6L)
+    expect_equal(vapply(record$tasks, count_fitted_models, integer(1)), rep(1L, 6))
+
+    set.seed(123)
+    refit_seq <- modeltime_refit(model_tbl, m750_p2)
+
+    expect_equal(preds_p2(refit_par), preds_p2(refit_seq))
+    expect_equal(refit_par$.model_desc, refit_seq$.model_desc)
+})
+
+test_that("P2-7: parallel refit sends models that share an environment in chunks", {
+
+    record <- new.env()
+    local_recording_backend(record)
+
+    model_tbl <- do.call(modeltime_table, lm_fits_sharing_env(formulas_p2))
+
+    set.seed(123)
+    refit_par <- modeltime_refit(model_tbl, m750_p2, control = control_refit_recording())
+
+    expect_true(length(record$exported) > 0)
+    expect_equal(count_fitted_models(record$exported), 0L)
+
+    # Two chunks per worker (the recording backend reports two workers):
     # model i goes to task ((i - 1) %% 4) + 1, so the tasks carry models 1
     # and 5, 2 and 6, 3, and 4
     expect_equal(length(record$tasks), 4L)
@@ -183,10 +231,11 @@ test_that("P2-7: models that share a worker keep their own seeds", {
     record <- new.env()
     local_recording_backend(record)
 
-    # The formula draws a noise column, so each refit depends on its seed
-    model_tbl <- do.call(modeltime_table, lapply(1:5, function(i) {
-        lm_fit_p2(value ~ date + I(stats::rnorm(length(date))))
-    }))
+    # The formula draws a noise column, so each refit depends on its seed.
+    # The models share an environment, so they go in chunks.
+    model_tbl <- do.call(modeltime_table, lm_fits_sharing_env(
+        rep(list(value ~ date + I(stats::rnorm(length(date)))), 5)
+    ))
 
     set.seed(123)
     refit_par <- modeltime_refit(model_tbl, m750_p2, control = control_refit_recording())
@@ -218,17 +267,31 @@ test_that("P2-7: refit chunks per backend", {
         )
     }
 
-    # Backends that give each task to the next free worker: two chunks per
-    # worker
+    global_fits <- lm_fits_global(rep(list(value ~ date), 8))
+    shared_fits <- lm_fits_sharing_env(rep(list(value ~ date), 8))
+    small_fits  <- lm_fits_sharing_env(rep(list(value ~ date), 8), mb = 0)
+
+    expect_false(refit_models_share_envs(global_fits))
+    expect_true(refit_models_share_envs(shared_fits))
+    # Sending a small environment again with each model costs less than 1 MB
+    expect_false(refit_models_share_envs(small_fits))
+    expect_false(refit_models_share_envs(list()))
+
+    # Backends that give each task to the next free worker: one task per
+    # model, so the backend can balance uneven refit times. Models that share
+    # an environment go in two chunks per worker, so a task does not send the
+    # environment again with each model.
     fake_backend("doParallelSNOW")
-    expect_equal(refit_n_chunks(20L, allow_par = TRUE), 6L)
+    expect_equal(refit_n_chunks(global_fits, allow_par = TRUE), 8L)
+    expect_equal(refit_n_chunks(small_fits, allow_par = TRUE), 8L)
+    expect_equal(refit_n_chunks(shared_fits, allow_par = TRUE), 6L)
 
     # doFuture groups consecutive iterations itself: one model per chunk
     fake_backend("doFuture")
-    expect_equal(refit_n_chunks(20L, allow_par = TRUE), 20L)
+    expect_equal(refit_n_chunks(shared_fits, allow_par = TRUE), 8L)
 
     # %do%: one model per chunk
-    expect_equal(refit_n_chunks(20L, allow_par = FALSE), 20L)
+    expect_equal(refit_n_chunks(shared_fits, allow_par = FALSE), 8L)
 })
 
 test_that("P2-7: parallel refit of one model and of an empty table", {
