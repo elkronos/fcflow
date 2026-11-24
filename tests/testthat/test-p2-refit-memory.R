@@ -620,7 +620,7 @@ test_that("P2-8: recursive recipe transforms keep only the prepped recipe", {
     expect_true(exists(".transform", envir = environment(fit_fun$spec$transform), inherits = FALSE))
 })
 
-test_that("P2-8: arima_boost stores the ARIMA call without the series", {
+test_that("P2-8: arima_boost stores the ARIMA call with the series and without the function", {
 
     train <- m750_x_p2[1:280, ]
     test  <- m750_x_p2[281:306, ]
@@ -638,9 +638,16 @@ test_that("P2-8: arima_boost stores the ARIMA call without the series", {
 
     expect_identical(arima_fit$series, "outcome")
     expect_identical(arima_fit$call[[1]], quote(forecast::Arima))
-    expect_null(arima_fit$call$y)
+
+    # The call holds the training series once, as `y`, and no function
+    expect_identical(arima_fit$call$y, arima_fit$x)
+    expect_identical(as.numeric(arima_fit$call$y), train$value)
+    expect_identical(
+        names(which(lengths(as.list(arima_fit$call)) >= nrow(train))),
+        "y"
+    )
+    expect_false(any(vapply(as.list(arima_fit$call), is.function, logical(1))))
     expect_false(holds_rows(arima_fit$call, 2))
-    expect_false(any(lengths(as.list(arima_fit$call)) >= nrow(train)))
 
     # Same model as a direct call to Arima() on the series
     direct <- forecast::Arima(
@@ -657,7 +664,7 @@ test_that("P2-8: arima_boost stores the ARIMA call without the series", {
     expect_identical(predict(round_trip_p2(fit_ab), test), preds)
 })
 
-test_that("P2-8: the stored ARIMA calls of arima_boost never read a workspace `outcome`", {
+test_that("P2-8: update() on the arima_xgboost ARIMA refits on the training series", {
 
     train <- m750_x_p2[1:120, ]
 
@@ -682,11 +689,49 @@ test_that("P2-8: the stored ARIMA calls of arima_boost never read a workspace `o
     expect_false("outcome" %in% all.names(auto_fit$call))
     expect_identical(arima_fit$series, "outcome")
 
-    # With a series named `outcome` in the workspace, update() stops
-    # instead of fitting the ARIMA model to that series
+    # update() fits the same model again on the training series (before
+    # P2-8 the stored call held the series too): the model of a direct call
+    # to Arima() on that series
+    direct <- forecast::Arima(
+        stats::ts(train$value, frequency = 12),
+        order = c(1, 1, 1), seasonal = c(0, 1, 1)
+    )
+    refit <- update(arima_fit)
+    expect_identical(stats::coef(refit), stats::coef(arima_fit))
+    expect_identical(as.numeric(stats::fitted(refit)), as.numeric(stats::fitted(arima_fit)))
+    expect_identical(refit$sigma2, arima_fit$sigma2)
+    expect_identical(refit$loglik, arima_fit$loglik)
+    expect_equal(stats::coef(refit), stats::coef(direct))
+    expect_equal(as.numeric(stats::fitted(refit)), as.numeric(stats::fitted(direct)))
+
+    # A series named `outcome` in the workspace is not used
     outcome <- stats::ts(rev(train$value), frequency = 12)
-    expect_error(update(arima_fit), 'argument "y" is missing')
-    expect_error(eval(stats::getCall(arima_fit)), 'argument "y" is missing')
+    expect_identical(stats::coef(update(arima_fit)), stats::coef(arima_fit))
+    expect_identical(stats::coef(eval(stats::getCall(arima_fit))), stats::coef(arima_fit))
+
+    # update() with a changed argument refits that model on the training series
+    refit_ml <- update(arima_fit, method = "ML")
+    direct_ml <- forecast::Arima(
+        stats::ts(train$value, frequency = 12),
+        order = c(1, 1, 1), seasonal = c(0, 1, 1), method = "ML"
+    )
+    expect_equal(stats::coef(refit_ml), stats::coef(direct_ml))
+
+    # With a Box-Cox lambda the call holds the series before the transform,
+    # so update() transforms it once, as the fit did
+    set.seed(123)
+    fit_lambda <- arima_boost(
+        seasonal_period = 12, non_seasonal_ar = 1, non_seasonal_differences = 1,
+        non_seasonal_ma = 1, seasonal_ar = 0, seasonal_differences = 1, seasonal_ma = 1,
+        trees = 20, learn_rate = 0.1
+    ) %>%
+        parsnip::set_engine("arima_xgboost", nthread = 1, lambda = 0) %>%
+        fit(value ~ date + x1, data = train)
+    arima_lambda <- parsnip::extract_fit_engine(fit_lambda)$models$model_1
+    expect_identical(as.numeric(arima_lambda$call$y), train$value)
+    refit_lambda <- update(arima_lambda)
+    expect_identical(stats::coef(refit_lambda), stats::coef(arima_lambda))
+    expect_identical(as.numeric(stats::fitted(refit_lambda)), as.numeric(stats::fitted(arima_lambda)))
 })
 
 test_that("P2-8: ADAM models with the slim xreg recipe predict the same after saveRDS()", {
