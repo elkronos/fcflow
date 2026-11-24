@@ -242,6 +242,38 @@ test_that("intervals by id handle failed models, unknown ids and id types", {
     )
 })
 
+test_that("intervals by id are the same when the id column is named .set", {
+
+    rename_id <- function(x) dplyr::rename(x, .set = id)
+
+    # Character ids, integer ids that are also valid set numbers, and integer
+    # ids that are not. Two models, so that each id has two calibration sets.
+    for (ids in list(c("b", "a"), c(2L, 1L), c(105L, 101L))) {
+        data <- dplyr::bind_rows(p2_rows(NA, 3, ids), p2_rows(1, 3, ids), p2_rows(2, 3, ids))
+        cal  <- p2_cal_tbl(p2_cal(c(-2, 1, 3, -1, 2, 0.5), ids), p2_cal(c(4, -3, 1, 2, -6, 5, -1), ids))
+        cal_set <- cal
+        cal_set$.calibration_data <- lapply(cal$.calibration_data, rename_id)
+
+        for (method in c("conformal_default", "conformal_split")) {
+            ci_id  <- modeltime:::safe_conf_interval_map_by_id(data, cal, 0.8, id = "id", conf_method = method)
+            ci_set <- modeltime:::safe_conf_interval_map_by_id(rename_id(data), cal_set, 0.8, id = ".set", conf_method = method)
+            expect_identical(ci_set, rename_id(ci_id))
+        }
+    }
+
+    # The same through calibration and forecast
+    fit_set <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        parsnip::fit(value ~ as.numeric(date) + .set, data = rename_id(p2_panel_train))
+    fc_id <- modeltime_table(p2_fit_panel, p2_fit_lm) %>%
+        modeltime_calibrate(p2_panel_test, id = "id") %>%
+        modeltime_forecast(new_data = p2_panel_test, conf_by_id = TRUE)
+    fc_set <- modeltime_table(fit_set, p2_fit_lm) %>%
+        modeltime_calibrate(rename_id(p2_panel_test), id = ".set") %>%
+        modeltime_forecast(new_data = rename_id(p2_panel_test), conf_by_id = TRUE)
+    expect_identical(fc_set, rename_id(fc_id))
+})
+
 test_that("forecast columns named like interval variables do not change the intervals", {
 
     calib_tbl <- modeltime_table(p2_fit_lm) %>% modeltime_calibrate(p2_test)

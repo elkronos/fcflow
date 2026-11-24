@@ -943,6 +943,10 @@ safe_conf_interval_map_by_id <- function(data, data_calibration, conf_interval, 
     id_col     <- rlang::as_string(rlang::ensym(id))
     group_cols <- c(".model_id", id_col)
 
+    # Name of the set number column, other than the id's
+    set_col <- ".set"
+    while (set_col %in% group_cols) set_col <- paste0(".", set_col)
+
     # Calibration rows of all models. A failed calibration (NA) unnests to one
     # row of NA values.
     calibration_tbl <- data_calibration %>%
@@ -951,14 +955,14 @@ safe_conf_interval_map_by_id <- function(data, data_calibration, conf_interval, 
     # One calibration set per model and id, in order of first appearance
     sets <- calibration_tbl %>%
         dplyr::distinct(dplyr::across(dplyr::all_of(group_cols))) %>%
-        dplyr::mutate(.set = dplyr::row_number())
-    set_of_row <- dplyr::left_join(calibration_tbl[group_cols], sets, by = group_cols)$.set
+        dplyr::mutate(!!set_col := dplyr::row_number())
+    set_of_row <- dplyr::left_join(calibration_tbl[group_cols], sets, by = group_cols)[[set_col]]
 
     residuals <- as.numeric(calibration_tbl$.residuals)
     finite    <- is.finite(residuals)
     set_residuals <- unname(split(
         residuals[finite],
-        factor(set_of_row[finite], levels = sets$.set)
+        factor(set_of_row[finite], levels = sets[[set_col]])
     ))
 
     # Warn only for sets with prediction rows. A failed calibration unnests to
@@ -968,8 +972,8 @@ safe_conf_interval_map_by_id <- function(data, data_calibration, conf_interval, 
         dplyr::distinct(dplyr::across(dplyr::all_of(group_cols)))
     used <- dplyr::semi_join(sets, pred_groups, by = group_cols, na_matches = "never")
     warn_conf_interval_counts(
-        n_total       = tabulate(set_of_row, nbins = nrow(sets))[used$.set],
-        n_finite      = lengths(set_residuals)[used$.set],
+        n_total       = tabulate(set_of_row, nbins = nrow(sets))[used[[set_col]]],
+        n_finite      = lengths(set_residuals)[used[[set_col]]],
         labels        = paste0("model ", used$.model_id, " (", used[[id_col]], ")"),
         conf_interval = conf_interval,
         conf_method   = conf_method
@@ -983,7 +987,7 @@ safe_conf_interval_map_by_id <- function(data, data_calibration, conf_interval, 
     ci <- conformal_interval_cols(
         value         = forecast_values(data),
         residuals     = set_residuals,
-        set           = keys$.set,
+        set           = keys[[set_col]],
         conf_interval = conf_interval,
         conf_method   = conf_method
     )
