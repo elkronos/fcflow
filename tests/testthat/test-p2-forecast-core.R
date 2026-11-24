@@ -360,6 +360,41 @@ test_that("new data without the outcome is not reused for the actual data", {
     expect_equal(sum(fcst$.key == "prediction"), nrow(p2_test))
 })
 
+test_that("a forge that warns or sends a message still forges the actual data", {
+
+    # Each forge raises these conditions, so the actual rows come from a
+    # second forge and the conditions appear once per forge
+    p2_noisy_num <- function(x) {
+        warning("p2 forge warning")
+        message("p2 forge message")
+        as.numeric(x)
+    }
+    rec <- recipes::recipe(value ~ date, data = p2_train) %>%
+        recipes::step_mutate(t = p2_noisy_num(date)) %>%
+        recipes::step_rm(date)
+    wflw <- suppressWarnings(suppressMessages(p2_wflw(rec)))
+
+    counter  <- p2_count_forge()
+    warnings <- character()
+    messages <- character()
+    calib_tbl <- withCallingHandlers(
+        modeltime_calibrate(modeltime_table(wflw), p2_test),
+        warning = function(w) {
+            warnings <<- c(warnings, conditionMessage(w))
+            invokeRestart("muffleWarning")
+        },
+        message = function(m) {
+            messages <<- c(messages, conditionMessage(m))
+            invokeRestart("muffleMessage")
+        }
+    )
+
+    expect_equal(counter$n, 2)
+    expect_equal(sum(grepl("p2 forge warning", warnings)), 2)
+    expect_equal(sum(grepl("p2 forge message", messages)), 2)
+    expect_equal(calib_tbl$.calibration_data[[1]]$.actual, p2_test$value)
+})
+
 
 # P2-5: one future frame per set of calibration dates ----
 

@@ -1567,8 +1567,9 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
 
     # A recipe that draws random numbers (step_shuffle(), or step_sample()
     # with skip = FALSE) gives other rows on each forge, so its forge is not
-    # reused for the actual rows
-    if (predicted$forge_used_rng) {
+    # reused for the actual rows. A forge that warned or sent a message is
+    # not reused either, so the second forge raises its conditions again.
+    if (predicted$forge_used_rng || predicted$forge_signalled) {
         actual_is_new_data <- FALSE
     }
 
@@ -1759,8 +1760,8 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
 
 # Forge `new_data` with the workflow's blueprint and predict. Returns the
 # forged data, the row of new_data behind each forged row (NULL if unknown),
-# the prediction rows, and whether the forge drew random numbers. Errors name
-# the mdl_time_forecast() call (`call`).
+# the prediction rows, and whether the forge drew random numbers or raised
+# warnings or messages. Errors name the mdl_time_forecast() call (`call`).
 workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_provided,
                                      call = rlang::caller_env()) {
 
@@ -1777,21 +1778,27 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
         new_data[,y_var] <- 1000
     }
 
-    # Apply forge just to get predictors
+    # Apply forge just to get predictors. The handlers only note whether the
+    # forge warned or sent a message; the condition goes on to the caller.
     seed_before <- get0(".Random.seed", envir = globalenv(), inherits = FALSE)
-    new_data_forged <- tryCatch({
-        hardhat::forge(new_data, mld$blueprint, outcomes = TRUE)
-    }, error = function(e) {
-        if (any(c(h_provided, calib_provided))) {
-            # Most likely issue: need to provide external regressors
-            rlang::abort(c(
-                "Problem occurred in getting predictors from new data.",
-                i = "Most likely cause is missing external regressors. Try using 'new_data' and supply a dataset containing all required columns."
-            ), parent = e, call = call)
-        } else {
-            rlang::abort("Problem occurred getting predictors from new data.", parent = e, call = call)
-        }
-    })
+    forge_signalled <- FALSE
+    new_data_forged <- withCallingHandlers(
+        tryCatch({
+            hardhat::forge(new_data, mld$blueprint, outcomes = TRUE)
+        }, error = function(e) {
+            if (any(c(h_provided, calib_provided))) {
+                # Most likely issue: need to provide external regressors
+                rlang::abort(c(
+                    "Problem occurred in getting predictors from new data.",
+                    i = "Most likely cause is missing external regressors. Try using 'new_data' and supply a dataset containing all required columns."
+                ), parent = e, call = call)
+            } else {
+                rlang::abort("Problem occurred getting predictors from new data.", parent = e, call = call)
+            }
+        }),
+        warning = function(w) forge_signalled <<- TRUE,
+        message = function(m) forge_signalled <<- TRUE
+    )
 
     forge_used_rng <- !identical(get0(".Random.seed", envir = globalenv(), inherits = FALSE), seed_before)
 
@@ -1900,7 +1907,8 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
         new_data_forged = new_data_forged,
         row_map         = row_map,
         data_formatted  = data_formatted,
-        forge_used_rng  = forge_used_rng
+        forge_used_rng  = forge_used_rng,
+        forge_signalled = forge_signalled
     )
 }
 
