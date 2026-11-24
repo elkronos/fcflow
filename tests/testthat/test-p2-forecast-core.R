@@ -247,3 +247,115 @@ test_that("forecast columns named like interval variables do not change the inte
         expect_identical(kept$.conf_hi, plain$.conf_hi)
     }
 })
+
+
+# P2-4: one forge of the calibration data ----
+
+p2_wflw <- function(rec) {
+    workflows::workflow() %>%
+        workflows::add_recipe(rec) %>%
+        workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm")) %>%
+        parsnip::fit(p2_train)
+}
+
+p2_rec <- recipes::recipe(value ~ date, data = p2_train) %>%
+    recipes::step_mutate(t = as.numeric(date)) %>%
+    recipes::step_rm(date)
+
+# Counts hardhat::forge() calls in the calling test
+p2_count_forge <- function(env = parent.frame()) {
+    counter <- new.env()
+    counter$n <- 0
+    forge_orig <- hardhat::forge
+    local_mocked_bindings(
+        forge = function(...) {
+            counter$n <- counter$n + 1
+            forge_orig(...)
+        },
+        .package = "hardhat",
+        .env = env
+    )
+    counter
+}
+
+test_that("calibrating a workflow forges the calibration data once", {
+
+    model_tbl <- modeltime_table(p2_wflw(p2_rec))
+    counter   <- p2_count_forge()
+
+    calib_tbl <- modeltime_calibrate(model_tbl, p2_test)
+
+    expect_equal(counter$n, 1)
+    expect_equal(calib_tbl$.calibration_data[[1]]$.actual, p2_test$value)
+})
+
+test_that("reusing the forge gives the forecast of a separate forge", {
+
+    train_x <- dplyr::mutate(p2_train, x = sin(seq_along(date)))
+    test_x  <- dplyr::mutate(p2_test, x = sin(seq_along(date)))
+    test_na <- test_x
+    test_na$x[c(3, 10)] <- NA
+
+    rec_x <- recipes::recipe(value ~ date + x, data = train_x) %>%
+        recipes::step_mutate(t = as.numeric(date)) %>%
+        recipes::step_rm(date)
+    recs <- list(
+        plain   = rec_x,
+        # Rows dropped for missing predictors
+        naomit  = rec_x %>% recipes::step_naomit(x, skip = FALSE),
+        # Rows reordered
+        arrange = rec_x %>% recipes::step_arrange(dplyr::desc(t))
+    )
+
+    for (nm in names(recs)) {
+        wflw <- workflows::workflow() %>%
+            workflows::add_recipe(recs[[nm]]) %>%
+            workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm")) %>%
+            parsnip::fit(train_x)
+
+        for (new_data in list(test_x, test_na)) {
+
+            # Not identical(), so the actual data is forged on its own
+            actual_copy <- new_data
+            attr(actual_copy, "p2_copy") <- TRUE
+
+            counter <- p2_count_forge()
+            reused <- mdl_time_forecast(wflw, NULL, new_data = new_data, actual_data = new_data, keep_data = TRUE)
+            n_reused <- counter$n
+            counter$n <- 0
+            separate <- mdl_time_forecast(wflw, NULL, new_data = new_data, actual_data = actual_copy, keep_data = TRUE)
+
+            expect_identical(reused, separate, info = nm)
+            expect_lt(n_reused, counter$n)
+        }
+    }
+})
+
+test_that("a recipe that draws random numbers still forges the actual data", {
+
+    rec  <- recipes::recipe(value ~ date, data = p2_train) %>%
+        recipes::step_mutate(t = as.numeric(date), noise = as.numeric(date) %% 7) %>%
+        recipes::step_shuffle(noise) %>%
+        recipes::step_rm(date)
+    wflw <- p2_wflw(rec)
+
+    counter <- p2_count_forge()
+    set.seed(1)
+    calib_tbl <- modeltime_calibrate(modeltime_table(wflw), p2_test)
+    expect_equal(counter$n, 2)
+    expect_equal(calib_tbl$.calibration_data[[1]]$.actual, p2_test$value)
+})
+
+test_that("new data without the outcome is not reused for the actual data", {
+
+    calib_tbl <- modeltime_calibrate(modeltime_table(p2_wflw(p2_rec)), p2_test)
+    counter   <- p2_count_forge()
+
+    # Forges: new_data with the placeholder outcome, again with another
+    # placeholder value, and the actual data
+    fcst <- modeltime_forecast(calib_tbl, new_data = dplyr::select(p2_test, -value), actual_data = p2_test)
+
+    expect_equal(counter$n, 3)
+    expect_equal(fcst$.value[fcst$.key == "actual"], p2_test$value)
+    expect_equal(sum(fcst$.key == "prediction"), nrow(p2_test))
+})

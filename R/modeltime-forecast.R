@@ -1399,11 +1399,21 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
     # Prep for Forge (Assign dummy y_var if needed)
     y_var <- names(mld$outcomes)
     outcome_placeholder <- !any(y_var %in% names(new_data))
+
+    # Calibration passes the same data as new_data and actual_data. Then the
+    # forge of new_data (with its own outcome, no placeholder) also serves
+    # the actual rows.
+    actual_is_new_data <- !is.null(actual_data) && bind_actual &&
+        all(y_var %in% names(new_data)) && identical(actual_data, new_data)
+
     if (outcome_placeholder) {
         new_data[,y_var] <- 1000
     }
 
-    # Apply forge just to get predictors
+    # Apply forge just to get predictors. A recipe that draws random numbers
+    # (step_shuffle(), or step_sample() with skip = FALSE) gives other rows on
+    # each forge, so its forge is not reused.
+    seed_before <- get0(".Random.seed", envir = globalenv(), inherits = FALSE)
     new_data_forged <- tryCatch({
         hardhat::forge(new_data, mld$blueprint, outcomes = TRUE)
     }, error = function(e) {
@@ -1417,6 +1427,10 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
             rlang::abort("Problem occurred getting predictors from new data.", parent = e)
         }
     })
+
+    if (!identical(get0(".Random.seed", envir = globalenv(), inherits = FALSE), seed_before)) {
+        actual_is_new_data <- FALSE
+    }
 
     # Predictors computed from the placeholder outcome are not valid
     if (outcome_placeholder) {
@@ -1516,7 +1530,11 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
 
         # mld <- object %>% workflows::extract_mold()
 
-        actual_data_forged <- hardhat::forge(new_data = actual_data, blueprint = mld$blueprint, outcomes = TRUE)
+        actual_data_forged <- if (actual_is_new_data) {
+            new_data_forged
+        } else {
+            hardhat::forge(new_data = actual_data, blueprint = mld$blueprint, outcomes = TRUE)
+        }
 
         actual_data_prepped <- actual_data_forged$outcomes %>%
             dplyr::bind_cols(actual_data_forged$predictors) %>%
@@ -1534,12 +1552,17 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
 
         if (nrow_after == nrow_before) {
 
-            # Rows can come back reordered (step_arrange)
-            actual_map <- forged_row_map(
-                actual_data, actual_data_forged$predictors,
-                timetk::tk_get_timeseries_variables(actual_data_forged$predictors)[1],
-                mld$blueprint
-            )
+            # Rows can come back reordered (step_arrange). For the same data,
+            # the map is the one found for new_data.
+            actual_map <- if (actual_is_new_data) {
+                row_map
+            } else {
+                forged_row_map(
+                    actual_data, actual_data_forged$predictors,
+                    timetk::tk_get_timeseries_variables(actual_data_forged$predictors)[1],
+                    mld$blueprint
+                )
+            }
             if (is.null(actual_map)) actual_map <- seq_len(nrow_before)
 
             actual_data_prepped <- actual_data_prepped %>%
