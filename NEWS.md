@@ -1,5 +1,14 @@
 # modeltime (development version)
 
+Speed and memory:
+
+- Forecast intervals are computed for all rows at once instead of one group at a time. With 200 ids and 10 models, the intervals of `modeltime_forecast(conf_by_id = TRUE)` take 0.05 s instead of 7.7 s.
+- `modeltime_calibrate()`, `modeltime_accuracy()` and `modeltime_forecast()` build their tables directly instead of running dplyr verbs for each model. Calibrating and forecasting 5 models on one series takes 0.21 s instead of 0.58 s, and a 7-id panel calibrated by id and forecast with `conf_by_id = TRUE` takes 0.26 s instead of 0.79 s.
+- Workflows forge the calibration data once instead of twice, and forecasts with `h` make the future dates once per forecast instead of once per model. `modeltime_forecast(h = 12)` with 10 models takes 185 ms instead of 508 ms.
+- `modeltime_nested_fit()` predicts each test split once per model instead of twice. A nested fit of 21 ids with 5 fast workflows takes 16 s instead of 21 s.
+- With doFuture or forked workers, a parallel `modeltime_refit()` sends each worker the models it refits instead of the whole table. With 20 workflows of 6.4 MB on 2 workers, each worker receives 65 MB instead of 128 MB and the refit takes 1.6 s instead of 1.9 s. doParallel clusters, such as the one `parallel_start()` sets up, refit as before.
+- Fitted models keep less of their training data. Regressor recipes keep a zero-row template, recursive models drop the unprepped recipe, and `arima_boost()` stores a shorter ARIMA call that holds the training series but no inlined function. An ARIMA model with regressors on 3,620 daily rows saves to 0.9 MB instead of 2.6 MB, and a recursive model with 30 lags to 3.0 MB instead of 4.0 MB.
+
 Changes to defaults and results:
 
 - `arima_reg()` without `set_engine()` uses the `auto_arima` engine, as its help page says. It used to use `arima` and fit a mean-only ARIMA(0,0,0).
@@ -15,6 +24,8 @@ Changes to defaults and results:
 - `modeltime_nested_select_best()` takes the metric direction from the metric set, so `metric = "rsq"` picks the highest R squared. `minimize` defaults to `NULL`, and a value that contradicts the metric gives a warning.
 - `modeltime_nested_forecast()` uses the interval settings logged by `modeltime_nested_fit()`. With `h = NULL`, a different `conf_interval` or `conf_method` recomputes the forecast from `.future_data` instead of being ignored.
 - Loading modeltime no longer sets `OMP_THREAD_LIMIT=1` for the session and its child processes.
+- The best-model report from `modeltime_nested_select_best()` and `extract_nested_best_model_report()` is a plain tibble. It no longer carries copies of the nested logs as attributes.
+- `modeltime_nested_fit()` reuses the calibration predictions for the test forecast. Engines whose predictions change between calls without R's random number generator give the same values in both, where they used to differ.
 
 Fixes for results that were wrong without any warning:
 
@@ -38,6 +49,8 @@ Fixes for results that were wrong without any warning:
 - `plot_modeltime_forecast()` drew the interval ribbon over the lines and moved a model with a few `NA` predictions into a separate `(ERROR)` series. Missing actual values now show as gaps, and `.legend_show = FALSE` hides the legend in residual plots.
 - `predict()` on a recursive model with `type = "pred_int"` returned lower bounds as `.pred` for panels. It now errors for any type other than numeric.
 - A second refit of a recursive workflow showed the description `UPDATE: RECURSIVE RECURSIVE LM`. It keeps the user's label.
+- `modeltime_forecast()` gave wrong intervals when a column kept from `new_data` (with `keep_data = TRUE` or `conf_by_id = TRUE`) was named `s`, `q_val` or `conf_interval`. Those columns no longer change the intervals.
+- `update()` on the ARIMA part of an `auto_arima_xgboost` model refit on any object named `outcome` in the user's workspace. It now stops with an error.
 
 Fixes for errors and lost output:
 
@@ -60,6 +73,8 @@ Fixes for errors and lost output:
 - `modeltime_forecast()` stops on repeated `.model_id` values and on workflows with a tailor postprocessor. A workflow whose recipe builds predictors from the outcome (for example `step_lag(value)`) fails when `new_data` has no outcome, instead of forecasting from a placeholder value.
 - `conf_by_id = TRUE` on an uncalibrated table no longer adds `new_data` columns or prints LOCAL CONFIDENCE.
 - `update_model_description()` and `pluck_modeltime_model()` require one existing `.model_id`. `add_modeltime_model()` checks `location`. `create_model_grid()` accepts namespaced and local functions.
+- `modeltime_forecast(conf_by_id = TRUE)` dropped an id column named `.ci`, and stopped with a duplicate-name error when the id or a kept column was named `data` or `..rowid`. These cases work.
+- `modeltime_calibrate()` and `modeltime_forecast()` failed, or gave row numbers as forecast dates, when a tibble passed as `new_data` had a column named `idx`. Tibbles with that column work; plain data frames still fail.
 
 New warnings and messages:
 
@@ -97,7 +112,7 @@ New functions, arguments and attributes:
 Requirements:
 
 - R >= 3.6.0.
-- `withr` and `codetools` join Suggests, and `doRNG` leaves it.
+- `vctrs` (>= 0.5.2) and `withr` join Imports, `codetools` joins Suggests, and `doRNG` leaves Suggests.
 
 # modeltime 1.3.5
 
