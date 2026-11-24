@@ -507,6 +507,11 @@ auto_arima_xgboost_fit_impl <- function(x, y, period = "auto",
                                         lambda = lambda, biasadj = biasadj
                                         )
 
+    # auto.arima() stores its call with `y = outcome`, the name of the local
+    # series. Drop it, so a stored call that is evaluated again never reads
+    # an object named `outcome` from the caller's workspace.
+    fit_arima$call$y <- NULL
+
     # With a Box-Cox lambda, fit_arima$residuals are on the transformed scale
     # while fitted values and forecasts are on the data scale. XGBoost must
     # learn data-scale errors, because its predictions are added to those.
@@ -699,6 +704,11 @@ arima_xgboost_fit_impl <- function(x, y, period = "auto",
     # function and the series would store the whole series twice and the
     # function itself, and print() would show every observation.
     fit_arima <- eval(rlang::call2("Arima", quote(outcome), !!!arima_args, .ns = "forecast"))
+
+    # The stored call then refers to the local `outcome`. Drop it, so update()
+    # on the extracted model stops with 'argument "y" is missing' instead of
+    # refitting on an object named `outcome` in the caller's workspace.
+    fit_arima$call$y <- NULL
 
     # With a Box-Cox lambda, fit_arima$residuals are on the transformed scale
     # while fitted values and forecasts are on the data scale. XGBoost must

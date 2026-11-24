@@ -511,7 +511,7 @@ test_that("P2-8: arima_boost stores the ARIMA call without the series", {
 
     expect_identical(arima_fit$series, "outcome")
     expect_identical(arima_fit$call[[1]], quote(forecast::Arima))
-    expect_identical(arima_fit$call[[2]], quote(outcome))
+    expect_null(arima_fit$call$y)
     expect_false(holds_rows(arima_fit$call, 2))
     expect_false(any(lengths(as.list(arima_fit$call)) >= nrow(train)))
 
@@ -528,6 +528,38 @@ test_that("P2-8: arima_boost stores the ARIMA call without the series", {
 
     preds <- predict(fit_ab, test)
     expect_identical(predict(round_trip_p2(fit_ab), test), preds)
+})
+
+test_that("P2-8: the stored ARIMA calls of arima_boost never read a workspace `outcome`", {
+
+    train <- m750_x_p2[1:120, ]
+
+    set.seed(123)
+    fit_ab <- arima_boost(
+        seasonal_period = 12, non_seasonal_ar = 1, non_seasonal_differences = 1,
+        non_seasonal_ma = 1, seasonal_ar = 0, seasonal_differences = 1, seasonal_ma = 1,
+        trees = 20, learn_rate = 0.1
+    ) %>%
+        parsnip::set_engine("arima_xgboost", nthread = 1) %>%
+        fit(value ~ date + x1, data = train)
+    arima_fit <- parsnip::extract_fit_engine(fit_ab)$models$model_1
+
+    set.seed(123)
+    fit_auto <- arima_boost(seasonal_period = 12, trees = 20, learn_rate = 0.1) %>%
+        parsnip::set_engine("auto_arima_xgboost", nthread = 1) %>%
+        fit(value ~ date + x1, data = train)
+    auto_fit <- parsnip::extract_fit_engine(fit_auto)$models$model_1
+
+    # Neither call names the series that only existed during the fit
+    expect_false("outcome" %in% all.names(arima_fit$call))
+    expect_false("outcome" %in% all.names(auto_fit$call))
+    expect_identical(arima_fit$series, "outcome")
+
+    # With a series named `outcome` in the workspace, update() stops
+    # instead of fitting the ARIMA model to that series
+    outcome <- stats::ts(rev(train$value), frequency = 12)
+    expect_error(update(arima_fit), 'argument "y" is missing')
+    expect_error(eval(stats::getCall(arima_fit)), 'argument "y" is missing')
 })
 
 test_that("P2-8: ADAM models with the slim xreg recipe predict the same after saveRDS()", {
