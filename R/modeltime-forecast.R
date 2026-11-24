@@ -1002,7 +1002,7 @@ bind_conf_cols <- function(cols, ci, n) {
             data = list(tibble::new_tibble(cols, nrow = n)),
             .ci  = list(tibble::new_tibble(ci, nrow = n))
         ) %>%
-            tidyr::unnest(cols = c(data, .ci))
+            tidyr::unnest(cols = c("data", ".ci"))
     }
     tibble::new_tibble(c(cols, ci), nrow = n)
 }
