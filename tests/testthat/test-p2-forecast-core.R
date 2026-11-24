@@ -343,7 +343,10 @@ test_that("a kept new_data column named .value gives the error of the column sel
                         invokeRestart("muffleWarning")
                     }
                 ),
-                "Column `.value` doesn't exist"
+                # dplyr 1.1 says "Column `.value` doesn't exist" and dplyr 1.2
+                # says "Element `.value` doesn't exist"
+                "`.value` doesn't exist",
+                fixed = TRUE
             )
             expect_identical(warnings, character())
         }
@@ -1312,7 +1315,8 @@ test_that("the prediction reuse calls only packages that DESCRIPTION imports", {
     base     <- rownames(utils::installed.packages(lib.loc = .Library, priority = "base"))
 
     expect_true("rlang" %in% used)
-    expect_equal(toString(setdiff(used, c(imported, base, "modeltime"))), "")
+    # covr adds covr:::count() calls to every function when it measures coverage
+    expect_equal(toString(setdiff(used, c(imported, base, "modeltime", "covr"))), "")
 })
 
 test_that("nested fit with reused predictions matches sequentially and in parallel", {
