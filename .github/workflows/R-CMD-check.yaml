@@ -1,63 +1,219 @@
-# Workflow derived from https://github.com/r-lib/actions/tree/v2/examples
-# Need help debugging build failures? Start at https://github.com/r-lib/actions#where-to-find-help
-# Runs on demand from the Actions tab. The repository is private, and the
-# macOS job is billed at a higher rate than Linux.
-on:
-  workflow_dispatch:
-
-
+# R CMD check.
+# Pull requests: one Linux check on R release with tests and examples but
+# without vignettes, and a check that NAMESPACE and the Rd file list match
+# roxygen (man/ text differences are uploaded, not failed).
+# Pushes to main: full check with vignettes on R release, skipped when a
+# manual full check already passed on the same tree.
+# Weekly: full check on R release and oldrel-1 against current CRAN.
+# Manual runs (Actions tab or the API, on any branch) choose the set:
+#   pr      the pull request checks
+#   full    full check with vignettes on R release (default)
+#   matrix  full check on R release, oldrel-1 and devel
+#   all-os  matrix, plus macOS and Windows (billed at higher rates)
+# Manual runs of any set also run the roxygen check.
 name: R-CMD-check
 
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  schedule:
+    - cron: '23 5 * * 1'
+  workflow_dispatch:
+    inputs:
+      set:
+        description: 'Which checks to run'
+        type: choice
+        options: [pr, full, matrix, all-os]
+        default: full
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ inputs.set || 'auto' }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
+
+env:
+  GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
+  R_KEEP_PKG_SOURCE: yes
+  NOT_CRAN: true
+
 jobs:
-  R-CMD-check:
-    runs-on: ${{ matrix.config.os }}
-
-    name: ${{ matrix.config.os }} (${{ matrix.config.r }})
-
-    strategy:
-      fail-fast: false
-      matrix:
-        config:
-          - {os: macos-latest,   r: 'release'}
-          # - {os: windows-latest, r: 'release'}
-          - {os: ubuntu-latest,   r: 'devel', http-user-agent: 'release'}
-          - {os: ubuntu-latest,   r: 'release'}
-          - {os: ubuntu-latest,   r: 'oldrel-1'}
-
-    env:
-      GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
-      R_KEEP_PKG_SOURCE: yes
-
+  check:
+    name: check (ubuntu, release)
+    if: github.event_name == 'pull_request' || inputs.set == 'pr'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
     steps:
-      - uses: actions/checkout@v3
-
-      - uses: actions/setup-python@v4
-        with:
-          python-version: '3.8'
-
-      - uses: actions/setup-java@v3
-        with:
-          java-version: '11'
-          distribution: 'temurin'
-
-      - uses: vemonet/setup-spark@v1
-        with:
-          spark-version: '3.1.2'
-          hadoop-version: '3.2'
-
-      - uses: r-lib/actions/setup-pandoc@v2
+      - uses: actions/checkout@v6
 
       - uses: r-lib/actions/setup-r@v2
         with:
-          r-version: ${{ matrix.config.r }}
-          http-user-agent: ${{ matrix.config.http-user-agent }}
           use-public-rspm: true
 
       - uses: r-lib/actions/setup-r-dependencies@v2
         with:
           extra-packages: any::rcmdcheck
           needs: check
+          cache: always
 
       - uses: r-lib/actions/check-r-package@v2
         with:
+          args: 'c("--no-manual", "--as-cran", "--ignore-vignettes")'
+          build_args: 'c("--no-manual", "--no-build-vignettes")'
+          error-on: '"warning"'
           upload-snapshots: true
+
+  docs:
+    name: roxygen up to date
+    if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          dependencies: '"all"'
+          extra-packages: roxygen2@7.3.3
+          cache: always
+
+      - name: Run roxygen
+        run: roxygen2::roxygenise()
+        shell: Rscript {0}
+
+      # Rd text inherited from other packages (@inheritParams) depends on
+      # their installed versions, so only NAMESPACE and the set of Rd files
+      # are strict. Text changes in man/ are uploaded for reading.
+      - name: Compare NAMESPACE and the Rd file list with the branch
+        run: |
+          git add -A -- man NAMESPACE
+          git diff --cached -- man NAMESPACE > roxygen.diff
+          git diff --cached --stat -- man NAMESPACE
+          status=0
+          if ! git diff --cached --quiet -- NAMESPACE; then
+            echo "NAMESPACE differs from roxygen output"
+            git diff --cached -- NAMESPACE
+            status=1
+          fi
+          if [ -n "$(git diff --cached --name-only --diff-filter=ADR -- man)" ]; then
+            echo "Rd files added, removed or renamed by roxygen:"
+            git diff --cached --name-status --diff-filter=ADR -- man
+            status=1
+          fi
+          exit $status
+
+      - name: Upload the roxygen changes
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: roxygen-diff
+          path: roxygen.diff
+          retention-days: 7
+
+  # On a push to main, look for a manual run on the same tree (usually the
+  # merged branch) whose "full (ubuntu, release)" job passed. Any error here
+  # leaves skip unset, so the full check runs.
+  tree-gate:
+    name: full check needed
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      skip: ${{ steps.find.outputs.skip }}
+    steps:
+      - name: Look for a passed full check on this tree
+        id: find
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TREE: ${{ github.event.head_commit.tree_id }}
+          JOB_NAME: 'full (ubuntu, release)'
+        run: |
+          skip=false
+          workflow_file="$(basename "${GITHUB_WORKFLOW_REF%%@*}")"
+          if [ -n "$TREE" ]; then
+            runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow_file/runs?event=workflow_dispatch&status=completed&per_page=50" \
+              --jq '.workflow_runs[] | select(.head_commit.tree_id == $ENV.TREE) | .id')" || runs=""
+            for id in $runs; do
+              passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" \
+                --jq '.jobs[] | select(.name == $ENV.JOB_NAME and .conclusion == "success") | .id')" || passed=""
+              if [ -n "$passed" ]; then
+                echo "Run $id passed \"$JOB_NAME\" on tree $TREE, so the full check is skipped."
+                skip=true
+                break
+              fi
+            done
+          fi
+          if [ "$skip" = false ]; then
+            echo "No passed manual full check on tree ${TREE:-unknown}, so the full check runs."
+          fi
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
+
+  check-full:
+    name: full (ubuntu, ${{ matrix.r }})
+    needs: tree-gate
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && inputs.set != 'pr' && needs.tree-gate.outputs.skip != 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        r: ${{ fromJSON((github.event_name == 'schedule' && '["release", "oldrel-1"]') || ((inputs.set == 'matrix' || inputs.set == 'all-os') && '["release", "oldrel-1", "devel"]') || '["release"]') }}
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: r-lib/actions/setup-pandoc@v2
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: ${{ matrix.r }}
+          http-user-agent: ${{ matrix.r == 'devel' && 'release' || '' }}
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::rcmdcheck
+          needs: check
+          cache: always
+
+      - uses: r-lib/actions/check-r-package@v2
+        with:
+          error-on: '"warning"'
+          upload-snapshots: true
+
+  check-other-os:
+    name: ${{ matrix.os }} (release)
+    if: inputs.set == 'all-os'
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          use-public-rspm: true
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          extra-packages: any::rcmdcheck
+          needs: check
+          cache: always
+
+      - uses: r-lib/actions/check-r-package@v2
+        with:
+          args: 'c("--no-manual", "--as-cran", "--ignore-vignettes")'
+          build_args: 'c("--no-manual", "--no-build-vignettes")'
+          error-on: '"warning"'
