@@ -11,7 +11,11 @@
 #   matrix  full check on R release, oldrel-1 and devel
 #   all-os  matrix, plus macOS and Windows (billed at higher rates)
 # Manual runs of any set also run the roxygen check.
+# Manual runs are titled "R-CMD-check, set <set>", so runs of different sets
+# on one commit can be told apart in the run list and the API. Other events
+# keep the default title (commit message or pull request title).
 name: R-CMD-check
+run-name: ${{ github.event_name == 'workflow_dispatch' && format('R-CMD-check, set {0}', inputs.set || 'full') || '' }}
 
 on:
   push:
