@@ -4,7 +4,6 @@
 #'
 #' Make a new forecast from a Nested Modeltime Table.
 #'
-#' @inheritParams modeltime_forecast
 #' @param object A Nested Modeltime Table
 #' @param h The forecast horizon. Extends the "trained on" data "h" periods
 #'  into the future.
