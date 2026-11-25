@@ -12,7 +12,7 @@ modeltime_fit_workflowset(
 )
 }
 \arguments{
-\item{object}{A workflow_set object, generated with the workflowsets::workflow_set function.}
+\item{object}{A workflow_set object, created with workflowsets::workflow_set().}
 
 \item{data}{A \code{tibble} that contains data to fit the models.}
 

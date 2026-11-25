@@ -56,14 +56,7 @@ While this deviates from the traditional Modeltime Workflow, we find that __logg
 
 We'll go through a short tutorial on __Nested Forecasting.__ The first thing to do is to load the following libraries:
 
-```r
-library(modeltime)
-library(tidymodels)
-library(tidyverse)
-library(timetk)
-```
-
-```{r, echo = FALSE}
+```{r}
 library(modeltime)
 library(tidymodels)
 library(dplyr)
