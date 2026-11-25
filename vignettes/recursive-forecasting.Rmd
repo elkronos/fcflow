@@ -54,14 +54,7 @@ A solution that `recursive()` implements is to iteratively fill these missing va
 
 Load the following libraries.
 
-```r
-library(modeltime)
-library(tidymodels)
-library(tidyverse)
-library(timetk)
-```
-
-```{r, include = FALSE}
+```{r}
 library(modeltime)
 library(tidymodels)
 library(dplyr)

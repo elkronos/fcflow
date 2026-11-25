@@ -49,18 +49,7 @@ Let's go through a guided tour to kick the tires on `modeltime`.
 
 Load libraries to complete this short tutorial.
 
-```r
-library(xgboost)
-library(tidymodels)
-library(modeltime)
-library(tidyverse)
-library(timetk)
-
-# This toggles plots from plotly (interactive) to ggplot (static)
-interactive <- FALSE
-```
-
-```{r, include=FALSE}
+```{r}
 library(xgboost)
 library(tidymodels)
 library(modeltime)

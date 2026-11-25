@@ -36,21 +36,14 @@ Modeltime integrates Conformal Prediction Intervals as part of its time series f
 
 Load libraries to complete this short tutorial.
 
-```r
-library(tidyverse)
-```
-
 ```{r}
 library(tidymodels)
 library(modeltime)
 library(timetk)
+library(dplyr)
 
 # This toggles plots from plotly (interactive) to ggplot (static)
 interactive <- FALSE
-```
-
-```{r, include=FALSE}
-library(dplyr)
 ```
 
 

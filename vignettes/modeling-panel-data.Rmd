@@ -66,13 +66,6 @@ We'll cover a short tutorial on global forecasting. The first thing to do is to 
 library(tidymodels)
 library(modeltime)
 library(timetk)
-```
-
-```r
-library(tidyverse)
-```
-
-```{r, echo=FALSE, message=FALSE}
 library(dplyr)
 ```
 
