@@ -12,13 +12,14 @@ Time series forecasting for R, built on [tidymodels](https://www.tidymodels.org/
 
 ## Installation
 
-Install this version from GitHub:
+fcflow is not on CRAN. It installs from this GitHub repository, which is private, so you need a GitHub personal access token that can read the repository. Put the token in the `GITHUB_PAT` environment variable, for example with a line `GITHUB_PAT=<your token>` in `~/.Renviron`, restart R, and run:
 
 ``` r
+# install.packages("remotes")
 remotes::install_github("elkronos/forecast")
 ```
 
-The package installs under the name `fcflow`. `install.packages("fcflow")` installs the CRAN release, which does not include the changes in this repository. See [NEWS.md](NEWS.md) for what has changed.
+The package installs and loads under the name `fcflow`. It cannot be loaded in the same R session as upstream modeltime, because both register the same models. See [NEWS.md](NEWS.md) for the changes and the table of renamed functions.
 
 ## Models
 
@@ -88,7 +89,7 @@ calibration_tbl %>%
 
 ## Many time series
 
-- **Global models:** one model fit across all series (panel data). Calibrate with `fc_calibrate(id = ...)` to get accuracy and prediction intervals per series.
+- **Global models:** one model fit across all series (panel data). Calibrate with `fc_calibrate(id = ...)`, then use `fc_accuracy(acc_by_id = TRUE)` for accuracy per series and `fc_forecast(conf_by_id = TRUE)` for prediction intervals per series. Without these arguments both are computed over all series together.
 - **Nested models:** separate models per series with `fc_nested_fit()`, `fc_nested_select_best()` and `fc_nested_refit()`.
 - **Parallel processing:** set `allow_par = TRUE` in the control functions after registering a backend with `parallel_start()`.
 
@@ -107,4 +108,4 @@ The articles in [`vignettes/`](vignettes/) cover:
 
 ## License
 
-MIT. See [LICENSE.md](LICENSE.md).
+MIT. fcflow starts from modeltime 1.3.5 by Business Science, also under the MIT license. See [LICENSE.md](LICENSE.md).
