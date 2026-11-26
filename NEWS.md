@@ -1,5 +1,62 @@
 # fcflow (development version)
 
+Breaking changes:
+
+- fcflow starts from modeltime 1.3.5 by Business Science (MIT license). The package has a new name, and so do the functions, classes, attributes, columns, help topics and vignettes that were named after it. Names that did not include the package name, such as `control_refit()`, `parallel_start()`, `recursive()` and `update_model_description()`, keep theirs. The old and new names:
+  <!-- rename:off -->
+  | modeltime 1.3.5 | fcflow |
+  |---|---|
+  | package `modeltime` | package `fcflow` |
+  | `modeltime_table()` | `fc_table()` |
+  | `as_modeltime_table()` | `as_fc_table()` |
+  | `modeltime_calibrate()` | `fc_calibrate()` |
+  | `modeltime_forecast()` | `fc_forecast()` |
+  | `modeltime_accuracy()` | `fc_accuracy()` |
+  | `modeltime_refit()` | `fc_refit()` |
+  | `modeltime_fit_workflowset()` | `fc_fit_workflowset()` |
+  | `modeltime_residuals()` | `fc_residuals()` |
+  | `modeltime_residuals_test()` | `fc_residuals_test()` |
+  | `modeltime_nested_fit()` | `fc_nested_fit()` |
+  | `modeltime_nested_select_best()` | `fc_nested_select_best()` |
+  | `modeltime_nested_refit()` | `fc_nested_refit()` |
+  | `modeltime_nested_forecast()` | `fc_nested_forecast()` |
+  | `extract_nested_modeltime_table()` | `extract_nested_fc_table()` |
+  | `plot_modeltime_forecast()` | `plot_fc_forecast()` |
+  | `plot_modeltime_residuals()` | `plot_fc_residuals()` |
+  | `table_modeltime_accuracy()` | `table_fc_accuracy()` |
+  | `add_modeltime_model()` | `add_fc_model()` |
+  | `drop_modeltime_model()` | `drop_fc_model()` |
+  | `update_modeltime_model()` | `update_fc_model()` |
+  | `pluck_modeltime_model()` | `pluck_fc_model()` |
+  | `pull_modeltime_model()` | removed, use `pluck_fc_model()` |
+  | `update_modeltime_description()` | removed, use `update_model_description()` |
+  | `combine_modeltime_tables()` | `combine_fc_tables()` |
+  | `pull_modeltime_residuals()` | `pull_fc_residuals()` |
+  | `is_modeltime_model()` | `is_fc_model()` |
+  | `is_modeltime_table()` | `is_fc_table()` |
+  | `new_modeltime_bridge()` | `new_fc_bridge()` |
+  | `mdl_time_forecast()` | `fc_model_forecast()` |
+  | `mdl_time_refit()` | `fc_model_refit()` |
+  | help topic `control_modeltime` | help topic `control_fc` |
+  | class `mdl_time_tbl` | class `fc_tbl` |
+  | class `nested_mdl_time` | class `fc_nested_tbl` |
+  | class `mdl_forecast_tbl` | class `fc_forecast_tbl` |
+  | class `mdl_nested_forecast_tbl` | class `fc_nested_forecast_tbl` |
+  | class `modeltime_bridge` | class `fc_bridge` |
+  | class `mdl_time_ensemble` | class `fc_ensemble` |
+  | column type `model_time` in printed tibbles | column type `fc_tbl` |
+  | nested column `.modeltime_tables` | nested column `.model_tables` |
+  | attribute `modeltime_id_cols` | attribute `fc_id_cols` |
+  | "Modeltime Table" in help, messages and print headers | "Model Table" |
+  | vignette `getting-started-with-modeltime` | vignette `getting-started-with-fcflow` |
+  | vignette `extending-modeltime` | vignette `extending-fcflow` |
+  | vignette `modeltime-conformal-prediction` | vignette `conformal-prediction` |
+  | vignette `modeltime-spark` | vignette `spark-backend` |
+  <!-- rename:on -->
+- Objects saved with modeltime, such as a model table or a fitted model written with `saveRDS()`, do not work with fcflow. Their classes and the package recorded in their model specifications carry the old names, and predicting from them tries to load modeltime. Fit the models again with fcflow. <!-- rename:keep -->
+- fcflow and upstream modeltime cannot be loaded in one R session. Both register the same parsnip models, so loading the second one fails. Restart R to switch between them.
+- Messages, errors and print headers no longer name the package. For example, a failed calibration says "All models failed calibration", and a model table prints under "# Model Table".
+
 Speed and memory:
 
 - Forecast intervals are computed for all rows at once instead of one group at a time. With 200 ids and 10 models, the intervals of `fc_forecast(conf_by_id = TRUE)` take 0.05 s instead of 7.7 s.
@@ -67,7 +124,7 @@ Fixes for errors and lost output:
 - Recursive `predict()` works with integer outcomes and zero-row `new_data`. A panel whose ids all lack history and need more than `chunk_size` steps gets a clear error.
 - `fc_accuracy()` warns with each failed model's id and error, and passes `quiet` and `id` on to `fc_calibrate()`. `fc_residuals()` does the same.
 - `table_fc_accuracy(.round_digits = NULL)` works as documented.
-- `fc_residuals()` works on tables with extra columns, such as the `.resample_results` column from modeltime.resample. `fc_fit_workflowset()` works when the workflow set has reordered or extra columns.
+- `fc_residuals()` works on tables with extra columns, such as a `.resample_results` list column. `fc_fit_workflowset()` works when the workflow set has reordered or extra columns.
 - `fc_forecast()` and `fc_calibrate()` give targeted errors for a vector `conf_method` or `id`, list the available columns when `id` is not found, and suggest `0.95` for `conf_interval = 95`. Failure messages include the underlying cause.
 - `fc_forecast()` with both `new_data` and `h` is an error. It used to drop `new_data` and its regressors.
 - `fc_forecast()` stops on repeated `.model_id` values and on workflows with a tailor postprocessor. A workflow whose recipe builds predictors from the outcome (for example `step_lag(value)`) fails when `new_data` has no outcome, instead of forecasting from a placeholder value.
@@ -96,7 +153,7 @@ Parallel processing:
 - `parallel_start(.method = "parallel")` also sets a future cluster plan, and `.export_vars` stay available on the workers. A failed `parallel_start()` restores the previous plan. `.method = "future"` without doFuture sets the plan and warns that fcflow's loops need doFuture. `.method = "spark"` warns that `.packages` and `.export_vars` are ignored. A `cores` value above the number of available cores is reduced with a warning.
 - Parallel loops set the doFuture option `doFuture.rng.onMisuse` to `"ignore"` while they run, since each task sets its own seed.
 
-Nested fcflow:
+Nested forecasting:
 
 - `fc_nested_fit()` and `fc_nested_refit()` log calibration and forecast failures, which were silent. `extract_nested_error_report()` gains a `.stage` column, and `.error_desc` holds the full condition message.
 - `fc_nested_fit()` with no models, or with an element that is neither a workflow, a fitted parsnip model nor a class with its own `fc_model_refit()` method, stops with an error naming its position.
