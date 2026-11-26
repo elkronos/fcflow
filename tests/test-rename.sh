@@ -42,6 +42,14 @@ git -C "$wt" add -A; R2=$(printf 'Write the new title and description\n' | git -
 "${G[@]}" worktree remove --force "$wt"
 "${G[@]}" branch -f renamed "$R2"
 [ "$("${G[@]}" diff --name-only "$R1" "$R2" | wc -l)" -eq 2 ] && ok "renamed main with a manual-step commit" || bad "manual-step commit"
+# Messages drop the package name (decision 4): "All models failed Modeltime Calibration"
+# becomes "All models failed calibration", not "All models failed fcflow Calibration".
+f=R/utils-checks-validations.R
+if "${G[@]}" show "$MAIN:$f" 2>/dev/null | grep -q 'failed Modeltime Calibration'; then
+  if "${G[@]}" show "$R1:$f" | grep -q 'All models failed calibration' && ! "${G[@]}" show "$R1:$f" | grep -q 'fcflow Calibration'; then
+    ok "the calibration message drops the package name"
+  else bad "the calibration message still names the package"; fi
+else echo "      (main has no \"failed Modeltime Calibration\" message to check)"; fi
 
 # 2. The problem: rename.R run on the branch, then a merge into the renamed main, conflicts.
 BRR=$(rename_commit "$BRC" "Rename the branch") || { echo "rename of the branch failed"; exit 2; }
@@ -131,6 +139,20 @@ scan; rc=$?
 [ $rc -eq 0 ] && ok "default scan leaves pkgdown/extra.css alone (not rewritten by the content pass)" || bad "default scan on extra.css (exit $rc)"
 scan --scan-all; rc=$?
 [ $rc -eq 1 ] && grep -qE "pkgdown/extra.css:[0-9]+  modeltime" "$WORK/out" && ok "--scan-all reports pkgdown/extra.css (exit 1)" || bad "--scan-all on extra.css (exit $rc)"
+
+# 5c. Messages and print headers drop the package name: an R string under R/ with the new
+#     name before a capitalised word is missed. Comments, strings outside R/ and lines
+#     with a rename:keep marker are not. (The default scan of 5b's tree exits 0.)
+msg=$WORK/copy/R/zz-scan-test.R
+printf 'f <- function() rlang::abort("All models failed fcflow Calibration.")\n' > "$msg"
+scan; rc=$?
+[ $rc -eq 1 ] && grep -qE "R/zz-scan-test.R:1  fcflow Calibration" "$WORK/out" && grep -q "messages drop the package name" "$WORK/out" \
+  && ok "an R string with \"fcflow Calibration\" under R/ is missed (exit 1)" || bad "R string with the package name before a capitalised word (exit $rc)"
+printf '# All models failed fcflow Calibration\ng <- function() "Fit with fcflow Workflow helpers." # rename:keep\n' > "$msg"
+printf 'test_that("fcflow Calibration", expect_true(TRUE))\n' > "$WORK/copy/tests/testthat/test-zz-scan.R"
+scan; rc=$?
+[ $rc -eq 0 ] && ok "a comment, a kept line and a test string are not missed (exit 0)" || bad "comment, kept line or test string flagged (exit $rc)"
+rm -f "$msg" "$WORK/copy/tests/testthat/test-zz-scan.R"
 
 # 6. The ported runner reads the package name from DESCRIPTION, so it runs on the renamed
 #    tree; the old runner (package = "modeltime" written in) cannot load it.

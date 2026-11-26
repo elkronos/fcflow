@@ -46,6 +46,9 @@
 #            (upstream package names, attribution, NEWS history, kept lines,
 #            aliases that B step 5 deletes) or missed. Exit status 1 if any is
 #            missed. With --final the aliases are missed too.
+#            It also lists, as missed, every R string under R/ that holds the
+#            new package name before a capitalised word ("fcflow Calibration"):
+#            messages and print headers drop the package name (decision 4).
 #            Text that keeps old names on purpose goes between a line holding
 #            "rename:off" and one holding "rename:on" (in markdown:
 #            <!-- rename:off --> and <!-- rename:on -->), or carries a
@@ -625,6 +628,26 @@ pass_scan <- function() {
           file = rel, line = i, match = ident, class = cls[1], reason = cls[2],
           text = substr(trimws(s), 1, 160), stringsAsFactors = FALSE)
       }
+    }
+  }
+  # Messages, abort texts and print headers drop the package name (decision 4), so an
+  # R string under R/ that holds the new package name before a capitalised word, such
+  # as "All models failed fcflow Calibration", is a rewrite the map missed.
+  pkg_new <- map$new[map$kind == "package name"][1]
+  msg_re <- paste0("(?<![A-Za-z0-9_.:])", esc(pkg_new), " [A-Z][a-z]+")
+  for (rel in scope[startsWith(scope, "R/") & is_r_file(scope)]) {
+    lines <- read_file(file.path(root, rel))$lines
+    if (!any(grepl(msg_re, lines, perl = TRUE))) next
+    pd <- tryCatch(parse_terminals(lines, rel), error = function(e) NULL)
+    if (is.null(pd)) next
+    keepl <- kept_lines(lines)
+    for (k in which(pd$token == "STR_CONST")) {
+      src <- token_source(lines, pd[k, ])
+      if (!grepl(msg_re, src, perl = TRUE) || any(keepl[pd$line1[k]:pd$line2[k]])) next
+      out[[length(out) + 1L]] <- data.frame(
+        file = rel, line = pd$line1[k], match = regmatches(src, regexpr(msg_re, src, perl = TRUE)),
+        class = "missed", reason = "package name before a capitalised word in an R string under R/ (messages drop the package name)",
+        text = substr(trimws(lines[pd$line1[k]]), 1, 160), stringsAsFactors = FALSE)
     }
   }
   for (p in bad_paths) {

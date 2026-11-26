@@ -12,6 +12,17 @@ MODELTIME TABLE	MODEL TABLE	prose term	prose	internal	test context labels follow
 MODELTIME TABLES	MODEL TABLES	prose term	prose	internal	test context labels follow decision 4
 model_time	fc_tbl	printed column type	rstring	decided	decision 3: tibble type_sum label of the table class (R/tibble-type_sum.R); exact R string only, so a future variable named model_time is untouched
 Recursive [modeltime ensemble]	Recursive [ensemble]	print text	prose	decided	recursive ensemble description; longer than the package-name row, so it is matched first
+failed Modeltime Calibration	failed calibration	message text	prose	decided	decision 4: messages drop the package name ("All models failed calibration"); longer than the package-name row, so it is matched first
+failed Modeltime Refit	failed refit	message text	prose	decided	decision 4: messages drop the package name (msg_main of validate_models_are_not_null)
+the Modeltime Model	the model	message text	prose	decided	decision 4: update_fc_model() abort "Could not update the model."
+The Modeltime Object	The object	message text	prose	decided	decision 4: fc_nested_forecast() abort "The object must be trained on `.actual_data`."
+so modeltime's own foreach loops	so the package's own foreach loops	message text	prose	decided	decision 4: the doFuture message in R/utils-control-par.R and its test; the roxygen text "but modeltime's own foreach loops" names the package and follows the package-name row
+Modeltime Nested Tables	Nested Model Tables	prose term	prose	decided	decision 4: help title of the log extractors
+Modeltime Ensemble	Ensemble	print header	rstring	decided	decision 4: cli::rule("Modeltime Ensemble") print header of the ext ensembles (H); exact R string only, so prose such as the ext vignette title is left to H
+a modeltime model	an fcflow model	article	prose	decided	"a fcflow" reads "an fcflow"; longer than the package-name row, so it is matched first
+a Modeltime Model	an fcflow model	article	prose	decided	same; helpers-fc_residuals.R title
+a modeltime bridge	an fcflow bridge	article	prose	decided	same; comment in R/fc-calibrate.R
+Modeltime Bridge	bridge	prose term	prose	decided	extending-fcflow vignette: "bridge" function and "# 5. New bridge"
 mdl_time_tbl	fc_tbl	class	word	decided	plan B step 2; all S3 methods keyed on it follow (print, type_sum, update_model_description, ...)
 nested_mdl_time	fc_nested_tbl	class	word	decided	decision 3
 mdl_forecast_tbl	fc_forecast_tbl	class	word	decided	decision 3
