@@ -768,12 +768,8 @@ test_that("P1-20: DESCRIPTION requires the R version that per-task seeds need", 
 
 test_that("P1-19: loading fcflow leaves OMP_THREAD_LIMIT alone", {
 
-    # Run .onLoad() without registering the models a second time
-    makers <- unique(grep("^make_", all.names(body(.onLoad)), value = TRUE))
-    mocks  <- rep(list(function() invisible(NULL)), length(makers))
-    names(mocks) <- makers
-    do.call(local_mocked_bindings, c(mocks, list(.env = environment())))
-
+    # .onLoad() keeps the models that the package registered when it was
+    # loaded for the tests, so it can run again
     withr::local_envvar(OMP_THREAD_LIMIT = NA)
     .onLoad(libname = "", pkgname = "fcflow")
     expect_equal(Sys.getenv("OMP_THREAD_LIMIT"), "")
