@@ -99,4 +99,18 @@ test_that("Test fcflow Residuals Tests", {
 })
 
 
+test_that("fc_residuals_test() errors name fc_residuals() without the package", {
 
+    expect_error(
+        fc_residuals_test(mtcars),
+        "Object must be extracted from fc_residuals() or include 'new_data'.",
+        fixed = TRUE
+    )
+
+    expect_error(
+        fc_residuals_test(mtcars, new_data = mtcars),
+        "1. 'tbl_df' - A tibble extracted from fc_residuals().",
+        fixed = TRUE
+    )
+
+})

@@ -136,7 +136,7 @@ fc_residuals_test <- function(object,
 
     if (!is_residuals(object)) {
         if (is.null(new_data)) {
-            rlang::abort("Object must be extracted from fcflow::fc_residuals() or include 'new_data'.")
+            rlang::abort("Object must be extracted from fc_residuals() or include 'new_data'.")
         }
     }
 
@@ -149,7 +149,7 @@ fc_residuals_test.default <- function(object,
                                               lag = 1,
                                               fitdf = 0,
                                               ...) {
-    rlang::abort(stringr::str_glue("Received an object of class: {class(object)[1]}. Expected an object of class:\n 1. 'tbl_df' - A tibble extracted from fcflow::fc_residuals(). '."))
+    rlang::abort(stringr::str_glue("Received an object of class: {class(object)[1]}. Expected an object of class:\n 1. 'tbl_df' - A tibble extracted from fc_residuals()."))
 }
 
 
