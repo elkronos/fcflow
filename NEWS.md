@@ -2,7 +2,7 @@
 
 Breaking changes:
 
-- fcflow starts from modeltime 1.3.5 by Business Science (MIT license). The package has a new name, and so do the functions, classes, attributes, columns, help topics and vignettes that were named after it. Names that did not include the package name, such as `control_refit()`, `parallel_start()`, `recursive()` and `update_model_description()`, keep theirs. The old and new names:
+- fcflow starts from modeltime 1.3.5 by Business Science (MIT license). The package has a new name, and so do the functions, classes, columns, help topics and vignettes that were named after it. Names that did not include the package name, such as `control_refit()`, `parallel_start()`, `recursive()` and `update_model_description()`, keep theirs. The old and new names:
   <!-- rename:off -->
   | modeltime 1.3.5 | fcflow |
   |---|---|
@@ -46,7 +46,6 @@ Breaking changes:
   | class `mdl_time_ensemble` | class `fc_ensemble` |
   | column type `model_time` in printed tibbles | column type `fc_tbl` |
   | nested column `.modeltime_tables` | nested column `.model_tables` |
-  | attribute `modeltime_id_cols` | attribute `fc_id_cols` |
   | "Modeltime Table" in help, messages and print headers | "Model Table" |
   | vignette `getting-started-with-modeltime` | vignette `getting-started-with-fcflow` |
   | vignette `extending-modeltime` | vignette `extending-fcflow` |
@@ -165,6 +164,7 @@ New functions, arguments and attributes:
 - `stan_args` engine argument for `prophet_boost()`.
 - `.by_id` argument for `plot_fc_residuals()`.
 - `fc_refit()` results carry a `"fc_refit"` attribute with the refit data's date range per series.
+- `fc_residuals()` results carry an `"fc_id_cols"` attribute naming the series id columns, which `fc_residuals_test()` and `plot_fc_residuals()` use.
 
 Requirements:
 
