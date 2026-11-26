@@ -125,12 +125,12 @@ test_that("table helpers need a single .model_id that is in the table", {
 
     expect_error(update_fc_model(model_tbl, 9, p1_fit_lm), "No model has")
     expect_error(update_fc_model(model_tbl, c(1, 2), p1_fit_lm), "single number")
-    expect_error(update_modeltime_description(model_tbl, 9, "X"), "No model has")
-    expect_error(update_modeltime_description(model_tbl, c(1, 2), "X"), "single number")
+    expect_error(update_model_description(model_tbl, 9, "X"), "No model has")
+    expect_error(update_model_description(model_tbl, c(1, 2), "X"), "single number")
     expect_error(pluck_fc_model(model_tbl, 9), "No model has")
     expect_error(pluck_fc_model(model_tbl, c(1, 2)), "single number")
 
-    expect_equal(update_modeltime_description(model_tbl, 2, "X")$.model_desc, c("LM", "X", "LM"))
+    expect_equal(update_model_description(model_tbl, 2, "X")$.model_desc, c("LM", "X", "LM"))
     expect_identical(pluck_fc_model(model_tbl, 2L), p1_fit_lm_month)
 })
 

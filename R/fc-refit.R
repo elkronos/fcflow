@@ -550,12 +550,6 @@ refit_model_tasks <- function(allow_par) {
 }
 
 
-# #' @export
-# fc_refit_xy.fc_tbl <- function(object, x, y, ..., control = NULL) {
-#     rlang::abort("Only models and workflows trained using `fit()` are supported at this time.")
-# }
-
-
 # REFIT ----
 
 #' fcflow Refit Helpers

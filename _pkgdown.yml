@@ -120,7 +120,7 @@ reference:
   - add_fc_model
   - drop_fc_model
   - update_fc_model
-  - update_modeltime_description
+  - update_model_description
   - pluck_fc_model
   - pull_fc_residuals
   - pull_parsnip_preprocessor

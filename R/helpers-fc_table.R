@@ -31,9 +31,9 @@
 #' - [combine_fc_tables()]: Combine 2 or more Model Tables together
 #' - [add_fc_model()]: Adds a new row with a new model to a Model Table
 #' - [drop_fc_model()]: Drop one or more models from a Model Table
-#' - [update_modeltime_description()]: Updates a description for a model inside a Model Table
+#' - [update_model_description()]: Updates a description for a model inside a Model Table
 #' - [update_fc_model()]: Updates a model inside a Model Table
-#' - [pull_modeltime_model()]: Extracts a model from a Model Table
+#' - [pluck_fc_model()]: Extracts a model from a Model Table
 #'
 #' @examples
 #' library(tidymodels)
@@ -114,9 +114,9 @@ combine_fc_tables <- function(...) {
 #' - [combine_fc_tables()]: Combine 2 or more Model Tables together
 #' - [add_fc_model()]: Adds a new row with a new model to a Model Table
 #' - [drop_fc_model()]: Drop one or more models from a Model Table
-#' - [update_modeltime_description()]: Updates a description for a model inside a Model Table
+#' - [update_model_description()]: Updates a description for a model inside a Model Table
 #' - [update_fc_model()]: Updates a model inside a Model Table
-#' - [pull_modeltime_model()]: Extracts a model from a Model Table
+#' - [pluck_fc_model()]: Extracts a model from a Model Table
 #'
 #' @examples
 #' \donttest{
@@ -159,9 +159,9 @@ add_fc_model <- function(object, model, location = "bottom") {
 #' - [combine_fc_tables()]: Combine 2 or more Model Tables together
 #' - [add_fc_model()]: Adds a new row with a new model to a Model Table
 #' - [drop_fc_model()]: Drop one or more models from a Model Table
-#' - [update_modeltime_description()]: Updates a description for a model inside a Model Table
+#' - [update_model_description()]: Updates a description for a model inside a Model Table
 #' - [update_fc_model()]: Updates a model inside a Model Table
-#' - [pull_modeltime_model()]: Extracts a model from a Model Table
+#' - [pluck_fc_model()]: Extracts a model from a Model Table
 #'
 #' @examples
 #' \donttest{
@@ -214,9 +214,9 @@ drop_fc_model <- function(object, .model_id) {
 #' - [combine_fc_tables()]: Combine 2 or more Model Tables together
 #' - [add_fc_model()]: Adds a new row with a new model to a Model Table
 #' - [drop_fc_model()]: Drop one or more models from a Model Table
-#' - [update_modeltime_description()]: Updates a description for a model inside a Model Table
+#' - [update_model_description()]: Updates a description for a model inside a Model Table
 #' - [update_fc_model()]: Updates a model inside a Model Table
-#' - [pull_modeltime_model()]: Extracts a model from a Model Table
+#' - [pluck_fc_model()]: Extracts a model from a Model Table
 #'
 #' @examples
 #' \donttest{
@@ -281,9 +281,6 @@ update_fc_model.fc_tbl <- function(object, .model_id, .new_model) {
 
 #' Update the model description by model id in a Model Table
 #'
-#' The `update_model_description()` and `update_modeltime_description()` functions
-#' are synonyms.
-#'
 #' @param object A Model Table
 #' @param .model_id A single number matching the `.model_id` of the model to update.
 #'  An id that is not in the table is an error.
@@ -293,14 +290,14 @@ update_fc_model.fc_tbl <- function(object, .model_id, .new_model) {
 #' - [combine_fc_tables()]: Combine 2 or more Model Tables together
 #' - [add_fc_model()]: Adds a new row with a new model to a Model Table
 #' - [drop_fc_model()]: Drop one or more models from a Model Table
-#' - [update_modeltime_description()]: Updates a description for a model inside a Model Table
+#' - [update_model_description()]: Updates a description for a model inside a Model Table
 #' - [update_fc_model()]: Updates a model inside a Model Table
-#' - [pull_modeltime_model()]: Extracts a model from a Model Table
+#' - [pluck_fc_model()]: Extracts a model from a Model Table
 #'
 #' @examples
 #'
 #' m750_models %>%
-#'     update_modeltime_description(2, "PROPHET - No Regressors")
+#'     update_model_description(2, "PROPHET - No Regressors")
 #'
 #' @export
 update_model_description <- function(object, .model_id, .new_model_desc) {
@@ -322,9 +319,6 @@ update_model_description.fc_tbl <- function(object, .model_id, .new_model_desc) 
     object
 }
 
-#' @export
-#' @rdname update_model_description
-update_modeltime_description <- update_model_description
 
 
 
@@ -332,8 +326,6 @@ update_modeltime_description <- update_model_description
 # PULL / PLUCK FCFLOW MODEL ----
 
 #' Extract model by model id in a Model Table
-#'
-#' The `pull_modeltime_model()` and `pluck_fc_model()` functions are synonymns.
 #'
 #' @param object A Model Table
 #' @param .model_id A single number matching the `.model_id` of the model to extract.
@@ -343,9 +335,9 @@ update_modeltime_description <- update_model_description
 #' - [combine_fc_tables()]: Combine 2 or more Model Tables together
 #' - [add_fc_model()]: Adds a new row with a new model to a Model Table
 #' - [drop_fc_model()]: Drop one or more models from a Model Table
-#' - [update_modeltime_description()]: Updates a description for a model inside a Model Table
+#' - [update_model_description()]: Updates a description for a model inside a Model Table
 #' - [update_fc_model()]: Updates a model inside a Model Table
-#' - [pull_modeltime_model()]: Extracts a model from a Model Table
+#' - [pluck_fc_model()]: Extracts a model from a Model Table
 #'
 #' @examples
 #'
@@ -368,8 +360,4 @@ pluck_fc_model.fc_tbl <- function(object, .model_id) {
 
     object$.model[[row]]
 }
-
-#' @export
-#' @rdname pluck_fc_model
-pull_modeltime_model <- pluck_fc_model
 

@@ -29,8 +29,8 @@ m750_models \%>\%
 \item \code{\link[=combine_fc_tables]{combine_fc_tables()}}: Combine 2 or more Model Tables together
 \item \code{\link[=add_fc_model]{add_fc_model()}}: Adds a new row with a new model to a Model Table
 \item \code{\link[=drop_fc_model]{drop_fc_model()}}: Drop one or more models from a Model Table
-\item \code{\link[=update_modeltime_description]{update_modeltime_description()}}: Updates a description for a model inside a Model Table
+\item \code{\link[=update_model_description]{update_model_description()}}: Updates a description for a model inside a Model Table
 \item \code{\link[=update_fc_model]{update_fc_model()}}: Updates a model inside a Model Table
-\item \code{\link[=pull_modeltime_model]{pull_modeltime_model()}}: Extracts a model from a Model Table
+\item \code{\link[=pluck_fc_model]{pluck_fc_model()}}: Extracts a model from a Model Table
 }
 }
