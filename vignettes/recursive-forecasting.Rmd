@@ -203,7 +203,7 @@ model_fit_lm_recursive
 
 ## fcflow Forecasting Workflow
 
-Once we have our fitted model, we can follow the [fcflow Workflow](getting-started-with-fcflow.html) (note we are skipping calibration and refitting, but this can be performed to get confidence intervals):
+Once we have our fitted model, we can follow the [fcflow workflow](getting-started-with-fcflow.html) (note we are skipping calibration and refitting, but this can be performed to get confidence intervals):
 
 First, we add fitted models to a **Model Table** using `fc_table()`.
 

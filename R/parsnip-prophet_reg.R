@@ -114,7 +114,7 @@
 #'  take, such as `seed`, `iter`, `algorithm` or `chains`, are passed to Stan
 #'  through `prophet::fit.prophet()`.
 #' - `uncertainty.samples`: The default is set to 0 because the prophet
-#'  uncertainty intervals are not used as part of the fcflow Workflow.
+#'  uncertainty intervals are not used as part of the fcflow workflow.
 #'  You can override this setting if you plan to use prophet's uncertainty tools.
 #'
 #' Regressors:

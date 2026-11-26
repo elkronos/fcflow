@@ -22,13 +22,13 @@ knitr::opts_chunk$set(
 )
 ```
 
-__fcflow is built for scale__, and as such many users may want to use a distributed backend that allows for scale beyond their local machine. One such tool is [__Spark__](https://spark.apache.org/), a unified engine for large-scale data analytics. In this tutorial, we'll show you how to use the __fcflow Spark Backend__ for high-performance computing. 
+__fcflow is built for scale__, and as such many users may want to use a distributed backend that allows for scale beyond their local machine. One such tool is [__Spark__](https://spark.apache.org/), a unified engine for large-scale data analytics. In this tutorial, we'll show you how to use the __Spark backend__ of fcflow for high-performance computing. 
 
 # Spark for Iterative (Nested) Forecasting
 
 One of the most common situations that parallel computation is required is when doing __iterative forecasting__ where the data scientist needs to experiment with 10+ models across 10,000+ time series. It's common for this large-scale, high-performance forecasting exercise to take days. 
 
-We'll show you how we can __combine fcflow Nested Forecasting and it's Parallel Spark Backend__ to scale this computation with distributed parallel Spark execution. Let's go!
+We'll show you how we can __combine nested forecasting with the parallel Spark backend__ to scale this computation with distributed parallel Spark execution. Let's go!
 
 # System Requirements
 

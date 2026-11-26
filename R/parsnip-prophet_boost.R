@@ -130,7 +130,7 @@
 #'  `set_engine("prophet_xgboost", stan_args = list(seed = 123))`. Other
 #'  `set_engine()` arguments go to XGBoost.
 #' - `uncertainty.samples`: The default is set to 0 because the prophet
-#'  uncertainty intervals are not used as part of the fcflow Workflow.
+#'  uncertainty intervals are not used as part of the fcflow workflow.
 #'  You can override this setting if you plan to use prophet's uncertainty tools.
 #'
 #' Logistic Growth and Saturation Levels:

@@ -48,7 +48,7 @@ A new feature to nested forecasting workflow is __logged attributes__, which is 
 - __Best Models:__ `extract_nested_best_model_report()`
 - __Future Forecasts:__ `extract_nested_future_forecast()`
 
-While this deviates from the traditional fcflow Workflow, we find that __logging vastly speeds up experimentation and information retrieval__ especially when the number of time series increases. 
+While this deviates from the traditional fcflow workflow, we find that __logging vastly speeds up experimentation and information retrieval__ especially when the number of time series increases. 
 
 
 
@@ -101,7 +101,7 @@ There are two key components that we need to prepare for:
 
 1. __Nested Data Structure:__ Most critical to ensure your data is prepared (covered next)
 
-2. __Nested fcflow Workflow:__ This stage is where we create many models, fit the models to the data, and generate forecasts at scale
+2. __Nested Forecasting Workflow:__ This stage is where we create many models, fit the models to the data, and generate forecasts at scale
 
 You combine nested data and tidymodels workflows with `fc_nested_fit()`.
 
@@ -146,12 +146,12 @@ nested_data_tbl <- data_tbl %>%
 nested_data_tbl
 ```
 
-This creates a nested tibble with ".actual_data", ".future_data", and ".splits". Each column will help in the nested fcflow workflow. 
+This creates a nested tibble with ".actual_data", ".future_data", and ".splits". Each column will help in the nested forecasting workflow. 
 
-## Nested fcflow Workflow
+## Nested Forecasting Workflow
 
 
-Next, we move into the __Nested fcflow Workflow__ now that nested data has been created. The Nested fcflow Workflow includes 3 core functions:
+Next, we move into the __nested forecasting workflow__ now that nested data has been created. The nested forecasting workflow includes 3 core functions:
 
 1. __Modeling Fitting:__ This is the training stage where we fit to _training data_. The _test forecast_ is generated from this step. See `fc_nested_fit()`.
 

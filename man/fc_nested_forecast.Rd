@@ -41,7 +41,7 @@ Make a new forecast from a Nested Model Table.
 }
 \details{
 This function is designed to help users that want to make new forecasts other than those
-that are created during the logging process as part of the Nested fcflow Workflow.
+that are created during the logging process as part of the nested forecasting workflow.
 \subsection{Logged Forecasts}{
 
 The logged forecasts can be extracted using:

@@ -149,7 +149,7 @@ Parameter Notes:
 take, such as \code{seed}, \code{iter}, \code{algorithm} or \code{chains}, are passed to Stan
 through \code{prophet::fit.prophet()}.
 \item \code{uncertainty.samples}: The default is set to 0 because the prophet
-uncertainty intervals are not used as part of the fcflow Workflow.
+uncertainty intervals are not used as part of the fcflow workflow.
 You can override this setting if you plan to use prophet's uncertainty tools.
 }
 
