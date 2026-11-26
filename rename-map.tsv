@@ -1,0 +1,155 @@
+old	new	kind	scope	status	note
+modeltime	fcflow	package name	word	decided	owner decision (memo 1). Covers modeltime:: and modeltime:::, library(modeltime), test_check(), asNamespace(), set_dependency() and tunable pkg strings, required_pkgs, prose.
+Modeltime	fcflow	package name in prose	prose	decided	decision 4: package names stay lower case, also at the start of a sentence or heading
+MODELTIME	FCFLOW	test context labels	prose	internal	upper-case section labels in tests and cli rules
+Modeltime Table	Model Table	prose term	prose	decided	decision 4 (term for "Modeltime Table"); also the print header "# Model Table" and "# Nested Model Table"
+Modeltime Tables	Model Tables	prose term	prose	decided	decision 4
+modeltime table	model table	prose term	prose	decided	decision 4
+modeltime tables	model tables	prose term	prose	decided	decision 4
+Model Time Table	Model Table	prose term	prose	decided	decision 4; old spelling in abort texts
+Model Time Tables	Model Tables	prose term	prose	decided	decision 4
+MODELTIME TABLE	MODEL TABLE	prose term	prose	internal	test context labels follow decision 4
+MODELTIME TABLES	MODEL TABLES	prose term	prose	internal	test context labels follow decision 4
+model_time	fc_tbl	printed column type	rstring	decided	decision 3: tibble type_sum label of the table class (R/tibble-type_sum.R); exact R string only, so a future variable named model_time is untouched
+Recursive [modeltime ensemble]	Recursive [ensemble]	print text	prose	decided	recursive ensemble description; longer than the package-name row, so it is matched first
+mdl_time_tbl	fc_tbl	class	word	decided	plan B step 2; all S3 methods keyed on it follow (print, type_sum, update_model_description, ...)
+nested_mdl_time	fc_nested_tbl	class	word	decided	decision 3
+mdl_forecast_tbl	fc_forecast_tbl	class	word	decided	decision 3
+mdl_nested_forecast_tbl	fc_nested_forecast_tbl	class	word	decided	decision 3
+modeltime_bridge	fc_bridge	class	word	decided	plan
+mdl_time_ensemble	fc_ensemble	class	word	decided	decision 3; reserved for H, which defines the class
+mdl_time_ensmble	fc_ensemble	roxygen typo	word	internal	@param .new_model in R/helpers-modeltime_table.R
+mdl_time_residuals	fc_residuals_tbl	class (tests only)	word	internal	not fc_residuals, which is the function
+modeltime_keep_data_unmatched	fc_keep_data_unmatched	condition class	word	internal	
+.modeltime_tables	.model_tables	nested data column	word	decided	owner decision 2026-11-26 (item 3): matches the prose term Model Table and the unprefixed nested columns
+.modeltime_parallel	.fc_parallel	internal environment	word	internal	
+modeltime_id_cols	fc_id_cols	attribute	word	decided	documented attribute of fc_residuals() output
+modeltime_calibration_before_refit	fcflow_calibration_before_refit	rlang .frequency_id	word	internal	package prefix
+modeltime_no_xregs	fcflow_no_xregs	rlang .frequency_id	word	internal	package prefix
+modeltime_pooled_mase	fcflow_pooled_mase	rlang .frequency_id	word	internal	package prefix
+modeltime_export_vars	fcflow_export_vars	worker environment name	word	internal	package prefix
+add_modeltime_model	add_fc_model	export	word	decided	
+as_modeltime_table	as_fc_table	export	word	decided	
+combine_modeltime_tables	combine_fc_tables	export	word	decided	
+drop_modeltime_model	drop_fc_model	export	word	decided	
+extract_nested_modeltime_table	extract_nested_fc_table	export	word	decided	
+is_modeltime_model	is_fc_model	export generic	word	decided	
+is_modeltime_table	is_fc_table	export	word	decided	
+mdl_time_forecast	fc_model_forecast	export generic	word	decided	plan B step 2
+mdl_time_refit	fc_model_refit	export generic	word	decided	plan B step 2; also getS3method("mdl_time_refit", ...)
+modeltime_accuracy	fc_accuracy	export generic	word	decided	
+modeltime_calibrate	fc_calibrate	export generic	word	decided	
+modeltime_fit_workflowset	fc_fit_workflowset	export	word	decided	
+modeltime_forecast	fc_forecast	export generic	word	decided	
+modeltime_nested_fit	fc_nested_fit	export	word	decided	
+modeltime_nested_forecast	fc_nested_forecast	export generic	word	decided	
+modeltime_nested_refit	fc_nested_refit	export generic	word	decided	
+modeltime_nested_select_best	fc_nested_select_best	export	word	decided	
+modeltime_refit	fc_refit	export generic	word	decided	the attribute "modeltime_refit" becomes "fc_refit" with it
+modeltime_residuals	fc_residuals	export generic	word	decided	
+modeltime_residuals_test	fc_residuals_test	export generic	word	decided	
+modeltime_table	fc_table	export	word	decided	
+new_modeltime_bridge	new_fc_bridge	export	word	decided	plan
+plot_modeltime_forecast	plot_fc_forecast	export	word	decided	
+plot_modeltime_residuals	plot_fc_residuals	export	word	decided	
+pluck_modeltime_model	pluck_fc_model	export generic	word	decided	
+pull_modeltime_residuals	pull_fc_residuals	export generic	word	decided	
+table_modeltime_accuracy	table_fc_accuracy	export	word	decided	
+update_modeltime_model	update_fc_model	export generic	word	decided	
+pull_modeltime_model	(drop)	export alias of pluck_modeltime_model	none	drop	decision 5: B step 5 deletes it; the script leaves it alone. If kept: pull_fc_model
+update_modeltime_description	(drop)	export alias of update_model_description	none	drop	decision 5: B step 5 deletes it; the script leaves it alone. If kept: update_fc_description
+control_modeltime	control_fc	help topic (@rdname)	word	decided	?control_fc documents control_refit(), control_fit_workflowset() and the nested control_*()
+plot_modeltime	plot_fc	pkgdown starts_with() prefix	word	internal	_pkgdown.yml
+table_modeltime	table_fc	pkgdown starts_with() prefix	word	internal	_pkgdown.yml
+alert_modeltime_calibration	alert_fc_calibration	internal	word	internal	
+as_modeltime_table_from_workflowset	as_fc_table_from_workflowset	internal	word	internal	
+best_nested_modeltime_tbl	best_nested_fc_tbl	internal variable	word	internal	
+combine_modeltime_table	combine_fc_table	internal	word	internal	
+control_modeltime_objects	control_fc_objects	internal	word	internal	
+has_mdl_time_refit_method	has_fc_model_refit_method	internal	word	internal	
+local_modeltime_s3_method	local_fc_s3_method	internal (tests)	word	internal	
+mdl_time_forecast_to_residuals	fc_model_forecast_to_residuals	internal	word	internal	
+mdl_time_list	fc_list	internal variable	word	internal	
+mdl_time_refit_xy	fc_model_refit_xy	internal generic	word	internal	
+mdl_time_residuals_to_calibration	fc_residuals_to_calibration	internal	word	internal	
+model_desc_modeltime_old_vec	model_desc_fc_old_vec	internal variable	word	internal	
+modeltime_fit_workflowset_parallel	fc_fit_workflowset_parallel	internal	word	internal	
+modeltime_fit_workflowset_sequential	fc_fit_workflowset_sequential	internal	word	internal	
+modeltime_nested_fit_parallel	fc_nested_fit_parallel	internal	word	internal	
+modeltime_nested_fit_sequential	fc_nested_fit_sequential	internal	word	internal	
+modeltime_nested_forecast_parallel	fc_nested_forecast_parallel	internal	word	internal	
+modeltime_nested_forecast_sequential	fc_nested_forecast_sequential	internal	word	internal	
+modeltime_nested_refit_parallel	fc_nested_refit_parallel	internal	word	internal	
+modeltime_nested_refit_sequential	fc_nested_refit_sequential	internal	word	internal	
+plot_modeltime_forecast_multi	plot_fc_forecast_multi	internal	word	internal	
+modeltime_refit_parallel	fc_refit_parallel	internal	word	internal	
+modeltime_refit_sequential	fc_refit_sequential	internal	word	internal	
+modeltime_refit_xy	fc_refit_xy	dead code	word	internal	only in the commented-out modeltime_refit_xy.mdl_time_tbl, which B step 5 deletes
+modeltime_tables_tbl	fc_tables_tbl	internal variable	word	internal	
+modeltime_tbl	fc_table_obj	internal variable	word	internal	not fc_tbl, the class
+modeltime_tbls	fc_tables_list	internal variable	word	internal	
+nested_modeltime	nested_fc_object	internal variable	word	internal	not nested_fc, a variable in tests/testthat/test-p1-parallel-nested.R
+nested_modeltime_refit_tbl	nested_fc_refit_tbl	internal variable	word	internal	
+nested_modeltime_tbl	nested_fc_table	internal variable	word	internal	
+safe_modeltime_forecast	safe_fc_forecast	internal	word	internal	
+safe_modeltime_forecast_map	safe_fc_forecast_map	internal	word	internal	
+safe_modeltime_refit	safe_fc_refit	internal	word	internal	
+validate_modeltime_calibration	validate_fc_calibration	internal	word	internal	
+validate_modeltime_table_classes	validate_fc_table_classes	internal	word	internal	
+modeltime_fit_resamples	fc_fit_resamples	reserved for G	word	decided	decision 3; upstream mentions qualified with modeltime.resample:: are kept by the keep row
+modeltime_resample_accuracy	fc_resample_accuracy	reserved for G	word	decided	decision 3; for converting the ext sources
+plot_modeltime_resamples	plot_fc_resamples	reserved for G	word	decided	decision 3; for converting the ext sources
+.resample_results	.resample_results	reserved for G	none	decided	keeps its name
+fc_refit	fcst_refit	collision: test variable	collision	internal	tests/testthat/test-p1-accuracy-helpers.R names a forecast table fc_refit; renamed only in files that still hold old names
+<generic>.<class> S3 methods	(follow)	S3 methods	none	decided	both parts are rewritten by their own rows, so modeltime_calibrate.mdl_time_tbl becomes fc_calibrate.fc_tbl and print.nested_mdl_time becomes print.fc_nested_tbl
+control_*, parallel_start, parallel_stop, recursive, extend_timeseries, extract_nested_*, update_model_description	(same)	names without modeltime	none	keep	keep their names
+modeltime\.(?:resample|ensemble|gluonts|h2o)(?:::{1,3}[A-Za-z0-9_.]+)?	(keep)	upstream package names	keep	keep	masked before rewriting, with any function they qualify (modeltime.resample::modeltime_fit_resamples stays)
+https?://[^\s)>\]"'`]*business-science[^\s)>\]"'`]*	(keep)	upstream URLs	keep	keep	
+rename:keep	(keep line)	line marker	keepline	keep	any line holding this marker is left alone (in a comment: # rename:keep, % rename:keep, <!-- rename:keep -->)
+Business Science	(keep line)	attribution	keepline	keep	upstream attribution text
+Dancho	(keep line)	attribution	keepline	keep	upstream attribution text
+\bmodeltime \d+\.\d+	(keep line)	upstream release mention	keepline	keep	for example "fcflow starts from modeltime 1.3.5"
+\bupstream modeltime\b	(keep line)	upstream package mention	keepline	keep	for example the zzz.R message when upstream modeltime registered the same models
+rename:off ... rename:on	(keep block)	block markers	none	keep	lines from a line holding rename:off to the next line holding rename:on are left alone (the NEWS table of old and new names)
+NEWS.md: # modeltime 1.3.5 and earlier	(keep)	release history	none	keep	the script leaves NEWS.md alone from the first "# modeltime <version>" header to the end
+LICENSE, LICENSE.md, data/*.rda	(keep)	attribution and data	none	keep	never rewritten; data/m750_models.rda is B step 6
+modeltime.Rproj	fcflow.Rproj	file	file	internal	
+R/helpers-modeltime_residuals.R	R/helpers-fc_residuals.R	file	file	internal	
+R/helpers-modeltime_table.R	R/helpers-fc_table.R	file	file	internal	
+R/modeltime-accuracy-table.R	R/fc-accuracy-table.R	file	file	internal	
+R/modeltime-accuracy.R	R/fc-accuracy.R	file	file	internal	
+R/modeltime-calibrate.R	R/fc-calibrate.R	file	file	internal	
+R/modeltime-fit-workflowset.R	R/fc-fit-workflowset.R	file	file	internal	
+R/modeltime-forecast-plot.R	R/fc-forecast-plot.R	file	file	internal	
+R/modeltime-forecast.R	R/fc-forecast.R	file	file	internal	
+R/modeltime-recursive.R	R/fc-recursive.R	file	file	internal	
+R/modeltime-refit.R	R/fc-refit.R	file	file	internal	
+R/modeltime-residuals-plot.R	R/fc-residuals-plot.R	file	file	internal	
+R/modeltime-residuals-tests.R	R/fc-residuals-tests.R	file	file	internal	
+R/modeltime-residuals.R	R/fc-residuals.R	file	file	internal	
+R/modeltime-table.R	R/fc-table.R	file	file	internal	
+R/nested-modeltime-forecast.R	R/nested-fc-forecast.R	file	file	internal	
+R/nested-modeltime_data_prep.R	R/nested-fc_data_prep.R	file	file	internal	
+R/nested-modeltime_extractors.R	R/nested-fc_extractors.R	file	file	internal	
+R/nested-modeltime_fit.R	R/nested-fc_fit.R	file	file	internal	
+R/nested-modeltime_refit.R	R/nested-fc_refit.R	file	file	internal	
+R/nested-modeltime_select_best.R	R/nested-fc_select_best.R	file	file	internal	
+R/utils-is_modeltime.R	R/utils-is_fc.R	file	file	internal	
+tests/testthat/test-helpers-combine-modeltime-tables.R	tests/testthat/test-helpers-combine-fc-tables.R	file	file	internal	
+tests/testthat/test-helpers-update-modeltime-tables.R	tests/testthat/test-helpers-update-fc-tables.R	file	file	internal	
+tests/testthat/test-modeltime_residuals.R	tests/testthat/test-fc_residuals.R	file	file	internal	
+tests/testthat/test-modeltime_table-forecast-accuracy-refitting.R	tests/testthat/test-fc_table-forecast-accuracy-refitting.R	file	file	internal	
+tests/testthat/test-modeltime_table-no-calib-refit.R	tests/testthat/test-fc_table-no-calib-refit.R	file	file	internal	
+tests/testthat/test-nested-modeltime.R	tests/testthat/test-nested-fc.R	file	file	internal	
+tests/testthat/test-p1-accuracy-helpers.R	tests/testthat/test-accuracy-table-helpers.R	file	file	internal	plan B step 1
+tests/testthat/test-p1-engines.R	tests/testthat/test-engines.R	file	file	internal	plan B step 1
+tests/testthat/test-p1-forecast-core.R	tests/testthat/test-forecast-core.R	file	file	internal	plan B step 1
+tests/testthat/test-p1-parallel-nested.R	tests/testthat/test-parallel-nested.R	file	file	internal	plan B step 1; split by topic in run 3 step 0
+tests/testthat/test-p1-recursive.R	tests/testthat/test-recursive-refit.R	file	file	internal	plan B step 1
+tests/testthat/test-p2-forecast-core.R	tests/testthat/test-forecast-intervals.R	file	file	internal	plan B step 1
+tests/testthat/test-p2-refit-memory.R	tests/testthat/test-refit-memory.R	file	file	internal	plan B step 1
+tests/testthat/test-p2-verb-fallbacks.R	tests/testthat/test-verb-fallbacks.R	file	file	internal	not in the plan's list of seven; same rule
+vignettes/extending-modeltime.Rmd	vignettes/extending-fcflow.Rmd	vignette	file	decided	article URL extending-fcflow.html
+vignettes/getting-started-with-modeltime.Rmd	vignettes/getting-started-with-fcflow.Rmd	vignette	file	decided	article URL getting-started-with-fcflow.html
+vignettes/modeltime-conformal-prediction.Rmd	vignettes/conformal-prediction.Rmd	vignette	file	decided	drops the package prefix, like nested-forecasting.Rmd
+vignettes/modeltime-spark.Rmd	vignettes/spark-backend.Rmd	vignette	file	decided	drops the package prefix, like parallel-processing.Rmd

@@ -1,0 +1,10 @@
+#!/bin/sh
+# pre-commit: check the staged added lines and the identity with guard.sh.
+# This is a template: bootstrap.sh --install-hooks writes it into the repository's hooks
+# folder with the absolute path of the tools folder in place of the placeholder below.
+G='@TOOLS@/guard.sh'
+if [ ! -x "$G" ]; then
+  echo "pre-commit: $G is missing. Run bootstrap.sh --install-hooks. Commit refused." >&2
+  exit 1
+fi
+exec "$G" pre-commit
