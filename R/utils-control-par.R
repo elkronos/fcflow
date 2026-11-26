@@ -773,7 +773,7 @@ control_fc_objects <- function(
     val_class_and_single(cores, "numeric", where)
 
     if (allow_par) {
-        required_pkgs <- c("fcflow", "parsnip", "workflows", "dplyr",
+        required_pkgs <- c(utils::packageName(), "parsnip", "workflows", "dplyr",
                            "lubridate", "timetk",
                            "rsample", "recipes", "yardstick")
 

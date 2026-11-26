@@ -66,7 +66,7 @@ make_window_reg <- function() {
         value         = list(
             interface = "data.frame",
             protect   = c("x", "y"),
-            func      = c(fun = "window_function_fit_impl"),
+            func      = c(pkg = "fcflow", fun = "window_function_fit_impl"),
             defaults  = list()
         )
     )
@@ -144,7 +144,7 @@ make_window_reg <- function() {
     #     value         = list(
     #         interface = "data.frame",
     #         protect   = c("x", "y"),
-    #         func      = c(fun = "window_lm_fit_impl"),
+    #         func      = c(pkg = "fcflow", fun = "window_lm_fit_impl"),
     #         defaults  = list()
     #     )
     # )
