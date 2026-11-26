@@ -71,8 +71,8 @@ group-wise into the future.
 The result is a "nested data frame". The name of the id column is stored in its
 \code{"id"} attribute. \code{\link[=split_nested_timeseries]{split_nested_timeseries()}} and \code{\link[=fc_nested_fit]{fc_nested_fit()}} find the
 id column by this name, so it does not need to be the first column. Nested data
-without the attribute, such as data nested by hand or by an older version of
-fcflow, uses its first column as the id. That column must have one row per
+without the attribute, such as data nested by hand or with upstream modeltime,
+uses its first column as the id. That column must have one row per
 series, must not be a list column, and its name must not start with a dot;
 otherwise these functions abort. Combine a composite key into one id column
 before nesting by hand.
