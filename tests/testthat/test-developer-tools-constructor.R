@@ -1,11 +1,11 @@
 context("TEST DEVELOPER TOOLS - CONSTRUCTORS")
 
 
-# NEW MODELTIME BRIDGE ----
+# NEW FCFLOW BRIDGE ----
 
 # Tests ----
 
-test_that("modeltime bridge: Good Structure", {
+test_that("fcflow bridge: Good Structure", {
 
     skip_on_cran()
 
@@ -22,7 +22,7 @@ test_that("modeltime bridge: Good Structure", {
         .residuals  = lm_model$residuals %>% as.numeric()
     )
 
-    bridge <- new_modeltime_bridge(
+    bridge <- new_fc_bridge(
         class  = "lm_time_series_impl",
         models = list(model_1 = lm_model),
         data   = data,
@@ -31,18 +31,18 @@ test_that("modeltime bridge: Good Structure", {
     )
 
 
-    # modeltime bridge: Good Structure
+    # fcflow bridge: Good Structure
 
     expect_s3_class(bridge, "lm_time_series_impl")
 
     expect_s3_class(bridge$models$model_1, "lm")
 
 
-    # modeltime bridge: Bad Structures
+    # fcflow bridge: Bad Structures
 
     # Class missing
     expect_error({
-        new_modeltime_bridge(
+        new_fc_bridge(
 
             models = list(model_1 = lm_model),
             data   = data,
@@ -52,7 +52,7 @@ test_that("modeltime bridge: Good Structure", {
 
     # Class not a number
     expect_error({
-        new_modeltime_bridge(
+        new_fc_bridge(
             class  = 12,
             models = list(model_1 = lm_model),
             data   = data,
@@ -62,7 +62,7 @@ test_that("modeltime bridge: Good Structure", {
 
     # models missing
     expect_error({
-        new_modeltime_bridge(
+        new_fc_bridge(
             class  = "lm_time_series_impl",
 
             data   = data,
@@ -72,7 +72,7 @@ test_that("modeltime bridge: Good Structure", {
 
     # Bad model names
     expect_error({
-        new_modeltime_bridge(
+        new_fc_bridge(
             class  = "lm_time_series_impl",
             models = list("lm" = lm_model),
             data   = data,
@@ -82,7 +82,7 @@ test_that("modeltime bridge: Good Structure", {
 
     # Missing data
     expect_error({
-        new_modeltime_bridge(
+        new_fc_bridge(
             class  = "lm_time_series_impl",
             models = list("model_1" = lm_model),
 
@@ -92,7 +92,7 @@ test_that("modeltime bridge: Good Structure", {
 
     # data not formatted correctly
     expect_error({
-        new_modeltime_bridge(
+        new_fc_bridge(
             class  = "lm_time_series_impl",
             models = list("model_1" = lm_model),
             data   = tibble(target = "black"),
@@ -102,7 +102,7 @@ test_that("modeltime bridge: Good Structure", {
 
     # data: 4 columns but bad column name detected
     expect_error({
-        new_modeltime_bridge(
+        new_fc_bridge(
             class  = "lm_time_series_impl",
             models = list("model_1" = lm_model),
             data   = tibble(
@@ -117,7 +117,7 @@ test_that("modeltime bridge: Good Structure", {
 
     # extras not a list
     expect_error({
-        new_modeltime_bridge(
+        new_fc_bridge(
             class  = "lm_time_series_impl",
             models = list("model_1" = lm_model),
             data   = data,
@@ -127,7 +127,7 @@ test_that("modeltime bridge: Good Structure", {
 
     # desc not a character
     expect_error({
-        new_modeltime_bridge(
+        new_fc_bridge(
             class  = "lm_time_series_impl",
             models = list("model_1" = lm_model),
             data   = data,
@@ -138,7 +138,7 @@ test_that("modeltime bridge: Good Structure", {
 
     # desc not length 1
     expect_error({
-        new_modeltime_bridge(
+        new_fc_bridge(
             class  = "lm_time_series_impl",
             models = list("model_1" = lm_model),
             data   = data,

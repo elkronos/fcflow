@@ -1,4 +1,4 @@
-context("P1: PARALLEL PROCESSING AND NESTED MODELTIME")
+context("P1: PARALLEL PROCESSING AND NESTED FCFLOW")
 
 # HELPERS ----
 
@@ -20,7 +20,7 @@ lm_table <- function(data) {
         ) %>%
         workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm")) %>%
         fit(data)
-    modeltime_table(wflw, wflw)
+    fc_table(wflw, wflw)
 }
 
 m750_p1 <- timetk::m4_monthly %>% dplyr::filter(id == "M750")
@@ -76,7 +76,7 @@ test_that("P1-1: allow_par restores the previous foreach backend and future plan
     model_tbl <- lm_table(m750_p1)
 
     refit_tbl <- model_tbl %>%
-        modeltime_refit(m750_p1, control = control_refit(allow_par = TRUE, cores = 2))
+        fc_refit(m750_p1, control = control_refit(allow_par = TRUE, cores = 2))
 
     expect_false(any(purrr::map_lgl(refit_tbl$.model, is.null)))
     expect_identical(backend_state(), before)
@@ -96,7 +96,7 @@ test_that("P1-1: the internal backend is torn down when the loop fails", {
 
     expect_error(
         lm_table(m750_p1) %>%
-            modeltime_refit(m750_p1, control = control_refit(allow_par = TRUE, cores = 2)),
+            fc_refit(m750_p1, control = control_refit(allow_par = TRUE, cores = 2)),
         "loop failed"
     )
 
@@ -181,7 +181,7 @@ test_that("P1-1: parallel_start('future') without doFuture sets the plan and war
 
     expect_warning(
         parallel_start(2, .method = "future"),
-        "'doFuture' is not installed, so modeltime's own foreach loops will not use it"
+        "'doFuture' is not installed, so the package's own foreach loops will not use it"
     )
 
     # The plan is set for packages that use future directly, such as tune >= 2.0,
@@ -332,8 +332,8 @@ test_that("P1-41: a failed parallel_start() leaves no cluster registered", {
     )
 
     expect_equal(foreach::getDoParWorkers(), 1)
-    expect_null(modeltime:::.modeltime_parallel$cluster)
-    expect_false(modeltime:::.modeltime_parallel$created)
+    expect_null(fcflow:::.fc_parallel$cluster)
+    expect_false(fcflow:::.fc_parallel$created)
 
     # The future plan is set before the packages are loaded, so it is put back
     skip_if_not_installed("future")
@@ -406,7 +406,7 @@ test_that("P1-41: parallel_start('parallel') keeps exported variables on every w
     withr::defer(rm("p1_export_value", "p1_uses_export", envir = globalenv()))
 
     parallel_start(2, .method = "parallel", .export_vars = c("p1_export_value", "p1_uses_export"))
-    cl <- modeltime:::.modeltime_parallel$cluster
+    cl <- fcflow:::.fc_parallel$cluster
 
     exported_on_workers <- function() {
         unlist(parallel::clusterEvalQ(cl, exists("p1_export_value", envir = globalenv())))
@@ -445,11 +445,11 @@ test_that("P1-41: parallel_start('parallel') sends exported variables to the wor
     withr::defer(rm("p1_export_env", envir = globalenv()))
 
     parallel_start(2, .method = "parallel", .export_vars = "p1_export_env")
-    cl <- modeltime:::.modeltime_parallel$cluster
+    cl <- fcflow:::.fc_parallel$cluster
 
     same_copy <- parallel::clusterEvalQ(cl, identical(
         get("p1_export_env", envir = globalenv(), inherits = FALSE),
-        get("p1_export_env", envir = as.environment("modeltime_export_vars"), inherits = FALSE)
+        get("p1_export_env", envir = as.environment("fcflow_export_vars"), inherits = FALSE)
     ))
     expect_equal(unlist(same_copy), c(TRUE, TRUE))
 })
@@ -482,7 +482,7 @@ test_that("P1-41: parallel refit names failed models by .model_id", {
     }
 
     # .model_id 2 and 3 at list positions 1 and 2
-    model_tbl <- modeltime_table(
+    model_tbl <- fc_table(
         fit_lm(value ~ date),
         fit_lm(value ~ date),
         fit_lm(value ~ date + extra)
@@ -492,7 +492,7 @@ test_that("P1-41: parallel refit names failed models by .model_id", {
     # The failed model stays NULL and refit prints a failure report
     msgs <- character()
     utils::capture.output(withCallingHandlers(
-        modeltime_refit(
+        fc_refit(
             model_tbl, m750_p1,
             control = control_refit(allow_par = TRUE, cores = 2)
         ),
@@ -534,11 +534,11 @@ test_that("P1-20: refit gives the same results sequentially and in parallel", {
     withr::defer(parallel_stop())
 
     wflw <- rf_workflow_p1(m750_p1) %>% fit(m750_p1)
-    model_tbl <- modeltime_table(wflw, wflw, wflw)
+    model_tbl <- fc_table(wflw, wflw, wflw)
 
     refit_preds <- function(cores) {
         set.seed(123)
-        refit_tbl <- modeltime_refit(
+        refit_tbl <- fc_refit(
             model_tbl, m750_p1,
             control = control_refit(allow_par = cores > 1, cores = cores)
         )
@@ -585,7 +585,7 @@ test_that("P1-20: workflowset fits match sequentially and in parallel", {
 
     fit_preds <- function(cores) {
         set.seed(42)
-        model_tbl <- modeltime_fit_workflowset(
+        model_tbl <- fc_fit_workflowset(
             wfsets, m750_p1,
             control = control_fit_workflowset(allow_par = cores > 1, cores = cores)
         )
@@ -611,11 +611,11 @@ test_that("P1-20: nested fit, refit and forecast match sequentially and in paral
     run_all <- function(cores) {
         allow_par <- cores > 1
         set.seed(7)
-        fit_tbl <- modeltime_nested_fit(
+        fit_tbl <- fc_nested_fit(
             nested_data, wflw,
             control = control_nested_fit(allow_par = allow_par, cores = cores)
         )
-        refit_tbl <- modeltime_nested_refit(
+        refit_tbl <- fc_nested_refit(
             fit_tbl, control = control_nested_refit(allow_par = allow_par, cores = cores)
         )
         list(
@@ -661,7 +661,7 @@ test_that("P1-20: parallel loops skip doFuture's check for undeclared random num
     register_rng_probe_backend(probe)
     expect_equal(foreach::getDoParWorkers(), 2L)
 
-    modeltime_refit(
+    fc_refit(
         lm_table(m750_p1), m750_p1,
         control = control_refit(allow_par = TRUE, cores = 2)
     )
@@ -672,25 +672,25 @@ test_that("P1-20: parallel loops skip doFuture's check for undeclared random num
                            recipes::step_rm(date)),
         models  = list(lm = parsnip::linear_reg() %>% parsnip::set_engine("lm"))
     )
-    wfs_tbl <- modeltime_fit_workflowset(
+    wfs_tbl <- fc_fit_workflowset(
         wfsets, m750_p1, control = control_fit_workflowset(allow_par = TRUE, cores = 2)
     )
 
     nested_data <- make_nested_p1()
     wflw        <- lm_workflow_p1(extract_nested_train_split(nested_data))
-    nested_fit  <- modeltime_nested_fit(
+    nested_fit  <- fc_nested_fit(
         nested_data, wflw, control = control_nested_fit(allow_par = TRUE, cores = 2)
     )
-    nested_refit <- modeltime_nested_refit(
+    nested_refit <- fc_nested_refit(
         nested_fit, control = control_nested_refit(allow_par = TRUE, cores = 2)
     )
-    nested_fc <- modeltime_nested_forecast(
+    nested_fc <- fc_nested_forecast(
         nested_refit, h = 6, control = control_nested_forecast(allow_par = TRUE, cores = 2)
     )
 
     expect_equal(probe$seen, rep("ignore", 5))
     expect_null(getOption("doFuture.rng.onMisuse"))
-    expect_s3_class(wfs_tbl, "mdl_time_tbl")
+    expect_s3_class(wfs_tbl, "fc_tbl")
     expect_gt(nrow(nested_fc), 0)
 })
 
@@ -700,7 +700,7 @@ test_that("P1-20: the parallel loop variables are declared for R CMD check", {
 
     # R CMD check runs the same codetools check and reports undeclared
     # foreach iteration variables as "no visible binding" NOTEs
-    ns       <- asNamespace("modeltime")
+    ns       <- asNamespace("fcflow")
     par_fns  <- grep("_parallel$", ls(ns), value = TRUE)
     declared <- utils::globalVariables(package = ns)
 
@@ -740,13 +740,13 @@ test_that("P1-20: packages the tests call are declared in DESCRIPTION", {
     files <- list.files(test_path(), pattern = "[.][Rr]$", recursive = TRUE, full.names = TRUE)
     used  <- unique(unlist(lapply(files, function(f) lapply(as.list(parse(f)), pkgs_used))))
 
-    desc     <- utils::packageDescription("modeltime")
+    desc     <- utils::packageDescription("fcflow")
     deps     <- unlist(desc[c("Depends", "Imports", "Suggests", "Enhances")])
     declared <- trimws(sub("\\(.*$", "", unlist(strsplit(deps, ","))))
     base     <- rownames(utils::installed.packages(lib.loc = .Library, priority = "base"))
 
     expect_true("testthat" %in% used)
-    undeclared <- setdiff(used, c(declared, base, "modeltime"))
+    undeclared <- setdiff(used, c(declared, base, "fcflow"))
     expect_equal(toString(undeclared), "")
 })
 
@@ -757,7 +757,7 @@ test_that("P1-20: DESCRIPTION requires the R version that per-task seeds need", 
     expect_true("sample.kind" %in% names(formals(set.seed)))
     expect_length(RNGkind(), 3)
 
-    depends <- utils::packageDescription("modeltime")$Depends
+    depends <- utils::packageDescription("fcflow")$Depends
     r_dep   <- regmatches(depends, regexpr("R \\(>= *[0-9.]+\\)", depends))
     expect_length(r_dep, 1)
     expect_true(package_version(gsub("[^0-9.]", "", r_dep)) >= "3.6.0")
@@ -766,7 +766,7 @@ test_that("P1-20: DESCRIPTION requires the R version that per-task seeds need", 
 
 # P1-19: OMP_THREAD_LIMIT ----
 
-test_that("P1-19: loading modeltime leaves OMP_THREAD_LIMIT alone", {
+test_that("P1-19: loading fcflow leaves OMP_THREAD_LIMIT alone", {
 
     # Run .onLoad() without registering the models a second time
     makers <- unique(grep("^make_", all.names(body(.onLoad)), value = TRUE))
@@ -775,11 +775,11 @@ test_that("P1-19: loading modeltime leaves OMP_THREAD_LIMIT alone", {
     do.call(local_mocked_bindings, c(mocks, list(.env = environment())))
 
     withr::local_envvar(OMP_THREAD_LIMIT = NA)
-    .onLoad(libname = "", pkgname = "modeltime")
+    .onLoad(libname = "", pkgname = "fcflow")
     expect_equal(Sys.getenv("OMP_THREAD_LIMIT"), "")
 
     withr::local_envvar(OMP_THREAD_LIMIT = "3")
-    .onLoad(libname = "", pkgname = "modeltime")
+    .onLoad(libname = "", pkgname = "fcflow")
     expect_equal(Sys.getenv("OMP_THREAD_LIMIT"), "3")
 })
 
@@ -800,7 +800,7 @@ test_that("P1-21: nested fit logs calibration and test forecast failures", {
     }
 
     expect_warning(
-        fit_tbl <- modeltime_nested_fit(
+        fit_tbl <- fc_nested_fit(
             nested_data,
             lm_workflow_p1(train),
             lm_workflow_p1(train, fail_after)
@@ -835,14 +835,14 @@ test_that("P1-21: nested refit logs future forecast failures", {
         as.numeric(x)
     }
 
-    fit_tbl <- modeltime_nested_fit(
+    fit_tbl <- fc_nested_fit(
         nested_data,
         lm_workflow_p1(train),
         lm_workflow_p1(train, fail_after)
     )
 
     expect_warning(
-        refit_tbl <- modeltime_nested_refit(fit_tbl),
+        refit_tbl <- fc_nested_refit(fit_tbl),
         "future_forecast"
     )
 
@@ -877,14 +877,14 @@ test_that("P1-21: parallel nested fit, refit and forecast log the same errors as
 
     run_all <- function(cores) {
         allow_par <- cores > 1
-        fit_tbl <- suppressWarnings(modeltime_nested_fit(
+        fit_tbl <- suppressWarnings(fc_nested_fit(
             nested_data, wflw_ok, wflw_fail,
             control = control_nested_fit(allow_par = allow_par, cores = cores)
         ))
-        refit_tbl <- suppressWarnings(modeltime_nested_refit(
+        refit_tbl <- suppressWarnings(fc_nested_refit(
             fit_tbl, control = control_nested_refit(allow_par = allow_par, cores = cores)
         ))
-        fcast <- suppressWarnings(modeltime_nested_forecast(
+        fcast <- suppressWarnings(fc_nested_forecast(
             refit_tbl, h = 3,
             control = control_nested_forecast(allow_par = allow_par, cores = cores)
         ))
@@ -920,7 +920,7 @@ test_that("P1-23: nested error reports keep the full condition message", {
     abort_fit <- function(x) rlang::abort(c("Headline of the error", i = "Detail line"))
 
     expect_warning(
-        fit_tbl <- modeltime_nested_fit(
+        fit_tbl <- fc_nested_fit(
             nested_data,
             lm_workflow_p1(train),
             lm_workflow_p1(train, abort_fit)
@@ -932,14 +932,14 @@ test_that("P1-23: nested error reports keep the full condition message", {
     expect_true(all(grepl("Headline of the error", err_tbl$.error_desc)))
     expect_true(all(grepl("Detail line", err_tbl$.error_desc)))
 
-    expect_warning(refit_tbl <- modeltime_nested_refit(fit_tbl))
+    expect_warning(refit_tbl <- fc_nested_refit(fit_tbl))
 
     expect_warning(
-        fcast <- modeltime_nested_forecast(refit_tbl, h = 3, conf_method = "not_a_method")
+        fcast <- fc_nested_forecast(refit_tbl, h = 3, conf_method = "not_a_method")
     )
     fcast_err <- attr(fcast, "error_tbl")
     expect_equal(nrow(fcast_err), 3)
-    # The wording of modeltime_forecast()'s message may change, so check its parts
+    # The wording of fc_forecast()'s message may change, so check its parts
     expect_true(all(
         grepl("conf_method", fcast_err$.error_desc, fixed = TRUE) &
             grepl("must be one of", fcast_err$.error_desc, fixed = TRUE)
@@ -954,18 +954,18 @@ test_that("P1-48: nested functions handle zero-length inputs", {
 
     nested_data <- make_nested_p1()
 
-    expect_error(modeltime_nested_fit(nested_data), "No models were supplied")
+    expect_error(fc_nested_fit(nested_data), "No models were supplied")
     expect_error(
-        modeltime_nested_fit(nested_data, "not a model"),
+        fc_nested_fit(nested_data, "not a model"),
         paste(
             "All models must be tidymodels workflows, fitted parsnip models, or objects of a",
-            "class with its own `mdl_time_refit()` method. These are not: 1 <character>."
+            "class with its own `fc_model_refit()` method. These are not: 1 <character>."
         ),
         fixed = TRUE
     )
     # A model specification has not been fitted, so it is rejected too
     expect_error(
-        modeltime_nested_fit(
+        fc_nested_fit(
             nested_data,
             lm_workflow_p1(extract_nested_train_split(nested_data)),
             parsnip::linear_reg(),
@@ -983,12 +983,12 @@ test_that("P1-48: nested functions handle zero-length inputs", {
 
     skip_on_cran()
 
-    fit_tbl <- modeltime_nested_fit(
+    fit_tbl <- fc_nested_fit(
         nested_data,
         lm_workflow_p1(extract_nested_train_split(nested_data))
     )
 
-    refit_none <- modeltime_nested_refit(dplyr::filter(fit_tbl, FALSE))
+    refit_none <- fc_nested_refit(dplyr::filter(fit_tbl, FALSE))
     expect_equal(nrow(refit_none), 0)
     expect_equal(nrow(extract_nested_error_report(refit_none)), 0)
 
@@ -996,22 +996,22 @@ test_that("P1-48: nested functions handle zero-length inputs", {
     lm_fit <- parsnip::linear_reg() %>%
         parsnip::set_engine("lm") %>%
         fit(value ~ date, data = extract_nested_train_split(nested_data))
-    fit_parsnip <- modeltime_nested_fit(nested_data, lm_fit)
+    fit_parsnip <- fc_nested_fit(nested_data, lm_fit)
     expect_equal(nrow(extract_nested_error_report(fit_parsnip)), 0)
     expect_equal(nrow(extract_nested_test_accuracy(fit_parsnip)), 3)
 })
 
-# Registers an S3 method for one of modeltime's generics, the way an extension
+# Registers an S3 method for one of fcflow's generics, the way an extension
 # package such as modeltime.ensemble does, and removes it when `.env` ends
-local_modeltime_s3_method <- function(generic, class, method, .env = parent.frame()) {
-    ns    <- asNamespace("modeltime")
+local_fc_s3_method <- function(generic, class, method, .env = parent.frame()) {
+    ns    <- asNamespace("fcflow")
     table <- get(".__S3MethodsTable__.", envir = ns, inherits = FALSE)
     name  <- paste(generic, class, sep = ".")
     registerS3method(generic, class, method, envir = ns)
     withr::defer(rm(list = name, envir = table), envir = .env)
 }
 
-test_that("P1-48: nested fit accepts a class with its own mdl_time_refit() method", {
+test_that("P1-48: nested fit accepts a class with its own fc_model_refit() method", {
 
     nested_data <- make_nested_p1(ids = c("a", "b"))
     wflw        <- lm_workflow_p1(extract_nested_train_split(nested_data))
@@ -1020,25 +1020,25 @@ test_that("P1-48: nested fit accepts a class with its own mdl_time_refit() metho
     wrapped <- structure(list(wflw = wflw), class = "p1_wrapped_model")
 
     expect_error(
-        modeltime_nested_fit(nested_data, wrapped),
+        fc_nested_fit(nested_data, wrapped),
         "These are not: 1 <p1_wrapped_model>.",
         fixed = TRUE
     )
 
-    local_modeltime_s3_method(
-        "mdl_time_refit", "p1_wrapped_model",
+    local_fc_s3_method(
+        "fc_model_refit", "p1_wrapped_model",
         function(object, data, ..., control = NULL) {
-            mdl_time_refit(object$wflw, data, ..., control = control)
+            fc_model_refit(object$wflw, data, ..., control = control)
         }
     )
-    local_modeltime_s3_method(
+    local_fc_s3_method(
         "get_model_description", "p1_wrapped_model",
         function(object, indicate_training = FALSE, upper_case = TRUE) "WRAPPED LM"
     )
 
     # Only the default method, which raises an error, is not enough
     expect_error(
-        modeltime_nested_fit(nested_data, structure(list(), class = "default")),
+        fc_nested_fit(nested_data, structure(list(), class = "default")),
         "These are not: 1 <default>.",
         fixed = TRUE
     )
@@ -1046,7 +1046,7 @@ test_that("P1-48: nested fit accepts a class with its own mdl_time_refit() metho
     skip_on_cran()
 
     # The method is used to fit the model for each id
-    fit_tbl <- modeltime_nested_fit(nested_data, wrapped, wflw)
+    fit_tbl <- fc_nested_fit(nested_data, wrapped, wflw)
 
     expect_equal(nrow(extract_nested_error_report(fit_tbl)), 0)
 
@@ -1068,24 +1068,24 @@ test_that("P1-22: nested forecast defaults to the logged interval settings", {
     nested_data <- make_nested_p1()
     wflw        <- lm_workflow_p1(extract_nested_train_split(nested_data))
 
-    fit_tbl   <- modeltime_nested_fit(nested_data, wflw, conf_interval = 0.5)
-    refit_tbl <- modeltime_nested_refit(fit_tbl)
+    fit_tbl   <- fc_nested_fit(nested_data, wflw, conf_interval = 0.5)
+    refit_tbl <- fc_nested_refit(fit_tbl)
 
     # With h, the logged 0.5 is used unless another level is given
-    fc_default <- modeltime_nested_forecast(refit_tbl, h = 3)
-    fc_50      <- modeltime_nested_forecast(refit_tbl, h = 3, conf_interval = 0.5)
-    fc_95      <- modeltime_nested_forecast(refit_tbl, h = 3, conf_interval = 0.95)
+    fc_default <- fc_nested_forecast(refit_tbl, h = 3)
+    fc_50      <- fc_nested_forecast(refit_tbl, h = 3, conf_interval = 0.5)
+    fc_95      <- fc_nested_forecast(refit_tbl, h = 3, conf_interval = 0.95)
 
     expect_equal(attr(fc_default, "conf_interval"), 0.5)
     expect_equal(drop_time(fc_default), drop_time(fc_50))
     expect_true(all(fc_95$.conf_hi > fc_default$.conf_hi, na.rm = TRUE))
 
     # Without h, the logged forecast is returned for the logged settings ...
-    logged <- modeltime_nested_forecast(refit_tbl)
+    logged <- fc_nested_forecast(refit_tbl)
     expect_equal(drop_time(logged), drop_time(extract_nested_future_forecast(refit_tbl)))
 
     # ... and made again on .future_data for new settings
-    wide <- modeltime_nested_forecast(refit_tbl, conf_interval = 0.95)
+    wide <- fc_nested_forecast(refit_tbl, conf_interval = 0.95)
     expect_equal(attr(wide, "conf_interval"), 0.95)
     expect_equal(wide$.value, logged$.value)
     expect_equal(wide$.index, logged$.index)
@@ -1093,7 +1093,7 @@ test_that("P1-22: nested forecast defaults to the logged interval settings", {
     expect_true(all(wide$.conf_hi[is_pred] > logged$.conf_hi[is_pred]))
 
     # An explicit NULL means no intervals
-    no_ci <- modeltime_nested_forecast(refit_tbl, h = 3, conf_interval = NULL)
+    no_ci <- fc_nested_forecast(refit_tbl, h = 3, conf_interval = NULL)
     expect_false(".conf_lo" %in% names(no_ci))
 })
 
@@ -1120,10 +1120,10 @@ test_that("P1-22: models with regressors are forecast again on .future_data", {
                 recipes::step_rm(date)
         )
 
-    refit_tbl <- modeltime_nested_fit(nested_data, wflw_xreg) %>%
-        modeltime_nested_refit()
+    refit_tbl <- fc_nested_fit(nested_data, wflw_xreg) %>%
+        fc_nested_refit()
 
-    fc <- modeltime_nested_forecast(refit_tbl, conf_interval = 0.8, include_actual = FALSE)
+    fc <- fc_nested_forecast(refit_tbl, conf_interval = 0.8, include_actual = FALSE)
 
     expect_equal(nrow(attr(fc, "error_tbl")), 0)
     expect_equal(nrow(fc), 8)
@@ -1135,7 +1135,7 @@ test_that("P1-22: models with regressors are forecast again on .future_data", {
     parallel_stop()
     withr::defer(parallel_stop())
 
-    fc_par <- modeltime_nested_forecast(
+    fc_par <- fc_nested_forecast(
         refit_tbl, conf_interval = 0.8, include_actual = FALSE,
         control = control_nested_forecast(allow_par = TRUE, cores = 2)
     )
@@ -1143,7 +1143,7 @@ test_that("P1-22: models with regressors are forecast again on .future_data", {
 
     # With h the regressor is unknown, so the model fails and is reported
     expect_warning(
-        fc_h <- modeltime_nested_forecast(refit_tbl, h = 2),
+        fc_h <- fc_nested_forecast(refit_tbl, h = 2),
         "errors during forecasting"
     )
     expect_equal(nrow(attr(fc_h, "error_tbl")), 2)
@@ -1155,15 +1155,15 @@ test_that("P1-5: nested fits do not use up the constant regressor message", {
     # session in which it has not been shown, and restore the state after.
     freq_env <- get0("message_freq_env", envir = asNamespace("rlang"), inherits = FALSE)
     skip_if(!is.environment(freq_env), "rlang keeps its message frequency state elsewhere")
-    old_sentinel <- get0("modeltime_no_xregs", envir = freq_env, inherits = FALSE)
-    if (!is.null(old_sentinel)) rm("modeltime_no_xregs", envir = freq_env)
+    old_sentinel <- get0("fcflow_no_xregs", envir = freq_env, inherits = FALSE)
+    if (!is.null(old_sentinel)) rm("fcflow_no_xregs", envir = freq_env)
     withr::defer({
         if (is.null(old_sentinel)) {
-            if (exists("modeltime_no_xregs", envir = freq_env, inherits = FALSE)) {
-                rm("modeltime_no_xregs", envir = freq_env)
+            if (exists("fcflow_no_xregs", envir = freq_env, inherits = FALSE)) {
+                rm("fcflow_no_xregs", envir = freq_env)
             }
         } else {
-            assign("modeltime_no_xregs", old_sentinel, envir = freq_env)
+            assign("fcflow_no_xregs", old_sentinel, envir = freq_env)
         }
     })
     rlang::local_options(rlib_message_verbosity = "default")
@@ -1184,9 +1184,9 @@ test_that("P1-5: nested fits do not use up the constant regressor message", {
         workflows::add_model(arima_spec) %>%
         workflows::add_recipe(recipes::recipe(value ~ date + const, train))
 
-    nested_fit <- modeltime_nested_fit(nested_data, wflw_const)
+    nested_fit <- fc_nested_fit(nested_data, wflw_const)
     expect_equal(nrow(extract_nested_error_report(nested_fit)), 0)
-    modeltime_nested_refit(nested_fit)
+    fc_nested_refit(nested_fit)
 
     # The user's own fit afterwards still shows the message
     expect_message(
@@ -1201,15 +1201,15 @@ test_that("P1-5: nested fits do not use up the pooled-MASE warning", {
     # it has not been shown, and restore the state after.
     freq_env <- get0("warning_freq_env", envir = asNamespace("rlang"), inherits = FALSE)
     skip_if(!is.environment(freq_env), "rlang keeps its warning frequency state elsewhere")
-    old_sentinel <- get0("modeltime_pooled_mase", envir = freq_env, inherits = FALSE)
-    if (!is.null(old_sentinel)) rm("modeltime_pooled_mase", envir = freq_env)
+    old_sentinel <- get0("fcflow_pooled_mase", envir = freq_env, inherits = FALSE)
+    if (!is.null(old_sentinel)) rm("fcflow_pooled_mase", envir = freq_env)
     withr::defer({
         if (is.null(old_sentinel)) {
-            if (exists("modeltime_pooled_mase", envir = freq_env, inherits = FALSE)) {
-                rm("modeltime_pooled_mase", envir = freq_env)
+            if (exists("fcflow_pooled_mase", envir = freq_env, inherits = FALSE)) {
+                rm("fcflow_pooled_mase", envir = freq_env)
             }
         } else {
-            assign("modeltime_pooled_mase", old_sentinel, envir = freq_env)
+            assign("fcflow_pooled_mase", old_sentinel, envir = freq_env)
         }
     })
     rlang::local_options(rlib_warning_verbosity = "default")
@@ -1232,7 +1232,7 @@ test_that("P1-5: nested fits do not use up the pooled-MASE warning", {
         workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm")) %>%
         workflows::add_recipe(recipes::recipe(value ~ date + grp, train))
 
-    nested_fit <- modeltime_nested_fit(nested_data, wflw_lm)
+    nested_fit <- fc_nested_fit(nested_data, wflw_lm)
     expect_equal(nrow(extract_nested_error_report(nested_fit)), 0)
     expect_false(anyNA(extract_nested_test_accuracy(nested_fit)$mase))
 
@@ -1243,23 +1243,23 @@ test_that("P1-5: nested fits do not use up the pooled-MASE warning", {
     fit_global  <- parsnip::linear_reg() %>%
         parsnip::set_engine("lm") %>%
         parsnip::fit(value ~ date + id + grp, data = panel_train)
-    calib_global <- modeltime_table(fit_global) %>%
-        modeltime_calibrate(panel_test)
+    calib_global <- fc_table(fit_global) %>%
+        fc_calibrate(panel_test)
 
-    expect_warning(modeltime_accuracy(calib_global), "pools them")
+    expect_warning(fc_accuracy(calib_global), "pools them")
 })
 
 
 # P1-31: METRIC DIRECTION IN SELECT BEST ----
 
-test_that("P1-31: modeltime_nested_select_best() follows the metric's direction", {
+test_that("P1-31: fc_nested_select_best() follows the metric's direction", {
 
     skip_on_cran()
 
     nested_data <- make_nested_p1()
     train       <- extract_nested_train_split(nested_data)
 
-    fit_tbl <- modeltime_nested_fit(
+    fit_tbl <- fc_nested_fit(
         nested_data,
         lm_workflow_p1(train),
         lm_workflow_p1(train, function(x) sin(as.numeric(x)))
@@ -1277,24 +1277,24 @@ test_that("P1-31: modeltime_nested_select_best() follows the metric's direction"
     highest_rsq <- pick(max)
     expect_false(identical(highest_rsq, pick(min)))
 
-    best_tbl <- modeltime_nested_select_best(fit_tbl, metric = "rsq")
+    best_tbl <- fc_nested_select_best(fit_tbl, metric = "rsq")
     expect_equal(extract_nested_best_model_report(best_tbl)$.model_id, highest_rsq)
 
     # An explicit value that agrees gives the same result without a warning
     expect_silent(
-        best_max <- modeltime_nested_select_best(fit_tbl, metric = "rsq", minimize = FALSE)
+        best_max <- fc_nested_select_best(fit_tbl, metric = "rsq", minimize = FALSE)
     )
     expect_equal(extract_nested_best_model_report(best_max)$.model_id, highest_rsq)
 
     # One that contradicts the metric is used with a warning
     expect_warning(
-        best_min <- modeltime_nested_select_best(fit_tbl, metric = "rsq", minimize = TRUE),
+        best_min <- fc_nested_select_best(fit_tbl, metric = "rsq", minimize = TRUE),
         "contradicts"
     )
     expect_equal(extract_nested_best_model_report(best_min)$.model_id, pick(min))
 
-    expect_error(modeltime_nested_select_best(fit_tbl, minimize = NA), "minimize")
-    expect_error(modeltime_nested_select_best(fit_tbl, minimize = c(TRUE, FALSE)), "minimize")
+    expect_error(fc_nested_select_best(fit_tbl, minimize = NA), "minimize")
+    expect_error(fc_nested_select_best(fit_tbl, minimize = c(TRUE, FALSE)), "minimize")
 })
 
 
@@ -1357,33 +1357,33 @@ test_that("P1-33: data prep warns about short series and a mismatched future len
 
 # P1-46: NESTED ARGUMENT CHECKS ----
 
-test_that("P1-46: modeltime_nested_forecast() explains a missing fit_column", {
+test_that("P1-46: fc_nested_forecast() explains a missing fit_column", {
 
     # Objects without the attribute used to fail with "argument is of length zero"
     expect_error(
-        modeltime_nested_forecast(tibble::tibble(x = 1)),
+        fc_nested_forecast(tibble::tibble(x = 1)),
         "must be trained on `.actual_data`",
         fixed = TRUE
     )
 })
 
-test_that("P1-46: modeltime_nested_fit() accepts a list subclass as model_list", {
+test_that("P1-46: fc_nested_fit() accepts a list subclass as model_list", {
 
     nested_data <- make_nested_p1(ids = c("a", "b"))
     wflw        <- lm_workflow_p1(extract_nested_train_split(nested_data))
 
     # A single workflow is still rejected
-    expect_error(modeltime_nested_fit(nested_data, model_list = wflw), "must be a list")
+    expect_error(fc_nested_fit(nested_data, model_list = wflw), "must be a list")
 
     skip_on_cran()
 
     # class(model_list)[1] == "list" rejected list subclasses
     model_list <- structure(list(wflw), class = c("workflow_list", "list"))
-    fit_tbl    <- modeltime_nested_fit(nested_data, model_list = model_list)
+    fit_tbl    <- fc_nested_fit(nested_data, model_list = model_list)
 
     expect_equal(
         extract_nested_test_accuracy(fit_tbl),
-        extract_nested_test_accuracy(modeltime_nested_fit(nested_data, model_list = list(wflw)))
+        extract_nested_test_accuracy(fc_nested_fit(nested_data, model_list = list(wflw)))
     )
 })
 
@@ -1423,11 +1423,11 @@ test_that("P1-47: nested fit and extractors find the id column by name", {
     nested_data <- make_nested_p1(ids = c("a", "b"))
     wflw        <- lm_workflow_p1(extract_nested_train_split(nested_data))
 
-    fit_ref <- modeltime_nested_fit(nested_data, wflw)
+    fit_ref <- fc_nested_fit(nested_data, wflw)
 
     # A column in front of the id used to become the id of every log
     moved     <- dplyr::mutate(nested_data, batch = 1L, .before = 1)
-    fit_moved <- modeltime_nested_fit(moved, wflw)
+    fit_moved <- fc_nested_fit(moved, wflw)
 
     expect_equal(attr(fit_moved, "id"), "id")
     expect_equal(names(fit_moved)[[1]], "id")
@@ -1439,14 +1439,14 @@ test_that("P1-47: nested fit and extractors find the id column by name", {
 
     # The extractor used to keep column 1 only, losing the id
     mdl_tbl <- fit_ref %>%
-        dplyr::relocate(.modeltime_tables, .before = 1) %>%
-        extract_nested_modeltime_table(.row_id = 2)
+        dplyr::relocate(.model_tables, .before = 1) %>%
+        extract_nested_fc_table(.row_id = 2)
     expect_equal(mdl_tbl$id, "b")
 
     # Nested data from older versions has no attribute: the first column is the id
     old_data <- nested_data
     attr(old_data, "id") <- NULL
-    fit_old <- modeltime_nested_fit(old_data, wflw)
+    fit_old <- fc_nested_fit(old_data, wflw)
     expect_equal(attr(fit_old, "id"), "id")
     expect_equal(extract_nested_test_accuracy(fit_old), extract_nested_test_accuracy(fit_ref))
 })
@@ -1483,17 +1483,17 @@ test_that("P1-47: nested data without an id attribute needs a usable first colum
 
     # A list column in front of the id
     expect_error(
-        modeltime_nested_fit(dplyr::relocate(nested_data, .actual_data), wflw),
+        fc_nested_fit(dplyr::relocate(nested_data, .actual_data), wflw),
         "Column `.actual_data` cannot be used as the nested id"
     )
     expect_error(
-        extract_nested_modeltime_table(dplyr::relocate(nested_data, .splits)),
+        extract_nested_fc_table(dplyr::relocate(nested_data, .splits)),
         "Column `.splits` cannot be used as the nested id"
     )
 
     # A repeated id
     expect_error(
-        modeltime_nested_fit(dplyr::bind_rows(nested_data, nested_data[1, ]), wflw),
+        fc_nested_fit(dplyr::bind_rows(nested_data, nested_data[1, ]), wflw),
         "Column `id` cannot be used as the nested id"
     )
 })
@@ -1527,8 +1527,8 @@ test_that("P1-47: parallel workflowset fits take the workflow by name", {
     expect_s3_class(moved, "workflow_set")
 
     ctrl      <- control_fit_workflowset(allow_par = TRUE, cores = 2)
-    fit_ref   <- modeltime_fit_workflowset(wfsets, m750_p1, control = ctrl)
-    fit_moved <- modeltime_fit_workflowset(moved, m750_p1, control = ctrl)
+    fit_ref   <- fc_fit_workflowset(wfsets, m750_p1, control = ctrl)
+    fit_moved <- fc_fit_workflowset(moved, m750_p1, control = ctrl)
 
     expect_false(any(purrr::map_lgl(fit_moved$.model, is.null)))
     expect_equal(

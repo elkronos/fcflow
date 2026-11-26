@@ -1,6 +1,6 @@
 context("P2 PERFORMANCE: VERB FALLBACKS")
 
-# modeltime_calibrate(), modeltime_accuracy() and modeltime_forecast() build
+# fc_calibrate(), fc_accuracy() and fc_forecast() build
 # their tables with vctrs when the inputs have the usual shapes, and keep the
 # former dplyr and tidyr verbs for other inputs. Shape predicates choose the
 # path, and helpers return NULL to ask for the verbs. Each test turns one of
@@ -43,7 +43,7 @@ fb_window <- function(data, ...) {
 # outcome and with log(outcome), seasonal naive and window models. The first
 # model binds the actual rows of a forecast.
 fb_fit_lm <- fb_lm(value ~ as.numeric(date), fb_train)
-fb_single_tbl <- modeltime_table(
+fb_single_tbl <- fc_table(
     fb_wflw(
         recipes::recipe(value ~ date, data = fb_train) %>%
             recipes::step_mutate(t = as.numeric(date)) %>%
@@ -56,9 +56,9 @@ fb_single_tbl <- modeltime_table(
     fb_snaive(fb_train),
     fb_window(fb_train)
 )
-fb_single_refit <- modeltime_table(fb_fit_lm, fb_snaive(fb_train), fb_window(fb_train)) %>%
-    modeltime_calibrate(fb_test) %>%
-    modeltime_refit(fb_tbl)
+fb_single_refit <- fc_table(fb_fit_lm, fb_snaive(fb_train), fb_window(fb_train)) %>%
+    fc_calibrate(fb_test) %>%
+    fc_refit(fb_tbl)
 
 # Panel of 3 series: global workflow (dummy ids, no date predictor) and lm,
 # grouped seasonal naive and window models
@@ -69,7 +69,7 @@ fb_panel <- dplyr::bind_rows(
 )
 fb_panel_train <- dplyr::filter(fb_panel, date <= as.Date("1958-12-01"))
 fb_panel_test  <- dplyr::filter(fb_panel, date >= as.Date("1959-01-01"))
-fb_panel_tbl <- modeltime_table(
+fb_panel_tbl <- fc_table(
     fb_wflw(
         recipes::recipe(value ~ date + id, data = fb_panel_train) %>%
             recipes::step_mutate(t = as.numeric(date)) %>%
@@ -82,8 +82,8 @@ fb_panel_tbl <- modeltime_table(
     fb_window(fb_panel_train, id = "id")
 )
 fb_panel_refit <- fb_panel_tbl %>%
-    modeltime_calibrate(fb_panel_test, id = "id") %>%
-    modeltime_refit(fb_panel)
+    fc_calibrate(fb_panel_test, id = "id") %>%
+    fc_refit(fb_panel)
 fb_panel_future <- fb_panel %>%
     dplyr::group_by(id) %>%
     timetk::future_frame(date, .length_out = 6) %>%
@@ -91,7 +91,7 @@ fb_panel_future <- fb_panel %>%
 
 # A model that needs a regressor the test data does not have, first in the
 # table, so the actual rows come from the next model
-fb_fail_tbl <- modeltime_table(
+fb_fail_tbl <- fc_table(
     fb_lm(value ~ x, dplyr::mutate(fb_train, x = seq_along(date))),
     fb_fit_lm,
     fb_snaive(fb_train)
@@ -128,40 +128,40 @@ fb_results <- function() {
     }
 
     # Single series
-    cal <- run("single_calibrate", modeltime_calibrate(fb_single_tbl, fb_test))
-    run("single_calibrate_in_sample", modeltime_calibrate(fb_single_tbl, utils::tail(fb_train, 12)))
-    run("single_accuracy", modeltime_accuracy(cal))
-    run("single_forecast_actual", modeltime_forecast(cal, new_data = fb_test, actual_data = fb_tbl))
-    run("single_forecast_keep", modeltime_forecast(
+    cal <- run("single_calibrate", fc_calibrate(fb_single_tbl, fb_test))
+    run("single_calibrate_in_sample", fc_calibrate(fb_single_tbl, utils::tail(fb_train, 12)))
+    run("single_accuracy", fc_accuracy(cal))
+    run("single_forecast_actual", fc_forecast(cal, new_data = fb_test, actual_data = fb_tbl))
+    run("single_forecast_keep", fc_forecast(
         cal, new_data = fb_test, actual_data = fb_tbl, keep_data = TRUE, conf_method = "conformal_split"
     ))
-    run("single_residuals", modeltime_residuals(cal))
-    run("single_refit_forecast_h", modeltime_forecast(fb_single_refit, h = 12, actual_data = fb_tbl))
-    run("single_refit_forecast_h_keep", modeltime_forecast(fb_single_refit, h = 12, actual_data = fb_tbl, keep_data = TRUE))
+    run("single_residuals", fc_residuals(cal))
+    run("single_refit_forecast_h", fc_forecast(fb_single_refit, h = 12, actual_data = fb_tbl))
+    run("single_refit_forecast_h_keep", fc_forecast(fb_single_refit, h = 12, actual_data = fb_tbl, keep_data = TRUE))
 
     # Panel with a global model
-    cal_id <- run("panel_calibrate_id", modeltime_calibrate(fb_panel_tbl, fb_panel_test, id = "id"))
-    cal    <- run("panel_calibrate", modeltime_calibrate(fb_panel_tbl, fb_panel_test))
-    run("panel_accuracy", modeltime_accuracy(cal_id))
-    run("panel_accuracy_by_id", modeltime_accuracy(cal_id, acc_by_id = TRUE))
-    run("panel_forecast_conf_by_id", modeltime_forecast(
+    cal_id <- run("panel_calibrate_id", fc_calibrate(fb_panel_tbl, fb_panel_test, id = "id"))
+    cal    <- run("panel_calibrate", fc_calibrate(fb_panel_tbl, fb_panel_test))
+    run("panel_accuracy", fc_accuracy(cal_id))
+    run("panel_accuracy_by_id", fc_accuracy(cal_id, acc_by_id = TRUE))
+    run("panel_forecast_conf_by_id", fc_forecast(
         cal_id, new_data = fb_panel_test, actual_data = fb_panel, conf_by_id = TRUE
     ))
-    run("panel_forecast_conf_by_id_keep", modeltime_forecast(
+    run("panel_forecast_conf_by_id_keep", fc_forecast(
         cal_id, new_data = fb_panel_test, actual_data = fb_panel, conf_by_id = TRUE, keep_data = TRUE
     ))
-    run("panel_forecast_keep", modeltime_forecast(cal, new_data = fb_panel_test, actual_data = fb_panel, keep_data = TRUE))
-    run("panel_residuals", modeltime_residuals(cal_id))
-    run("panel_refit_forecast", modeltime_forecast(
+    run("panel_forecast_keep", fc_forecast(cal, new_data = fb_panel_test, actual_data = fb_panel, keep_data = TRUE))
+    run("panel_residuals", fc_residuals(cal_id))
+    run("panel_refit_forecast", fc_forecast(
         fb_panel_refit, new_data = fb_panel_future, actual_data = fb_panel, conf_by_id = TRUE
     ))
 
     # A table with a failing model
-    cal <- run("fail_calibrate", modeltime_calibrate(fb_fail_tbl, fb_test))
-    run("fail_accuracy", modeltime_accuracy(cal))
-    run("fail_forecast", modeltime_forecast(cal, new_data = fb_test, actual_data = fb_tbl, keep_data = TRUE))
-    run("fail_forecast_uncalibrated", modeltime_forecast(fb_fail_tbl, new_data = fb_test, actual_data = fb_tbl))
-    run("fail_residuals", modeltime_residuals(cal))
+    cal <- run("fail_calibrate", fc_calibrate(fb_fail_tbl, fb_test))
+    run("fail_accuracy", fc_accuracy(cal))
+    run("fail_forecast", fc_forecast(cal, new_data = fb_test, actual_data = fb_tbl, keep_data = TRUE))
+    run("fail_forecast_uncalibrated", fc_forecast(fb_fail_tbl, new_data = fb_test, actual_data = fb_tbl))
+    run("fail_residuals", fc_residuals(cal))
 
     out
 }
@@ -183,7 +183,7 @@ fb_switches <- list(
 # and helper, the calls that chose the vctrs path (TRUE, or a result other
 # than NULL)
 fb_watched <- function() {
-    ns   <- asNamespace("modeltime")
+    ns   <- asNamespace("fcflow")
     hits <- stats::setNames(integer(length(fb_switches)), names(fb_switches))
     spies <- lapply(names(fb_switches), function(nm) {
         f <- get(nm, envir = ns)
@@ -194,7 +194,7 @@ fb_watched <- function() {
         }
     })
     names(spies) <- names(fb_switches)
-    do.call(local_mocked_bindings, c(spies, list(.package = "modeltime")))
+    do.call(local_mocked_bindings, c(spies, list(.package = "fcflow")))
     list(results = fb_results(), hits = hits)
 }
 
@@ -219,7 +219,7 @@ fb_fallback <- function(nms) {
         }
     })
     names(mocks) <- nms
-    do.call(local_mocked_bindings, c(mocks, list(.package = "modeltime")))
+    do.call(local_mocked_bindings, c(mocks, list(.package = "fcflow")))
     list(results = fb_results(), hits = hits)
 }
 
@@ -238,7 +238,7 @@ test_that("the fixtures take every vctrs path and give the expected conditions",
     expect_true(all(fast$hits > 0), label = paste(names(fast$hits)[fast$hits == 0], collapse = ", "))
 
     # The switches are not left mocked
-    ns <- asNamespace("modeltime")
+    ns <- asNamespace("fcflow")
     expect_false(any(vapply(names(fb_switches), function(nm) {
         "hits" %in% all.names(body(get(nm, envir = ns)))
     }, logical(1))))

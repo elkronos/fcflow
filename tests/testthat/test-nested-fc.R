@@ -1,11 +1,11 @@
-context("MODELTIME NESTED (ITERATIVE) FORECASTING")
+context("FCFLOW NESTED (ITERATIVE) FORECASTING")
 
-# MODELTIME NESTED (ITERATIVE) FORECASTING -----
+# FCFLOW NESTED (ITERATIVE) FORECASTING -----
 
 
 # NESTED WORKFLOW ----
 
-test_that("MODELTIME NESTED (ITERATIVE) FORECASTING", {
+test_that("FCFLOW NESTED (ITERATIVE) FORECASTING", {
 
     skip_on_cran()
 
@@ -94,12 +94,12 @@ test_that("MODELTIME NESTED (ITERATIVE) FORECASTING", {
     #     workflows::add_recipe(rec_prophet)
 
 
-    # "modeltime_nested_fit: Good + Bad Model"
+    # "fc_nested_fit: Good + Bad Model"
 
     # ** Fit ----
     expect_warning({
-        nested_modeltime_tbl <- nested_data_tbl %>%
-            modeltime_nested_fit(
+        nested_fc_table <- nested_data_tbl %>%
+            fc_nested_fit(
                 wflw_xgb,
                 wflw_bad,
                 # wflw_prophet,
@@ -109,35 +109,35 @@ test_that("MODELTIME NESTED (ITERATIVE) FORECASTING", {
     })
 
 
-    attrib <- attributes(nested_modeltime_tbl)
+    attrib <- attributes(nested_fc_table)
 
     expect_equal(attrib$fit_column, ".splits")
     expect_equal(attrib$id, "id")
 
-    acc_tbl <- nested_modeltime_tbl %>% extract_nested_test_accuracy()
+    acc_tbl <- nested_fc_table %>% extract_nested_test_accuracy()
 
     expect_equal(nrow(acc_tbl), 6)
     expect_equal(ncol(acc_tbl), 10)
 
-    err_tbl <- nested_modeltime_tbl %>% extract_nested_error_report()
+    err_tbl <- nested_fc_table %>% extract_nested_error_report()
 
     expect_equal(nrow(err_tbl), 4)
 
-    fcast_tbl <- nested_modeltime_tbl %>%
+    fcast_tbl <- nested_fc_table %>%
         extract_nested_test_forecast()
 
-    # fcast_tbl %>% group_by(id) %>% plot_modeltime_forecast()
+    # fcast_tbl %>% group_by(id) %>% plot_fc_forecast()
 
     expect_equal(nrow(fcast_tbl), 312)
     expect_equal(ncol(fcast_tbl), 8)
 
-    fcast_tbl <- nested_modeltime_tbl %>%
+    fcast_tbl <- nested_fc_table %>%
         extract_nested_test_forecast(.include_actual = F)
 
     expect_equal(nrow(fcast_tbl), 104)
     expect_equal(ncol(fcast_tbl), 8)
 
-    fcast_tbl <- nested_modeltime_tbl %>%
+    fcast_tbl <- nested_fc_table %>%
         extract_nested_test_forecast(.include_actual = F, .id_subset = "1_1")
 
     expect_equal(nrow(fcast_tbl), 52)
@@ -146,21 +146,21 @@ test_that("MODELTIME NESTED (ITERATIVE) FORECASTING", {
     # ** Select Best ----
 
     expect_warning(
-        best_nested_modeltime_tbl <- nested_modeltime_tbl %>%
-            modeltime_nested_select_best(metric = "rsq", minimize = FALSE)
+        best_nested_fc_tbl <- nested_fc_table %>%
+            fc_nested_select_best(metric = "rsq", minimize = FALSE)
     )
 
 
-    best_model_report <- best_nested_modeltime_tbl %>%
+    best_model_report <- best_nested_fc_tbl %>%
         extract_nested_best_model_report()
 
     expect_equal(nrow(best_model_report), 3)
     expect_equal(ncol(best_model_report), 10)
 
-    fcast_tbl <- best_nested_modeltime_tbl %>%
+    fcast_tbl <- best_nested_fc_tbl %>%
         extract_nested_test_forecast()
 
-    # fcast_tbl %>% group_by(id) %>% plot_modeltime_forecast()
+    # fcast_tbl %>% group_by(id) %>% plot_fc_forecast()
 
     expect_equal(nrow(fcast_tbl), 312)
     expect_false(any(is.na(fcast_tbl$.model_desc)))
@@ -169,30 +169,30 @@ test_that("MODELTIME NESTED (ITERATIVE) FORECASTING", {
     # ** Refit ----
 
     expect_warning({
-        nested_modeltime_refit_tbl <- best_nested_modeltime_tbl %>%
-            modeltime_nested_refit(
+        nested_fc_refit_tbl <- best_nested_fc_tbl %>%
+            fc_nested_refit(
                 control = control_nested_refit(verbose = TRUE)
             )
     })
 
-    nested_modeltime_refit_tbl %>% extract_nested_error_report()
+    nested_fc_refit_tbl %>% extract_nested_error_report()
 
-    fcast_tbl <- nested_modeltime_refit_tbl %>%
+    fcast_tbl <- nested_fc_refit_tbl %>%
         extract_nested_future_forecast()
 
     expect_equal(nrow(fcast_tbl), 312)
     expect_equal(ncol(fcast_tbl), 8)
 
-    # fcast_tbl %>% group_by(id) %>% plot_modeltime_forecast()
+    # fcast_tbl %>% group_by(id) %>% plot_fc_forecast()
 
 
 
-    # modeltime_nested_fit: Bad Model Only
+    # fc_nested_fit: Bad Model Only
 
     # ** Fit ----
     expect_warning({
-        nested_modeltime_tbl <- nested_data_tbl %>%
-            modeltime_nested_fit(
+        nested_fc_table <- nested_data_tbl %>%
+            fc_nested_fit(
                 # wflw_xgb,
                 wflw_bad,
 
@@ -201,37 +201,37 @@ test_that("MODELTIME NESTED (ITERATIVE) FORECASTING", {
     })
 
 
-    attrib <- attributes(nested_modeltime_tbl)
+    attrib <- attributes(nested_fc_table)
 
     expect_equal(attrib$fit_column, ".splits")
     expect_equal(attrib$id, "id")
 
-    acc_tbl <- nested_modeltime_tbl %>% extract_nested_test_accuracy()
+    acc_tbl <- nested_fc_table %>% extract_nested_test_accuracy()
 
     expect_equal(nrow(acc_tbl), 3)
     expect_equal(ncol(acc_tbl), 3)
 
-    err_tbl <- nested_modeltime_tbl %>% extract_nested_error_report()
+    err_tbl <- nested_fc_table %>% extract_nested_error_report()
 
     expect_equal(nrow(err_tbl), 3)
     expect_equal(ncol(err_tbl), 5)
     expect_equal(unique(err_tbl$.stage), "fit")
 
-    fcast_tbl <- nested_modeltime_tbl %>%
+    fcast_tbl <- nested_fc_table %>%
         extract_nested_test_forecast()
 
-    # fcast_tbl %>% group_by(id) %>% plot_modeltime_forecast()
+    # fcast_tbl %>% group_by(id) %>% plot_fc_forecast()
 
     expect_equal(nrow(fcast_tbl), 0)
     expect_equal(ncol(fcast_tbl), 0)
 
-    fcast_tbl <- nested_modeltime_tbl %>%
+    fcast_tbl <- nested_fc_table %>%
         extract_nested_test_forecast(.include_actual = F)
 
     expect_equal(nrow(fcast_tbl), 0)
     expect_equal(ncol(fcast_tbl), 0)
 
-    fcast_tbl <- nested_modeltime_tbl %>%
+    fcast_tbl <- nested_fc_table %>%
         extract_nested_test_forecast(.include_actual = F, .id_subset = "1_1")
 
     expect_equal(nrow(fcast_tbl), 0)
@@ -240,23 +240,23 @@ test_that("MODELTIME NESTED (ITERATIVE) FORECASTING", {
     # ** Select Best ----
 
     expect_error({
-        nested_modeltime_tbl %>%
-            modeltime_nested_select_best(metric = "rsq", minimize = FALSE)
+        nested_fc_table %>%
+            fc_nested_select_best(metric = "rsq", minimize = FALSE)
     })
 
 
     # ** Refit ----
 
     expect_warning({
-        nested_modeltime_refit_tbl <- nested_modeltime_tbl %>%
-            modeltime_nested_refit(
+        nested_fc_refit_tbl <- nested_fc_table %>%
+            fc_nested_refit(
                 control = control_nested_refit(verbose = TRUE)
             )
     })
 
-    nested_modeltime_refit_tbl %>% extract_nested_error_report()
+    nested_fc_refit_tbl %>% extract_nested_error_report()
 
-    fcast_tbl <- nested_modeltime_refit_tbl %>%
+    fcast_tbl <- nested_fc_refit_tbl %>%
         extract_nested_future_forecast(.include_actual = F)
 
     expect_equal(nrow(fcast_tbl), 0)
@@ -264,7 +264,7 @@ test_that("MODELTIME NESTED (ITERATIVE) FORECASTING", {
 
     # fcast_tbl %>%
     #     dplyr::group_by(id) %>%
-    #     plot_modeltime_forecast()
+    #     plot_fc_forecast()
 
 
 })

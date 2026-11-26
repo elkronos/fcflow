@@ -1,12 +1,12 @@
 # NESTED TEST ACCURACY / TEST FORECAST / ERROR REPORTING ----
 
-#' Log Extractor Functions for Modeltime Nested Tables
+#' Log Extractor Functions for fcflow Nested Tables
 #'
 #' @description
-#' Extract logged information calculated during the `modeltime_nested_fit()`,
-#' `modeltime_nested_select_best()`, and `modeltime_nested_refit()` processes.
+#' Extract logged information calculated during the `fc_nested_fit()`,
+#' `fc_nested_select_best()`, and `fc_nested_refit()` processes.
 #'
-#' @param object A nested modeltime table
+#' @param object A nested model table
 #' @param .include_actual Whether or not to include the actual data in the extracted forecast.
 #'  Default: TRUE.
 #' @param .id_subset Can supply a vector of id's to extract forcasts for one or more id's,
@@ -16,9 +16,9 @@
 #' @details
 #' `extract_nested_error_report()` returns one row per failed model and stage with the
 #' columns: the id column, `.model_id`, `.model_desc`, `.stage` and `.error_desc`.
-#' The stage is `"fit"`, `"calibration"` or `"test_forecast"` after [modeltime_nested_fit()],
-#' `"fit"` or `"future_forecast"` after [modeltime_nested_refit()], and `"forecast"` in the
-#' `"error_tbl"` attribute of [modeltime_nested_forecast()] results.
+#' The stage is `"fit"`, `"calibration"` or `"test_forecast"` after [fc_nested_fit()],
+#' `"fit"` or `"future_forecast"` after [fc_nested_refit()], and `"forecast"` in the
+#' `"error_tbl"` attribute of [fc_nested_forecast()] results.
 #'
 #' @name log_extractors
 
@@ -52,7 +52,7 @@ extract_nested_test_forecast <- function(object, .include_actual = TRUE, .id_sub
 
         # STRUCTURE
 
-        class(ret) <- c("mdl_nested_forecast_tbl", class(ret))
+        class(ret) <- c("fc_nested_forecast_tbl", class(ret))
 
         attr(ret, "fit_column")       <- fit_col
         attr(ret, "conf_interval")    <- conf_interval
@@ -100,7 +100,7 @@ extract_nested_future_forecast <- function(object, .include_actual = TRUE, .id_s
 
         # STRUCTURE
 
-        class(ret) <- c("mdl_nested_forecast_tbl", class(ret))
+        class(ret) <- c("fc_nested_forecast_tbl", class(ret))
 
         attr(ret, "fit_column")       <- fit_col
         attr(ret, "conf_interval")    <- conf_interval
@@ -114,12 +114,12 @@ extract_nested_future_forecast <- function(object, .include_actual = TRUE, .id_s
 
 #' @export
 #' @rdname log_extractors
-extract_nested_modeltime_table <- function(object, .row_id = 1) {
+extract_nested_fc_table <- function(object, .row_id = 1) {
     id_text <- nested_id_text(object)
     object %>%
         dplyr::slice(.row_id) %>%
-        dplyr::select(dplyr::all_of(c(id_text, ".modeltime_tables"))) %>%
-        tidyr::unnest(.modeltime_tables)
+        dplyr::select(dplyr::all_of(c(id_text, ".model_tables"))) %>%
+        tidyr::unnest(.model_tables)
 }
 
 

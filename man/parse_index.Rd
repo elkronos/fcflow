@@ -24,7 +24,7 @@ the number of timestamps that typically occur within the time-based phrase.}
 }
 }
 \description{
-These functions are designed to assist developers in extending the \code{modeltime}
+These functions are designed to assist developers in extending the \code{fcflow}
 package.
 }
 \examples{

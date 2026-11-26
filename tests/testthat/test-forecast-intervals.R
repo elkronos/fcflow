@@ -79,7 +79,7 @@ test_that("interval mapping does not run dplyr::mutate() once per model or serie
         data <- dplyr::bind_rows(p2_rows(NA, 5), purrr::map_dfr(seq_len(n_models), p2_rows, n = 4))
         cal  <- do.call(p2_cal_tbl, rep(list(p2_cal(c(-2, 1, 3, -1, 2))), n_models))
         n_mutate <<- 0
-        modeltime:::safe_conf_interval_map(data, cal, conf_interval = 0.8, conf_method = "conformal_default")
+        fcflow:::safe_conf_interval_map(data, cal, conf_interval = 0.8, conf_method = "conformal_default")
         n_mutate
     }
     count_by_id <- function(n_ids) {
@@ -87,7 +87,7 @@ test_that("interval mapping does not run dplyr::mutate() once per model or serie
         data <- dplyr::bind_rows(p2_rows(NA, 5, ids), p2_rows(1, 4, ids), p2_rows(2, 4, ids))
         cal  <- p2_cal_tbl(p2_cal(c(-2, 1, 3, -1, 2), ids), p2_cal(c(1, -1, 2, -2, 4), ids))
         n_mutate <<- 0
-        modeltime:::safe_conf_interval_map_by_id(data, cal, conf_interval = 0.8, id = "id", conf_method = "conformal_split")
+        fcflow:::safe_conf_interval_map_by_id(data, cal, conf_interval = 0.8, id = "id", conf_method = "conformal_split")
         n_mutate
     }
 
@@ -103,7 +103,7 @@ test_that("intervals equal the per-model formulas", {
     cal   <- p2_cal_tbl(p2_cal(res_1), p2_cal(res_2))
     pred  <- data$.key == "prediction"
 
-    ci <- suppressWarnings(modeltime:::safe_conf_interval_map(data, cal, 0.8, "conformal_default"))
+    ci <- suppressWarnings(fcflow:::safe_conf_interval_map(data, cal, 0.8, "conformal_default"))
 
     sd_of <- function(r) { r <- r[is.finite(r)]; stats::sd(c(r, -r)) }
     s     <- ifelse(data$.model_id %in% 1, sd_of(res_1), sd_of(res_2))
@@ -111,7 +111,7 @@ test_that("intervals equal the per-model formulas", {
     expect_identical(ci$.conf_hi[pred], stats::qnorm(0.9, mean = data$.value[pred], sd = s[pred]))
     expect_identical(ci$.conf_lo[!pred], rep(NA_real_, 6))
 
-    ci <- suppressWarnings(modeltime:::safe_conf_interval_map(data, cal, 0.8, "conformal_split"))
+    ci <- suppressWarnings(fcflow:::safe_conf_interval_map(data, cal, 0.8, "conformal_split"))
 
     # ceiling(0.8 * 7) = 6th of 6 finite residuals; ceiling(0.8 * 11) = 9th of 10
     q <- ifelse(data$.model_id %in% 1, 3, 5)
@@ -127,7 +127,7 @@ test_that("intervals by id use each series' residuals", {
     data <- data[c(4, 9, 1, 7, 2, 8, 3, 5, 6, 10, 11, 12), ]
     cal  <- p2_cal_tbl(p2_cal(c(-2, 1, 3, -1, 2, 0.5), ids))
 
-    ci <- modeltime:::safe_conf_interval_map_by_id(data, cal, 0.95, id = "id", conf_method = "conformal_default")
+    ci <- fcflow:::safe_conf_interval_map_by_id(data, cal, 0.95, id = "id", conf_method = "conformal_default")
 
     # Rows keep their order; series b has residuals x 1, series a x 2
     expect_identical(ci$.value, data$.value)
@@ -150,7 +150,7 @@ test_that("models without usable calibration get NA, and logical NA when no mode
     # A failed calibration (NA) next to a calibrated model
     data <- dplyr::bind_rows(actual, p2_rows(1, 2), p2_rows(2, 2))
     for (method in c("conformal_default", "conformal_split")) {
-        ci <- modeltime:::safe_conf_interval_map(data, p2_cal_tbl(ok, NA), 0.8, method)
+        ci <- fcflow:::safe_conf_interval_map(data, p2_cal_tbl(ok, NA), 0.8, method)
         expect_type(ci$.conf_lo, "double")
         expect_false(anyNA(ci$.conf_lo[data$.model_id %in% 1]))
         expect_true(all(is.na(ci$.conf_lo[data$.model_id %in% 2])))
@@ -159,28 +159,28 @@ test_that("models without usable calibration get NA, and logical NA when no mode
     # Every calibration failed. The actual rows of conformal_default give
     # double NA (no residuals: NA standard deviation); without them, and with
     # conformal_split, nothing gives an interval and the bounds are logical.
-    ci <- modeltime:::safe_conf_interval_map(data, p2_cal_tbl(NA, NA), 0.8, "conformal_default")
+    ci <- fcflow:::safe_conf_interval_map(data, p2_cal_tbl(NA, NA), 0.8, "conformal_default")
     expect_identical(ci$.conf_lo, rep(NA_real_, 7))
-    ci <- modeltime:::safe_conf_interval_map(data, p2_cal_tbl(NA, NA), 0.8, "conformal_split")
+    ci <- fcflow:::safe_conf_interval_map(data, p2_cal_tbl(NA, NA), 0.8, "conformal_split")
     expect_identical(ci$.conf_hi, rep(NA, 7))
-    ci <- modeltime:::safe_conf_interval_map(data[!is.na(data$.model_id), ], p2_cal_tbl(NA, NA), 0.8, "conformal_default")
+    ci <- fcflow:::safe_conf_interval_map(data[!is.na(data$.model_id), ], p2_cal_tbl(NA, NA), 0.8, "conformal_default")
     expect_identical(ci$.conf_lo, rep(NA, 4))
 
     # No finite residuals: NA standard deviation, but no split quantile
     no_finite <- p2_cal(c(NA, NaN, Inf))
     expect_warning(
-        ci <- modeltime:::safe_conf_interval_map(p2_rows(1, 2), p2_cal_tbl(no_finite), 0.8, "conformal_default"),
+        ci <- fcflow:::safe_conf_interval_map(p2_rows(1, 2), p2_cal_tbl(no_finite), 0.8, "conformal_default"),
         "No finite calibration residuals"
     )
     expect_identical(ci$.conf_lo, rep(NA_real_, 2))
     expect_warning(
-        ci <- modeltime:::safe_conf_interval_map(p2_rows(1, 2), p2_cal_tbl(no_finite), 0.8, "conformal_split"),
+        ci <- fcflow:::safe_conf_interval_map(p2_rows(1, 2), p2_cal_tbl(no_finite), 0.8, "conformal_split"),
         "No finite calibration residuals"
     )
     expect_identical(ci$.conf_lo, rep(NA, 2))
 
     # Zero-row calibration data
-    ci <- modeltime:::safe_conf_interval_map(p2_rows(1, 2), p2_cal_tbl(ok[0, ]), 0.8, "conformal_default")
+    ci <- fcflow:::safe_conf_interval_map(p2_rows(1, 2), p2_cal_tbl(ok[0, ]), 0.8, "conformal_default")
     expect_identical(ci$.conf_hi, rep(NA_real_, 2))
 })
 
@@ -193,7 +193,7 @@ test_that("a failed model's placeholder row gets NA intervals and rows stay grou
     data <- dplyr::bind_rows(p2_rows(3, 2), p2_rows(NA, 2), placeholder, p2_rows(3, 1, start = as.Date("2020-02-01")))
     cal  <- p2_cal_tbl(p2_cal(1:5), p2_cal(1:5), p2_cal(1:5))
 
-    ci <- modeltime:::safe_conf_interval_map(data, cal, 0.8, "conformal_split")
+    ci <- fcflow:::safe_conf_interval_map(data, cal, 0.8, "conformal_split")
 
     # Grouped by model in order of first appearance, as nest() and unnest() did
     expect_identical(ci$.model_id, c(3L, 3L, 3L, NA, NA, 2L))
@@ -213,7 +213,7 @@ test_that("intervals by id handle failed models, unknown ids and id types", {
     cal  <- p2_cal_tbl(p2_cal(c(-2, 1, 3, -1, 2), ids), NA)
 
     for (method in c("conformal_default", "conformal_split")) {
-        ci <- modeltime:::safe_conf_interval_map_by_id(data, cal, 0.8, id = "id", conf_method = method)
+        ci <- fcflow:::safe_conf_interval_map_by_id(data, cal, 0.8, id = "id", conf_method = method)
         known <- data$.model_id %in% 1 & data$id %in% ids
         expect_false(anyNA(ci$.conf_lo[known]))
         expect_true(all(is.na(ci$.conf_lo[!known])))
@@ -221,23 +221,23 @@ test_that("intervals by id handle failed models, unknown ids and id types", {
     }
 
     # No series has calibration residuals: logical NA with conformal_split
-    ci <- modeltime:::safe_conf_interval_map_by_id(p2_rows(1, 2, "new"), cal, 0.8, id = "id", conf_method = "conformal_split")
+    ci <- fcflow:::safe_conf_interval_map_by_id(p2_rows(1, 2, "new"), cal, 0.8, id = "id", conf_method = "conformal_split")
     expect_identical(ci$.conf_lo, rep(NA, 2))
-    ci <- modeltime:::safe_conf_interval_map_by_id(p2_rows(1, 2, "new"), cal, 0.8, id = "id", conf_method = "conformal_default")
+    ci <- fcflow:::safe_conf_interval_map_by_id(p2_rows(1, 2, "new"), cal, 0.8, id = "id", conf_method = "conformal_default")
     expect_identical(ci$.conf_lo, rep(NA_real_, 2))
 
     # A factor id is matched to a character calibration id by its labels and
     # comes back as character, as the former join returned it
     data_fct <- p2_rows(1, 2, ids)
     data_fct$id <- factor(data_fct$id, levels = c("b", "a"))
-    ci_fct <- modeltime:::safe_conf_interval_map_by_id(data_fct, cal, 0.8, id = "id", conf_method = "conformal_default")
-    ci_chr <- modeltime:::safe_conf_interval_map_by_id(p2_rows(1, 2, ids), cal, 0.8, id = "id", conf_method = "conformal_default")
+    ci_fct <- fcflow:::safe_conf_interval_map_by_id(data_fct, cal, 0.8, id = "id", conf_method = "conformal_default")
+    ci_chr <- fcflow:::safe_conf_interval_map_by_id(p2_rows(1, 2, ids), cal, 0.8, id = "id", conf_method = "conformal_default")
     expect_identical(ci_fct, ci_chr)
 
     # The warnings name each series
     cal_na <- p2_cal_tbl(p2_cal(c(-2, 1, NA, -1, 2), ids))
     expect_warning(
-        modeltime:::safe_conf_interval_map_by_id(p2_rows(1, 2, ids), cal_na, 0.8, id = "id", conf_method = "conformal_default"),
+        fcflow:::safe_conf_interval_map_by_id(p2_rows(1, 2, ids), cal_na, 0.8, id = "id", conf_method = "conformal_default"),
         "Dropped 2 NA or infinite calibration residual\\(s\\) before computing intervals for: model 1 \\(a\\), model 1 \\(b\\)."
     )
 })
@@ -255,8 +255,8 @@ test_that("intervals by id are the same when the id column is named .set", {
         cal_set$.calibration_data <- lapply(cal$.calibration_data, rename_id)
 
         for (method in c("conformal_default", "conformal_split")) {
-            ci_id  <- modeltime:::safe_conf_interval_map_by_id(data, cal, 0.8, id = "id", conf_method = method)
-            ci_set <- modeltime:::safe_conf_interval_map_by_id(rename_id(data), cal_set, 0.8, id = ".set", conf_method = method)
+            ci_id  <- fcflow:::safe_conf_interval_map_by_id(data, cal, 0.8, id = "id", conf_method = method)
+            ci_set <- fcflow:::safe_conf_interval_map_by_id(rename_id(data), cal_set, 0.8, id = ".set", conf_method = method)
             expect_identical(ci_set, rename_id(ci_id))
         }
     }
@@ -265,22 +265,22 @@ test_that("intervals by id are the same when the id column is named .set", {
     fit_set <- parsnip::linear_reg() %>%
         parsnip::set_engine("lm") %>%
         parsnip::fit(value ~ as.numeric(date) + .set, data = rename_id(p2_panel_train))
-    fc_id <- modeltime_table(p2_fit_panel, p2_fit_lm) %>%
-        modeltime_calibrate(p2_panel_test, id = "id") %>%
-        modeltime_forecast(new_data = p2_panel_test, conf_by_id = TRUE)
-    fc_set <- modeltime_table(fit_set, p2_fit_lm) %>%
-        modeltime_calibrate(rename_id(p2_panel_test), id = ".set") %>%
-        modeltime_forecast(new_data = rename_id(p2_panel_test), conf_by_id = TRUE)
+    fc_id <- fc_table(p2_fit_panel, p2_fit_lm) %>%
+        fc_calibrate(p2_panel_test, id = "id") %>%
+        fc_forecast(new_data = p2_panel_test, conf_by_id = TRUE)
+    fc_set <- fc_table(fit_set, p2_fit_lm) %>%
+        fc_calibrate(rename_id(p2_panel_test), id = ".set") %>%
+        fc_forecast(new_data = rename_id(p2_panel_test), conf_by_id = TRUE)
     expect_identical(fc_set, rename_id(fc_id))
 })
 
 test_that("forecast columns named like interval variables do not change the intervals", {
 
-    calib_tbl <- modeltime_table(p2_fit_lm) %>% modeltime_calibrate(p2_test)
+    calib_tbl <- fc_table(p2_fit_lm) %>% fc_calibrate(p2_test)
 
     for (method in c("conformal_default", "conformal_split")) {
-        plain <- modeltime_forecast(calib_tbl, new_data = p2_test, conf_method = method)
-        kept  <- modeltime_forecast(
+        plain <- fc_forecast(calib_tbl, new_data = p2_test, conf_method = method)
+        kept  <- fc_forecast(
             calib_tbl,
             new_data    = dplyr::mutate(p2_test, s = 1000, q_val = 1000, conf_interval = 0.5),
             keep_data   = TRUE,
@@ -293,8 +293,8 @@ test_that("forecast columns named like interval variables do not change the inte
 
 test_that("a kept new_data column named .conf_lo or .conf_hi gives the error of tidyr::unnest()", {
 
-    calib_tbl   <- modeltime_table(p2_fit_lm) %>% modeltime_calibrate(p2_test)
-    calib_panel <- modeltime_table(p2_fit_panel) %>% modeltime_calibrate(p2_panel_test, id = "id")
+    calib_tbl   <- fc_table(p2_fit_lm) %>% fc_calibrate(p2_test)
+    calib_panel <- fc_table(p2_fit_panel) %>% fc_calibrate(p2_panel_test, id = "id")
     msg <- "Can't duplicate names within the affected columns"
 
     for (method in c("conformal_default", "conformal_split")) {
@@ -305,15 +305,15 @@ test_that("a kept new_data column named .conf_lo or .conf_hi gives the error of 
             new_panel[[col]] <- -1
 
             expect_error(
-                modeltime_forecast(calib_tbl, new_data = new_data, keep_data = TRUE, conf_method = method),
+                fc_forecast(calib_tbl, new_data = new_data, keep_data = TRUE, conf_method = method),
                 msg
             )
             expect_error(
-                modeltime_forecast(calib_panel, new_data = new_panel, conf_by_id = TRUE, conf_method = method),
+                fc_forecast(calib_panel, new_data = new_panel, conf_by_id = TRUE, conf_method = method),
                 msg
             )
             expect_error(
-                modeltime_forecast(calib_panel, new_data = new_panel, conf_by_id = TRUE, keep_data = TRUE, conf_method = method),
+                fc_forecast(calib_panel, new_data = new_panel, conf_by_id = TRUE, keep_data = TRUE, conf_method = method),
                 msg
             )
         }
@@ -322,15 +322,15 @@ test_that("a kept new_data column named .conf_lo or .conf_hi gives the error of 
 
 test_that("a kept new_data column named .value gives the error of the column selection and no warning", {
 
-    calib_tbl   <- modeltime_table(p2_fit_lm) %>% modeltime_calibrate(p2_test)
-    calib_panel <- modeltime_table(p2_fit_panel) %>% modeltime_calibrate(p2_panel_test, id = "id")
+    calib_tbl   <- fc_table(p2_fit_lm) %>% fc_calibrate(p2_test)
+    calib_panel <- fc_table(p2_fit_panel) %>% fc_calibrate(p2_panel_test, id = "id")
     new_data    <- dplyr::mutate(p2_test, .value = 1)
     new_panel   <- dplyr::mutate(p2_panel_test, .value = 1)
 
     for (method in c("conformal_default", "conformal_split")) {
         forecasts <- list(
-            function() modeltime_forecast(calib_tbl, new_data = new_data, keep_data = TRUE, conf_method = method),
-            function() modeltime_forecast(calib_panel, new_data = new_panel, conf_by_id = TRUE, conf_method = method)
+            function() fc_forecast(calib_tbl, new_data = new_data, keep_data = TRUE, conf_method = method),
+            function() fc_forecast(calib_panel, new_data = new_panel, conf_by_id = TRUE, conf_method = method)
         )
         for (forecast in forecasts) {
             # bind_cols() renames both .value columns, with a message
@@ -385,10 +385,10 @@ p2_count_forge <- function(env = parent.frame()) {
 
 test_that("calibrating a workflow forges the calibration data once", {
 
-    model_tbl <- modeltime_table(p2_wflw(p2_rec))
+    model_tbl <- fc_table(p2_wflw(p2_rec))
     counter   <- p2_count_forge()
 
-    calib_tbl <- modeltime_calibrate(model_tbl, p2_test)
+    calib_tbl <- fc_calibrate(model_tbl, p2_test)
 
     expect_equal(counter$n, 1)
     expect_equal(calib_tbl$.calibration_data[[1]]$.actual, p2_test$value)
@@ -425,10 +425,10 @@ test_that("reusing the forge gives the forecast of a separate forge", {
             attr(actual_copy, "p2_copy") <- TRUE
 
             counter <- p2_count_forge()
-            reused <- mdl_time_forecast(wflw, NULL, new_data = new_data, actual_data = new_data, keep_data = TRUE)
+            reused <- fc_model_forecast(wflw, NULL, new_data = new_data, actual_data = new_data, keep_data = TRUE)
             n_reused <- counter$n
             counter$n <- 0
-            separate <- mdl_time_forecast(wflw, NULL, new_data = new_data, actual_data = actual_copy, keep_data = TRUE)
+            separate <- fc_model_forecast(wflw, NULL, new_data = new_data, actual_data = actual_copy, keep_data = TRUE)
 
             expect_identical(reused, separate, info = nm)
             expect_lt(n_reused, counter$n)
@@ -446,19 +446,19 @@ test_that("a recipe that draws random numbers still forges the actual data", {
 
     counter <- p2_count_forge()
     set.seed(1)
-    calib_tbl <- modeltime_calibrate(modeltime_table(wflw), p2_test)
+    calib_tbl <- fc_calibrate(fc_table(wflw), p2_test)
     expect_equal(counter$n, 2)
     expect_equal(calib_tbl$.calibration_data[[1]]$.actual, p2_test$value)
 })
 
 test_that("new data without the outcome is not reused for the actual data", {
 
-    calib_tbl <- modeltime_calibrate(modeltime_table(p2_wflw(p2_rec)), p2_test)
+    calib_tbl <- fc_calibrate(fc_table(p2_wflw(p2_rec)), p2_test)
     counter   <- p2_count_forge()
 
     # Forges: new_data with the placeholder outcome, again with another
     # placeholder value, and the actual data
-    fcst <- modeltime_forecast(calib_tbl, new_data = dplyr::select(p2_test, -value), actual_data = p2_test)
+    fcst <- fc_forecast(calib_tbl, new_data = dplyr::select(p2_test, -value), actual_data = p2_test)
 
     expect_equal(counter$n, 3)
     expect_equal(fcst$.value[fcst$.key == "actual"], p2_test$value)
@@ -483,7 +483,7 @@ test_that("a forge that warns or sends a message still forges the actual data", 
     warnings <- character()
     messages <- character()
     calib_tbl <- withCallingHandlers(
-        modeltime_calibrate(modeltime_table(wflw), p2_test),
+        fc_calibrate(fc_table(wflw), p2_test),
         warning = function(w) {
             warnings <<- c(warnings, conditionMessage(w))
             invokeRestart("muffleWarning")
@@ -525,28 +525,28 @@ p2_count_future_frame <- function(env = parent.frame()) {
 
 test_that("forecasting with h extends shared calibration dates once", {
 
-    calib_tbl <- modeltime_table(p2_fit_lm, p2_fit_lm2, p2_wflw(p2_rec)) %>%
-        modeltime_calibrate(p2_test)
+    calib_tbl <- fc_table(p2_fit_lm, p2_fit_lm2, p2_wflw(p2_rec)) %>%
+        fc_calibrate(p2_test)
     counter <- p2_count_future_frame()
 
-    fcst <- modeltime_forecast(calib_tbl, h = 6)
+    fcst <- fc_forecast(calib_tbl, h = 6)
 
     expect_equal(counter$n, 1)
     expected_dates <- seq(as.Date("1961-01-01"), by = "month", length.out = 6)
     for (id in 1:3) {
         expect_equal(fcst$.index[fcst$.model_id %in% id], expected_dates)
     }
-    expect_null(modeltime:::future_frame_cache$entries)
+    expect_null(fcflow:::future_frame_cache$entries)
 })
 
 test_that("models with other calibration dates get their own future frame", {
 
-    calib_tbl <- modeltime_table(p2_fit_lm, p2_fit_lm2, p2_fit_lm) %>%
-        modeltime_calibrate(p2_test)
+    calib_tbl <- fc_table(p2_fit_lm, p2_fit_lm2, p2_fit_lm) %>%
+        fc_calibrate(p2_test)
     calib_tbl$.calibration_data[[2]] <- calib_tbl$.calibration_data[[2]][1:18, ]
     counter <- p2_count_future_frame()
 
-    fcst <- modeltime_forecast(calib_tbl, h = 3)
+    fcst <- fc_forecast(calib_tbl, h = 3)
 
     expect_equal(counter$n, 2)
     expect_equal(fcst$.index[fcst$.model_id %in% 1], seq(as.Date("1961-01-01"), by = "month", length.out = 3))
@@ -555,7 +555,7 @@ test_that("models with other calibration dates get their own future frame", {
 
     # Each model's forecast is the one it gives alone
     for (id in 1:3) {
-        alone <- modeltime_forecast(calib_tbl[id, ], h = 3)
+        alone <- fc_forecast(calib_tbl[id, ], h = 3)
         expect_identical(fcst$.value[fcst$.model_id %in% id], alone$.value)
         expect_identical(fcst$.conf_lo[fcst$.model_id %in% id], alone$.conf_lo)
     }
@@ -563,49 +563,49 @@ test_that("models with other calibration dates get their own future frame", {
 
 test_that("h with actual_data on an uncalibrated table extends the actual data once", {
 
-    model_tbl <- modeltime_table(p2_fit_lm, p2_fit_lm2)
+    model_tbl <- fc_table(p2_fit_lm, p2_fit_lm2)
     counter   <- p2_count_future_frame()
 
-    fcst <- modeltime_forecast(model_tbl, h = 4, actual_data = p2_train)
+    fcst <- fc_forecast(model_tbl, h = 4, actual_data = p2_train)
 
     expect_equal(counter$n, 1)
     pred <- fcst[fcst$.key == "prediction", ]
     expect_equal(pred$.index, rep(seq(as.Date("1959-01-01"), by = "month", length.out = 4), 2))
 })
 
-test_that("future frames are reused only inside one modeltime_forecast() call", {
+test_that("future frames are reused only inside one fc_forecast() call", {
 
-    calib_tbl <- modeltime_table(p2_fit_lm) %>% modeltime_calibrate(p2_test)
+    calib_tbl <- fc_table(p2_fit_lm) %>% fc_calibrate(p2_test)
     cal_data  <- calib_tbl$.calibration_data[[1]]
     counter   <- p2_count_future_frame()
 
     # Direct calls do not reuse
-    f1 <- mdl_time_forecast(p2_fit_lm, cal_data, h = 2)
-    f2 <- mdl_time_forecast(p2_fit_lm, cal_data, h = 2)
+    f1 <- fc_model_forecast(p2_fit_lm, cal_data, h = 2)
+    f2 <- fc_model_forecast(p2_fit_lm, cal_data, h = 2)
     expect_equal(counter$n, 2)
     expect_identical(f1, f2)
 
     # The cache of an enclosing call is restored, also after an error
-    cache <- modeltime:::future_frame_cache
+    cache <- fcflow:::future_frame_cache
     cache$entries <- list("outer")
     on.exit(cache$entries <- NULL, add = TRUE)
-    modeltime_forecast(calib_tbl, h = 2)
+    fc_forecast(calib_tbl, h = 2)
     expect_identical(cache$entries, list("outer"))
 
     # A model with a regressor cannot forecast from `h` alone
     fit_x <- parsnip::linear_reg() %>%
         parsnip::set_engine("lm") %>%
         parsnip::fit(value ~ as.numeric(date) + x, data = dplyr::mutate(p2_train, x = sin(seq_along(date))))
-    x_tbl <- modeltime_table(fit_x) %>%
-        modeltime_calibrate(dplyr::mutate(p2_test, x = sin(seq_along(date))))
-    expect_error(modeltime_forecast(x_tbl, h = 2), "All models failed to forecast")
+    x_tbl <- fc_table(fit_x) %>%
+        fc_calibrate(dplyr::mutate(p2_test, x = sin(seq_along(date))))
+    expect_error(fc_forecast(x_tbl, h = 2), "All models failed to forecast")
     expect_identical(cache$entries, list("outer"))
 
     # Other future_frame() arguments are passed on and skip the cache
     cache$entries <- list()
     counter$n <- 0
-    f3 <- mdl_time_forecast(p2_fit_lm, cal_data, h = 2, .bind_data = FALSE)
-    f4 <- mdl_time_forecast(p2_fit_lm, cal_data, h = 2, .bind_data = FALSE)
+    f3 <- fc_model_forecast(p2_fit_lm, cal_data, h = 2, .bind_data = FALSE)
+    f4 <- fc_model_forecast(p2_fit_lm, cal_data, h = 2, .bind_data = FALSE)
     expect_equal(counter$n, 2)
     expect_identical(f3, f1)
     expect_identical(cache$entries, list())
@@ -613,15 +613,15 @@ test_that("future frames are reused only inside one modeltime_forecast() call", 
 
 test_that("a future frame that warned is made again for each model", {
 
-    calib_tbl <- modeltime_table(p2_fit_lm, p2_fit_lm2, p2_fit_lm) %>%
-        modeltime_calibrate(p2_test)
+    calib_tbl <- fc_table(p2_fit_lm, p2_fit_lm2, p2_fit_lm) %>%
+        fc_calibrate(p2_test)
     counter <- p2_count_future_frame()
 
     # future_frame() warns for an h of length 2, once for each model as before
     # the reuse
     warnings <- character()
     fcst <- withCallingHandlers(
-        modeltime_forecast(calib_tbl, h = c(2, 3)),
+        fc_forecast(calib_tbl, h = c(2, 3)),
         warning = function(w) {
             warnings <<- c(warnings, conditionMessage(w))
             invokeRestart("muffleWarning")
@@ -645,12 +645,12 @@ p2_wflw_date <- workflows::workflow() %>%
 p2_metrics <- default_forecast_accuracy_metric_set()
 
 # Counts the dplyr and tidyr verbs that the plumbing used for each model.
-# Only calls made from modeltime's namespace count: recipes, hardhat, parsnip
+# Only calls made from fcflow's namespace count: recipes, hardhat, parsnip
 # and dplyr itself call these verbs too, as often as their versions do.
 p2_count_verbs <- function(env = parent.frame()) {
     counter <- new.env()
     counter$n <- 0
-    ns <- asNamespace("modeltime")
+    ns <- asNamespace("fcflow")
     counted <- function(f) {
         force(f)
         function(...) {
@@ -703,32 +703,32 @@ test_that("forecast, calibrate and accuracy do not run dplyr or tidyr verbs once
         parsnip::fit(p2_panel_train)
 
     count_single <- function(n_models) {
-        model_tbl <- do.call(modeltime_table, rep(list(p2_fit_lm, p2_wflw_date, wflw_rec), length.out = n_models))
+        model_tbl <- do.call(fc_table, rep(list(p2_fit_lm, p2_wflw_date, wflw_rec), length.out = n_models))
         counter   <- p2_count_verbs()
 
-        calib_tbl <- modeltime_calibrate(model_tbl, p2_test)
+        calib_tbl <- fc_calibrate(model_tbl, p2_test)
         n_calibrate <- counter$n
         counter$n <- 0
-        modeltime_accuracy(calib_tbl, metric_set = p2_metrics)
+        fc_accuracy(calib_tbl, metric_set = p2_metrics)
         n_accuracy <- counter$n
         counter$n <- 0
-        modeltime_forecast(calib_tbl, new_data = p2_test, actual_data = p2_tbl)
+        fc_forecast(calib_tbl, new_data = p2_test, actual_data = p2_tbl)
         n_forecast <- counter$n
 
         c(calibrate = n_calibrate, accuracy = n_accuracy, forecast = n_forecast)
     }
 
     count_panel <- function(n_models) {
-        model_tbl <- do.call(modeltime_table, rep(list(p2_fit_panel, wflw_panel_rec), length.out = n_models))
+        model_tbl <- do.call(fc_table, rep(list(p2_fit_panel, wflw_panel_rec), length.out = n_models))
         counter   <- p2_count_verbs()
 
-        calib_tbl <- modeltime_calibrate(model_tbl, p2_panel_test, id = "id")
+        calib_tbl <- fc_calibrate(model_tbl, p2_panel_test, id = "id")
         n_calibrate <- counter$n
         counter$n <- 0
-        modeltime_accuracy(calib_tbl, metric_set = p2_metrics, acc_by_id = TRUE)
+        fc_accuracy(calib_tbl, metric_set = p2_metrics, acc_by_id = TRUE)
         n_accuracy <- counter$n
         counter$n <- 0
-        modeltime_forecast(calib_tbl, new_data = p2_panel_test, conf_by_id = TRUE, keep_data = TRUE)
+        fc_forecast(calib_tbl, new_data = p2_panel_test, conf_by_id = TRUE, keep_data = TRUE)
         n_forecast <- counter$n
 
         c(calibrate = n_calibrate, accuracy = n_accuracy, forecast = n_forecast)
@@ -737,7 +737,7 @@ test_that("forecast, calibrate and accuracy do not run dplyr or tidyr verbs once
     expect_equal(count_single(6), count_single(3))
     expect_equal(count_panel(6), count_panel(2))
 
-    # The counter sees the verbs of modeltime's own code: with the vctrs
+    # The counter sees the verbs of fcflow's own code: with the vctrs
     # paths turned off, the plumbing runs verbs for each model again
     local_mocked_bindings(is_plain_tibble = function(x) FALSE, is_tbl_df_class = function(x) FALSE)
     single_3 <- count_single(3)
@@ -756,7 +756,7 @@ test_that("results of each model are combined as tidyr::unnest() combines them",
         .calibration_data = list(1, 2, 3),
         .extra            = factor(c("u", "v", "u"))
     )
-    data <- structure(data, class = c("mdl_time_tbl", class(data)), modeltime_refit = list(a = 1))
+    data <- structure(data, class = c("fc_tbl", class(data)), fc_refit = list(a = 1))
 
     rows <- function(n, value = seq_len(n) + 0.5, ...) {
         tibble::tibble(
@@ -774,7 +774,7 @@ test_that("results of each model are combined as tidyr::unnest() combines them",
             tidyr::unnest(cols = .nested.col)
     }
     expect_same <- function(results, drop) {
-        expect_identical(modeltime:::unnest_model_results(data, results, drop), unnest_verbs(results, drop))
+        expect_identical(fcflow:::unnest_model_results(data, results, drop), unnest_verbs(results, drop))
     }
 
     # Failed model (NA) in the middle, integer and double values
@@ -792,23 +792,23 @@ test_that("results of each model are combined as tidyr::unnest() combines them",
     expect_same(list(acc_row(1), acc_row(2), NA), c(".model", ".calibration_data"))
 
     # Other shapes are left to the verbs
-    expect_null(modeltime:::unnest_model_results(data, list(rows(1), NULL, rows(1)), drop))
-    expect_null(modeltime:::unnest_model_results(data, list(rows(1), rows(1, value = "a"), NA), drop))
-    expect_null(modeltime:::unnest_model_results(data, list(rows(1, .model_desc = "x"), NA, NA), drop))
+    expect_null(fcflow:::unnest_model_results(data, list(rows(1), NULL, rows(1)), drop))
+    expect_null(fcflow:::unnest_model_results(data, list(rows(1), rows(1, value = "a"), NA), drop))
+    expect_null(fcflow:::unnest_model_results(data, list(rows(1, .model_desc = "x"), NA, NA), drop))
     dot_dot <- rows(1, extra = 1)
     attr(dot_dot, "names")[4] <- "..1"
-    expect_null(modeltime:::unnest_model_results(data, list(dot_dot, NA, NA), drop))
-    expect_null(modeltime:::unnest_model_results(data, list(rows(1), NA, NA), c(drop, ".missing")))
-    expect_null(modeltime:::unnest_model_results(dplyr::group_by(data, .extra), list(rows(1), NA, NA), drop))
+    expect_null(fcflow:::unnest_model_results(data, list(dot_dot, NA, NA), drop))
+    expect_null(fcflow:::unnest_model_results(data, list(rows(1), NA, NA), c(drop, ".missing")))
+    expect_null(fcflow:::unnest_model_results(dplyr::group_by(data, .extra), list(rows(1), NA, NA), drop))
 })
 
 test_that("a forecast column named like a table column gives the error of tidyr::unnest()", {
 
-    model_tbl <- modeltime_table(p2_fit_lm, p2_fit_lm2) %>%
+    model_tbl <- fc_table(p2_fit_lm, p2_fit_lm2) %>%
         dplyr::mutate(.value = 1)
 
     expect_error(
-        modeltime_forecast(model_tbl, new_data = p2_test),
+        fc_forecast(model_tbl, new_data = p2_test),
         "Can't duplicate names between the affected columns"
     )
 })
@@ -852,10 +852,10 @@ test_that("forecast rows hold the predictions, the dates and the actual values",
     pred_lm <- stats::predict(p2_fit_lm, new_data = p2_test)$.pred
 
     # model_fit without and with actual data
-    fc <- mdl_time_forecast(p2_fit_lm, NA, new_data = p2_test, bind_actual = FALSE)
+    fc <- fc_model_forecast(p2_fit_lm, NA, new_data = p2_test, bind_actual = FALSE)
     expect_identical(fc, tibble::tibble(.key = keys(0, 24), .index = p2_test$date, .value = pred_lm))
 
-    fc <- mdl_time_forecast(p2_fit_lm, NA, new_data = p2_test, actual_data = p2_train)
+    fc <- fc_model_forecast(p2_fit_lm, NA, new_data = p2_test, actual_data = p2_train)
     expect_identical(fc, tibble::tibble(
         .key   = keys(120, 24),
         .index = c(p2_train$date, p2_test$date),
@@ -866,7 +866,7 @@ test_that("forecast rows hold the predictions, the dates and the actual values",
     fit_log <- parsnip::linear_reg() %>%
         parsnip::set_engine("lm") %>%
         parsnip::fit(log(value) ~ as.numeric(date), data = p2_train)
-    fc <- mdl_time_forecast(fit_log, NA, new_data = p2_test, actual_data = p2_test)
+    fc <- fc_model_forecast(fit_log, NA, new_data = p2_test, actual_data = p2_test)
     expect_identical(fc$.value[fc$.key == "actual"], log(p2_test$value))
 
     # An integer outcome and a missing prediction keep the types of ifelse()
@@ -875,20 +875,20 @@ test_that("forecast rows hold the predictions, the dates and the actual values",
         parsnip::set_engine("lm") %>%
         parsnip::fit(value ~ x, data = dplyr::mutate(p2_train, x = seq_along(date)))
     test_x <- dplyr::mutate(test_int, x = c(NA, seq_len(23) + 120))
-    fc <- mdl_time_forecast(fit_x, NA, new_data = test_x, actual_data = test_int)
+    fc <- fc_model_forecast(fit_x, NA, new_data = test_x, actual_data = test_int)
     expect_type(fc$.value, "double")
     expect_identical(fc$.value[1:24], as.double(test_int$value))
     expect_true(is.na(fc$.value[25]))
     expect_identical(fc$.index, c(test_int$date, test_x$date))
 
     # A data.frame of actual data still gives a data.frame, as with bind_rows()
-    fc_df <- mdl_time_forecast(p2_fit_lm, NA, new_data = p2_test, actual_data = as.data.frame(p2_test))
+    fc_df <- fc_model_forecast(p2_fit_lm, NA, new_data = p2_test, actual_data = as.data.frame(p2_test))
     expect_s3_class(fc_df, "data.frame", exact = TRUE)
     expect_identical(fc_df$.value, c(p2_test$value, pred_lm))
 
     # Workflow with the date as a predictor, and without it (rows from the forge)
     pred_wf <- stats::predict(p2_wflw_date, new_data = p2_test)$.pred
-    fc <- mdl_time_forecast(p2_wflw_date, NA, new_data = p2_test, actual_data = p2_test, keep_data = TRUE)
+    fc <- fc_model_forecast(p2_wflw_date, NA, new_data = p2_test, actual_data = p2_test, keep_data = TRUE)
     expect_identical(fc, dplyr::bind_cols(
         tibble::tibble(.key = keys(24, 24), .index = rep(p2_test$date, 2), .value = c(p2_test$value, pred_wf)),
         dplyr::bind_rows(p2_test, p2_test)
@@ -896,22 +896,22 @@ test_that("forecast rows hold the predictions, the dates and the actual values",
 
     wflw_nodate <- p2_wflw(p2_rec)
     pred_nodate <- stats::predict(wflw_nodate, new_data = p2_test)$.pred
-    fc <- mdl_time_forecast(wflw_nodate, NA, new_data = p2_test, actual_data = p2_test)
+    fc <- fc_model_forecast(wflw_nodate, NA, new_data = p2_test, actual_data = p2_test)
     expect_identical(fc, tibble::tibble(
         .key = keys(24, 24), .index = rep(p2_test$date, 2), .value = c(p2_test$value, pred_nodate)
     ))
 
     # Dates of new data and actual data are combined with the vctrs rules
     test_posix <- dplyr::mutate(p2_test, date = as.POSIXct(date, tz = "UTC"))
-    fc <- mdl_time_forecast(p2_fit_lm, NA, new_data = p2_test, actual_data = test_posix)
+    fc <- fc_model_forecast(p2_fit_lm, NA, new_data = p2_test, actual_data = test_posix)
     expect_s3_class(fc$.index, "POSIXct")
     expect_error(
-        mdl_time_forecast(p2_fit_lm, NA, new_data = p2_test, actual_data = dplyr::mutate(p2_test, date = as.character(date))),
+        fc_model_forecast(p2_fit_lm, NA, new_data = p2_test, actual_data = dplyr::mutate(p2_test, date = as.character(date))),
         "No date or date-time identified"
     )
 
     # No rows
-    fc <- mdl_time_forecast(p2_fit_lm, NA, new_data = p2_test[0, ], actual_data = p2_test, keep_data = TRUE)
+    fc <- fc_model_forecast(p2_fit_lm, NA, new_data = p2_test[0, ], actual_data = p2_test, keep_data = TRUE)
     expect_identical(fc$.key, keys(24, 0))
     expect_identical(names(fc), c(".key", ".index", ".value", "date", "value"))
 })
@@ -919,8 +919,8 @@ test_that("forecast rows hold the predictions, the dates and the actual values",
 test_that("calibration data keeps ids, failed models and the errors of mismatched rows", {
 
     # Ids come with the rows of the forecast
-    calib_tbl <- modeltime_table(p2_fit_panel) %>%
-        modeltime_calibrate(p2_panel_test, id = "id")
+    calib_tbl <- fc_table(p2_fit_panel) %>%
+        fc_calibrate(p2_panel_test, id = "id")
     cal <- calib_tbl$.calibration_data[[1]]
     expect_identical(names(cal), c("date", ".actual", ".prediction", ".residuals", "id"))
     expect_identical(cal$id, p2_panel_test$id)
@@ -928,8 +928,8 @@ test_that("calibration data keeps ids, failed models and the errors of mismatche
 
     # Ids from the test data when it has forecast column names (no keep_data)
     test_value <- dplyr::mutate(p2_panel_test, .value = 0)
-    calib_tbl <- modeltime_table(p2_fit_panel) %>%
-        modeltime_calibrate(test_value, id = "id")
+    calib_tbl <- fc_table(p2_fit_panel) %>%
+        fc_calibrate(test_value, id = "id")
     expect_identical(calib_tbl$.calibration_data[[1]]$id, p2_panel_test$id)
 
     # A model that fails keeps an NA calibration, with the usual warning
@@ -937,12 +937,12 @@ test_that("calibration data keeps ids, failed models and the errors of mismatche
         parsnip::set_engine("lm") %>%
         parsnip::fit(value ~ x, data = dplyr::mutate(p2_train, x = seq_along(date)))
     expect_warning(
-        calib_tbl <- modeltime_calibrate(modeltime_table(p2_fit_lm, fit_x), p2_test),
+        calib_tbl <- fc_calibrate(fc_table(p2_fit_lm, fit_x), p2_test),
         "Some models failed during calibration"
     )
     expect_identical(calib_tbl$.type, c("Test", NA))
     expect_identical(calib_tbl$.calibration_data[[2]], NA)
-    expect_s3_class(calib_tbl, "mdl_time_tbl")
+    expect_s3_class(calib_tbl, "fc_tbl")
 
     # Actual and prediction rows that do not pair up give the error of tibble()
     fc <- tibble::tibble(
@@ -950,21 +950,21 @@ test_that("calibration data keeps ids, failed models and the errors of mismatche
         .index = p2_test$date[c(1, 1, 2)],
         .value = c(1, 2, 3)
     )
-    res <- modeltime:::mdl_time_forecast_to_residuals(fc, p2_test, "date")
+    res <- fcflow:::fc_model_forecast_to_residuals(fc, p2_test, "date")
     expect_identical(res$.actual, c(1, 1))
     fc$.key[1] <- "prediction"
     expect_error(
-        modeltime:::mdl_time_forecast_to_residuals(fc, p2_test, "date"),
+        fcflow:::fc_model_forecast_to_residuals(fc, p2_test, "date"),
         "Tibble columns must have compatible sizes"
     )
 })
 
 test_that("the forecast table keeps its columns, row order and failed-model rules", {
 
-    calib_tbl <- modeltime_table(p2_fit_lm, p2_wflw_date, p2_fit_lm2) %>%
-        modeltime_calibrate(p2_test)
+    calib_tbl <- fc_table(p2_fit_lm, p2_wflw_date, p2_fit_lm2) %>%
+        fc_calibrate(p2_test)
 
-    fc <- modeltime_forecast(calib_tbl, new_data = p2_test, actual_data = p2_tbl, keep_data = TRUE)
+    fc <- fc_forecast(calib_tbl, new_data = p2_test, actual_data = p2_tbl, keep_data = TRUE)
     expect_identical(names(fc), c(".model_id", ".model_desc", ".key", ".index", ".value", ".conf_lo", ".conf_hi", "date", "value"))
     expect_identical(fc$.model_id, c(rep(NA_integer_, 144), rep(1:3, each = 24)))
     expect_identical(fc$.model_desc[1:144], rep("ACTUAL", 144))
@@ -972,7 +972,7 @@ test_that("the forecast table keeps its columns, row order and failed-model rule
     # Columns starting with .conf_ (in any case) move after .value, as
     # relocate(starts_with(".conf_")) moves them
     test_conf <- dplyr::mutate(p2_test, .CONF_note = 1, .conf_x = 2)
-    fc <- modeltime_forecast(calib_tbl, new_data = test_conf, keep_data = TRUE)
+    fc <- fc_forecast(calib_tbl, new_data = test_conf, keep_data = TRUE)
     expect_identical(
         names(fc),
         c(".model_id", ".model_desc", ".key", ".index", ".value", ".CONF_note", ".conf_x", ".conf_lo", ".conf_hi", "date", "value")
@@ -982,9 +982,9 @@ test_that("the forecast table keeps its columns, row order and failed-model rule
     fit_x <- parsnip::linear_reg() %>%
         parsnip::set_engine("lm") %>%
         parsnip::fit(value ~ x, data = dplyr::mutate(p2_train, x = seq_along(date)))
-    model_tbl <- modeltime_table(fit_x, p2_fit_lm)
+    model_tbl <- fc_table(fit_x, p2_fit_lm)
     expect_warning(
-        fc <- modeltime_forecast(model_tbl, new_data = p2_test, actual_data = p2_test),
+        fc <- fc_forecast(model_tbl, new_data = p2_test, actual_data = p2_test),
         "Some models failed to forecast"
     )
     expect_identical(fc$.model_id, c(rep(NA_integer_, 24), rep(2L, 24)))
@@ -992,17 +992,17 @@ test_that("the forecast table keeps its columns, row order and failed-model rule
     expect_identical(attr(fc, "error_tbl")$.model_id, 1L)
 
     # A forecast without rows stops as before
-    expect_error(modeltime_forecast(calib_tbl, new_data = p2_test[0, ]), "Column `.value` doesn't exist")
+    expect_error(fc_forecast(calib_tbl, new_data = p2_test[0, ]), "Column `.value` doesn't exist")
 })
 
 test_that("forecast rows keep the attributes and classes that the verbs keep", {
 
     # Attributes of the actual data stay on the rows, as with dplyr::bind_rows()
     act_attr <- structure(p2_test, note = "kept")
-    fc <- mdl_time_forecast(p2_fit_lm, NA, new_data = p2_test, actual_data = act_attr)
+    fc <- fc_model_forecast(p2_fit_lm, NA, new_data = p2_test, actual_data = act_attr)
     expect_identical(attr(fc, "note"), "kept")
     expect_identical(fc$.value[1:24], p2_test$value)
-    fc <- mdl_time_forecast(p2_fit_lm, NA, new_data = p2_test, actual_data = act_attr, keep_data = TRUE)
+    fc <- fc_model_forecast(p2_fit_lm, NA, new_data = p2_test, actual_data = act_attr, keep_data = TRUE)
     expect_identical(attr(fc, "note"), "kept")
 
     # Attributes of the predictions stay when there is no actual data
@@ -1014,13 +1014,13 @@ test_that("forecast rows keep the attributes and classes that the verbs keep", {
              fit = list(formula = value ~ date), preproc = list(y_var = "value")),
         class = c("p2_attr_fit", "model_fit")
     )
-    fc <- mdl_time_forecast(stub, NA, new_data = p2_test, bind_actual = FALSE)
+    fc <- fc_model_forecast(stub, NA, new_data = p2_test, bind_actual = FALSE)
     expect_identical(attr(fc, "note"), "pred")
     expect_identical(fc$.value, seq_len(24) + 0.5)
 
     # Rowwise actual data still fails in mutate(), as before
     expect_error(
-        mdl_time_forecast(p2_fit_lm, NA, new_data = p2_test, actual_data = dplyr::rowwise(p2_test)),
+        fc_model_forecast(p2_fit_lm, NA, new_data = p2_test, actual_data = dplyr::rowwise(p2_test)),
         "must be size 1"
     )
 })
@@ -1032,12 +1032,12 @@ test_that("calibration and accuracy by id keep the name of the id column", {
         parsnip::set_engine("lm") %>%
         parsnip::fit(value ~ as.numeric(date) + series, data = dplyr::rename(p2_panel_train, series = id))
 
-    calib_tbl <- modeltime_calibrate(modeltime_table(fit, fit), panel, id = "series")
+    calib_tbl <- fc_calibrate(fc_table(fit, fit), panel, id = "series")
     cal <- calib_tbl$.calibration_data[[2]]
     expect_identical(names(cal), c("date", ".actual", ".prediction", ".residuals", "series"))
     expect_identical(cal$series, panel$series)
 
-    acc <- modeltime_accuracy(calib_tbl, metric_set = p2_metrics, acc_by_id = TRUE)
+    acc <- fc_accuracy(calib_tbl, metric_set = p2_metrics, acc_by_id = TRUE)
     expect_identical(names(acc)[1:4], c(".model_id", ".model_desc", ".type", "series"))
     expect_identical(acc$series, rep(c("a", "b"), 2))
 })
@@ -1051,32 +1051,32 @@ test_that("residual extraction gives the errors of dplyr::filter() and tibble::t
     )
 
     expect_error(
-        modeltime:::mdl_time_forecast_to_residuals(fc[c(".index", ".value")], p2_test, "date"),
+        fcflow:::fc_model_forecast_to_residuals(fc[c(".index", ".value")], p2_test, "date"),
         "object '.key' not found"
     )
     expect_error(
-        modeltime:::mdl_time_forecast_to_residuals(fc, p2_test, ".actual"),
+        fcflow:::fc_model_forecast_to_residuals(fc, p2_test, ".actual"),
         "must not be duplicated"
     )
 
     # A data.frame or grouped forecast gives the same rows as a tibble
-    res <- modeltime:::mdl_time_forecast_to_residuals(fc, p2_test, "date")
-    expect_identical(modeltime:::mdl_time_forecast_to_residuals(as.data.frame(fc), p2_test, "date"), res)
+    res <- fcflow:::fc_model_forecast_to_residuals(fc, p2_test, "date")
+    expect_identical(fcflow:::fc_model_forecast_to_residuals(as.data.frame(fc), p2_test, "date"), res)
     grouped <- dplyr::group_by(dplyr::mutate(fc, g = 1), g)
-    expect_identical(modeltime:::mdl_time_forecast_to_residuals(grouped, p2_test, "date"), res)
+    expect_identical(fcflow:::fc_model_forecast_to_residuals(grouped, p2_test, "date"), res)
     expect_identical(res$.residuals, -1)
 })
 
 test_that("the verb fallbacks evaluate the expressions of the former verbs", {
 
-    calib_tbl <- modeltime_calibrate(modeltime_table(p2_fit_lm), p2_test)
+    calib_tbl <- fc_calibrate(fc_table(p2_fit_lm), p2_test)
 
     # A table without .model fails in the forecast fallback's mutate(), and
     # dplyr names the expression in its error
     no_model <- calib_tbl
     no_model$.model <- NULL
     expect_error(
-        suppressWarnings(modeltime_forecast(no_model, new_data = p2_test)),
+        suppressWarnings(fc_forecast(no_model, new_data = p2_test)),
         'purrr::map(results, "result")', fixed = TRUE
     )
 
@@ -1087,10 +1087,10 @@ test_that("the verb fallbacks evaluate the expressions of the former verbs", {
     masked$forecasts   <- "x"
     masked$acc_tbls    <- "x"
     expect_identical(
-        modeltime_forecast(masked, new_data = p2_test)$.value,
-        modeltime_forecast(calib_tbl, new_data = p2_test)$.value
+        fc_forecast(masked, new_data = p2_test)$.value,
+        fc_forecast(calib_tbl, new_data = p2_test)$.value
     )
-    expect_identical(modeltime_accuracy(masked)$mae, modeltime_accuracy(calib_tbl)$mae)
+    expect_identical(fc_accuracy(masked)$mae, fc_accuracy(calib_tbl)$mae)
 
     # Residuals of mismatched rows, with a date column named `actual`
     fc <- tibble::tibble(
@@ -1098,7 +1098,7 @@ test_that("the verb fallbacks evaluate the expressions of the former verbs", {
         .index = p2_test$date[1:3],
         .value = c(1, 2, 3)
     )
-    res <- modeltime:::mdl_time_forecast_to_residuals(fc, p2_test, "actual")
+    res <- fcflow:::fc_model_forecast_to_residuals(fc, p2_test, "actual")
     expect_identical(res$actual, rep(p2_test$date[3], 2))
     expect_identical(res$.actual, c(1, 2))
     expect_identical(res$.residuals, c(-2, -1))
@@ -1157,7 +1157,7 @@ p2_count_predictions <- function(env = parent.frame()) {
 # A nested fit result without the fitted models, the run time and the metric
 # set (a new function in each call)
 p2_nested_results <- function(x) {
-    x$.modeltime_tables <- purrr::map(x$.modeltime_tables, function(tbl) {
+    x$.model_tables <- purrr::map(x$.model_tables, function(tbl) {
         tbl$.model <- NULL
         tbl
     })
@@ -1170,7 +1170,7 @@ test_that("nested fit predicts the test split once per model", {
 
     counter <- p2_count_predictions()
 
-    nested_fit <- suppressWarnings(modeltime_nested_fit(
+    nested_fit <- suppressWarnings(fc_nested_fit(
         p2_nested, p2_nested_models$lm, p2_fit_lm
     ))
 
@@ -1182,12 +1182,12 @@ test_that("nested fit predicts the test split once per model", {
     expect_equal(sum(fc$.key == "actual"), 2 * 144)
     expect_equal(sum(fc$.key == "prediction"), 2 * 2 * 12)
     for (id in c("a", "b")) {
-        cal <- extract_nested_modeltime_table(nested_fit, which(nested_fit$id == id))$.calibration_data
+        cal <- extract_nested_fc_table(nested_fit, which(nested_fit$id == id))$.calibration_data
         for (model_id in 1:2) {
             expect_equal(fc$.value[fc$id == id & fc$.model_id %in% model_id], cal[[model_id]]$.prediction)
         }
     }
-    expect_null(modeltime:::prediction_reuse$entries)
+    expect_null(fcflow:::prediction_reuse$entries)
 })
 
 test_that("reused predictions give the nested results of separate predictions", {
@@ -1200,7 +1200,7 @@ test_that("reused predictions give the nested results of separate predictions", 
 
     run <- function(models) {
         set.seed(42)
-        res <- suppressWarnings(modeltime_nested_fit(
+        res <- suppressWarnings(fc_nested_fit(
             p2_nested, model_list = models,
             conf_interval = 0.8, conf_method = "conformal_split"
         ))
@@ -1234,12 +1234,12 @@ test_that("a model whose forge draws random numbers predicts the test split agai
     counter <- p2_count_predictions()
 
     set.seed(1)
-    nested_fit <- modeltime_nested_fit(p2_nested[1, ], p2_nested_models$lm, p2_nested_models$noise)
+    nested_fit <- fc_nested_fit(p2_nested[1, ], p2_nested_models$lm, p2_nested_models$noise)
 
     # lm once; the noise model in the calibration and again in the forecast
     expect_equal(counter$n, 3)
 
-    cal <- nested_fit$.modeltime_tables[[1]]$.calibration_data
+    cal <- nested_fit$.model_tables[[1]]$.calibration_data
     fc  <- extract_nested_test_forecast(nested_fit)
     expect_equal(fc$.value[fc$.model_id %in% 1], cal[[1]]$.prediction)
     expect_false(isTRUE(all.equal(fc$.value[fc$.model_id %in% 2], cal[[2]]$.prediction)))
@@ -1294,8 +1294,8 @@ test_that("predictions are kept per model and new data object, only inside the s
 
 test_that("the prediction reuse calls only packages that DESCRIPTION imports", {
 
-    # modeltime_nested_fit() runs these functions for every id, so a package
-    # they call must be installed with modeltime
+    # fc_nested_fit() runs these functions for every id, so a package
+    # they call must be installed with fcflow
     pkgs_used <- function(e) {
         if (!is.call(e)) return(character())
         out <- character()
@@ -1309,14 +1309,14 @@ test_that("the prediction reuse calls only packages that DESCRIPTION imports", {
         c(pkgs_used(body(f)), unlist(lapply(formals(f), pkgs_used)))
     })))
 
-    desc     <- utils::packageDescription("modeltime")
+    desc     <- utils::packageDescription("fcflow")
     deps     <- unlist(desc[c("Depends", "Imports")])
     imported <- trimws(sub("\\(.*$", "", unlist(strsplit(deps, ","))))
     base     <- rownames(utils::installed.packages(lib.loc = .Library, priority = "base"))
 
     expect_true("rlang" %in% used)
     # covr adds covr:::count() calls to every function when it measures coverage
-    expect_equal(toString(setdiff(used, c(imported, base, "modeltime", "covr"))), "")
+    expect_equal(toString(setdiff(used, c(imported, base, "fcflow", "covr"))), "")
 })
 
 test_that("nested fit with reused predictions matches sequentially and in parallel", {
@@ -1333,7 +1333,7 @@ test_that("nested fit with reused predictions matches sequentially and in parall
 
     run <- function(cores) {
         set.seed(42)
-        p2_nested_results(suppressWarnings(modeltime_nested_fit(
+        p2_nested_results(suppressWarnings(fc_nested_fit(
             p2_nested, model_list = models,
             control = control_nested_fit(allow_par = cores > 1, cores = cores)
         )))

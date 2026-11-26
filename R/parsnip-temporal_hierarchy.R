@@ -47,13 +47,13 @@
 #'
 #' @section Engine Details:
 #'
-#' The standardized parameter names in `modeltime` can be mapped to their original
+#' The standardized parameter names in `fcflow` can be mapped to their original
 #' names in each engine:
 #'
 #' ```{r echo = FALSE, eval = rlang::is_installed("thief")}
 #' # parsnip::convert_args("temporal_hierarchy")
 #' tibble::tribble(
-#'     ~ "modeltime", ~ "thief::thief()",
+#'     ~ "fcflow", ~ "thief::thief()",
 #'     "combination_method", "comb",
 #'     "use_model", "usemodel") %>% knitr::kable()
 #' ```
@@ -221,7 +221,7 @@ translate.temporal_hierarchy <- function(x, engine = x$engine, ...) {
 
 # temporal_hierarchy -----
 
-#' Low-Level Temporaral Hierarchical function for translating modeltime to forecast
+#' Low-Level Temporaral Hierarchical function for translating fcflow to forecast
 #'
 #' @param x A dataframe of xreg (exogenous regressors)
 #' @param y A numeric vector of values to fit
@@ -300,7 +300,7 @@ temporal_hier_fit_impl <- function(x, y,
     }
 
     # RETURN
-    new_modeltime_bridge(
+    new_fc_bridge(
         class = "temporal_hier_fit_impl",
 
         # Models

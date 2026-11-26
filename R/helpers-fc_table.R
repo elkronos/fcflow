@@ -1,14 +1,14 @@
-# MODELTIME TALBE HELPERS ----
+# FCFLOW TALBE HELPERS ----
 
 
-# COMBINING MODELTIME TABLES -----
+# COMBINING MODEL TABLES -----
 
-#' Combine multiple Modeltime Tables into a single Modeltime Table
+#' Combine multiple Model Tables into a single Model Table
 #'
-#' @param ... Multiple Modeltime Tables (class `mdl_time_tbl`)
+#' @param ... Multiple Model Tables (class `fc_tbl`)
 #'
 #' @details
-#' This function combines multiple Modeltime Tables.
+#' This function combines multiple Model Tables.
 #'
 #'  - The `.model_id` will automatically be renumbered to ensure
 #' each model has a unique ID.
@@ -18,22 +18,22 @@
 #'
 #' One issue can arise if your models are trained on different datasets.
 #' If your models have been trained on different datasets, you can run
-#' [modeltime_refit()] to train all models on the same data.
+#' [fc_refit()] to train all models on the same data.
 #'
 #' __Re-Calibrating Models__
 #'
-#' If your data has been calibrated using [modeltime_calibrate()],
+#' If your data has been calibrated using [fc_calibrate()],
 #' the `.test` and `.calibration_data` columns will be removed.
-#' To re-calibrate, simply run [modeltime_calibrate()] on the newly
-#' combined Modeltime Table.
+#' To re-calibrate, simply run [fc_calibrate()] on the newly
+#' combined Model Table.
 #'
 #' @seealso
-#' - [combine_modeltime_tables()]: Combine 2 or more Modeltime Tables together
-#' - [add_modeltime_model()]: Adds a new row with a new model to a Modeltime Table
-#' - [drop_modeltime_model()]: Drop one or more models from a Modeltime Table
-#' - [update_modeltime_description()]: Updates a description for a model inside a Modeltime Table
-#' - [update_modeltime_model()]: Updates a model inside a Modeltime Table
-#' - [pull_modeltime_model()]: Extracts a model from a Modeltime Table
+#' - [combine_fc_tables()]: Combine 2 or more Model Tables together
+#' - [add_fc_model()]: Adds a new row with a new model to a Model Table
+#' - [drop_fc_model()]: Drop one or more models from a Model Table
+#' - [update_modeltime_description()]: Updates a description for a model inside a Model Table
+#' - [update_fc_model()]: Updates a model inside a Model Table
+#' - [pull_modeltime_model()]: Extracts a model from a Model Table
 #'
 #' @examples
 #' library(tidymodels)
@@ -54,29 +54,29 @@
 #'     set_engine("prophet") %>%
 #'     fit(value ~ date, training(splits))
 #'
-#' # Multiple Modeltime Tables
-#' model_tbl_1 <- modeltime_table(model_fit_arima)
-#' model_tbl_2 <- modeltime_table(model_fit_prophet)
+#' # Multiple Model Tables
+#' model_tbl_1 <- fc_table(model_fit_arima)
+#' model_tbl_2 <- fc_table(model_fit_prophet)
 #'
 #' # Combine
-#' combine_modeltime_tables(model_tbl_1, model_tbl_2)
+#' combine_fc_tables(model_tbl_1, model_tbl_2)
 #'
 #' @export
-combine_modeltime_tables <- function(...) {
+combine_fc_tables <- function(...) {
 
     dots <- list(...)
 
     # CHECKS
     meta_data <- tibble::enframe(dots, name = ".id", value = ".model_table")
-    validate_modeltime_table_classes(meta_data, accept_classes = c("mdl_time_tbl"))
+    validate_fc_table_classes(meta_data, accept_classes = c("fc_tbl"))
 
     # UNCALIBRATE
     meta_ncol_check_tbl      <- meta_data %>% check_ncols(.model_table, accept_ncol = 3)
     meta_data_fail_check_tbl <- meta_ncol_check_tbl %>% dplyr::filter(fail_check)
     if (nrow(meta_data_fail_check_tbl) > 0) {
-        message(stringr::str_glue("Some Modeltime Tables have more than 3 columns, likely due to calibration.
+        message(stringr::str_glue("Some Model Tables have more than 3 columns, likely due to calibration.
                                   - Models: {stringr::str_c(meta_data_fail_check_tbl$.id, collapse = ', ')} have more than 3 columns.
-                                  Calibration data is being removed. Please use `modeltime_calibrate()` to re-calibrate following combining modeltime tables."))
+                                  Calibration data is being removed. Please use `fc_calibrate()` to re-calibrate following combining model tables."))
 
         dots <- meta_ncol_check_tbl %>%
             dplyr::mutate(.model_table_clean = purrr::map(.model_table, function(df) {
@@ -88,14 +88,14 @@ combine_modeltime_tables <- function(...) {
     }
 
 
-    # CREATE MODELTIME OBJECT
+    # CREATE FCFLOW OBJECT
     combined_tbl <- dplyr::bind_rows(dots)
 
     # Renumber .model_ids
     ret <- combined_tbl %>%
         dplyr::mutate(.model_id = dplyr::row_number())
 
-    class(ret) <- c("mdl_time_tbl", class(ret)) %>% unique()
+    class(ret) <- c("fc_tbl", class(ret)) %>% unique()
 
     return(ret)
 
@@ -103,20 +103,20 @@ combine_modeltime_tables <- function(...) {
 
 # ADD MODEL -----
 
-#' Add a Model into a Modeltime Table
+#' Add a Model into a Model Table
 #'
-#' @param object Multiple Modeltime Tables (class `mdl_time_tbl`)
+#' @param object Multiple Model Tables (class `fc_tbl`)
 #' @param model A model of class `model_fit` or a fitted `workflow` object
 #' @param location Where to add the model. Either "top" or "bottom". Default: "bottom".
 #'  Any other value is an error.
 #'
 #' @seealso
-#' - [combine_modeltime_tables()]: Combine 2 or more Modeltime Tables together
-#' - [add_modeltime_model()]: Adds a new row with a new model to a Modeltime Table
-#' - [drop_modeltime_model()]: Drop one or more models from a Modeltime Table
-#' - [update_modeltime_description()]: Updates a description for a model inside a Modeltime Table
-#' - [update_modeltime_model()]: Updates a model inside a Modeltime Table
-#' - [pull_modeltime_model()]: Extracts a model from a Modeltime Table
+#' - [combine_fc_tables()]: Combine 2 or more Model Tables together
+#' - [add_fc_model()]: Adds a new row with a new model to a Model Table
+#' - [drop_fc_model()]: Drop one or more models from a Model Table
+#' - [update_modeltime_description()]: Updates a description for a model inside a Model Table
+#' - [update_fc_model()]: Updates a model inside a Model Table
+#' - [pull_modeltime_model()]: Extracts a model from a Model Table
 #'
 #' @examples
 #' \donttest{
@@ -127,21 +127,21 @@ combine_modeltime_tables <- function(...) {
 #'     fit(value ~ date, training(m750_splits))
 #'
 #' m750_models %>%
-#'     add_modeltime_model(model_fit_ets)
+#'     add_fc_model(model_fit_ets)
 #' }
 #'
 #' @export
-add_modeltime_model <- function(object, model, location = "bottom") {
+add_fc_model <- function(object, model, location = "bottom") {
 
     location <- rlang::arg_match(location, c("bottom", "top"))
 
     object_1 <- object
-    object_2 <- modeltime_table(model)
+    object_2 <- fc_table(model)
 
     if (location == "bottom") {
-        ret <- combine_modeltime_tables(object_1, object_2)
+        ret <- combine_fc_tables(object_1, object_2)
     } else {
-        ret <- combine_modeltime_tables(object_2, object_1)
+        ret <- combine_fc_tables(object_2, object_1)
     }
 
     return(ret)
@@ -150,18 +150,18 @@ add_modeltime_model <- function(object, model, location = "bottom") {
 
 # DROP MODEL -----
 
-#' Drop a Model from a Modeltime Table
+#' Drop a Model from a Model Table
 #'
-#' @param object A Modeltime Table (class `mdl_time_tbl`)
+#' @param object A Model Table (class `fc_tbl`)
 #' @param .model_id A numeric value matching the .model_id that you want to drop
 #'
 #' @seealso
-#' - [combine_modeltime_tables()]: Combine 2 or more Modeltime Tables together
-#' - [add_modeltime_model()]: Adds a new row with a new model to a Modeltime Table
-#' - [drop_modeltime_model()]: Drop one or more models from a Modeltime Table
-#' - [update_modeltime_description()]: Updates a description for a model inside a Modeltime Table
-#' - [update_modeltime_model()]: Updates a model inside a Modeltime Table
-#' - [pull_modeltime_model()]: Extracts a model from a Modeltime Table
+#' - [combine_fc_tables()]: Combine 2 or more Model Tables together
+#' - [add_fc_model()]: Adds a new row with a new model to a Model Table
+#' - [drop_fc_model()]: Drop one or more models from a Model Table
+#' - [update_modeltime_description()]: Updates a description for a model inside a Model Table
+#' - [update_fc_model()]: Updates a model inside a Model Table
+#' - [pull_modeltime_model()]: Extracts a model from a Model Table
 #'
 #' @examples
 #' \donttest{
@@ -169,18 +169,18 @@ add_modeltime_model <- function(object, model, location = "bottom") {
 #'
 #'
 #' m750_models %>%
-#'     drop_modeltime_model(.model_id = c(2,3))
+#'     drop_fc_model(.model_id = c(2,3))
 #' }
 #'
 #' @export
-drop_modeltime_model <- function(object, .model_id) {
+drop_fc_model <- function(object, .model_id) {
 
     if (!rlang::is_bare_numeric(.model_id)){
         rlang::abort(".model_id must be numeric")
     }
 
-    if (!is_modeltime_table(object)){
-        rlang::abort("object must be a 'modeltime_table'")
+    if (!is_fc_table(object)){
+        rlang::abort("object must be a 'fc_table'")
     }
 
     ret <- object %>%
@@ -192,31 +192,31 @@ drop_modeltime_model <- function(object, .model_id) {
 
 # UPDATE MODEL ----
 
-#' Update the model by model id in a Modeltime Table
+#' Update the model by model id in a Model Table
 #'
 #'
-#' @param object A Modeltime Table
+#' @param object A Model Table
 #' @param .model_id A single number matching the `.model_id` of the model to update.
 #'  An id that is not in the table is an error.
-#' @param .new_model A fitted workflow, model_fit, or mdl_time_ensmble object
+#' @param .new_model A fitted workflow, model_fit, or fc_ensemble object
 #'
 #' @details
-#' If the Modeltime Table is calibrated, the calibration of the replaced model
+#' If the Model Table is calibrated, the calibration of the replaced model
 #' belongs to the old model. Its `.type` is set to `NA`, the `.prediction` and
 #' `.residuals` columns of its `.calibration_data` are set to `NA`, and a message
-#' asks you to run [modeltime_calibrate()] again. The time index and actual values
-#' of the calibration data are kept, so [modeltime_forecast()] still forecasts
+#' asks you to run [fc_calibrate()] again. The time index and actual values
+#' of the calibration data are kept, so [fc_forecast()] still forecasts
 #' the model over the calibration window or with `h`. Until you calibrate again,
-#' [modeltime_accuracy()] returns `NA` for that model with a warning, and
-#' [modeltime_forecast()] has no residuals to build its intervals from, so they are `NA`.
+#' [fc_accuracy()] returns `NA` for that model with a warning, and
+#' [fc_forecast()] has no residuals to build its intervals from, so they are `NA`.
 #'
 #' @seealso
-#' - [combine_modeltime_tables()]: Combine 2 or more Modeltime Tables together
-#' - [add_modeltime_model()]: Adds a new row with a new model to a Modeltime Table
-#' - [drop_modeltime_model()]: Drop one or more models from a Modeltime Table
-#' - [update_modeltime_description()]: Updates a description for a model inside a Modeltime Table
-#' - [update_modeltime_model()]: Updates a model inside a Modeltime Table
-#' - [pull_modeltime_model()]: Extracts a model from a Modeltime Table
+#' - [combine_fc_tables()]: Combine 2 or more Model Tables together
+#' - [add_fc_model()]: Adds a new row with a new model to a Model Table
+#' - [drop_fc_model()]: Drop one or more models from a Model Table
+#' - [update_modeltime_description()]: Updates a description for a model inside a Model Table
+#' - [update_fc_model()]: Updates a model inside a Model Table
+#' - [pull_modeltime_model()]: Extracts a model from a Model Table
 #'
 #' @examples
 #' \donttest{
@@ -227,21 +227,21 @@ drop_modeltime_model <- function(object, .model_id) {
 #'     fit(value ~ date, training(m750_splits))
 #'
 #' m750_models %>%
-#'     update_modeltime_model(1, model_fit_ets)
+#'     update_fc_model(1, model_fit_ets)
 #' }
 #'
 #' @export
-update_modeltime_model <- function(object, .model_id, .new_model) {
-    UseMethod("update_modeltime_model", object)
+update_fc_model <- function(object, .model_id, .new_model) {
+    UseMethod("update_fc_model", object)
 }
 
 
 #' @export
-update_modeltime_model.mdl_time_tbl <- function(object, .model_id, .new_model) {
+update_fc_model.fc_tbl <- function(object, .model_id, .new_model) {
 
     # Check .new_model is a trained model
     if (!is_trained(.new_model)) {
-        rlang::abort("Could not update the Modeltime Model. The '.new_model' is not a trained model of class 'workflow', 'model_fit', or 'mdl_time_ensemble'.")
+        rlang::abort("Could not update the model. The '.new_model' is not a trained model of class 'workflow', 'model_fit', or 'fc_ensemble'.")
     }
 
     row <- validate_single_model_id(object, .model_id)
@@ -267,7 +267,7 @@ update_modeltime_model.mdl_time_tbl <- function(object, .model_id, .new_model) {
     if (has_type || has_calibration) {
         cli::cli_inform(c(
             "i" = "Model {(.model_id)} was replaced, so the predictions and residuals of its calibration were removed.",
-            "i" = "Run {.fn modeltime_calibrate} again before computing accuracy or forecast intervals."
+            "i" = "Run {.fn fc_calibrate} again before computing accuracy or forecast intervals."
         ))
     }
 
@@ -279,23 +279,23 @@ update_modeltime_model.mdl_time_tbl <- function(object, .model_id, .new_model) {
 
 # UPDATE MODEL DESCRIPTION ----
 
-#' Update the model description by model id in a Modeltime Table
+#' Update the model description by model id in a Model Table
 #'
 #' The `update_model_description()` and `update_modeltime_description()` functions
 #' are synonyms.
 #'
-#' @param object A Modeltime Table
+#' @param object A Model Table
 #' @param .model_id A single number matching the `.model_id` of the model to update.
 #'  An id that is not in the table is an error.
 #' @param .new_model_desc Text describing the new model description
 #'
 #' @seealso
-#' - [combine_modeltime_tables()]: Combine 2 or more Modeltime Tables together
-#' - [add_modeltime_model()]: Adds a new row with a new model to a Modeltime Table
-#' - [drop_modeltime_model()]: Drop one or more models from a Modeltime Table
-#' - [update_modeltime_description()]: Updates a description for a model inside a Modeltime Table
-#' - [update_modeltime_model()]: Updates a model inside a Modeltime Table
-#' - [pull_modeltime_model()]: Extracts a model from a Modeltime Table
+#' - [combine_fc_tables()]: Combine 2 or more Model Tables together
+#' - [add_fc_model()]: Adds a new row with a new model to a Model Table
+#' - [drop_fc_model()]: Drop one or more models from a Model Table
+#' - [update_modeltime_description()]: Updates a description for a model inside a Model Table
+#' - [update_fc_model()]: Updates a model inside a Model Table
+#' - [pull_modeltime_model()]: Extracts a model from a Model Table
 #'
 #' @examples
 #'
@@ -309,7 +309,7 @@ update_model_description <- function(object, .model_id, .new_model_desc) {
 
 
 #' @export
-update_model_description.mdl_time_tbl <- function(object, .model_id, .new_model_desc) {
+update_model_description.fc_tbl <- function(object, .model_id, .new_model_desc) {
 
     row <- validate_single_model_id(object, .model_id)
 
@@ -329,40 +329,40 @@ update_modeltime_description <- update_model_description
 
 
 
-# PULL / PLUCK MODELTIME MODEL ----
+# PULL / PLUCK FCFLOW MODEL ----
 
-#' Extract model by model id in a Modeltime Table
+#' Extract model by model id in a Model Table
 #'
-#' The `pull_modeltime_model()` and `pluck_modeltime_model()` functions are synonymns.
+#' The `pull_modeltime_model()` and `pluck_fc_model()` functions are synonymns.
 #'
-#' @param object A Modeltime Table
+#' @param object A Model Table
 #' @param .model_id A single number matching the `.model_id` of the model to extract.
 #'  An id that is not in the table is an error.
 #'
 #' @seealso
-#' - [combine_modeltime_tables()]: Combine 2 or more Modeltime Tables together
-#' - [add_modeltime_model()]: Adds a new row with a new model to a Modeltime Table
-#' - [drop_modeltime_model()]: Drop one or more models from a Modeltime Table
-#' - [update_modeltime_description()]: Updates a description for a model inside a Modeltime Table
-#' - [update_modeltime_model()]: Updates a model inside a Modeltime Table
-#' - [pull_modeltime_model()]: Extracts a model from a Modeltime Table
+#' - [combine_fc_tables()]: Combine 2 or more Model Tables together
+#' - [add_fc_model()]: Adds a new row with a new model to a Model Table
+#' - [drop_fc_model()]: Drop one or more models from a Model Table
+#' - [update_modeltime_description()]: Updates a description for a model inside a Model Table
+#' - [update_fc_model()]: Updates a model inside a Model Table
+#' - [pull_modeltime_model()]: Extracts a model from a Model Table
 #'
 #' @examples
 #'
 #' m750_models %>%
-#'     pluck_modeltime_model(2)
+#'     pluck_fc_model(2)
 #'
-#' @name pluck_modeltime_model
+#' @name pluck_fc_model
 
 #' @export
-#' @rdname pluck_modeltime_model
-pluck_modeltime_model <- function(object, .model_id) {
-    UseMethod("pluck_modeltime_model", object)
+#' @rdname pluck_fc_model
+pluck_fc_model <- function(object, .model_id) {
+    UseMethod("pluck_fc_model", object)
 }
 
 #' @export
-#' @rdname pluck_modeltime_model
-pluck_modeltime_model.mdl_time_tbl <- function(object, .model_id) {
+#' @rdname pluck_fc_model
+pluck_fc_model.fc_tbl <- function(object, .model_id) {
 
     row <- validate_single_model_id(object, .model_id)
 
@@ -370,6 +370,6 @@ pluck_modeltime_model.mdl_time_tbl <- function(object, .model_id) {
 }
 
 #' @export
-#' @rdname pluck_modeltime_model
-pull_modeltime_model <- pluck_modeltime_model
+#' @rdname pluck_fc_model
+pull_modeltime_model <- pluck_fc_model
 

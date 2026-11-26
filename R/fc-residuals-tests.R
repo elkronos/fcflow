@@ -1,4 +1,4 @@
-# MODELTIME RESIDUALS TESTS ----
+# FCFLOW RESIDUALS TESTS ----
 
 #' Apply Statistical Tests to Residuals
 #'
@@ -9,14 +9,14 @@
 #' statistic, not a p-value.
 #'
 #'
-#' @param object A `tibble` extracted from modeltime::modeltime_residuals().
+#' @param object A `tibble` extracted from fcflow::fc_residuals().
 #' @param new_data A `tibble` to predict and calculate residuals on.
 #'  If provided, overrides any calibration data.
 #' @param lag The statistic will be based on lag autocorrelation coefficients. Default: 1
 #'   (Applies to Box-Pierce, Ljung-Box, and Durbin-Watson Tests)
 #' @param fitdf Number of degrees of freedom to be subtracted. Default: 0
 #'   (Applies Box-Pierce and Ljung-Box Tests)
-#' @param ... Passed to [modeltime_calibrate()] when `object` is a Modeltime Table
+#' @param ... Passed to [fc_calibrate()] when `object` is a Model Table
 #'  and `new_data` is provided, for example `id` or `quiet`.
 #'
 #' @details
@@ -58,9 +58,9 @@
 #'
 #' __Several Time Series__
 #'
-#' When the residuals have an id column (from `modeltime_calibrate(id = ...)`),
+#' When the residuals have an id column (from `fc_calibrate(id = ...)`),
 #' each series is tested on its own and the result has one row per model and id.
-#' The id column is the one that [modeltime_residuals()] records, so columns
+#' The id column is the one that [fc_residuals()] records, so columns
 #' added to the residuals afterwards do not split the series. For residuals
 #' built another way, or when the recorded id column was renamed or removed,
 #' character or factor columns that vary within a model are taken as ids.
@@ -102,9 +102,9 @@
 #'     fit(value ~ date, data = training(splits))
 #'
 #'
-#' # ---- MODELTIME TABLE ----
+#' # ---- MODEL TABLE ----
 #'
-#' models_tbl <- modeltime_table(
+#' models_tbl <- fc_table(
 #'     model_fit_prophet
 #' )
 #'
@@ -112,23 +112,23 @@
 #'
 #' # In-Sample
 #' models_tbl %>%
-#'     modeltime_calibrate(new_data = training(splits)) %>%
-#'     modeltime_residuals() %>%
-#'     modeltime_residuals_test()
+#'     fc_calibrate(new_data = training(splits)) %>%
+#'     fc_residuals() %>%
+#'     fc_residuals_test()
 #'
 #' # Out-of-Sample
 #' models_tbl %>%
-#'     modeltime_calibrate(new_data = testing(splits)) %>%
-#'     modeltime_residuals() %>%
-#'     modeltime_residuals_test()
+#'     fc_calibrate(new_data = testing(splits)) %>%
+#'     fc_residuals() %>%
+#'     fc_residuals_test()
 #'
 #'
-#' @name modeltime_residuals_test
+#' @name fc_residuals_test
 NULL
 
 #' @export
-#' @rdname modeltime_residuals_test
-modeltime_residuals_test <- function(object,
+#' @rdname fc_residuals_test
+fc_residuals_test <- function(object,
                                       new_data = NULL,
                                       lag = 1,
                                       fitdf = 0,
@@ -136,25 +136,25 @@ modeltime_residuals_test <- function(object,
 
     if (!is_residuals(object)) {
         if (is.null(new_data)) {
-            rlang::abort("Object must be extracted from modeltime::modeltime_residuals() or include 'new_data'.")
+            rlang::abort("Object must be extracted from fcflow::fc_residuals() or include 'new_data'.")
         }
     }
 
-    UseMethod("modeltime_residuals_test")
+    UseMethod("fc_residuals_test")
 }
 
 #' @export
-modeltime_residuals_test.default <- function(object,
+fc_residuals_test.default <- function(object,
                                               new_data = NULL,
                                               lag = 1,
                                               fitdf = 0,
                                               ...) {
-    rlang::abort(stringr::str_glue("Received an object of class: {class(object)[1]}. Expected an object of class:\n 1. 'tbl_df' - A tibble extracted from modeltime::modeltime_residuals(). '."))
+    rlang::abort(stringr::str_glue("Received an object of class: {class(object)[1]}. Expected an object of class:\n 1. 'tbl_df' - A tibble extracted from fcflow::fc_residuals(). '."))
 }
 
 
 #' @export
-modeltime_residuals_test.tbl_df <- function(object,
+fc_residuals_test.tbl_df <- function(object,
                                              new_data = NULL,
                                              lag = 1,
                                              fitdf = 0,
@@ -172,8 +172,8 @@ modeltime_residuals_test.tbl_df <- function(object,
     if (!is.null(new_data) & !is_residuals(object)) {
 
         data <- data %>%
-            modeltime_calibrate(new_data = new_data, ...) %>%
-            modeltime_residuals()
+            fc_calibrate(new_data = new_data, ...) %>%
+            fc_residuals()
     }
 
     # Description Storage ----
@@ -191,7 +191,7 @@ modeltime_residuals_test.tbl_df <- function(object,
     # reads the attribute that records the id columns. The sort drops that
     # attribute, so the warning runs first.
     id_cols <- residuals_id_cols(data)
-    warn_pooled_residuals(data, id_cols, "modeltime_residuals_test()")
+    warn_pooled_residuals(data, id_cols, "fc_residuals_test()")
     data    <- arrange_residuals_by_index(data, id_cols)
 
     # Residuals  Tests Extraction ----
@@ -274,7 +274,7 @@ durbin_watson_test <- function(x, lag = 1) {
 # SERIES IN RESIDUALS ----
 
 # Id columns of a residuals tibble: columns added by calibration with `id`.
-# modeltime_residuals() records them in the "modeltime_id_cols" attribute.
+# fc_residuals() records them in the "fc_id_cols" attribute.
 # group_by() and ungrouped dplyr verbs keep it. Verbs on grouped data, such as
 # mutate(), filter() or arrange(), and ungroup() drop it. For a residuals
 # tibble built another way, without the attribute, or when a recorded id
@@ -283,7 +283,7 @@ durbin_watson_test <- function(x, lag = 1) {
 # table-level extras such as modeltime.resample's list column are not ids.
 residuals_id_cols <- function(data) {
 
-    ids <- attr(data, "modeltime_id_cols", exact = TRUE)
+    ids <- attr(data, "fc_id_cols", exact = TRUE)
     if (!is.null(ids) && all(ids %in% names(data))) return(ids)
 
     known <- c(".model_id", ".model", ".model_desc", ".type", ".index",
@@ -351,22 +351,22 @@ warn_pooled_residuals <- function(data, id_cols, fn_name) {
     }
     key_label <- paste(c(if (".model_id" %in% key_cols || length(key_cols) == 0) "model", id_cols), collapse = " / ")
 
-    # An id column recorded by modeltime_residuals() that is no longer in the
+    # An id column recorded by fc_residuals() that is no longer in the
     # data (renamed, or suffixed by a join) and that the fallback in
     # residuals_id_cols() did not replace, for example a numeric id
-    recorded <- attr(data, "modeltime_id_cols", exact = TRUE)
+    recorded <- attr(data, "fc_id_cols", exact = TRUE)
     lost_ids <- setdiff(recorded, names(data))
 
     hint <- if (length(lost_ids) > 0 && length(id_cols) < length(recorded)) {
         paste0(
             "The id column ", paste0("`", lost_ids, "`", collapse = ", "),
-            " recorded by `modeltime_residuals()` is no longer in the residuals. ",
+            " recorded by `fc_residuals()` is no longer in the residuals. ",
             "Keep its name, or use a character or factor id column, to get results for each series."
         )
     } else if (length(id_cols) > 0) {
         "The id does not identify single time series. Calibrate with an `id` that does to get results for each series."
     } else {
-        "Calibrate with `modeltime_calibrate(id = ...)` to get results for each series."
+        "Calibrate with `fc_calibrate(id = ...)` to get results for each series."
     }
 
     rlang::warn(c(

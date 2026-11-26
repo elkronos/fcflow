@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-prophet_reg.R
 \name{prophet_fit_impl}
 \alias{prophet_fit_impl}
-\title{Low-Level PROPHET function for translating modeltime to PROPHET}
+\title{Low-Level PROPHET function for translating fcflow to PROPHET}
 \usage{
 prophet_fit_impl(
   x,
@@ -85,6 +85,6 @@ Defaults to \code{seasonality.mode}.}
 \code{prophet::prophet()} does not take are passed to Stan through \code{prophet::fit.prophet()}.}
 }
 \description{
-Low-Level PROPHET function for translating modeltime to PROPHET
+Low-Level PROPHET function for translating fcflow to PROPHET
 }
 \keyword{internal}

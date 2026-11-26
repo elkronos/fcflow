@@ -70,7 +70,7 @@ test_that("snaive and window forecasts follow each row's date within its id", {
     # Ids missing from the model still get NA
     stored <- dplyr::select(snaive_panel$fit$models$model_1, id, value)
     expect_equal(
-        modeltime:::make_grouped_predictions(
+        fcflow:::make_grouped_predictions(
             stored, tibble::tibble(id = c("a", "zz"), date = as.Date("2021-01-01")),
             id_col = "id", idx_col = "date"
         ),
@@ -121,10 +121,10 @@ test_that("refitting a recursive workflow keeps one recursive class and the labe
 
     wflw_rec <- wflw %>% recursive(transform = p1_lag2, train_tail = tail(train, 4))
 
-    tbl <- modeltime_table(wflw_rec) %>% update_model_description(1, "MY LM")
+    tbl <- fc_table(wflw_rec) %>% update_model_description(1, "MY LM")
 
-    refit_1 <- modeltime_refit(tbl, train)
-    refit_2 <- modeltime_refit(refit_1, train)
+    refit_1 <- fc_refit(tbl, train)
+    refit_2 <- fc_refit(refit_1, train)
 
     expect_equal(class(refit_2$.model[[1]]), c("recursive", "workflow"))
     expect_equal(refit_2$.model_desc, "MY LM")
@@ -143,9 +143,9 @@ test_that("refitting a recursive workflow keeps one recursive class and the labe
             train_tail = panel_tail(train_panel, id, 4)
         )
 
-    refit_panel <- modeltime_table(wflw_panel) %>%
-        modeltime_refit(train_panel) %>%
-        modeltime_refit(train_panel)
+    refit_panel <- fc_table(wflw_panel) %>%
+        fc_refit(train_panel) %>%
+        fc_refit(train_panel)
 
     expect_equal(class(refit_panel$.model[[1]]), c("recursive_panel", "workflow"))
     expect_equal(refit_panel$.model_desc, "RECURSIVE LM")
@@ -200,8 +200,8 @@ test_that("refitting a recursive panel model keeps the longest tail for every id
         fit(train) %>%
         recursive(id = "id", transform = p1_lag2_panel, train_tail = tail_uneven)
 
-    refit_tbl <- modeltime_table(fit_rec, wflw_rec) %>%
-        modeltime_refit(refit_data)
+    refit_tbl <- fc_table(fit_rec, wflw_rec) %>%
+        fc_refit(refit_data)
 
     expect_false(any(purrr::map_lgl(refit_tbl$.model, is.null)))
 
@@ -228,8 +228,8 @@ test_that("refitting a recursive panel model keeps the longest tail for every id
         fit(value ~ value_lag2, data = train) %>%
         recursive(id = "id", transform = p1_lag2_panel, train_tail = tail_ab)
 
-    refit_ab <- modeltime_table(fit_ab) %>%
-        modeltime_refit(refit_data %>% dplyr::filter(id != "C"))
+    refit_ab <- fc_table(fit_ab) %>%
+        fc_refit(refit_data %>% dplyr::filter(id != "C"))
 
     expect_s3_class(refit_ab$.model[[1]], "recursive_panel")
     expect_equal(as.vector(table(refit_ab$.model[[1]]$spec$train_tail$id)), c(5L, 5L))
@@ -279,8 +279,8 @@ test_that("recursive refit keeps the latest rows and predict warns about broken 
     }
 
     # Refit on data in descending date order stores the latest dates
-    refit_desc <- modeltime_table(fit_rec, wflw_rec) %>%
-        modeltime_refit(full %>% dplyr::slice(3:25) %>% dplyr::arrange(dplyr::desc(date)))
+    refit_desc <- fc_table(fit_rec, wflw_rec) %>%
+        fc_refit(full %>% dplyr::slice(3:25) %>% dplyr::arrange(dplyr::desc(date)))
 
     expect_equal(refit_desc$.model[[1]]$spec$train_tail$date, as.Date("2020-01-22") + 0:3)
     expect_equal(refit_desc$.model[[2]]$fit$fit$spec$train_tail$date, as.Date("2020-01-22") + 0:3)
@@ -292,8 +292,8 @@ test_that("recursive refit keeps the latest rows and predict warns about broken 
 
     # After a refit through day 30, the old test window lies inside the refit
     # data, so its lags would come from the wrong dates
-    refit_tbl <- modeltime_table(fit_rec, wflw_rec) %>%
-        modeltime_refit(full %>% dplyr::slice(3:30))
+    refit_tbl <- fc_table(fit_rec, wflw_rec) %>%
+        fc_refit(full %>% dplyr::slice(3:30))
 
     for (model in refit_tbl$.model) {
         expect_warning(predict(model, test), "starts on or before the last `train_tail` date")
@@ -339,8 +339,8 @@ test_that("recursive panel refit keeps the latest rows and predict names the ids
         tidyr::drop_na() %>%
         dplyr::arrange(dplyr::desc(date))
 
-    refit_tbl <- modeltime_table(fit_rec, wflw_rec) %>%
-        modeltime_refit(refit_data)
+    refit_tbl <- fc_table(fit_rec, wflw_rec) %>%
+        fc_refit(refit_data)
 
     tails <- list(
         refit_tbl$.model[[1]]$spec$train_tail,
@@ -389,21 +389,21 @@ test_that("calibrate and forecast check the date order of recursive workflows", 
         recursive(transform = p1_lag2, train_tail = tail(train, 4))
 
     # After a refit through day 30, the old test window lies inside the refit
-    # data. modeltime_calibrate() and modeltime_forecast() used to return
+    # data. fc_calibrate() and fc_forecast() used to return
     # 21 32 23 34 25 here without a warning.
-    refit_tbl <- modeltime_table(wflw_rec) %>%
-        modeltime_refit(full %>% dplyr::slice(3:30))
+    refit_tbl <- fc_table(wflw_rec) %>%
+        fc_refit(full %>% dplyr::slice(3:30))
 
     expect_warning(
-        modeltime_calibrate(refit_tbl, test),
+        fc_calibrate(refit_tbl, test),
         "starts on or before the last `train_tail` date"
     )
     expect_equal(
-        count_order_warnings(modeltime_forecast(refit_tbl, new_data = test)),
+        count_order_warnings(fc_forecast(refit_tbl, new_data = test)),
         1
     )
 
-    expect_no_warning(fcast <- modeltime_forecast(refit_tbl, new_data = future))
+    expect_no_warning(fcast <- fc_forecast(refit_tbl, new_data = future))
     expect_equal(fcast$.value, 31:35)
 
     # With the date among the predictors, the check runs once, not twice
@@ -420,8 +420,8 @@ test_that("calibrate and forecast check the date order of recursive workflows", 
 
     expect_equal(
         count_order_warnings(
-            modeltime_table(wflw_date) %>%
-                modeltime_forecast(new_data = wiggle_full %>% dplyr::slice(15:19))
+            fc_table(wflw_date) %>%
+                fc_forecast(new_data = wiggle_full %>% dplyr::slice(15:19))
         ),
         1
     )
@@ -437,17 +437,17 @@ test_that("calibrate and forecast check the date order of recursive workflows", 
         fit(panel_train) %>%
         recursive(id = "id", transform = p1_lag2_panel, train_tail = panel_tail(panel_train, id, 4))
 
-    expect_no_warning(modeltime_table(wflw_panel) %>% modeltime_calibrate(panel_test))
+    expect_no_warning(fc_table(wflw_panel) %>% fc_calibrate(panel_test))
 
-    panel_refit_tbl <- modeltime_table(wflw_panel) %>%
-        modeltime_refit(panel_full %>% tidyr::drop_na())
+    panel_refit_tbl <- fc_table(wflw_panel) %>%
+        fc_refit(panel_full %>% tidyr::drop_na())
 
     expect_warning(
-        modeltime_calibrate(panel_refit_tbl, panel_test),
+        fc_calibrate(panel_refit_tbl, panel_test),
         "starts on or before the last `train_tail` date for id A, B, C"
     )
     expect_equal(
-        count_order_warnings(modeltime_forecast(panel_refit_tbl, new_data = panel_test)),
+        count_order_warnings(fc_forecast(panel_refit_tbl, new_data = panel_test)),
         1
     )
 })
@@ -500,7 +500,7 @@ test_that("recursive predict does not warn for series that skip weekends or nigh
             expect_equal(preds, case$expected)
         }
         expect_no_warning(
-            calib_tbl <- modeltime_table(models[[1]], models[[2]]) %>% modeltime_calibrate(case$test)
+            calib_tbl <- fc_table(models[[1]], models[[2]]) %>% fc_calibrate(case$test)
         )
         for (i in seq_along(models)) {
             expect_equal(calib_tbl$.calibration_data[[i]]$.prediction, case$expected)
@@ -771,8 +771,8 @@ test_that("recursive panel predict needs no train_tail rows when every id fits i
     }
 
     expect_no_warning(
-        calib_tbl <- modeltime_table(models[[1]], models[[2]]) %>%
-            modeltime_calibrate(new_c %>% dplyr::slice(1:2), id = "id")
+        calib_tbl <- fc_table(models[[1]], models[[2]]) %>%
+            fc_calibrate(new_c %>% dplyr::slice(1:2), id = "id")
     )
     for (i in 1:2) {
         expect_equal(calib_tbl$.calibration_data[[i]]$.prediction, c(221, 222))

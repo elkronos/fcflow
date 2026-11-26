@@ -20,7 +20,7 @@ A tibble with columns \code{.metric}, \code{.estimator}, and \code{.estimate}, p
 by metric and grouped by any grouping variables in the input data.
 }
 \description{
-This is an internal function used by \code{modeltime_accuracy()}.
+This is an internal function used by \code{fc_accuracy()}.
 }
 \examples{
 library(dplyr)

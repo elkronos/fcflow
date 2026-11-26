@@ -1,38 +1,38 @@
 
 
-#' Modeltime Nested Forecast
+#' fcflow Nested Forecast
 #'
-#' Make a new forecast from a Nested Modeltime Table.
+#' Make a new forecast from a Nested Model Table.
 #'
-#' @param object A Nested Modeltime Table
+#' @param object A Nested Model Table
 #' @param h The forecast horizon. Extends the "trained on" data "h" periods
 #'  into the future.
 #' @param include_actual Whether or not to include the ".actual_data" as part of the forecast.
 #'  If FALSE, just returns the forecast predictions.
 #' @param conf_interval An estimated confidence interval based on the calibration data.
-#'  Defaults to the value logged by [modeltime_nested_fit()] (0.95 if none was logged).
+#'  Defaults to the value logged by [fc_nested_fit()] (0.95 if none was logged).
 #'  `NULL` returns forecasts without intervals.
 #' @param conf_method Algorithm used to produce confidence intervals, `"conformal_default"` or
-#'  `"conformal_split"` (see [modeltime_forecast()]). Defaults to the method logged by
-#'  [modeltime_nested_fit()] (`"conformal_default"` if none was logged).
-#' @param id_subset A sequence of ID's from the modeltime table to subset the forecasting process.
+#'  `"conformal_split"` (see [fc_forecast()]). Defaults to the method logged by
+#'  [fc_nested_fit()] (`"conformal_default"` if none was logged).
+#' @param id_subset A sequence of ID's from the model table to subset the forecasting process.
 #'  This can speed forecasts up.
 #' @param control Used to control verbosity and parallel processing. See [control_nested_forecast()].
 #'
 #' @details
 #'
 #' This function is designed to help users that want to make new forecasts other than those
-#' that are created during the logging process as part of the Nested Modeltime Workflow.
+#' that are created during the logging process as part of the Nested fcflow Workflow.
 #'
 #' ## Logged Forecasts
 #'
 #' The logged forecasts can be extracted using:
 #'
-#' - [extract_nested_future_forecast()]: Extracts the future forecast created after refitting with `modeltime_nested_refit()`.
-#' - [extract_nested_test_forecast()]: Extracts the test forecast created after initial fitting with `modeltime_nested_fit()`.
+#' - [extract_nested_future_forecast()]: Extracts the future forecast created after refitting with `fc_nested_refit()`.
+#' - [extract_nested_test_forecast()]: Extracts the test forecast created after initial fitting with `fc_nested_fit()`.
 #'
 #' The problem is that these forecasts are static. The user would need to redo the fitting, model selection,
-#' and refitting process to obtain new forecasts. This is why `modeltime_nested_forecast()` exists. So you can create
+#' and refitting process to obtain new forecasts. This is why `fc_nested_forecast()` exists. So you can create
 #' a new forecast without retraining any models.
 #'
 #' ## Nested Forecasts
@@ -49,15 +49,15 @@
 #' A forecast with `h` does not use `.future_data`, so models that need external regressors
 #' fail and are listed in the `"error_tbl"` attribute. Use `h = NULL` to forecast them.
 #'
-#' Use the `id_subset` to filter the Nested Modeltime Table `object` to just the time series of interest.
+#' Use the `id_subset` to filter the Nested Model Table `object` to just the time series of interest.
 #'
-#' The `conf_interval` and `conf_method` default to the settings used in [modeltime_nested_fit()].
+#' The `conf_interval` and `conf_method` default to the settings used in [fc_nested_fit()].
 #'
 #' Use the `control` argument to apply verbosity during the forecasting process and to run forecasts in parallel.
 #' Generally, parallel is better if many forecasts are being generated.
 #'
 #' @export
-modeltime_nested_forecast <- function(object, h = NULL, include_actual = TRUE,
+fc_nested_forecast <- function(object, h = NULL, include_actual = TRUE,
                                       conf_interval = attr(object, "conf_interval") %||% 0.95,
                                       conf_method = attr(object, "conf_method") %||% "conformal_default",
                                       id_subset = NULL,
@@ -67,15 +67,15 @@ modeltime_nested_forecast <- function(object, h = NULL, include_actual = TRUE,
     # - identical() because objects without the attribute give NULL
     fit_column <- attr(object, "fit_column")
     if (!identical(fit_column, ".actual_data")) {
-        rlang::abort("The Modeltime Object must be trained on `.actual_data`. Try using `modeltime_nested_refit()`.")
+        rlang::abort("The object must be trained on `.actual_data`. Try using `fc_nested_refit()`.")
     }
 
-    UseMethod("modeltime_nested_forecast", object)
+    UseMethod("fc_nested_forecast", object)
 
 }
 
 #' @export
-modeltime_nested_forecast.nested_mdl_time <- function(object, h = NULL, include_actual = TRUE,
+fc_nested_forecast.fc_nested_tbl <- function(object, h = NULL, include_actual = TRUE,
                                                       conf_interval = attr(object, "conf_interval") %||% 0.95,
                                                       conf_method = attr(object, "conf_method") %||% "conformal_default",
                                                       id_subset = NULL,
@@ -116,7 +116,7 @@ modeltime_nested_forecast.nested_mdl_time <- function(object, h = NULL, include_
 
     # Parallel or Sequential
     if ((control$cores > 1) && control$allow_par) {
-        ret <- modeltime_nested_forecast_parallel(
+        ret <- fc_nested_forecast_parallel(
             object         = object,
             # new_data       = new_data,
             h              = h,
@@ -126,7 +126,7 @@ modeltime_nested_forecast.nested_mdl_time <- function(object, h = NULL, include_
             control        = control
         )
     } else {
-        ret <- modeltime_nested_forecast_sequential(
+        ret <- fc_nested_forecast_sequential(
             object         = object,
             # new_data       = new_data,
             h              = h,
@@ -141,7 +141,7 @@ modeltime_nested_forecast.nested_mdl_time <- function(object, h = NULL, include_
 
 }
 
-modeltime_nested_forecast_sequential <- function(object, h, include_actual, conf_interval, conf_method,
+fc_nested_forecast_sequential <- function(object, h, include_actual, conf_interval, conf_method,
                                                  control) {
 
     t1 <- Sys.time()
@@ -151,7 +151,7 @@ modeltime_nested_forecast_sequential <- function(object, h, include_actual, conf
     id_text <- attr(object, "id")
 
     object <- object %>%
-        dplyr::select(dplyr::one_of(id_text), ".actual_data", ".future_data", ".splits", ".modeltime_tables")
+        dplyr::select(dplyr::one_of(id_text), ".actual_data", ".future_data", ".splits", ".model_tables")
 
     n_ids   <- nrow(object)
 
@@ -174,7 +174,7 @@ modeltime_nested_forecast_sequential <- function(object, h, include_actual, conf
         if (control$verbose) cli::cli_alert_info(stringr::str_glue("[{i}/{n_ids}] Starting Forecast: ID {id}..."))
 
         res <- with_task_seed(seeds[[i]], rng_kind = rng_kind, nested_forecast_id(
-            x             = object$.modeltime_tables[[i]],
+            x             = object$.model_tables[[i]],
             d             = if (include_actual) object$.actual_data[[i]] else NULL,
             f             = object$.future_data[[i]],
             id            = id,
@@ -208,7 +208,7 @@ modeltime_nested_forecast_sequential <- function(object, h, include_actual, conf
 }
 
 
-modeltime_nested_forecast_parallel <- function(object, h, include_actual, conf_interval, conf_method,
+fc_nested_forecast_parallel <- function(object, h, include_actual, conf_interval, conf_method,
                                                control) {
 
     t1 <- Sys.time()
@@ -218,7 +218,7 @@ modeltime_nested_forecast_parallel <- function(object, h, include_actual, conf_i
     id_text <- attr(object, "id")
 
     object <- object %>%
-        dplyr::select(dplyr::one_of(id_text), ".actual_data", ".future_data", ".splits", ".modeltime_tables")
+        dplyr::select(dplyr::one_of(id_text), ".actual_data", ".future_data", ".splits", ".model_tables")
 
     # Avoid shipping data to workers when it will be discarded
     actual_list <- if (include_actual) object$.actual_data else vector("list", nrow(object))
@@ -253,7 +253,7 @@ modeltime_nested_forecast_parallel <- function(object, h, include_actual, conf_i
     local_task_seed_loop()
 
     ret <- foreach::foreach(
-        x                   = object$.modeltime_tables,
+        x                   = object$.model_tables,
         d                   = actual_list,
         f                   = future_list,
         id                  = object[[id_text]],
@@ -350,7 +350,7 @@ nested_forecast_results <- function(object, results, id_text, conf_interval, con
 
     # STRUCTURE ----
 
-    class(ret) <- c("mdl_nested_forecast_tbl", class(ret))
+    class(ret) <- c("fc_nested_forecast_tbl", class(ret))
 
     attr(ret, "conf_interval")       <- conf_interval
     attr(ret, "conf_method")         <- conf_method
@@ -358,7 +358,7 @@ nested_forecast_results <- function(object, results, id_text, conf_interval, con
     attr(ret, "time_elapsed")        <- time_elapsed
 
     if (nrow(attr(ret, "error_tbl")) > 0) {
-        rlang::warn("Some .modeltime_tables had errors during forecasting. Use `extract_nested_error_report()` to review errors.")
+        rlang::warn("Some .model_tables had errors during forecasting. Use `extract_nested_error_report()` to review errors.")
     }
 
     return(ret)
@@ -366,7 +366,7 @@ nested_forecast_results <- function(object, results, id_text, conf_interval, con
 }
 
 #' @export
-print.mdl_nested_forecast_tbl <- function(x, ...) {
+print.fc_nested_forecast_tbl <- function(x, ...) {
 
     # Collect inputs
     fit_col <- attr(x, 'fit_column')
@@ -380,6 +380,6 @@ print.mdl_nested_forecast_tbl <- function(x, ...) {
     cat("  ")
     cli::cli_text(cli::col_grey("Trained on: {fit_col} | Forecast Errors: [{n_models_with_errors}] | Conf Method: {conf_method} | Conf Interval: {conf_interval}"))
     # cli::cli_rule()
-    class(x) <- class(x)[!(class(x) %in% c("mdl_nested_forecast_tbl"))]
+    class(x) <- class(x)[!(class(x) %in% c("fc_nested_forecast_tbl"))]
     print(x, ...)
 }

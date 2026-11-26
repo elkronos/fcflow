@@ -33,12 +33,12 @@ test_that("No Calibration", {
 
     # Non-Calibration 1: h = 3 years, actual_data = m750 ----
 
-    fcast <- modeltime_table(
+    fcast <- fc_table(
         model_fit_arima,
         model_fit_lm,
         model_fit_prophet
     ) %>%
-        modeltime_forecast(
+        fc_forecast(
             h = "3 years",
             actual_data = m750
         )
@@ -46,15 +46,15 @@ test_that("No Calibration", {
     expect_equal(nrow(fcast), 414)
     expect_equal(ncol(fcast), 5)
 
-    # fcast %>% plot_modeltime_forecast(.conf_interval_show = F)
+    # fcast %>% plot_fc_forecast(.conf_interval_show = F)
 
     # Non-Calibration 2: New Data = Actual Data ----
 
-    fcast <- modeltime_table(
+    fcast <- fc_table(
         model_fit_prophet,
         model_fit_lm
     ) %>%
-        modeltime_forecast(
+        fc_forecast(
             new_data    = m750,
             actual_data = m750
         )
@@ -62,16 +62,16 @@ test_that("No Calibration", {
     expect_equal(nrow(fcast), 918)
     expect_equal(ncol(fcast), 5)
 
-    # fcast %>% plot_modeltime_forecast(.conf_interval_show = F)
+    # fcast %>% plot_fc_forecast(.conf_interval_show = F)
 
     # Non-Calibration 3: Actual Data Provided, New Data Missing ----
 
     expect_message({
-        modeltime_table(
+        fc_table(
             model_fit_lm,
             model_fit_prophet
         ) %>%
-            modeltime_forecast(
+            fc_forecast(
                 actual_data = m750
             )
     })
@@ -79,36 +79,36 @@ test_that("No Calibration", {
 
     # Non-Calibration 4: New Data Only ----
 
-    fcast <- modeltime_table(
+    fcast <- fc_table(
         model_fit_prophet,
         model_fit_lm
     ) %>%
-        modeltime_forecast(
+        fc_forecast(
             new_data    = m750 %>% tail(12*3)
         )
 
     expect_equal(nrow(fcast), 72)
     expect_equal(ncol(fcast), 5)
 
-    # fcast %>% plot_modeltime_forecast(.conf_interval_show = F)
+    # fcast %>% plot_fc_forecast(.conf_interval_show = F)
 
 
     # Non-Calibration 5: Errors ----
 
     # Error - Nothing provided - Needs new_data or h
     expect_error({
-        modeltime_table(
+        fc_table(
             model_fit_lm
         ) %>%
-            modeltime_forecast()
+            fc_forecast()
     })
 
     # Error - Only h provided - Needs calibration data or actual data
     expect_error({
-        modeltime_table(
+        fc_table(
             model_fit_lm
         ) %>%
-            modeltime_forecast(h = "3 years")
+            fc_forecast(h = "3 years")
     })
 
 

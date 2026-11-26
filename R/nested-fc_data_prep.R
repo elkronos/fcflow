@@ -1,11 +1,11 @@
 
 
 
-#' Prepared Nested Modeltime Data
+#' Prepared Nested fcflow Data
 #'
 #' @description
 #' A set of functions to simplify preparation of nested data for
-#' iterative (nested) forecasting with Nested Modeltime Tables.
+#' iterative (nested) forecasting with Nested Model Tables.
 #'
 #' @param .data A data frame or tibble containing time series data. The data should have:
 #'
@@ -51,10 +51,10 @@
 #'
 #'
 #'   The result is a "nested data frame". The name of the id column is stored in its
-#'   `"id"` attribute. [split_nested_timeseries()] and [modeltime_nested_fit()] find the
+#'   `"id"` attribute. [split_nested_timeseries()] and [fc_nested_fit()] find the
 #'   id column by this name, so it does not need to be the first column. Nested data
 #'   without the attribute, such as data nested by hand or by an older version of
-#'   modeltime, uses its first column as the id. That column must have one row per
+#'   fcflow, uses its first column as the id. That column must have one row per
 #'   series, must not be a list column, and its name must not start with a dot;
 #'   otherwise these functions abort. Combine a composite key into one id column
 #'   before nesting by hand.
@@ -74,7 +74,7 @@
 #'   - The `...` (dots) are additional arguments that can be passed to [timetk::time_series_split()].
 #'
 #'   An id whose `.actual_data` has no more than `.length_test` rows, or whose training split
-#'   has fewer than 2 rows, gets a `NULL` split and a warning. [modeltime_nested_fit()] logs
+#'   has fewer than 2 rows, gets a `NULL` split and a warning. [fc_nested_fit()] logs
 #'   an error for each model of that id.
 #'
 #' ### Helpers
@@ -306,7 +306,7 @@ split_nested_timeseries <- function(.data, .length_test, .length_train = NULL, .
 
 # Name of the id column of nested data. nest_timeseries() and
 # split_nested_timeseries() store it in the "id" attribute, as does
-# modeltime_nested_fit() for Nested Modeltime Tables. Nested data built by
+# fc_nested_fit() for Nested Model Tables. Nested data built by
 # hand or by older versions has no attribute and uses the first column.
 # That column is checked: a list column, a dot column such as .actual_data,
 # or the first key of a composite key would mix up the logs of the series.
@@ -392,7 +392,7 @@ print.ts_split_indicies <- function(x, ...) {
     print(stringr::str_glue("split [{length(x$idx_train)}|{length(x$idx_test)}|{length(x$idx_test)+length(x$idx_train)}]"))
 }
 
-# Extract Train / Test Splits from Nested Modeltime Data
+# Extract Train / Test Splits from Nested fcflow Data
 #
 # These function simplify extracting training and testing data, which is
 # useful when developing preprocessing recipes for models using the `recipes` package.

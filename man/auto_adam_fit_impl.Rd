@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-adam.R
 \name{auto_adam_fit_impl}
 \alias{auto_adam_fit_impl}
-\title{Low-Level ADAM function for translating modeltime to forecast}
+\title{Low-Level ADAM function for translating fcflow to forecast}
 \usage{
 auto_adam_fit_impl(
   x,
@@ -80,6 +80,6 @@ and fixes them otherwise.}
 \item{...}{Additional arguments passed to \code{smooth::auto.adam}}
 }
 \description{
-Low-Level ADAM function for translating modeltime to forecast
+Low-Level ADAM function for translating fcflow to forecast
 }
 \keyword{internal}

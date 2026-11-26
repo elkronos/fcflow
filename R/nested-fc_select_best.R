@@ -2,17 +2,17 @@
 
 # NESTED SELECT BEST ----
 
-#' Select the Best Models from Nested Modeltime Table
+#' Select the Best Models from Nested Model Table
 #'
 #' @description
-#' Finds the best models for each time series group in a Nested Modeltime Table using
+#' Finds the best models for each time series group in a Nested Model Table using
 #' a `metric` that the user specifies.
 #'
 #' - Logs the best results, which can be accessed with [extract_nested_best_model_report()]
 #' - If `filter_test_forecasts = TRUE`, updates the test forecast log, which can be accessed
 #'   [extract_nested_test_forecast()]
 #'
-#' @param object A Nested Modeltime Table
+#' @param object A Nested Model Table
 #' @param metric A metric to minimize or maximize. By default available metrics are:
 #'
 #' - "rmse" (default)
@@ -23,7 +23,7 @@
 #' - "rsq"
 #'
 #' @param minimize Whether to minimize or maximize. Default: `NULL`, which takes the
-#'  direction from the metric set logged by [modeltime_nested_fit()]: `"rsq"` is maximized and
+#'  direction from the metric set logged by [fc_nested_fit()]: `"rsq"` is maximized and
 #'  the error metrics are minimized. For a metric whose best value is zero, the value closest
 #'  to zero is selected. A `TRUE` or `FALSE` that contradicts the metric's direction is used
 #'  with a warning.
@@ -32,18 +32,18 @@
 #'
 #'
 #' @export
-modeltime_nested_select_best <- function(object, metric = "rmse", minimize = NULL,
+fc_nested_select_best <- function(object, metric = "rmse", minimize = NULL,
                                          filter_test_forecasts = TRUE) {
 
     # CHECKS ----
 
-    if (!inherits(object, "nested_mdl_time")) rlang::abort("object must be a Nested Modeltime Table. Try using `modeltime_nested_fit()`.")
+    if (!inherits(object, "fc_nested_tbl")) rlang::abort("object must be a Nested Model Table. Try using `fc_nested_fit()`.")
 
     acc_tbl <- object %>%
         extract_nested_test_accuracy()
 
     if (is.null(acc_tbl)) {
-        rlang::abort("Accuracy table is not found. Try using `modeltime_nested_fit()`.")
+        rlang::abort("Accuracy table is not found. Try using `fc_nested_fit()`.")
     }
 
     if (!metric[[1]] %in% names(acc_tbl)) {
@@ -159,23 +159,23 @@ modeltime_nested_select_best <- function(object, metric = "rmse", minimize = NUL
         dplyr::select(!! id_expr, .model_id)
 
 
-    # Update Modeltime Tables ----
-    modeltime_tables_tbl <- object %>%
+    # Update Model Tables ----
+    fc_tables_tbl <- object %>%
 
-        dplyr::select(!! id_expr, .modeltime_tables) %>%
-        tidyr::unnest(.modeltime_tables) %>%
+        dplyr::select(!! id_expr, .model_tables) %>%
+        tidyr::unnest(.model_tables) %>%
         dplyr::right_join(best_model_by_id_tbl, by = c(id_text, ".model_id")) %>%
 
-        tidyr::nest(.modeltime_tables = -(!! id_expr) ) %>%
-        dplyr::mutate(.modeltime_tables = purrr::map(.modeltime_tables, function(x) {
-            class(x) <- c("mdl_time_tbl", class(x))
+        tidyr::nest(.model_tables = -(!! id_expr) ) %>%
+        dplyr::mutate(.model_tables = purrr::map(.model_tables, function(x) {
+            class(x) <- c("fc_tbl", class(x))
             x
         }))
 
     # Assign by id. right_join() moves ids without a best model to the end,
     # so assigning by position gave later ids their neighbour's model.
-    object$.modeltime_tables <- modeltime_tables_tbl$.modeltime_tables[
-        match(object[[id_text]], modeltime_tables_tbl[[id_text]])
+    object$.model_tables <- fc_tables_tbl$.model_tables[
+        match(object[[id_text]], fc_tables_tbl[[id_text]])
     ]
 
     # Ids without a best model must not match the NA .model_id of ACTUAL rows

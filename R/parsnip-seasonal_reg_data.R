@@ -16,7 +16,7 @@ make_seasonal_reg <- function() {
     # * Model ----
     parsnip::set_model_engine("seasonal_reg", mode = "regression", eng = "tbats")
     parsnip::set_dependency("seasonal_reg", "tbats", "forecast")
-    parsnip::set_dependency("seasonal_reg", "tbats", "modeltime")
+    parsnip::set_dependency("seasonal_reg", "tbats", "fcflow")
 
     # * Args ----
     parsnip::set_model_arg(
@@ -24,7 +24,7 @@ make_seasonal_reg <- function() {
         eng          = "tbats",
         parsnip      = "seasonal_period_1",
         original     = "period_1",
-        func         = list(pkg = "modeltime", fun = "seasonal_period"),
+        func         = list(pkg = "fcflow", fun = "seasonal_period"),
         has_submodel = FALSE
     )
 
@@ -33,7 +33,7 @@ make_seasonal_reg <- function() {
         eng          = "tbats",
         parsnip      = "seasonal_period_2",
         original     = "period_2",
-        func         = list(pkg = "modeltime", fun = "seasonal_period"),
+        func         = list(pkg = "fcflow", fun = "seasonal_period"),
         has_submodel = FALSE
     )
 
@@ -42,7 +42,7 @@ make_seasonal_reg <- function() {
         eng          = "tbats",
         parsnip      = "seasonal_period_3",
         original     = "period_3",
-        func         = list(pkg = "modeltime", fun = "seasonal_period"),
+        func         = list(pkg = "fcflow", fun = "seasonal_period"),
         has_submodel = FALSE
     )
 
@@ -96,7 +96,7 @@ make_seasonal_reg <- function() {
     # * Model ----
     parsnip::set_model_engine("seasonal_reg", mode = "regression", eng = "stlm_ets")
     parsnip::set_dependency("seasonal_reg", "stlm_ets", "forecast")
-    parsnip::set_dependency("seasonal_reg", "stlm_ets", "modeltime")
+    parsnip::set_dependency("seasonal_reg", "stlm_ets", "fcflow")
 
     # * Args ----
     parsnip::set_model_arg(
@@ -104,7 +104,7 @@ make_seasonal_reg <- function() {
         eng          = "stlm_ets",
         parsnip      = "seasonal_period_1",
         original     = "period_1",
-        func         = list(pkg = "modeltime", fun = "seasonal_period"),
+        func         = list(pkg = "fcflow", fun = "seasonal_period"),
         has_submodel = FALSE
     )
 
@@ -113,7 +113,7 @@ make_seasonal_reg <- function() {
         eng          = "stlm_ets",
         parsnip      = "seasonal_period_2",
         original     = "period_2",
-        func         = list(pkg = "modeltime", fun = "seasonal_period"),
+        func         = list(pkg = "fcflow", fun = "seasonal_period"),
         has_submodel = FALSE
     )
 
@@ -122,7 +122,7 @@ make_seasonal_reg <- function() {
         eng          = "stlm_ets",
         parsnip      = "seasonal_period_3",
         original     = "period_3",
-        func         = list(pkg = "modeltime", fun = "seasonal_period"),
+        func         = list(pkg = "fcflow", fun = "seasonal_period"),
         has_submodel = FALSE
     )
 
@@ -176,7 +176,7 @@ make_seasonal_reg <- function() {
     # * Model ----
     parsnip::set_model_engine("seasonal_reg", mode = "regression", eng = "stlm_arima")
     parsnip::set_dependency("seasonal_reg", "stlm_arima", "forecast")
-    parsnip::set_dependency("seasonal_reg", "stlm_arima", "modeltime")
+    parsnip::set_dependency("seasonal_reg", "stlm_arima", "fcflow")
 
     # * Args ----
     parsnip::set_model_arg(
@@ -184,7 +184,7 @@ make_seasonal_reg <- function() {
         eng          = "stlm_arima",
         parsnip      = "seasonal_period_1",
         original     = "period_1",
-        func         = list(pkg = "modeltime", fun = "seasonal_period"),
+        func         = list(pkg = "fcflow", fun = "seasonal_period"),
         has_submodel = FALSE
     )
 
@@ -193,7 +193,7 @@ make_seasonal_reg <- function() {
         eng          = "stlm_arima",
         parsnip      = "seasonal_period_2",
         original     = "period_2",
-        func         = list(pkg = "modeltime", fun = "seasonal_period"),
+        func         = list(pkg = "fcflow", fun = "seasonal_period"),
         has_submodel = FALSE
     )
 
@@ -202,7 +202,7 @@ make_seasonal_reg <- function() {
         eng          = "stlm_arima",
         parsnip      = "seasonal_period_3",
         original     = "period_3",
-        func         = list(pkg = "modeltime", fun = "seasonal_period"),
+        func         = list(pkg = "fcflow", fun = "seasonal_period"),
         has_submodel = FALSE
     )
 

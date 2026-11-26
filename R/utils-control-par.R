@@ -1,9 +1,9 @@
 
 # PARALLEL START/STOP ----
 
-.modeltime_parallel <- new.env(parent = emptyenv())
-.modeltime_parallel$cluster <- NULL
-.modeltime_parallel$created <- FALSE
+.fc_parallel <- new.env(parent = emptyenv())
+.fc_parallel$cluster <- NULL
+.fc_parallel$created <- FALSE
 
 #' Start parallel clusters / plans
 #'
@@ -26,9 +26,9 @@
 #' - A worker count above `parallelly::availableCores()` is reduced to that number with a warning.
 #'
 #' Without `doFuture`, the plan is set with a warning. Packages that use `future` directly,
-#' such as `tune` 2.0 and later, use the plan, but modeltime's own foreach loops do not:
+#' such as `tune` 2.0 and later, use the plan, but fcflow's own foreach loops do not:
 #' calls with `allow_par = TRUE` and `cores > 1` start a PSOCK cluster with `doParallel`
-#' and stop it when the call ends, and other calls run sequentially (see [control_modeltime]).
+#' and stop it when the call ends, and other calls run sequentially (see [control_fc]).
 #'
 #' ## parallel (`.method = "parallel"`)
 #' 1) `parallel::makeCluster(...)`
@@ -101,7 +101,7 @@ parallel_start <- function(..., .method = c("parallel", "spark", "future"),
             # Other packages, such as tune >= 2.0, use the plan without doFuture
             rlang::warn(paste(
                 "`parallel_start()` set the future plan, but 'doFuture' is not installed,",
-                "so modeltime's own foreach loops will not use it. Calls with `allow_par = TRUE`",
+                "so the package's own foreach loops will not use it. Calls with `allow_par = TRUE`",
                 "and `cores > 1` instead start a PSOCK cluster with 'doParallel' and stop it when",
                 "the call ends, and other calls run sequentially.",
                 "Install 'doFuture' to run these loops on the plan's workers."
@@ -123,8 +123,8 @@ parallel_start <- function(..., .method = c("parallel", "spark", "future"),
         # Step 1: Create the cluster and track it at once, so parallel_stop()
         #   can close it even when a later step fails
         cl <- parallel::makeCluster(...)
-        .modeltime_parallel$cluster <- cl
-        .modeltime_parallel$created <- TRUE
+        .fc_parallel$cluster <- cl
+        .fc_parallel$created <- TRUE
         old_plan <- NULL
 
         tryCatch({
@@ -218,7 +218,7 @@ worker_attach_exports <- function() {
     f <- function(vars) {
         base::attach(
             mget(vars, envir = globalenv()),
-            name = "modeltime_export_vars", warn.conflicts = FALSE
+            name = "fcflow_export_vars", warn.conflicts = FALSE
         )
         invisible(NULL)
     }
@@ -227,11 +227,11 @@ worker_attach_exports <- function() {
 }
 
 stop_tracked_cluster <- function() {
-    if (isTRUE(.modeltime_parallel$created) && !is.null(.modeltime_parallel$cluster)) {
-        try(parallel::stopCluster(.modeltime_parallel$cluster), silent = TRUE)
+    if (isTRUE(.fc_parallel$created) && !is.null(.fc_parallel$cluster)) {
+        try(parallel::stopCluster(.fc_parallel$cluster), silent = TRUE)
     }
-    .modeltime_parallel$cluster <- NULL
-    .modeltime_parallel$created <- FALSE
+    .fc_parallel$cluster <- NULL
+    .fc_parallel$created <- FALSE
     invisible(NULL)
 }
 
@@ -528,11 +528,11 @@ local_task_seed_loop <- function(frame = parent.frame()) {
 #' @description These functions are matched to the associated
 #' training functions:
 #'
-#' - `control_refit()`: Used with [modeltime_refit()]
-#' - `control_fit_workflowset()`: Used with [modeltime_fit_workflowset()]
-#' - `control_nested_fit()`: Used with [modeltime_nested_fit()]
-#' - `control_nested_refit()`: Used with [modeltime_nested_refit()]
-#' - `control_nested_forecast()`: Used with [modeltime_nested_forecast()]
+#' - `control_refit()`: Used with [fc_refit()]
+#' - `control_fit_workflowset()`: Used with [fc_fit_workflowset()]
+#' - `control_nested_fit()`: Used with [fc_nested_fit()]
+#' - `control_nested_refit()`: Used with [fc_nested_refit()]
+#' - `control_nested_forecast()`: Used with [fc_nested_forecast()]
 #'
 #' @param allow_par Logical to allow parallel computation. Default: `FALSE` (single threaded).
 #' @param cores Number of cores for computation. If -1, uses all available physical cores.
@@ -543,7 +543,7 @@ local_task_seed_loop <- function(frame = parent.frame()) {
 #'
 #'  - Packages attached in your session are loaded by default, except R's base and default packages
 #'
-#'  - Key Packages are loaded by default: `modeltime`, `parsnip`, `workflows`, `dplyr`, `lubridate`, `timetk`, `rsample`, `recipes` and `yardstick`.
+#'  - Key Packages are loaded by default: `fcflow`, `parsnip`, `workflows`, `dplyr`, `lubridate`, `timetk`, `rsample`, `recipes` and `yardstick`.
 #'
 #' @param verbose Logical to control printing.
 #'
@@ -582,7 +582,7 @@ local_task_seed_loop <- function(frame = parent.frame()) {
 #'
 #' @seealso
 #' - Setting Up Parallel Processing: [parallel_start()], [parallel_stop())]
-#' - Training Functions: [modeltime_refit()], [modeltime_fit_workflowset()], [modeltime_nested_fit()], [modeltime_nested_refit()]
+#' - Training Functions: [fc_refit()], [fc_fit_workflowset()], [fc_nested_fit()], [fc_nested_refit()]
 #'
 #' @examples
 #'
@@ -603,18 +603,18 @@ local_task_seed_loop <- function(frame = parent.frame()) {
 #'     control_refit(allow_par = TRUE, packages = "thief")
 #' }
 #'
-#' @name control_modeltime
+#' @name control_fc
 
 
 
 #' @export
-#' @rdname control_modeltime
+#' @rdname control_fc
 control_refit <- function(verbose = FALSE,
                           allow_par = FALSE,
                           cores = 1,
                           packages = NULL) {
 
-    ret <- control_modeltime_objects(
+    ret <- control_fc_objects(
         verbose   = verbose,
         allow_par = allow_par,
         cores     = cores,
@@ -636,13 +636,13 @@ print.control_refit <- function(x, ...) {
 # CONTROL  WORKFLOWSET -----
 
 #' @export
-#' @rdname control_modeltime
+#' @rdname control_fc
 control_fit_workflowset <- function(verbose = FALSE,
                                     allow_par = FALSE,
                                     cores = 1,
                                     packages = NULL) {
 
-    ret <- control_modeltime_objects(
+    ret <- control_fc_objects(
         verbose   = verbose,
         allow_par = allow_par,
         cores     = cores,
@@ -666,13 +666,13 @@ print.control_fit_workflowset <- function(x, ...) {
 
 
 #' @export
-#' @rdname control_modeltime
+#' @rdname control_fc
 control_nested_fit <- function(verbose = FALSE,
                                allow_par = FALSE,
                                cores = 1,
                                packages = NULL) {
 
-    ret <- control_modeltime_objects(
+    ret <- control_fc_objects(
         verbose   = verbose,
         allow_par = allow_par,
         cores     = cores,
@@ -697,13 +697,13 @@ print.control_nested_fit <- function(x, ...) {
 
 
 #' @export
-#' @rdname control_modeltime
+#' @rdname control_fc
 control_nested_refit <- function(verbose = FALSE,
                                  allow_par = FALSE,
                                  cores = 1,
                                  packages = NULL) {
 
-    ret <- control_modeltime_objects(
+    ret <- control_fc_objects(
         verbose   = verbose,
         allow_par = allow_par,
         cores     = cores,
@@ -728,13 +728,13 @@ print.control_nested_refit <- function(x, ...) {
 
 
 #' @export
-#' @rdname control_modeltime
+#' @rdname control_fc
 control_nested_forecast <- function(verbose = FALSE,
                                  allow_par = FALSE,
                                  cores = 1,
                                  packages = NULL) {
 
-    ret <- control_modeltime_objects(
+    ret <- control_fc_objects(
         verbose   = verbose,
         allow_par = allow_par,
         cores     = cores,
@@ -758,7 +758,7 @@ print.control_nested_forecast <- function(x, ...) {
 # CONTROL (generic) ----
 
 
-control_modeltime_objects <- function(
+control_fc_objects <- function(
     verbose = FALSE,
     allow_par = FALSE,
     cores = 1,
@@ -773,7 +773,7 @@ control_modeltime_objects <- function(
     val_class_and_single(cores, "numeric", where)
 
     if (allow_par) {
-        required_pkgs <- c("modeltime", "parsnip", "workflows", "dplyr",
+        required_pkgs <- c("fcflow", "parsnip", "workflows", "dplyr",
                            "lubridate", "timetk",
                            "rsample", "recipes", "yardstick")
 

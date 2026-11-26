@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-seasonal_reg.R
 \name{stlm_ets_fit_impl}
 \alias{stlm_ets_fit_impl}
-\title{Low-Level stlm function for translating modeltime to forecast}
+\title{Low-Level stlm function for translating fcflow to forecast}
 \usage{
 stlm_ets_fit_impl(
   x,
@@ -31,6 +31,6 @@ of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time v
 \item{...}{Additional arguments passed to \code{forecast::stlm()}}
 }
 \description{
-Low-Level stlm function for translating modeltime to forecast
+Low-Level stlm function for translating fcflow to forecast
 }
 \keyword{internal}

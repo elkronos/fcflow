@@ -1,4 +1,4 @@
-# MODELTIME CALIBRATE ----
+# FCFLOW CALIBRATE ----
 
 #' Preparation for forecasting
 #'
@@ -6,28 +6,28 @@
 #' by computing predictions and residuals from out of sample data.
 #'
 #' @param object A fitted model object that is either:
-#' 1. A modeltime table that has been created using [modeltime_table()]
+#' 1. A model table that has been created using [fc_table()]
 #' 2. A workflow that has been fit by `fit.workflow()` or
 #' 3. A parsnip model that has been fit using `fit.model_spec()`
 #' @param new_data A test data set `tibble` containing future information (timestamps and actual values).
 #' @param id A quoted column name containing an identifier column identifying time series that are grouped.
 #' @param quiet Hide errors (`TRUE`, the default), or display them as they occur?
-#' @param ... Additional arguments passed to [modeltime_forecast()].
+#' @param ... Additional arguments passed to [fc_forecast()].
 #'
 #'
-#' @return A Modeltime Table (`mdl_time_tbl`) with nested `.calibration_data` added
+#' @return A Model Table (`fc_tbl`) with nested `.calibration_data` added
 #'
 #' @details
 #'
 #' The results of calibration are used for:
 #' - __Forecast Confidence Interval Estimation__: The out of sample residual data is used to calculate the
-#'   confidence interval. Refer to [modeltime_forecast()].
+#'   confidence interval. Refer to [fc_forecast()].
 #' - __Accuracy Calculations:__ The out of sample actual and prediction values are used to calculate
-#'   performance metrics. Refer to [modeltime_accuracy()]
+#'   performance metrics. Refer to [fc_accuracy()]
 #'
 #' The calibration steps include:
 #'
-#' 1. If not a Modeltime Table, objects are converted to Modeltime Tables internally
+#' 1. If not a Model Table, objects are converted to Model Tables internally
 #' 2. Two Columns are added:
 #'   - `.type`: Indicates the sample type. This is:
 #'      - "Test" if predicted, or
@@ -43,7 +43,7 @@
 #' actuals and predictions are on the same scale (for example after `step_log()`).
 #' Recipe steps that clean the outcome, such as `step_ts_clean()`, imputation or smoothing,
 #' also clean the test actuals, which makes accuracy and intervals look better than they are.
-#' `modeltime_calibrate()` warns when such steps changed actual values of `new_data`, names
+#' `fc_calibrate()` warns when such steps changed actual values of `new_data`, names
 #' the steps and counts the changed values. Steps that leave the test outcome as it is (for
 #' example imputation when only the training outcome has missing values) do not warn. When
 #' the actual values cannot be compared with `new_data`, the warning says that the steps
@@ -52,12 +52,12 @@
 #' A recipe that reorders the rows (for example `step_arrange()`) returns the calibration
 #' data in its order, and each row keeps its own date and, with `id`, its own identifier.
 #' With `id`, calibration stops with an error when the rows returned by the recipe cannot
-#' be matched to the rows of `new_data` (see Keep Data in [modeltime_forecast()]).
+#' be matched to the rows of `new_data` (see Keep Data in [fc_forecast()]).
 #'
 #' __Calibrating After a Refit__
 #'
-#' A table returned by [modeltime_refit()] records the first and last date of the refit data.
-#' `modeltime_calibrate()` warns when `new_data` has dates in that range, because the refit
+#' A table returned by [fc_refit()] records the first and last date of the refit data.
+#' `fc_calibrate()` warns when `new_data` has dates in that range, because the refit
 #' models were trained on those rows and the residuals are in-sample. For panel data, each
 #' row is compared with the dates of its own series (each value of the character, factor
 #' and whole-number columns of the refit data), so new rows of a series that ended early
@@ -85,44 +85,44 @@
 #'     fit(value ~ date, data = training(splits))
 #'
 #'
-#' # ---- MODELTIME TABLE ----
+#' # ---- MODEL TABLE ----
 #'
-#' models_tbl <- modeltime_table(
+#' models_tbl <- fc_table(
 #'     model_fit_prophet
 #' )
 #'
 #' # ---- CALIBRATE ----
 #'
 #' calibration_tbl <- models_tbl %>%
-#'     modeltime_calibrate(
+#'     fc_calibrate(
 #'         new_data = testing(splits)
 #'     )
 #'
 #' # ---- ACCURACY ----
 #'
 #' calibration_tbl %>%
-#'     modeltime_accuracy()
+#'     fc_accuracy()
 #'
 #' # ---- FORECAST ----
 #'
 #' calibration_tbl %>%
-#'     modeltime_forecast(
+#'     fc_forecast(
 #'         new_data    = testing(splits),
 #'         actual_data = m750
 #'     )
 #'
 #'
-#' @name modeltime_calibrate
+#' @name fc_calibrate
 NULL
 
 #' @export
-#' @rdname modeltime_calibrate
-modeltime_calibrate <- function(object, new_data, id = NULL,
+#' @rdname fc_calibrate
+fc_calibrate <- function(object, new_data, id = NULL,
                                 quiet = TRUE, ...) {
 
     # Checks
     if (rlang::is_missing(new_data)) {
-        cli::cli_abort("Missing 'new_data'. Try adding a test data set using rsample::testing(splits). See help for more info: {.help modeltime::modeltime_calibrate}.")
+        cli::cli_abort("Missing 'new_data'. Try adding a test data set using rsample::testing(splits). See help for more info: {.help fcflow::fc_calibrate}.")
     }
 
     # Check `id` is one column name of `new_data`. Evaluating `id` fails for an
@@ -143,27 +143,27 @@ modeltime_calibrate <- function(object, new_data, id = NULL,
 
     }
 
-    UseMethod("modeltime_calibrate")
+    UseMethod("fc_calibrate")
 }
 
 #' @export
-modeltime_calibrate.default <- function(object, new_data, id = NULL,
+fc_calibrate.default <- function(object, new_data, id = NULL,
                                         quiet = TRUE, ...) {
     cli::cli_abort(c(
         x = "Received an object of class: {.obj_type_friendly {object}}.",
         i = "Expected an object of class:",
         "1. 'workflow' - That has been fitted (trained).",
         "2. 'model_fit' - A fitted parsnip model.",
-        "3. 'mdl_time_tbl' - A Model Time Table made with 'modeltime_table()'."))
+        "3. 'fc_tbl' - A Model Table made with 'fc_table()'."))
 }
 
 #' @export
-modeltime_calibrate.mdl_time_tbl <- function(object, new_data, id = NULL,
+fc_calibrate.fc_tbl <- function(object, new_data, id = NULL,
                                              quiet = TRUE, ...) {
     data <- object
 
-    # After modeltime_refit(), warn when new_data overlaps the refit data
-    refit_info <- attr(object, "modeltime_refit")
+    # After fc_refit(), warn when new_data overlaps the refit data
+    refit_info <- attr(object, "fc_refit")
     warn_calibration_in_refit_data(new_data, refit_info)
 
     # If object has already been calibrated, remove calibration
@@ -197,7 +197,7 @@ modeltime_calibrate.mdl_time_tbl <- function(object, new_data, id = NULL,
 
     # Stop when errors are Fatal (all calibrations fail)
     # - Example: New levels in the testing(splits) are present
-    validate_modeltime_calibration(ret)
+    validate_fc_calibration(ret)
 
     # Remove .nested_col - happens some model fail, but not all models
     if (".nested.col" %in% names(ret)) {
@@ -234,48 +234,48 @@ modeltime_calibrate.mdl_time_tbl <- function(object, new_data, id = NULL,
 
     # Alert Failures
     if (!quiet) {
-        alert_modeltime_calibration(ret)
+        alert_fc_calibration(ret)
     } else {
         failed_type <- if (".type" %in% names(ret)) is.na(ret$.type) else check_type_not_missing(ret)$fail_check
-        if (any(failed_type)) rlang::warn("Some models failed during calibration. Re-run with `modeltime_calibrate(quiet = FALSE)` to find the exact cause.")
+        if (any(failed_type)) rlang::warn("Some models failed during calibration. Re-run with `fc_calibrate(quiet = FALSE)` to find the exact cause.")
     }
 
-    if (!"mdl_time_tbl" %in% class(ret)) {
-        class(ret) <- c("mdl_time_tbl", class(ret))
+    if (!"fc_tbl" %in% class(ret)) {
+        class(ret) <- c("fc_tbl", class(ret))
     }
 
     # Keep the refit dates for later calibrations. This calibration is
     # newer than the refit.
-    attr(ret, "modeltime_refit") <- NULL
+    attr(ret, "fc_refit") <- NULL
     if (!is.null(refit_info)) {
         refit_info$calibration_before_refit <- FALSE
-        attr(ret, "modeltime_refit") <- refit_info
+        attr(ret, "fc_refit") <- refit_info
     }
 
     return(ret)
 }
 
 #' @export
-modeltime_calibrate.model_spec <- function(object, new_data, id = NULL,
+fc_calibrate.model_spec <- function(object, new_data, id = NULL,
                                            quiet = TRUE, ...) {
     rlang::abort("Model spec must be trained using the 'fit()' function.")
 }
 
 #' @export
-modeltime_calibrate.model_fit <- function(object, new_data, id = NULL,
+fc_calibrate.model_fit <- function(object, new_data, id = NULL,
                                           quiet = TRUE, ...) {
 
-    ret <- modeltime_table(object) %>%
-        modeltime_calibrate(new_data = new_data, id = id, quiet = quiet, ...)
+    ret <- fc_table(object) %>%
+        fc_calibrate(new_data = new_data, id = id, quiet = quiet, ...)
 
-    message("Converting to Modeltime Table.")
+    message("Converting to Model Table.")
 
     return(ret)
 
 }
 
 #' @export
-modeltime_calibrate.workflow <- function(object, new_data, id = NULL,
+fc_calibrate.workflow <- function(object, new_data, id = NULL,
                                          quiet = TRUE, ...) {
 
     # Checks
@@ -283,10 +283,10 @@ modeltime_calibrate.workflow <- function(object, new_data, id = NULL,
         rlang::abort("Workflow must be trained using the 'fit()' function.")
     }
 
-    ret <- modeltime_table(object) %>%
-        modeltime_calibrate(new_data = new_data, id = id, quiet = quiet, ...)
+    ret <- fc_table(object) %>%
+        fc_calibrate(new_data = new_data, id = id, quiet = quiet, ...)
 
-    message("Converting to Modeltime Table.")
+    message("Converting to Model Table.")
 
     return(ret)
 
@@ -296,7 +296,7 @@ modeltime_calibrate.workflow <- function(object, new_data, id = NULL,
 
 # UTILITIES ----
 
-mdl_time_forecast_to_residuals <- function(forecast_data, test_data, idx_var_text, id_var_text = NULL) {
+fc_model_forecast_to_residuals <- function(forecast_data, test_data, idx_var_text, id_var_text = NULL) {
 
     # forecast_data<<- forecast_data
 
@@ -593,7 +593,7 @@ warn_outcome_cleaning_steps <- function(models, model_ids, data, data_name, resu
     invisible(NULL)
 }
 
-# Extras of a modeltime bridge inside a model_fit or a workflow
+# Extras of a fcflow bridge inside a model_fit or a workflow
 stored_bridge_extras <- function(object) {
     fit_obj <- if (inherits(object, "workflow")) object$fit$fit else object
     fit_obj$fit$extras
@@ -606,7 +606,7 @@ is_grouped_baseline <- function(object) {
         isTRUE(stored_bridge_extras(object)$is_grouped)
 }
 
-mdl_time_residuals_to_calibration <- function(residuals_data, .type = "Test") {
+fc_residuals_to_calibration <- function(residuals_data, .type = "Test") {
 
     # Return nested calibration tbl
     tibble::new_tibble(
@@ -631,10 +631,10 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ...) {
 
         idx_var_text <- timetk::tk_get_timeseries_variables(test_data)[1]
 
-        if (is_modeltime_model(object)) {
-            # Is Modeltime Object
+        if (is_fc_model(object)) {
+            # Is fcflow Object
 
-            residual_tbl <- pull_modeltime_residuals(object)
+            residual_tbl <- pull_fc_residuals(object)
             residual_nms <- names(residual_tbl)
             if (is_tbl_df_class(residual_tbl) && sum(residual_nms == ".fitted") == 1 &&
                 !".prediction" %in% residual_nms) {
@@ -707,14 +707,14 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ...) {
                     }
 
                     test_metrics_tbl <- residual_tbl %>%
-                        mdl_time_residuals_to_calibration(.type = "Fitted")
+                        fc_residuals_to_calibration(.type = "Fitted")
                 } else {
                     # Cannot use Stored Residuals
                     test_metrics_tbl <- calc_residuals_by_prediction(object, test_data, idx_var_text, id)
                 }
             }
         } else {
-            # Not modeltime object
+            # Not fcflow object
             test_metrics_tbl <- calc_residuals_by_prediction(object, test_data, idx_var_text, id)
         }
 
@@ -735,15 +735,15 @@ calc_residuals_by_prediction <- function(object, test_data, idx_var_text, id) {
     keep_ids <- !is.null(id) && !any(c(".key", ".index", ".value") %in% names(test_data))
 
     forecast_tbl <- tryCatch(
-        mdl_time_forecast(
+        fc_model_forecast(
             object,
             new_data      = test_data,
             actual_data   = test_data,
             keep_data     = keep_ids
         ),
-        modeltime_keep_data_unmatched = function(e) {
+        fc_keep_data_unmatched = function(e) {
             rlang::abort(c(
-                "`modeltime_calibrate()` could not match the calibration rows to the rows of `new_data`, so the `id` of each row is unknown.",
+                "`fc_calibrate()` could not match the calibration rows to the rows of `new_data`, so the `id` of each row is unknown.",
                 i = "The recipe removed, added or reordered rows of `new_data`, and they could not be matched by their missing values, by date or by row number.",
                 i = "Calibrate without `id`, or sort and filter `new_data` the way the recipe does."
             ))
@@ -751,12 +751,12 @@ calc_residuals_by_prediction <- function(object, test_data, idx_var_text, id) {
     )
 
     forecast_tbl %>%
-        mdl_time_forecast_to_residuals(
+        fc_model_forecast_to_residuals(
             test_data    = test_data,
             idx_var_text = idx_var_text,
             id_var_text  = id
         ) %>%
-        mdl_time_residuals_to_calibration(.type = "Test")
+        fc_residuals_to_calibration(.type = "Test")
 }
 
 # Ids of test_data rows as the model saw them. A workflow's recipe can rename
@@ -861,7 +861,7 @@ calibrate_grouped_baseline <- function(object, test_data, id, idx_var_text, resi
         ) %>%
             dplyr::mutate(.residuals = .actual - .prediction)
         if (!is.null(id)) cal_data[[id]] <- test_data[[id]]
-        return(mdl_time_residuals_to_calibration(cal_data, .type = "Fitted"))
+        return(fc_residuals_to_calibration(cal_data, .type = "Fitted"))
     }
 
     cal_tbl  <- calc_residuals_by_prediction(object, test_data, idx_var_text, id)

@@ -1,9 +1,9 @@
 #' Interactive Accuracy Tables
 #'
-#' Converts results from [modeltime_accuracy()] into
+#' Converts results from [fc_accuracy()] into
 #' either interactive (`reactable`) or static (`gt`) tables.
 #'
-#' @param .data A `tibble` that is the output of [modeltime_accuracy()]
+#' @param .data A `tibble` that is the output of [fc_accuracy()]
 #' @param .round_digits Rounds accuracy metrics to a specified number of digits.
 #'  If `NULL`, rounding is not performed.
 #' @param .sortable Allows sorting by columns.
@@ -44,7 +44,7 @@
 #' A `reactable()` table is an interactive format that enables live searching and sorting.
 #'  When `.interactive = TRUE`, a call is made to  [reactable::reactable()].
 #'
-#' `table_modeltime_accuracy()` includes several common options like toggles for sorting and searching.
+#' `table_fc_accuracy()` includes several common options like toggles for sorting and searching.
 #' Additional arguments can be passed to [reactable::reactable()] via `...`.
 #'
 #' __GT Output__
@@ -80,22 +80,22 @@
 #'     fit(value ~ date, data = training(splits))
 #'
 #'
-#' # ---- MODELTIME TABLE ----
+#' # ---- MODEL TABLE ----
 #'
-#' models_tbl <- modeltime_table(
+#' models_tbl <- fc_table(
 #'     model_fit_prophet
 #' )
 #'
 #' # ---- ACCURACY ----
 #'
 #' models_tbl %>%
-#'     modeltime_calibrate(new_data = testing(splits)) %>%
-#'     modeltime_accuracy() %>%
-#'     table_modeltime_accuracy()
+#'     fc_calibrate(new_data = testing(splits)) %>%
+#'     fc_accuracy() %>%
+#'     table_fc_accuracy()
 #'
 #'
 #' @export
-table_modeltime_accuracy <- function(.data, .round_digits = 2,
+table_fc_accuracy <- function(.data, .round_digits = 2,
                                      .sortable = TRUE, .show_sortable = TRUE, .searchable = TRUE,
                                      .filterable = FALSE, .expand_groups = TRUE,
                                      .title = "Accuracy Table",
@@ -106,11 +106,11 @@ table_modeltime_accuracy <- function(.data, .round_digits = 2,
     # we must use {(.data)} for it. https://cli.r-lib.org/reference/inline-markup.html
 
     if (!inherits(.data, "data.frame")) {
-        cli::cli_abort("No method for {.obj_type_friendly {(.data)}}. Expecting the output of 'modeltime_accuracy()'.")
+        cli::cli_abort("No method for {.obj_type_friendly {(.data)}}. Expecting the output of 'fc_accuracy()'.")
     }
 
     if (!all(c(".model_id", ".model_desc") %in% names(.data))) {
-        rlang::abort("Expecting the following names to be in the data frame: .model_id, .model_desc. Try using 'modeltime_accuracy()' to return a data frame in the appropriate structure.")
+        rlang::abort("Expecting the following names to be in the data frame: .model_id, .model_desc. Try using 'fc_accuracy()' to return a data frame in the appropriate structure.")
     }
 
     # Data Preparation

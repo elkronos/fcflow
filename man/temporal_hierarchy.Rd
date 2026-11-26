@@ -54,9 +54,9 @@ Models can be created using the following \emph{engines}:
 \section{Engine Details}{
 
 
-The standardized parameter names in \code{modeltime} can be mapped to their original
+The standardized parameter names in \code{fcflow} can be mapped to their original
 names in each engine:\tabular{ll}{
-   modeltime \tab thief::thief() \cr
+   fcflow \tab thief::thief() \cr
    combination_method \tab comb \cr
    use_model \tab usemodel \cr
 }

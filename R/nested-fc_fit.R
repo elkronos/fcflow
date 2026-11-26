@@ -14,8 +14,8 @@
 #' 4. Forecast is predicted on testing splits and is logged.
 #'   Forecast results can be retrieved with [extract_nested_test_forecast()]
 #'
-#' @inheritParams modeltime_accuracy
-#' @inheritParams modeltime_forecast
+#' @inheritParams fc_accuracy
+#' @inheritParams fc_forecast
 #' @param nested_data Nested time series data
 #' @param ... Tidymodels `workflow` objects that will be fit to the nested time series data.
 #' @param model_list Optionally, a `list()` of Tidymodels `workflow` objects can be provided
@@ -28,7 +28,7 @@
 #'
 #' Use [extend_timeseries()], [nest_timeseries()], and [split_nested_timeseries()] for preparing
 #' data for Nested Forecasting. The structure must be a nested data frame, which is suppplied in
-#' `modeltime_nested_fit(nested_data)`.
+#' `fc_nested_fit(nested_data)`.
 #'
 #' The id column is the one named in the `"id"` attribute that [nest_timeseries()] sets.
 #' Nested data without this attribute uses its first column as the id. That column must
@@ -44,7 +44,7 @@
 #' 2. Using `model_list` parameter: You can supply one or more workflow objects that are wrapped in a `list()`.
 #'
 #' Fitted parsnip models (`model_fit` objects) are also accepted, as are objects of any
-#' other class with its own `mdl_time_refit()` method. Extension packages register such
+#' other class with its own `fc_model_refit()` method. Extension packages register such
 #' methods for their model classes, as `modeltime.ensemble` does for its ensembles.
 #' Supplying no models, or an object without such a method, is an error.
 #'
@@ -54,7 +54,7 @@
 #' See [control_nested_fit()].
 #'
 #' @export
-modeltime_nested_fit <- function(nested_data, ...,
+fc_nested_fit <- function(nested_data, ...,
                                  model_list = NULL,
                                  metric_set = default_forecast_accuracy_metric_set(),
                                  conf_interval = 0.95,
@@ -79,7 +79,7 @@ modeltime_nested_fit <- function(nested_data, ...,
 
     # Parallel or Sequential
     if ((control$cores > 1) && control$allow_par) {
-        ret <- modeltime_nested_fit_parallel(
+        ret <- fc_nested_fit_parallel(
             nested_data,
             model_list    = model_list,
             metric_set    = metric_set,
@@ -88,7 +88,7 @@ modeltime_nested_fit <- function(nested_data, ...,
             control       = control
         )
     } else {
-        ret <- modeltime_nested_fit_sequential(
+        ret <- fc_nested_fit_sequential(
             nested_data,
             model_list    = model_list,
             metric_set    = metric_set,
@@ -102,7 +102,7 @@ modeltime_nested_fit <- function(nested_data, ...,
 
 }
 
-modeltime_nested_fit_parallel <- function(nested_data,
+fc_nested_fit_parallel <- function(nested_data,
                                           model_list,
                                           metric_set = default_forecast_accuracy_metric_set(),
                                           conf_interval = 0.95,
@@ -191,7 +191,7 @@ modeltime_nested_fit_parallel <- function(nested_data,
 
 }
 
-modeltime_nested_fit_sequential <- function(nested_data,
+fc_nested_fit_sequential <- function(nested_data,
                                             model_list,
                                             metric_set = default_forecast_accuracy_metric_set(),
                                             conf_interval = 0.95,
@@ -224,7 +224,7 @@ modeltime_nested_fit_sequential <- function(nested_data,
 
         id <- nested_data[[id_text]][i]
 
-        if (control$verbose) cli::cli_alert_info(stringr::str_glue("[{i}/{n_ids}] Starting Modeltime Table: ID {id}..."))
+        if (control$verbose) cli::cli_alert_info(stringr::str_glue("[{i}/{n_ids}] Starting Model Table: ID {id}..."))
 
         res <- with_task_seed(seeds[[i]], rng_kind = rng_kind, nested_fit_id(
             x             = nested_data$.splits[[i]],
@@ -240,7 +240,7 @@ modeltime_nested_fit_sequential <- function(nested_data,
 
         # Finish ----
 
-        if (control$verbose) cli::cli_alert_success(stringr::str_glue("[{i}/{n_ids}] Finished Modeltime Table: ID {id}"))
+        if (control$verbose) cli::cli_alert_success(stringr::str_glue("[{i}/{n_ids}] Finished Model Table: ID {id}"))
         if (control$verbose) cat("\n")
 
         if (!control$verbose) cli::cli_progress_update(.envir = progress_env)
@@ -286,7 +286,7 @@ nested_fit_id <- function(x, d, id, id_text, model_list, metric_set,
 
     } else {
 
-        safe_fit   <- purrr::safely(mdl_time_refit, otherwise = NULL, quiet = TRUE)
+        safe_fit   <- purrr::safely(fc_model_refit, otherwise = NULL, quiet = TRUE)
         train_data <- dplyr::slice(d, x$idx_train)
 
         fitted <- purrr::map(model_ids, function(i) {
@@ -309,7 +309,7 @@ nested_fit_id <- function(x, d, id, id_text, model_list, metric_set,
 
     is_fit <- !purrr::map_lgl(fitted, is.null)
 
-    # Convert to Modeltime Table -----
+    # Convert to Model Table -----
     ret <- tibble::tibble(
         .model = fitted
     ) %>%
@@ -320,7 +320,7 @@ nested_fit_id <- function(x, d, id, id_text, model_list, metric_set,
         dplyr::mutate(.model_desc = gsub("[[:punct:][:digit:][:cntrl:]]", "", .model_desc)) %>%
         dplyr::mutate(.model_desc = gsub(" WITH.*$", "", .model_desc))
 
-    class(ret) <- c("mdl_time_tbl", class(ret))
+    class(ret) <- c("fc_tbl", class(ret))
 
     test_data <- if (is.null(x)) d[0, , drop = FALSE] else dplyr::slice(d, x$idx_test)
 
@@ -332,7 +332,7 @@ nested_fit_id <- function(x, d, id, id_text, model_list, metric_set,
     if (any(is_fit)) {
 
         calibrated <- tryCatch(
-            run_quietly(modeltime_calibrate(ret, test_data)),
+            run_quietly(fc_calibrate(ret, test_data)),
             error = function(e) e
         )
 
@@ -346,7 +346,7 @@ nested_fit_id <- function(x, d, id, id_text, model_list, metric_set,
 
     # Test Accuracy ----
     acc_tbl <- tryCatch(
-        run_quietly(modeltime_accuracy(ret, metric_set = metric_set)) %>%
+        run_quietly(fc_accuracy(ret, metric_set = metric_set)) %>%
             tibble::add_column(!! id_text := id, .before = 1),
         error = function(e) NULL
     )
@@ -377,7 +377,7 @@ nested_fit_id <- function(x, d, id, id_text, model_list, metric_set,
     }
 
     list(
-        mdl_time_tbl = ret,
+        fc_tbl = ret,
         error_list   = log$get(),
         acc_tbl      = acc_tbl,
         fcast_tbl    = fcast_tbl
@@ -394,15 +394,15 @@ nested_fit_results <- function(nested_data, id_text, results, model_list, metric
 
     # CONSOLIDATE RESULTS
 
-    mdl_time_list <- results %>% purrr::map(purrr::pluck("mdl_time_tbl"))
+    fc_list <- results %>% purrr::map(purrr::pluck("fc_tbl"))
     error_list    <- results %>% purrr::map(purrr::pluck("error_list"))
     acc_list      <- results %>% purrr::map(purrr::pluck("acc_tbl"))
     fcast_list    <- results %>% purrr::map(purrr::pluck("fcast_tbl"))
 
     # FORMAT RESULTS ----
 
-    modeltime_tbls   <- tibble::tibble(.modeltime_tables = mdl_time_list)
-    nested_modeltime <- nested_data %>% dplyr::bind_cols(modeltime_tbls)
+    fc_tables_list   <- tibble::tibble(.model_tables = fc_list)
+    nested_fc_object <- nested_data %>% dplyr::bind_cols(fc_tables_list)
 
     error_tbl <- bind_nested_errors(error_list, id_text, nested_data[[id_text]])
     acc_tbl   <- acc_list %>% dplyr::bind_rows()
@@ -419,24 +419,24 @@ nested_fit_results <- function(nested_data, id_text, results, model_list, metric
 
     # STRUCTURE ----
 
-    class(nested_modeltime) <- c("nested_mdl_time", class(nested_modeltime))
+    class(nested_fc_object) <- c("fc_nested_tbl", class(nested_fc_object))
 
-    attr(nested_modeltime, "id")                  <- id_text
-    attr(nested_modeltime, "model_list_tbl")      <- model_list_tbl
-    attr(nested_modeltime, "conf_interval")       <- conf_interval
-    attr(nested_modeltime, "conf_method")         <- conf_method
-    attr(nested_modeltime, "metric_set")          <- metric_set
-    attr(nested_modeltime, "error_tbl")           <- error_tbl
-    attr(nested_modeltime, "accuracy_tbl")        <- acc_tbl
-    attr(nested_modeltime, "test_forecast_tbl")   <- fcast_tbl
-    attr(nested_modeltime, "best_selection_tbl")  <- NULL
-    attr(nested_modeltime, "future_forecast_tbl") <- NULL
-    attr(nested_modeltime, "fit_column")          <- ".splits"
-    attr(nested_modeltime, "time_elapsed")        <- time_elapsed
+    attr(nested_fc_object, "id")                  <- id_text
+    attr(nested_fc_object, "model_list_tbl")      <- model_list_tbl
+    attr(nested_fc_object, "conf_interval")       <- conf_interval
+    attr(nested_fc_object, "conf_method")         <- conf_method
+    attr(nested_fc_object, "metric_set")          <- metric_set
+    attr(nested_fc_object, "error_tbl")           <- error_tbl
+    attr(nested_fc_object, "accuracy_tbl")        <- acc_tbl
+    attr(nested_fc_object, "test_forecast_tbl")   <- fcast_tbl
+    attr(nested_fc_object, "best_selection_tbl")  <- NULL
+    attr(nested_fc_object, "future_forecast_tbl") <- NULL
+    attr(nested_fc_object, "fit_column")          <- ".splits"
+    attr(nested_fc_object, "time_elapsed")        <- time_elapsed
 
     warn_nested_errors(error_tbl)
 
-    return(nested_modeltime)
+    return(nested_fc_object)
 
 }
 
@@ -501,7 +501,7 @@ run_quietly <- function(expr) {
 # are turned off instead: rlang counts a muffled condition with a frequency
 # limit as shown, so the user's next direct call in the session would not
 # show it. Examples are the constant regressor message of a fit and the
-# pooled-MASE warning of modeltime_accuracy().
+# pooled-MASE warning of fc_accuracy().
 suppress_nested_conditions <- function(expr) {
     rlang::local_options(
         rlib_message_verbosity = "quiet",
@@ -528,7 +528,7 @@ log_failed_calibrations <- function(log, object, is_fit, test_data) {
 nested_forecast_and_log <- function(log, object, is_fit, stage, id_text, id, ...) {
 
     fcast <- tryCatch(
-        suppress_nested_conditions(modeltime_forecast(object = object, ...)),
+        suppress_nested_conditions(fc_forecast(object = object, ...)),
         error = function(e) e
     )
 
@@ -552,16 +552,16 @@ nested_forecast_and_log <- function(log, object, is_fit, stage, id_text, id, ...
         tibble::add_column(!! id_text := id, .before = 1)
 }
 
-# Nested fit refits each model with mdl_time_refit(). It takes tidymodels
+# Nested fit refits each model with fc_model_refit(). It takes tidymodels
 # workflows, fitted parsnip models and objects of any other class with its own
-# mdl_time_refit() method, such as the ensembles from modeltime.ensemble.
+# fc_model_refit() method, such as the ensembles from modeltime.ensemble.
 check_nested_model_list <- function(model_list) {
 
     if (length(model_list) == 0) {
         rlang::abort("No models were supplied. Pass tidymodels workflow objects in `...` or `model_list`.")
     }
 
-    is_model <- purrr::map_lgl(model_list, has_mdl_time_refit_method)
+    is_model <- purrr::map_lgl(model_list, has_fc_model_refit_method)
 
     if (!all(is_model)) {
         bad     <- which(!is_model)
@@ -569,24 +569,24 @@ check_nested_model_list <- function(model_list) {
         bad_txt <- paste0(bad, " <", classes, ">", collapse = ", ")
         rlang::abort(stringr::str_glue(
             "All models must be tidymodels workflows, fitted parsnip models, or objects of a ",
-            "class with its own `mdl_time_refit()` method. These are not: {bad_txt}."
+            "class with its own `fc_model_refit()` method. These are not: {bad_txt}."
         ))
     }
 
     model_list
 }
 
-# TRUE if mdl_time_refit() dispatches to a method other than the default one,
+# TRUE if fc_model_refit() dispatches to a method other than the default one,
 # which only raises an error
-has_mdl_time_refit_method <- function(object) {
+has_fc_model_refit_method <- function(object) {
     classes <- setdiff(class(object), "default")
     any(purrr::map_lgl(classes, function(cl) {
-        !is.null(utils::getS3method("mdl_time_refit", cl, optional = TRUE))
+        !is.null(utils::getS3method("fc_model_refit", cl, optional = TRUE))
     }))
 }
 
 #' @export
-print.nested_mdl_time <- function(x, ...) {
+print.fc_nested_tbl <- function(x, ...) {
 
     # Collect inputs
     fit_col <- attr(x, 'fit_column')
@@ -598,11 +598,11 @@ print.nested_mdl_time <- function(x, ...) {
     conf_method   <- attr(x, 'conf_method')
     if (is.null(conf_method)) {conf_method <- "conformal_default"}
 
-    cat("# Nested Modeltime Table\n")
+    cat("# Nested Model Table\n")
     cat("  ")
     cli::cli_text(cli::col_grey("Trained on: {fit_col} | Forecast Errors: [{n_models_with_errors}] | Conf Method: {conf_method} | Conf Interval: {conf_interval}"))
     # cli::cli_rule()
-    class(x) <- class(x)[!(class(x) %in% c("nested_mdl_time"))]
+    class(x) <- class(x)[!(class(x) %in% c("fc_nested_tbl"))]
     print(x, ...)
 
 

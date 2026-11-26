@@ -78,9 +78,9 @@ in lieu of recreating the object from scratch.
 \section{Engine Details}{
 
 
-The standardized parameter names in \code{modeltime} can be mapped to their original
+The standardized parameter names in \code{fcflow} can be mapped to their original
 names in each engine:\tabular{lll}{
-   modeltime \tab forecast::auto.arima \tab forecast::Arima \cr
+   fcflow \tab forecast::auto.arima \tab forecast::Arima \cr
    seasonal_period \tab ts(frequency) \tab ts(frequency) \cr
    non_seasonal_ar, non_seasonal_differences, non_seasonal_ma \tab max.p(5), max.d(2), max.q(5) \tab order = c(p(0), d(0), q(0)) \cr
    seasonal_ar, seasonal_differences, seasonal_ma \tab max.P(2), max.D(1), max.Q(2) \tab seasonal = c(P(0), D(0), Q(0)) \cr
@@ -115,7 +115,7 @@ Parameter Notes:
 \itemize{
 \item All values of nonseasonal pdq and seasonal PDQ are maximums.
 The \code{forecast::auto.arima()} model will select a value using these as an upper limit.
-\item \code{xreg} - This is supplied via the parsnip / modeltime \code{fit()} interface
+\item \code{xreg} - This is supplied via the parsnip / fcflow \code{fit()} interface
 (so don't provide this manually). See Fit Details (below).
 }
 
@@ -136,7 +136,7 @@ Other options and argument can be set using \code{set_engine()}.
 
 Parameter Notes:
 \itemize{
-\item \code{xreg} - This is supplied via the parsnip / modeltime \code{fit()} interface
+\item \code{xreg} - This is supplied via the parsnip / fcflow \code{fit()} interface
 (so don't provide this manually). See Fit Details (below).
 \item \code{method} - The default is set to "ML" (Maximum Likelihood).
 This method is more robust at the expense of speed and possible

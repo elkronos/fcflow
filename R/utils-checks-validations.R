@@ -132,7 +132,7 @@ validate_no_overlapping_dates <- function(data, abort_message) {
 
 }
 
-# Returns the row of the single model that `.model_id` names in a Modeltime Table
+# Returns the row of the single model that `.model_id` names in a Model Table
 validate_single_model_id <- function(object, .model_id, call = rlang::caller_env()) {
 
     if (!rlang::is_bare_numeric(.model_id) || length(.model_id) != 1 || is.na(.model_id)) {
@@ -153,7 +153,7 @@ validate_single_model_id <- function(object, .model_id, call = rlang::caller_env
 
     if (length(row) > 1) {
         cli::cli_abort(
-            "{.code .model_id = {(.model_id)}} matches {length(row)} models. Ids in a Modeltime Table must be unique.",
+            "{.code .model_id = {(.model_id)}} matches {length(row)} models. Ids in a Model Table must be unique.",
             call = call
         )
     }
@@ -182,7 +182,7 @@ validate_model_classes <- function(data, accept_classes = c("model_fit", "workfl
 }
 
 
-validate_modeltime_table_classes <- function(data, accept_classes = c("mdl_time_tbl")) {
+validate_fc_table_classes <- function(data, accept_classes = c("fc_tbl")) {
 
     result_tbl <- check_classes(data, .model_table, accept_classes) %>%
         dplyr::filter(fail_check)
@@ -194,7 +194,7 @@ validate_modeltime_table_classes <- function(data, accept_classes = c("mdl_time_
         bad_msg    <- glue::glue_collapse(bad_msg, sep = "\n")
 
         rlang::abort(glue::glue(
-            "All objects must be Modeltime Tables inheriting class 'mdl_time_tbl'. The following are not:",
+            "All objects must be Model Tables inheriting class 'fc_tbl'. The following are not:",
             "\n",
             "{bad_msg}")
         )
@@ -214,7 +214,7 @@ validate_ncols <- function(data, accept_ncol = 3) {
         bad_msg    <- glue::glue_collapse(bad_msg, sep = "\n")
 
         rlang::abort(glue::glue(
-            "All objects must be Modeltime Tables with 3 columns. The following are not:",
+            "All objects must be Model Tables with 3 columns. The following are not:",
             "\n",
             "{bad_msg}",
             "\n",
@@ -242,7 +242,7 @@ validate_models_are_trained <- function(data) {
 
 }
 
-validate_models_are_not_null <- function(data, type = c("none", "warn", "error"), msg_main = "Models failed Modeltime Refit") {
+validate_models_are_not_null <- function(data, type = c("none", "warn", "error"), msg_main = "Models failed refit") {
 
     type <- type[1]
 
@@ -286,7 +286,7 @@ validate_models_are_not_null <- function(data, type = c("none", "warn", "error")
 
 }
 
-alert_modeltime_calibration <- function(data) {
+alert_fc_calibration <- function(data) {
 
     result_tbl <- check_type_not_missing(data) %>%
         dplyr::filter(fail_check)
@@ -313,7 +313,7 @@ alert_modeltime_calibration <- function(data) {
 
 }
 
-validate_modeltime_calibration <- function(data) {
+validate_fc_calibration <- function(data) {
 
     # This happens when only some of the models fail
     if (!".calibration_data" %in% names(data)) {
@@ -326,16 +326,16 @@ validate_modeltime_calibration <- function(data) {
         message(cli::rule("Model Calibration Failure Report", width = 60))
         print(data)
         msg <- stringr::str_glue(
-            "\nAll models failed Modeltime Calibration:",
+            "\nAll models failed calibration:",
             "\n",
             "{bad_msg}",
             "\n\n",
-            "Potential Solution: Use `modeltime_calibrate(quiet = FALSE)` AND Check the Error/Warning Messages for clues as to why your model(s) failed calibration.\n",
+            "Potential Solution: Use `fc_calibrate(quiet = FALSE)` AND Check the Error/Warning Messages for clues as to why your model(s) failed calibration.\n",
             "{cli::rule('End Model Calibration Failure Report', width = 60)}",
             "\n\n"
         )
         message(msg)
-        rlang::abort("All models failed Modeltime Calibration.")
+        rlang::abort("All models failed calibration.")
     }
 
 }
@@ -401,7 +401,7 @@ validate_unused_factor_levels <- function(data) {
 
 # HELPERS ----
 
-# The first calibration data frame in a Modeltime Table. Models that failed
+# The first calibration data frame in a Model Table. Models that failed
 # calibration hold NA, so model 1 is not always usable. NULL when none is.
 first_calibration_data <- function(object) {
     purrr::detect(object$.calibration_data, is.data.frame)
@@ -419,7 +419,7 @@ is_trained <- function(x) {
         trained <- x$trained
     }
 
-    if (inherits(x, "mdl_time_ensemble")) {
+    if (inherits(x, "fc_ensemble")) {
         trained <- TRUE
     }
 

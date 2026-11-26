@@ -1,10 +1,10 @@
 
 # NESTED REFIT ----
 
-#' Refits a Nested Modeltime Table
+#' Refits a Nested Model Table
 #'
 #' @description
-#' Refits a Nested Modeltime Table to actual data using the following process:
+#' Refits a Nested Model Table to actual data using the following process:
 #'
 #' 1. Models are iteratively refit to .actual_data.
 #' 2. Any model that returns an error while refitting or forecasting the future data
@@ -13,27 +13,27 @@
 #' 3. Forecast is predicted on future_data and is logged.
 #'  Forecast can be retrieved with [extract_nested_future_forecast()]
 #'
-#' @param object A Nested Modeltime Table
+#' @param object A Nested Model Table
 #' @param control Used to control verbosity and parallel processing. See [control_nested_refit()].
 #'
 #' @export
-modeltime_nested_refit <- function(object, control = control_nested_refit()) {
+fc_nested_refit <- function(object, control = control_nested_refit()) {
 
-    UseMethod("modeltime_nested_refit", object)
+    UseMethod("fc_nested_refit", object)
 
 }
 
 #' @export
-modeltime_nested_refit.nested_mdl_time <- function(object, control = control_nested_refit()) {
+fc_nested_refit.fc_nested_tbl <- function(object, control = control_nested_refit()) {
 
     # Parallel or Sequential
     if ((control$cores > 1) && control$allow_par) {
-        ret <- modeltime_nested_refit_parallel(
+        ret <- fc_nested_refit_parallel(
             object        = object,
             control       = control
         )
     } else {
-        ret <- modeltime_nested_refit_sequential(
+        ret <- fc_nested_refit_sequential(
             object        = object,
             control       = control
         )
@@ -43,7 +43,7 @@ modeltime_nested_refit.nested_mdl_time <- function(object, control = control_nes
 
 # *** PARALLEL *** ----
 
-modeltime_nested_refit_parallel <- function(object, control) {
+fc_nested_refit_parallel <- function(object, control) {
 
     t1 <- Sys.time()
 
@@ -52,7 +52,7 @@ modeltime_nested_refit_parallel <- function(object, control) {
     id_text <- attr(object, "id")
 
     object <- object %>%
-        dplyr::select(dplyr::one_of(id_text), ".actual_data", ".future_data", ".splits", ".modeltime_tables")
+        dplyr::select(dplyr::one_of(id_text), ".actual_data", ".future_data", ".splits", ".model_tables")
 
     conf_interval <- attr(object, "conf_interval")
 
@@ -88,7 +88,7 @@ modeltime_nested_refit_parallel <- function(object, control) {
     local_task_seed_loop()
 
     ret <- foreach::foreach(
-        x                   = object$.modeltime_tables,
+        x                   = object$.model_tables,
         d                   = object$.actual_data,
         f                   = object$.future_data,
         id                  = object[[id_text]],
@@ -122,7 +122,7 @@ modeltime_nested_refit_parallel <- function(object, control) {
 }
 
 # *** SEQUENTIAL *** ----
-modeltime_nested_refit_sequential <- function(object, control) {
+fc_nested_refit_sequential <- function(object, control) {
 
     t1 <- Sys.time()
 
@@ -131,7 +131,7 @@ modeltime_nested_refit_sequential <- function(object, control) {
     id_text <- attr(object, "id")
 
     object <- object %>%
-        dplyr::select(dplyr::one_of(id_text), ".actual_data", ".future_data", ".splits", ".modeltime_tables")
+        dplyr::select(dplyr::one_of(id_text), ".actual_data", ".future_data", ".splits", ".model_tables")
 
     n_ids   <- nrow(object)
 
@@ -155,10 +155,10 @@ modeltime_nested_refit_sequential <- function(object, control) {
 
         id <- object[[id_text]][i]
 
-        if (control$verbose) cli::cli_alert_info(stringr::str_glue("[{i}/{n_ids}] Starting Modeltime Table: ID {id}..."))
+        if (control$verbose) cli::cli_alert_info(stringr::str_glue("[{i}/{n_ids}] Starting Model Table: ID {id}..."))
 
         res <- with_task_seed(seeds[[i]], rng_kind = rng_kind, nested_refit_id(
-            x             = object$.modeltime_tables[[i]],
+            x             = object$.model_tables[[i]],
             d             = object$.actual_data[[i]],
             f             = object$.future_data[[i]],
             id            = id,
@@ -170,7 +170,7 @@ modeltime_nested_refit_sequential <- function(object, control) {
 
         # Finish ----
 
-        if (control$verbose) cli::cli_alert_success(stringr::str_glue("[{i}/{n_ids}] Finished Modeltime Table: ID {id}"))
+        if (control$verbose) cli::cli_alert_success(stringr::str_glue("[{i}/{n_ids}] Finished Model Table: ID {id}"))
         if (control$verbose) cat("\n")
 
         if (!control$verbose) cli::cli_progress_update(.envir = progress_env)
@@ -192,7 +192,7 @@ nested_refit_id <- function(x, d, f, id, id_text, conf_interval, conf_method, ve
     model_ids  <- x$.model_id
     model_list <- x$.model
 
-    safe_fit <- purrr::safely(mdl_time_refit, otherwise = NULL, quiet = TRUE)
+    safe_fit <- purrr::safely(fc_model_refit, otherwise = NULL, quiet = TRUE)
 
     if (length(model_list) == 0) {
         log$add(NA_integer_, NA_character_, "fit", "There are no models to refit for this id.")
@@ -228,7 +228,7 @@ nested_refit_id <- function(x, d, f, id, id_text, conf_interval, conf_method, ve
 
     is_fit <- !purrr::map_lgl(refitted, is.null)
 
-    # Convert to Modeltime Table -----
+    # Convert to Model Table -----
     ret <- tibble::tibble(
         .model = refitted
     ) %>%
@@ -248,7 +248,7 @@ nested_refit_id <- function(x, d, f, id, id_text, conf_interval, conf_method, ve
     })
 
     # Update class
-    class(ret) <- c("mdl_time_tbl", class(ret))
+    class(ret) <- c("fc_tbl", class(ret))
 
     # Future Forecast ----
     fcast_tbl <- NULL
@@ -268,7 +268,7 @@ nested_refit_id <- function(x, d, f, id, id_text, conf_interval, conf_method, ve
     }
 
     list(
-        mdl_time_tbl = ret,
+        fc_tbl = ret,
         error_list   = log$get(),
         fcast_tbl    = fcast_tbl
     )
@@ -278,14 +278,14 @@ nested_refit_results <- function(object, results, id_text, control, t1) {
 
     # CONSOLIDATE RESULTS
 
-    mdl_time_list <- results %>% purrr::map(purrr::pluck("mdl_time_tbl"))
+    fc_list <- results %>% purrr::map(purrr::pluck("fc_tbl"))
     error_list    <- results %>% purrr::map(purrr::pluck("error_list"))
     fcast_list    <- results %>% purrr::map(purrr::pluck("fcast_tbl"))
 
     # FORMAT RESULTS ----
 
-    nested_modeltime <- object %>%
-        dplyr::mutate(.modeltime_tables = mdl_time_list)
+    nested_fc_object <- object %>%
+        dplyr::mutate(.model_tables = fc_list)
 
     error_tbl <- bind_nested_errors(error_list, id_text, object[[id_text]])
 
@@ -302,13 +302,13 @@ nested_refit_results <- function(object, results, id_text, control, t1) {
 
     # STRUCTURE ----
 
-    attr(nested_modeltime, "error_tbl")           <- error_tbl
-    attr(nested_modeltime, "future_forecast_tbl") <- fcast_tbl
-    attr(nested_modeltime, "fit_column")          <- ".actual_data"
-    attr(nested_modeltime, "time_elapsed")        <- time_elapsed
+    attr(nested_fc_object, "error_tbl")           <- error_tbl
+    attr(nested_fc_object, "future_forecast_tbl") <- fcast_tbl
+    attr(nested_fc_object, "fit_column")          <- ".actual_data"
+    attr(nested_fc_object, "time_elapsed")        <- time_elapsed
 
     warn_nested_errors(error_tbl)
 
-    return(nested_modeltime)
+    return(nested_fc_object)
 }
 

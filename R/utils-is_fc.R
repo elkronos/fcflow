@@ -1,49 +1,49 @@
-#' Test if object contains a fitted modeltime model
+#' Test if object contains a fitted fcflow model
 #'
 #' This function returns `TRUE` for trained workflows and parsnip objects
-#' that contain modeltime models
+#' that contain fcflow models
 #'
-#' @param object An object to detect if contains a fitted modeltime model
+#' @param object An object to detect if contains a fitted fcflow model
 #'
 #' @keywords internal
 #' @export
-is_modeltime_model <- function(object) {
-    UseMethod("is_modeltime_model", object)
+is_fc_model <- function(object) {
+    UseMethod("is_fc_model", object)
 }
 
 #' @export
-is_modeltime_model.default <- function(object) {
+is_fc_model.default <- function(object) {
     FALSE
 }
 
 #'@export
-is_modeltime_model.workflow <- function(object) {
-    inherits(object$fit$fit$fit, "modeltime_bridge")
+is_fc_model.workflow <- function(object) {
+    inherits(object$fit$fit$fit, "fc_bridge")
 }
 
 #' @export
-is_modeltime_model.model_fit <- function(object) {
-    inherits(object$fit, "modeltime_bridge")
+is_fc_model.model_fit <- function(object) {
+    inherits(object$fit, "fc_bridge")
 }
 
-#' Test if object is a Modeltime Table
+#' Test if object is a Model Table
 #'
-#' This function returns `TRUE` for objects that contain class `mdl_time_tbl`
+#' This function returns `TRUE` for objects that contain class `fc_tbl`
 #'
-#' @param object An object to detect if is a Modeltime Table
+#' @param object An object to detect if is a Model Table
 #'
 #' @keywords internal
 #' @export
-is_modeltime_table <- function(object) {
-    inherits(object, "mdl_time_tbl")
+is_fc_table <- function(object) {
+    inherits(object, "fc_tbl")
 }
 
-#' Test if a Modeltime Table has been calibrated
+#' Test if a Model Table has been calibrated
 #'
 #' This function returns `TRUE` for objects that contains columns
 #' ".type" and ".calibration_data"
 #'
-#' @param object An object to detect if is a Calibrated Modeltime Table
+#' @param object An object to detect if is a Calibrated Model Table
 #'
 #' @keywords internal
 #' @export
@@ -57,7 +57,7 @@ is_calibrated <- function(object) {
 #'
 #' This function returns `TRUE` for objects that contains the column name '.residuals'.
 #'
-#' @param object An object to detect if it provides from modeltime::modeltime_residuals().
+#' @param object An object to detect if it provides from fcflow::fc_residuals().
 #'
 #' @keywords internal
 #' @export

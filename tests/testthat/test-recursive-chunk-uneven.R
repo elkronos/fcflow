@@ -49,12 +49,12 @@ test_that("Chunked Recursive Tests - Uneven ", {
 
     expect_s3_class(model_fit_lm_recursive, "recursive")
 
-    # * Modeltime Forecast  ----
-    forecast_tbl <- modeltime_table(
+    # * fcflow Forecast  ----
+    forecast_tbl <- fc_table(
         model_fit_lm,
         model_fit_lm_recursive
     ) %>%
-        modeltime_forecast(
+        fc_forecast(
             new_data    = future_data,
             actual_data = m750,
             keep_data   = TRUE
@@ -69,20 +69,20 @@ test_that("Chunked Recursive Tests - Uneven ", {
     expect_lt(max(preds), 11550)
     expect_gt(min(preds), 9650)
 
-    # * Modeltime Refit ----
+    # * fcflow Refit ----
 
     retrain_tbl <- m750_lagged %>% slice(1:200)
     future_tbl  <- m750_lagged %>% slice(201:224)
 
-    refit_tbl <- modeltime_table(
+    refit_tbl <- fc_table(
         model_fit_lm_recursive
     ) %>%
-        modeltime_refit(
+        fc_refit(
             data = retrain_tbl
         )
 
     forecast_refit_tbl <- refit_tbl %>%
-        modeltime_forecast(
+        fc_forecast(
             new_data    = future_tbl,
             actual_data = retrain_tbl
         )
@@ -139,17 +139,17 @@ test_that("Chunked Recursive Tests - Uneven ", {
     expect_s3_class(wflw_fit_lm_recursive, "recursive")
 
     # * Forecasting ----
-    forecast_tbl <- modeltime_table(
+    forecast_tbl <- fc_table(
         wflw_fit_lm,
         wflw_fit_lm_recursive
     ) %>%
         update_model_description(2, "LM - Lag Roll") %>%
-        modeltime_forecast(
+        fc_forecast(
             new_data    = future_data,
             actual_data = m750
         )
 
-    # forecast_tbl %>% plot_modeltime_forecast()
+    # forecast_tbl %>% plot_fc_forecast()
 
     preds <- forecast_tbl %>% dplyr::filter(.model_id == 2) %>% dplyr::pull(.value)
     expect_equal(
@@ -160,27 +160,27 @@ test_that("Chunked Recursive Tests - Uneven ", {
     expect_lt(max(preds), 11550)
     expect_gt(min(preds), 9650)
 
-    # * Modeltime Refit ----
+    # * fcflow Refit ----
 
     retrain_tbl <- train_data %>% dplyr::slice_head(n = 200)
     future_tbl  <- train_data %>% dplyr::slice(201:224)
 
-    # wflw_fit_lm_recursive %>% mdl_time_refit(retrain_tbl)
+    # wflw_fit_lm_recursive %>% fc_model_refit(retrain_tbl)
 
-    refit_tbl <- modeltime_table(
+    refit_tbl <- fc_table(
         wflw_fit_lm_recursive
     ) %>%
-        modeltime_refit(
+        fc_refit(
             data = retrain_tbl
         )
 
     forecast_refit_tbl <- refit_tbl %>%
-        modeltime_forecast(
+        fc_forecast(
             new_data    = future_tbl,
             actual_data = retrain_tbl
         )
 
-    # forecast_refit_tbl %>% plot_modeltime_forecast()
+    # forecast_refit_tbl %>% plot_fc_forecast()
 
     preds <- forecast_refit_tbl %>% dplyr::filter(.model_id == 1) %>% dplyr::pull(.value)
     expect_equal(
@@ -255,17 +255,17 @@ test_that("Chunked Recursive Tests - Uneven ", {
 
     # * Forecasting ----
 
-    forecast_tbl <- modeltime_table(
+    forecast_tbl <- fc_table(
         model_fit_lm_recursive,
         wflw_fit_lm_recursive
     ) %>%
-        modeltime_forecast(
+        fc_forecast(
             new_data    = future_data,
             actual_data = timetk::m4_monthly,
             keep_data   = TRUE
         )
 
-    # forecast_tbl %>% group_by(id) %>% plot_modeltime_forecast()
+    # forecast_tbl %>% group_by(id) %>% plot_fc_forecast()
     preds_1 <- forecast_tbl %>% dplyr::filter(.model_id == 1) %>% dplyr::pull(.value)
     preds_2 <- forecast_tbl %>% dplyr::filter(.model_id == 2) %>% dplyr::pull(.value)
     expect_equal(
@@ -278,18 +278,18 @@ test_that("Chunked Recursive Tests - Uneven ", {
 
     expect_type(preds_1, "double")
 
-    # * Modeltime Refit ----
+    # * fcflow Refit ----
 
     retrain_tbl <- train_data %>% group_by(id) %>% dplyr::slice(1:200) %>% ungroup()
     future_tbl  <- train_data %>% group_by(id) %>% dplyr::slice(201:224) %>% ungroup()
 
-    # wflw_fit_lm_recursive %>% mdl_time_refit(retrain_tbl)
+    # wflw_fit_lm_recursive %>% fc_model_refit(retrain_tbl)
 
-    refit_tbl <- modeltime_table(
+    refit_tbl <- fc_table(
         model_fit_lm_recursive,
         wflw_fit_lm_recursive
     ) %>%
-        modeltime_refit(
+        fc_refit(
             data = retrain_tbl
         )
 
@@ -303,13 +303,13 @@ test_that("Chunked Recursive Tests - Uneven ", {
 
     forecast_refit_tbl <- refit_tbl %>%
         # dplyr::slice(1) %>%
-        modeltime_forecast(
+        fc_forecast(
             new_data    = future_tbl,
             actual_data = retrain_tbl,
             keep_data   = TRUE
         )
 
-    # forecast_refit_tbl %>% group_by(id) %>% plot_modeltime_forecast()
+    # forecast_refit_tbl %>% group_by(id) %>% plot_fc_forecast()
 
     preds_1 <- forecast_refit_tbl %>% dplyr::filter(.model_id == 1) %>% dplyr::pull(.value)
     preds_2 <- forecast_refit_tbl %>% dplyr::filter(.model_id == 2) %>% dplyr::pull(.value)
@@ -371,12 +371,12 @@ test_that("Chunked Recursive Tests - Single ", {
 
     expect_s3_class(model_fit_lm_recursive, "recursive")
 
-    # * Modeltime Forecast  ----
-    forecast_tbl <- modeltime_table(
+    # * fcflow Forecast  ----
+    forecast_tbl <- fc_table(
         model_fit_lm,
         model_fit_lm_recursive
     ) %>%
-        modeltime_forecast(
+        fc_forecast(
             new_data    = future_data,
             actual_data = m750,
             keep_data   = TRUE
@@ -391,20 +391,20 @@ test_that("Chunked Recursive Tests - Single ", {
     expect_lt(max(preds), 11550)
     expect_gt(min(preds), 9650)
 
-    # * Modeltime Refit ----
+    # * fcflow Refit ----
 
     retrain_tbl <- m750_lagged %>% slice(1:200)
     future_tbl  <- m750_lagged %>% slice(201:224)
 
-    refit_tbl <- modeltime_table(
+    refit_tbl <- fc_table(
         model_fit_lm_recursive
     ) %>%
-        modeltime_refit(
+        fc_refit(
             data = retrain_tbl
         )
 
     forecast_refit_tbl <- refit_tbl %>%
-        modeltime_forecast(
+        fc_forecast(
             new_data    = future_tbl,
             actual_data = retrain_tbl
         )
@@ -461,17 +461,17 @@ test_that("Chunked Recursive Tests - Single ", {
     expect_s3_class(wflw_fit_lm_recursive, "recursive")
 
     # * Forecasting ----
-    forecast_tbl <- modeltime_table(
+    forecast_tbl <- fc_table(
         wflw_fit_lm,
         wflw_fit_lm_recursive
     ) %>%
         update_model_description(2, "LM - Lag Roll") %>%
-        modeltime_forecast(
+        fc_forecast(
             new_data    = future_data,
             actual_data = m750
         )
 
-    # forecast_tbl %>% plot_modeltime_forecast()
+    # forecast_tbl %>% plot_fc_forecast()
 
     preds <- forecast_tbl %>% dplyr::filter(.model_id == 2) %>% dplyr::pull(.value)
     expect_equal(
@@ -482,27 +482,27 @@ test_that("Chunked Recursive Tests - Single ", {
     expect_lt(max(preds), 11550)
     expect_gt(min(preds), 9650)
 
-    # * Modeltime Refit ----
+    # * fcflow Refit ----
 
     retrain_tbl <- train_data %>% slice(1:200)
     future_tbl  <- train_data %>% slice(201:224)
 
-    # wflw_fit_lm_recursive %>% mdl_time_refit(retrain_tbl)
+    # wflw_fit_lm_recursive %>% fc_model_refit(retrain_tbl)
 
-    refit_tbl <- modeltime_table(
+    refit_tbl <- fc_table(
         wflw_fit_lm_recursive
     ) %>%
-        modeltime_refit(
+        fc_refit(
             data = retrain_tbl
         )
 
     forecast_refit_tbl <- refit_tbl %>%
-        modeltime_forecast(
+        fc_forecast(
             new_data    = future_tbl,
             actual_data = retrain_tbl
         )
 
-    # forecast_refit_tbl %>% plot_modeltime_forecast()
+    # forecast_refit_tbl %>% plot_fc_forecast()
 
     preds <- forecast_refit_tbl %>% dplyr::filter(.model_id == 1) %>% dplyr::pull(.value)
     expect_equal(
@@ -577,17 +577,17 @@ test_that("Chunked Recursive Tests - Single ", {
 
     # * Forecasting ----
 
-    forecast_tbl <- modeltime_table(
+    forecast_tbl <- fc_table(
         model_fit_lm_recursive,
         wflw_fit_lm_recursive
     ) %>%
-        modeltime_forecast(
+        fc_forecast(
             new_data    = future_data,
             actual_data = timetk::m4_monthly,
             keep_data   = TRUE
         )
 
-    # forecast_tbl %>% group_by(id) %>% plot_modeltime_forecast()
+    # forecast_tbl %>% group_by(id) %>% plot_fc_forecast()
     preds_1 <- forecast_tbl %>% dplyr::filter(.model_id == 1) %>% dplyr::pull(.value)
     preds_2 <- forecast_tbl %>% dplyr::filter(.model_id == 2) %>% dplyr::pull(.value)
     expect_equal(
@@ -600,18 +600,18 @@ test_that("Chunked Recursive Tests - Single ", {
 
     expect_type(preds_1, "double")
 
-    # * Modeltime Refit ----
+    # * fcflow Refit ----
 
     retrain_tbl <- train_data %>% group_by(id) %>% dplyr::slice(1:200) %>% ungroup()
     future_tbl  <- train_data %>% group_by(id) %>% dplyr::slice(201:224) %>% ungroup()
 
-    # wflw_fit_lm_recursive %>% mdl_time_refit(retrain_tbl)
+    # wflw_fit_lm_recursive %>% fc_model_refit(retrain_tbl)
 
-    refit_tbl <- modeltime_table(
+    refit_tbl <- fc_table(
         model_fit_lm_recursive,
         wflw_fit_lm_recursive
     ) %>%
-        modeltime_refit(
+        fc_refit(
             data = retrain_tbl
         )
 
@@ -625,13 +625,13 @@ test_that("Chunked Recursive Tests - Single ", {
 
     forecast_refit_tbl <- refit_tbl %>%
         # dplyr::slice(1) %>%
-        modeltime_forecast(
+        fc_forecast(
             new_data    = future_tbl,
             actual_data = retrain_tbl,
             keep_data   = TRUE
         )
 
-    # forecast_refit_tbl %>% group_by(id) %>% plot_modeltime_forecast()
+    # forecast_refit_tbl %>% group_by(id) %>% plot_fc_forecast()
 
     preds_1 <- forecast_refit_tbl %>% dplyr::filter(.model_id == 1) %>% dplyr::pull(.value)
     preds_2 <- forecast_refit_tbl %>% dplyr::filter(.model_id == 2) %>% dplyr::pull(.value)

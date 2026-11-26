@@ -1,8 +1,8 @@
 ---
-title: "Conformal Forecast Prediction Intervals in Modeltime"
+title: "Conformal Forecast Prediction Intervals in fcflow"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{Conformal Forecast Prediction Intervals in Modeltime}
+  %\VignetteIndexEntry{Conformal Forecast Prediction Intervals in fcflow}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -24,7 +24,7 @@ knitr::opts_chunk$set(
 
 
 
-Modeltime integrates Conformal Prediction Intervals as part of its time series forecasting workflow. This tutorial showcases 2 methods for Conformal Prediction Intervals:
+fcflow integrates Conformal Prediction Intervals as part of its time series forecasting workflow. This tutorial showcases 2 methods for Conformal Prediction Intervals:
 
 
 1. **Conformal Default Method:** Uses `qnorm()` to compute quantiles from out-of-sample (test set) residuals.
@@ -38,7 +38,7 @@ Load libraries to complete this short tutorial.
 
 ```{r}
 library(tidymodels)
-library(modeltime)
+library(fcflow)
 library(timetk)
 library(dplyr)
 
@@ -132,10 +132,10 @@ wflw_fit_xgb
 
 ### Step 3 - Add fitted models to a Model Table. 
 
-The next step is to add model(s) to a modeltime table. This step stores the model in a data frame for organizational purposes. 
+The next step is to add model(s) to a model table. This step stores the model in a data frame for organizational purposes. 
 
 ```{r, paged.print = FALSE}
-models_tbl <- modeltime_table(
+models_tbl <- fc_table(
      wflw_fit_xgb
 )
 
@@ -148,7 +148,7 @@ Next, we calibrate the model using the testing set. Setting `id = "id"` tracks c
 
 ```{r, paged.print = FALSE}
 calibration_tbl <- models_tbl %>%
-    modeltime_calibrate(
+    fc_calibrate(
         new_data = testing(splits), 
         id       = "id"
     )
@@ -158,7 +158,7 @@ calibration_tbl
 
 ## Conformal Prediction
 
-With the calibration table in hand, we can now implement the conformal prediction interval. Currently, there are 2 methods implemented in `modeltime_forecast`:
+With the calibration table in hand, we can now implement the conformal prediction interval. Currently, there are 2 methods implemented in `fc_forecast`:
 
 1. `conformal_default`: Uses `qnorm()` to compute quantiles from out-of-sample (test set) residuals.
 
@@ -166,7 +166,7 @@ With the calibration table in hand, we can now implement the conformal predictio
 
 ### Conformal Default Method
 
-The default method has been implemented in modeltime from the start of the `modeltime` package. 
+The default method has been implemented in fcflow from the start of the `fcflow` package. 
 
 * This method uses `qnorm()` to produce a 95% confidence interval by default. It estimates a normal (Gaussian distribution) based on the out-of-sample errors (residuals).
 
@@ -176,7 +176,7 @@ Here we implement a 95% confidence interval meaning 95% of the test data will fa
 
 ```{r, paged.print = FALSE}
 forecast_tbl <- calibration_tbl %>%
-    modeltime_forecast(
+    fc_forecast(
         new_data      = testing(splits),
         actual_data   = walmart_sales_tbl,
         conf_interval = 0.95,
@@ -193,7 +193,7 @@ We can visualize the probability intervals for the Conformal Default method.
 ```{r, fig.height=7}
 forecast_tbl %>%
     group_by(id) %>%
-    plot_modeltime_forecast(
+    plot_fc_forecast(
         .facet_ncol  = 2, 
         .interactive = interactive,
         .title       = "Conformal Default"
@@ -206,7 +206,7 @@ When `conf_method = "conformal_split`, this method uses the split conformal infe
 
 ```{r, paged.print = FALSE}
 forecast_tbl <- calibration_tbl %>%
-    modeltime_forecast(
+    fc_forecast(
         new_data      = testing(splits),
         actual_data   = walmart_sales_tbl,
         conf_interval = 0.95,
@@ -224,7 +224,7 @@ We can visualize the probability intervals for the Conformal Split method.
 ```{r, fig.height=7}
 forecast_tbl %>%
     group_by(id) %>%
-    plot_modeltime_forecast(
+    plot_fc_forecast(
         .facet_ncol  = 2, 
         .interactive = interactive,
         .title       = "Conformal Split"
@@ -237,10 +237,10 @@ The code below refits the model and makes the future forecast for dates that hav
 
 ```{r}
 refit_tbl <- calibration_tbl %>%
-    modeltime_refit(walmart_sales_tbl)
+    fc_refit(walmart_sales_tbl)
 
 forecast_future_tbl <- refit_tbl %>%
-    modeltime_forecast(
+    fc_forecast(
         new_data      = new_data_tbl,
         actual_data   = walmart_sales_tbl,
         conf_interval = 0.95,
@@ -255,7 +255,7 @@ With the future forecast, we can visualize both the point estimates and the 95% 
 ```{r, fig.height=7}
 forecast_future_tbl %>%
     group_by(id) %>%
-    plot_modeltime_forecast(
+    plot_fc_forecast(
         .facet_ncol  = 2, 
         .interactive = interactive,
         .title       = "Conformal Split"

@@ -22,29 +22,29 @@ knitr::opts_chunk$set(
 )
 ```
 
-> Train `modeltime` models at scale with parallel processing
+> Train `fcflow` models at scale with parallel processing
 
-Fitting many time series models can be an expensive process. To help speed up computation, `modeltime` now includes __parallel processing__, which is support for high-performance computing by spreading the model fitting steps across multiple CPUs or clusters. 
+Fitting many time series models can be an expensive process. To help speed up computation, `fcflow` now includes __parallel processing__, which is support for high-performance computing by spreading the model fitting steps across multiple CPUs or clusters. 
 
-In this example, we go through a common __Hyperparameter Tuning__ workflow that shows off the `modeltime` parallel processing integration and support for `workflowsets` from the tidymodels ecosystem. 
+In this example, we go through a common __Hyperparameter Tuning__ workflow that shows off the `fcflow` parallel processing integration and support for `workflowsets` from the tidymodels ecosystem. 
 
 # Out-of-the-Box<br><small>Parallel Processing Functionality Included</small>
 
-The `modeltime` package (>= 0.6.1) comes with __parallel processing functionality.__ 
+The `fcflow` package (>= 0.6.1) comes with __parallel processing functionality.__ 
 
 - Use of `parallel_start()` and `parallel_stop()` to simplify the parallel processing setup.
 
 - Use of `create_model_grid()` to help generating `parsnip` model specs from `dials` parameter grids.
 
-- Use of `modeltime_fit_workflowset()` for initial fitting many models in parallel using `workflowsets` from the `tidymodels` ecosystem.
+- Use of `fc_fit_workflowset()` for initial fitting many models in parallel using `workflowsets` from the `tidymodels` ecosystem.
 
-- Use of `modeltime_refit()` to refit models in parallel.
+- Use of `fc_refit()` to refit models in parallel.
 
 - Use of `control_fit_workflowset()` and `control_refit()` for controlling the fitting and refitting of many models.
 
 # How to Use Parallel Processing
 
-Let's go through a common __Hyperparameter Tuning__ workflow that shows off the `modeltime` __parallel processing integration__ and support for `workflowsets` from the tidymodels ecosystem.
+Let's go through a common __Hyperparameter Tuning__ workflow that shows off the `fcflow` __parallel processing integration__ and support for `workflowsets` from the tidymodels ecosystem.
 
 ## Libraries 
 
@@ -53,7 +53,7 @@ Load the following libraries.
 
 ```{r}
 # Machine Learning
-library(modeltime)
+library(fcflow)
 library(tidymodels)
 library(workflowsets)
 
@@ -65,17 +65,17 @@ library(timetk)
 
 ## Setup Parallel Backend
 
-The `modeltime` package uses `parallel_start()` to simplify setup, which integrates multiple backend options for parallel processing including:
+The `fcflow` package uses `parallel_start()` to simplify setup, which integrates multiple backend options for parallel processing including:
 
 1. `.method = "parallel"` (default): Uses the `parallel` and `doParallel` packages. 
 
-2. `.method = "spark"`: Uses `sparklyr`. See our tutorial, [The Modeltime Spark Backend](modeltime-spark.html). 
+2. `.method = "spark"`: Uses `sparklyr`. See our tutorial, [The fcflow Spark Backend](spark-backend.html). 
 
 ### Parallel Setup
 
 This tutorial uses two cores with the default `parallel` package. 
 
-- To simplify creating clusters, `modeltime` includes `parallel_start()`. We can simply supply the number of cores we'd like to use. To detect how many physical cores you have, you can run `parallel::detectCores(logical = FALSE)`. 
+- To simplify creating clusters, `fcflow` includes `parallel_start()`. We can simply supply the number of cores we'd like to use. To detect how many physical cores you have, you can run `parallel::detectCores(logical = FALSE)`. 
 
 - The `.method` argument specifies that we want the `parallel` backend. 
 
@@ -86,7 +86,7 @@ parallel_start(2, .method = "parallel")
 
 ### Spark Setup
 
-We could optionally run this tutorial with the Spark Backend. For more information, refer to our tutorial [The Modeltime Spark Backend](modeltime-spark.html).
+We could optionally run this tutorial with the Spark Backend. For more information, refer to our tutorial [The fcflow Spark Backend](spark-backend.html).
 
 ```{r, eval=F}
 # OPTIONAL - Run using spark backend
@@ -226,10 +226,10 @@ We can train each of the combinations in parallel.
 
 ### Controlling the Fitting Proces
 
-Each fitting function in `modeltime` has a "control" function:
+Each fitting function in `fcflow` has a "control" function:
 
- - `control_fit_workflowset()` for `modeltime_fit_workflowset()`
- - `control_refit()` for `modeltime_refit()`
+ - `control_fit_workflowset()` for `fc_fit_workflowset()`
+ - `control_refit()` for `fc_refit()`
  
 The control functions help the user control the verbosity (adding remarks while training) and set up parallel processing. We can see the output when `verbose = TRUE` and `allow_par = TRUE`. 
 
@@ -254,11 +254,11 @@ control_fit_workflowset(
 
 ### Fitting Using Parallel Backend
 
-We use the `modeltime_fit_workflowset()` and `control_fit_workflowset()` together to train the unfitted workflowset in parallel. 
+We use the `fc_fit_workflowset()` and `control_fit_workflowset()` together to train the unfitted workflowset in parallel. 
 
 ```{r, message = TRUE}
 model_parallel_tbl <- model_wfset %>%
-  modeltime_fit_workflowset(
+  fc_fit_workflowset(
     data    = training(splits),
     control = control_fit_workflowset(
       verbose   = TRUE,
@@ -267,7 +267,7 @@ model_parallel_tbl <- model_wfset %>%
   )
 ```
 
-This returns a modeltime table. 
+This returns a model table. 
 
 ```{r}
 model_parallel_tbl
@@ -280,7 +280,7 @@ We can compare to a sequential backend. We have a slight perfomance boost. Note 
 
 ```{r, message = TRUE}
 model_sequential_tbl <- model_wfset %>%
-  modeltime_fit_workflowset(
+  fc_fit_workflowset(
     data    = training(splits),
     control = control_fit_workflowset(
       verbose   = TRUE,
@@ -295,9 +295,9 @@ We can review the forecast accuracy. We can see that Model 5 has the lowest MAE.
 
 ```{r}
 model_parallel_tbl %>%
-  modeltime_calibrate(testing(splits)) %>%
-  modeltime_accuracy() %>%
-  table_modeltime_accuracy(.interactive = FALSE)
+  fc_calibrate(testing(splits)) %>%
+  fc_accuracy() %>%
+  table_fc_accuracy(.interactive = FALSE)
 ```
 
 ## Forecast Assessment
@@ -306,13 +306,13 @@ We can visualize the forecast.
 
 ```{r}
 model_parallel_tbl %>%
-  modeltime_forecast(
+  fc_forecast(
     new_data    = testing(splits),
     actual_data = dataset_tbl,
     keep_data   = TRUE
   ) %>%
   group_by(id) %>%
-  plot_modeltime_forecast(
+  plot_fc_forecast(
     .facet_ncol  = 3,
     .interactive = FALSE
   )

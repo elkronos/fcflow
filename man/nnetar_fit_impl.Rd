@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-nnetar_reg.R
 \name{nnetar_fit_impl}
 \alias{nnetar_fit_impl}
-\title{Low-Level NNETAR function for translating modeltime to forecast}
+\title{Low-Level NNETAR function for translating fcflow to forecast}
 \usage{
 nnetar_fit_impl(
   x,
@@ -48,6 +48,6 @@ weights. These are then averaged when producing forecasts.}
 \item{...}{Additional arguments passed to \code{forecast::nnetar}}
 }
 \description{
-Low-Level NNETAR function for translating modeltime to forecast
+Low-Level NNETAR function for translating fcflow to forecast
 }
 \keyword{internal}

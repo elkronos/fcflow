@@ -15,7 +15,7 @@ make_window_reg <- function() {
 
     # * Model ----
     parsnip::set_model_engine("window_reg", mode = "regression", eng = "window_function")
-    parsnip::set_dependency("window_reg", eng = "window_function", pkg = "modeltime")
+    parsnip::set_dependency("window_reg", eng = "window_function", pkg = "fcflow")
 
     # * Args ----
     parsnip::set_model_arg(
@@ -23,7 +23,7 @@ make_window_reg <- function() {
         eng          = "window_function",
         parsnip      = "id",
         original     = "id",
-        func         = list(pkg = "modeltime", fun = "id"),
+        func         = list(pkg = "fcflow", fun = "id"),
         has_submodel = FALSE
     )
 
@@ -32,7 +32,7 @@ make_window_reg <- function() {
     #     eng          = "window_function",
     #     parsnip      = "window_function",
     #     original     = "window_function",
-    #     func         = list(pkg = "modeltime", fun = "window_function"),
+    #     func         = list(pkg = "fcflow", fun = "window_function"),
     #     has_submodel = FALSE
     # )
 
@@ -93,7 +93,7 @@ make_window_reg <- function() {
     #
     # # * Model ----
     # parsnip::set_model_engine("window_reg", mode = "regression", eng = "window_lm")
-    # parsnip::set_dependency("window_reg", eng = "window_lm", pkg = "modeltime")
+    # parsnip::set_dependency("window_reg", eng = "window_lm", pkg = "fcflow")
     #
     # # * Args ----
     # parsnip::set_model_arg(
@@ -101,7 +101,7 @@ make_window_reg <- function() {
     #     eng          = "window_lm",
     #     parsnip      = "id",
     #     original     = "id",
-    #     func         = list(pkg = "modeltime", fun = "id"),
+    #     func         = list(pkg = "fcflow", fun = "id"),
     #     has_submodel = FALSE
     # )
     #
@@ -110,7 +110,7 @@ make_window_reg <- function() {
     # #     eng          = window_lm,
     # #     parsnip      = "window_function",
     # #     original     = "window_function",
-    # #     func         = list(pkg = "modeltime", fun = "window_function"),
+    # #     func         = list(pkg = "fcflow", fun = "window_function"),
     # #     has_submodel = FALSE
     # # )
     #

@@ -1,7 +1,7 @@
-context("Modeltime Residuals")
+context("fcflow Residuals")
 
 
-test_that("modeltime_residuals(): Returns correct order", {
+test_that("fc_residuals(): Returns correct order", {
 
     skip_on_cran()
 
@@ -44,7 +44,7 @@ test_that("modeltime_residuals(): Returns correct order", {
         fit(rsample::training(splits))
 
 
-    model_tbl <- modeltime_table(
+    model_tbl <- fc_table(
         wflw_xgb,
         wflw_glmnet
     )
@@ -54,7 +54,7 @@ test_that("modeltime_residuals(): Returns correct order", {
 
     # Order is not changed for the training set
     calib_tbl_train <- model_tbl %>%
-        modeltime_calibrate(
+        fc_calibrate(
             rsample::training(splits)
         )
 
@@ -64,15 +64,15 @@ test_that("modeltime_residuals(): Returns correct order", {
     # Usage of the full data set
     # if i want to refit and than I use calibrate row order is changed
     refit_tbl <- model_tbl %>%
-        modeltime_refit(data)
+        fc_refit(data)
 
     # Calibrating on the refit data warns that the residuals are in-sample
     expect_warning(
         calib_tbl <- refit_tbl %>%
-            modeltime_calibrate(
+            fc_calibrate(
                 data
             ),
-        "fall within the data passed to modeltime_refit"
+        "fall within the data passed to fc_refit"
     )
 
     expect_equal(data$value, calib_tbl$.calibration_data[[1]]$.actual)

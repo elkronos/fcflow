@@ -1,11 +1,11 @@
-# MODELTIME ACCURACY ----
+# FCFLOW ACCURACY ----
 
 #' Calculate Accuracy Metrics
 #'
 #' This is a wrapper for `yardstick` that simplifies time series regression accuracy metric
 #' calculations from a fitted `workflow` (trained workflow) or `model_fit` (trained parsnip model).
 #'
-#' @param object A Modeltime Table
+#' @param object A Model Table
 #' @param new_data A `tibble` to predict and calculate residuals on.
 #'  If provided, overrides any calibration data.
 #' @param metric_set A `yardstick::metric_set()` that is used to summarize one or more
@@ -15,13 +15,13 @@
 #'  - When `FALSE`, a global model accuracy is provided.
 #'
 #'  - If `TRUE`, a local accuracy is provided group-wise for each time series ID.
-#'    To enable local accuracy, an `id` must be provided during `modeltime_calibrate()`.
+#'    To enable local accuracy, an `id` must be provided during `fc_calibrate()`.
 #'
 #'  For panel data, `acc_by_id = TRUE` is needed for a meaningful MASE (see Details).
 #'
 #' @param quiet Hide errors (`TRUE`, the default), or display them as they occur?
-#'  Also passed to [modeltime_calibrate()] when `new_data` is provided.
-#' @param ... If `new_data` is provided, these parameters are passed to `modeltime_calibrate()`
+#'  Also passed to [fc_calibrate()] when `new_data` is provided.
+#' @param ... If `new_data` is provided, these parameters are passed to `fc_calibrate()`
 #'
 #'
 #' @return A tibble with accuracy estimates.
@@ -46,10 +46,10 @@
 #'
 #' When the calibration data holds several time series (an `id` column or
 #' repeated timestamps) and they are pooled (`acc_by_id = FALSE`, no `id`
-#' was given to [modeltime_calibrate()], or the `id` has repeated timestamps
+#' was given to [fc_calibrate()], or the `id` has repeated timestamps
 #' because it does not identify single series), these lag-1 changes run from one series
 #' into the next, so pooled MASE depends on the row order and the series levels.
-#' `modeltime_accuracy()` then warns when the metric set contains MASE. The other
+#' `fc_accuracy()` then warns when the metric set contains MASE. The other
 #' default metrics do not depend on the row order. With `acc_by_id = TRUE` and an
 #' `id` that holds several series, the warning is shown on every call. In the
 #' other cases, which a global model on panel data meets on every call, it is
@@ -61,8 +61,8 @@
 #'
 #' A model whose metrics cannot be calculated, for example because it failed
 #' calibration, gets `NA` metrics. A warning names each such model with the
-#' error message. So does a model replaced with [update_modeltime_model()]
-#' after calibration, until [modeltime_calibrate()] is run again.
+#' error message. So does a model replaced with [update_fc_model()]
+#' after calibration, until [fc_calibrate()] is run again.
 #'
 #' @examples
 #' library(tidymodels)
@@ -85,50 +85,50 @@
 #'     fit(value ~ date, data = training(splits))
 #'
 #'
-#' # ---- MODELTIME TABLE ----
+#' # ---- MODEL TABLE ----
 #'
-#' models_tbl <- modeltime_table(
+#' models_tbl <- fc_table(
 #'     model_fit_prophet
 #' )
 #'
 #' # ---- ACCURACY ----
 #'
 #' models_tbl %>%
-#'     modeltime_calibrate(new_data = testing(splits)) %>%
-#'     modeltime_accuracy(
+#'     fc_calibrate(new_data = testing(splits)) %>%
+#'     fc_accuracy(
 #'         metric_set = metric_set(mae, rmse, rsq)
 #'     )
 #'
 #'
-#' @name modeltime_accuracy
+#' @name fc_accuracy
 NULL
 
 #' @export
-#' @rdname modeltime_accuracy
-modeltime_accuracy <- function(object, new_data = NULL,
+#' @rdname fc_accuracy
+fc_accuracy <- function(object, new_data = NULL,
                                metric_set = default_forecast_accuracy_metric_set(),
                                acc_by_id = FALSE,
                                quiet = TRUE, ...) {
     if (!is_calibrated(object)) {
        if (is.null(new_data)) {
-           rlang::abort("Modeltime Table must be calibrated (see 'modeltime_calibrate()') or include 'new_data'.")
+           rlang::abort("Model Table must be calibrated (see 'fc_calibrate()') or include 'new_data'.")
        }
     }
 
-    UseMethod("modeltime_accuracy")
+    UseMethod("fc_accuracy")
 }
 
 #' @export
-modeltime_accuracy.default <- function(object, new_data = NULL,
+fc_accuracy.default <- function(object, new_data = NULL,
                                        metric_set = default_forecast_accuracy_metric_set(),
                                        acc_by_id = FALSE,
                                        quiet = TRUE, ...) {
-    rlang::abort(stringr::str_glue("Received an object of class: {class(object)[1]}. Expected an object of class:\n 1. 'mdl_time_tbl' - A Model Time Table made with 'modeltime_table()' and calibrated with 'modeltime_calibrate()'."))
+    rlang::abort(stringr::str_glue("Received an object of class: {class(object)[1]}. Expected an object of class:\n 1. 'fc_tbl' - A Model Table made with 'fc_table()' and calibrated with 'fc_calibrate()'."))
 }
 
 
 #' @export
-modeltime_accuracy.mdl_time_tbl <- function(object, new_data = NULL,
+fc_accuracy.fc_tbl <- function(object, new_data = NULL,
                                             metric_set = default_forecast_accuracy_metric_set(),
                                             acc_by_id = FALSE,
                                             quiet = TRUE, ...) {
@@ -139,10 +139,10 @@ modeltime_accuracy.mdl_time_tbl <- function(object, new_data = NULL,
     # Handle New Data ----
     if (!is.null(new_data)) {
         data <- data %>%
-            modeltime_calibrate(new_data = new_data, quiet = quiet, ...)
+            fc_calibrate(new_data = new_data, quiet = quiet, ...)
     }
 
-    # Calibration made before modeltime_refit(): say so (once per session)
+    # Calibration made before fc_refit(): say so (once per session)
     inform_calibration_before_refit(data)
 
     # Accuracy Calculation ----
@@ -150,7 +150,7 @@ modeltime_accuracy.mdl_time_tbl <- function(object, new_data = NULL,
 
     data <- dplyr::ungroup(data)
 
-    # A model replaced with update_modeltime_model() keeps its calibration
+    # A model replaced with update_fc_model() keeps its calibration
     # window, but has no predictions until it is calibrated again
     replaced <- is_replaced_model(data)
 
@@ -169,7 +169,7 @@ modeltime_accuracy.mdl_time_tbl <- function(object, new_data = NULL,
     )
 
     # The verbs keep the expression of the former code (see
-    # safe_modeltime_forecast_map())
+    # safe_fc_forecast_map())
     acc_tbls <- purrr::map(acc_results, "result")
     ret <- unnest_model_results(data, acc_tbls, drop = c(".model", ".calibration_data"))
     if (is.null(ret)) {
@@ -218,7 +218,7 @@ modeltime_accuracy.mdl_time_tbl <- function(object, new_data = NULL,
     return(ret)
 }
 
-# Rows of models replaced with update_modeltime_model() after calibration:
+# Rows of models replaced with update_fc_model() after calibration:
 # no .type, but a calibration data frame
 is_replaced_model <- function(data) {
     if (!".type" %in% names(data)) return(rep(FALSE, nrow(data)))
@@ -233,13 +233,13 @@ warn_accuracy_failures <- function(data, acc_results, acc_failed, metric_set,
 
     reasons <- purrr::pmap_chr(list(acc_results, has_calibration, replaced), function(res, has_cal, is_replaced) {
         if (is_replaced) {
-            return("it was replaced with `update_modeltime_model()`. Run `modeltime_calibrate()` again.")
+            return("it was replaced with `update_fc_model()`. Run `fc_calibrate()` again.")
         }
         if (!has_cal) {
             return(paste0(
                 "it has no calibration data: it failed calibration ",
-                "(see `modeltime_calibrate(quiet = FALSE)`) or was replaced with ",
-                "`update_modeltime_model()` and needs `modeltime_calibrate()` again."
+                "(see `fc_calibrate(quiet = FALSE)`) or was replaced with ",
+                "`update_fc_model()` and needs `fc_calibrate()` again."
             ))
         }
         msg <- if (is.null(res$error)) "unknown error" else conditionMessage(res$error)
@@ -255,12 +255,12 @@ warn_accuracy_failures <- function(data, acc_results, acc_failed, metric_set,
         if (is.data.frame(cal)) nrow(cal) else NA_integer_
     })
     if (isTRUE(any(n_forecast[acc_failed] == 1)) && "mase" %in% names(attr(metric_set, "metrics"))) {
-        bullets <- c(bullets, i = "Some metrics like `mase()` cannot be calculated with a single forecast observation. Try removing `mase` from the metrics by using: `modeltime_accuracy(metric_set = yardstick::metric_set( mae, mape, smape, rmse, rsq ))`.")
+        bullets <- c(bullets, i = "Some metrics like `mase()` cannot be calculated with a single forecast observation. Try removing `mase` from the metrics by using: `fc_accuracy(metric_set = yardstick::metric_set( mae, mape, smape, rmse, rsq ))`.")
     }
 
     rlang::warn(c(
         paste0(
-            "modeltime_accuracy(): Accuracy metrics could not be calculated for model(s) ",
+            "fc_accuracy(): Accuracy metrics could not be calculated for model(s) ",
             paste(failed_ids, collapse = ", "), ". Their metrics are NA."
         ),
         bullets
@@ -296,7 +296,7 @@ warn_pooled_mase <- function(calibration_data, metric_set, acc_by_id) {
     if (all(pooled == "none")) return(invisible(FALSE))
 
     msg <- c(
-        "modeltime_accuracy(): The calibration data holds several time series (an id column, or repeated timestamps in the data or within an id), and the accuracy pools them.",
+        "fc_accuracy(): The calibration data holds several time series (an id column, or repeated timestamps in the data or within an id), and the accuracy pools them.",
         "!" = "`mase()` is scaled by the mean absolute lag-1 change of the pooled actual values. These changes run from one series into the next, so pooled MASE depends on the row order and the series levels.",
         "i" = "Calibrate with an `id` that identifies single series and use `acc_by_id = TRUE` for one MASE per series, or remove `mase` from the metric set."
     )
@@ -315,7 +315,7 @@ warn_pooled_mase <- function(calibration_data, metric_set, acc_by_id) {
         rlang::warn(
             msg,
             .frequency    = "regularly",
-            .frequency_id = "modeltime_pooled_mase"
+            .frequency_id = "fcflow_pooled_mase"
         )
     }
 

@@ -55,7 +55,7 @@ A solution that `recursive()` implements is to iteratively fill these missing va
 Load the following libraries.
 
 ```{r}
-library(modeltime)
+library(fcflow)
 library(tidymodels)
 library(dplyr)
 library(tidyr)
@@ -201,14 +201,14 @@ model_fit_lm_recursive
 ```
 
 
-## Modeltime Forecasting Workflow
+## fcflow Forecasting Workflow
 
-Once we have our fitted model, we can follow the [Modeltime Workflow](getting-started-with-modeltime.html) (note we are skipping calibration and refitting, but this can be performed to get confidence intervals):
+Once we have our fitted model, we can follow the [fcflow Workflow](getting-started-with-fcflow.html) (note we are skipping calibration and refitting, but this can be performed to get confidence intervals):
 
-First, we add fitted models to a **Model Table** using `modeltime_table()`. (Note - If your model description says "LM", install the development version of `modeltime`, which has improved model descriptions for recursive models).
+First, we add fitted models to a **Model Table** using `fc_table()`. (Note - If your model description says "LM", install the development version of `fcflow`, which has improved model descriptions for recursive models).
 
 ```{r}
-model_tbl <- modeltime_table(
+model_tbl <- fc_table(
     model_fit_lm,
     model_fit_lm_recursive
 ) 
@@ -216,19 +216,19 @@ model_tbl <- modeltime_table(
 model_tbl
 ```
 
-Next, we perform **Forecast Evaluation** using `modeltime_forecast()` and `plot_modeltime_forecast()`.
+Next, we perform **Forecast Evaluation** using `fc_forecast()` and `plot_fc_forecast()`.
 
 ```{r}
 model_tbl %>% 
   
     # Forecast using future data
-    modeltime_forecast(
+    fc_forecast(
         new_data    = future_data,
         actual_data = m750
     ) %>%
   
     # Visualize the forecast
-    plot_modeltime_forecast(
+    plot_fc_forecast(
         .interactive        = FALSE,
         .conf_interval_show = FALSE
     )
@@ -354,12 +354,12 @@ model_fit_xgb_recursive <- boost_tree(
 model_fit_xgb_recursive
 ```
 
-## Modeltime Forecasting Workflow
+## fcflow Forecasting Workflow
 
-First, create a Modeltime Table. Note - If your model description says "XGBOOST", install the development version of `modeltime`, which has improved model descriptions for recursive models).
+First, create a Model Table. Note - If your model description says "XGBOOST", install the development version of `fcflow`, which has improved model descriptions for recursive models).
 
 ```{r}
-model_tbl <- modeltime_table(
+model_tbl <- fc_table(
     model_fit_xgb_recursive
 )
 
@@ -370,13 +370,13 @@ Next, we can forecast the results.
 
 ```{r}
 model_tbl %>%
-    modeltime_forecast(
+    fc_forecast(
         new_data    = future_data,
         actual_data = m4_monthly,
         keep_data   = TRUE
     ) %>%
     group_by(id) %>%
-    plot_modeltime_forecast(
+    plot_fc_forecast(
         .interactive        = FALSE,
         .conf_interval_show = FALSE,
         .facet_ncol         = 2

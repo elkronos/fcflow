@@ -68,7 +68,7 @@
 #' Because each step uses the point prediction of the previous step,
 #' `predict()` returns numeric point predictions only (`type = NULL` or
 #' `type = "numeric"`) and errors for other types such as `"pred_int"`. Use
-#' [modeltime_calibrate()] to get prediction intervals.
+#' [fc_calibrate()] to get prediction intervals.
 #'
 #' __Recursion for Panel Data__
 #'
@@ -90,13 +90,13 @@
 #' Lags are computed from `train_tail` followed by `new_data` in row order.
 #' Both must be sorted by date (within each `id` for panel data), and
 #' `new_data` must start one time step after the last date in `train_tail`.
-#' `predict()`, [modeltime_calibrate()] and [modeltime_forecast()] warn when
+#' `predict()`, [fc_calibrate()] and [fc_forecast()] warn when
 #' `train_tail` or `new_data` is out of date order, or when `new_data` starts
 #' on or before the last `train_tail` date. They do not detect missing dates
 #' between `train_tail` and `new_data`, because series that skip weekends,
 #' holidays or nights have regular jumps between dates.
 #'
-#' [modeltime_refit()] replaces `train_tail` with the last rows of the refit
+#' [fc_refit()] replaces `train_tail` with the last rows of the refit
 #' data in date order. It keeps the number of rows of the old `train_tail`;
 #' for panel data it keeps, for every `id`, as many rows as the longest old
 #' tail. After a refit, `train_tail` ends where the refit data ends, so
@@ -175,16 +175,16 @@
 #' model_fit_lm_recursive
 #'
 #' # Forecasting
-#' modeltime_table(
+#' fc_table(
 #'     model_fit_lm,
 #'     model_fit_lm_recursive
 #' ) %>%
 #'     update_model_description(2, "LM - Lag Roll") %>%
-#'     modeltime_forecast(
+#'     fc_forecast(
 #'         new_data    = future_data,
 #'         actual_data = m750
 #'     ) %>%
-#'     plot_modeltime_forecast(
+#'     plot_fc_forecast(
 #'         .interactive        = FALSE,
 #'         .conf_interval_show = FALSE
 #'     )
@@ -232,16 +232,16 @@
 #'         train_tail = panel_tail(train_data, id, FORECAST_HORIZON)
 #'     )
 #'
-#' modeltime_table(
+#' fc_table(
 #'     model_fit_lm_recursive
 #' ) %>%
-#'     modeltime_forecast(
+#'     fc_forecast(
 #'         new_data    = future_data,
 #'         actual_data = m4_monthly,
 #'         keep_data   = TRUE
 #'     ) %>%
 #'     group_by(id) %>%
-#'     plot_modeltime_forecast(
+#'     plot_fc_forecast(
 #'         .interactive = FALSE,
 #'         .conf_interval_show = FALSE
 #'     )
@@ -337,7 +337,7 @@ print.recursive <- function(x, ...) {
     } else if (inherits(x, "workflow")) {
         cat("Recursive [workflow]\n\n")
     } else {
-        cat("Recursive [modeltime ensemble]\n\n")
+        cat("Recursive [ensemble]\n\n")
     }
 
     y <- x
@@ -354,7 +354,7 @@ print.recursive_panel <- function(x, ...) {
     } else if (inherits(x, "workflow")) {
         cat("Recursive [workflow]\n\n")
     } else {
-        cat("Recursive [modeltime ensemble]\n\n")
+        cat("Recursive [ensemble]\n\n")
     }
 
     y <- x
@@ -844,7 +844,7 @@ check_recursive_type <- function(type) {
             "(`type = NULL` or `type = \"numeric\"`), not `type = \"",
             paste(type, collapse = "\", \""), "\"`. ",
             "Each step uses the point prediction of the previous step as a lag. ",
-            "Use `modeltime_calibrate()` to get prediction intervals."
+            "Use `fc_calibrate()` to get prediction intervals."
         ))
     }
     invisible(NULL)
@@ -1001,7 +1001,7 @@ check_recursive_continuity <- function(train_tail, new_data, id = NULL) {
             "i" = paste(
                 "Lags are computed from `train_tail` followed by `new_data` in row order,",
                 "so both must be sorted by date and `new_data` must start one step after `train_tail`.",
-                "After `modeltime_refit()`, `train_tail` holds the last rows of the refit data,",
+                "After `fc_refit()`, `train_tail` holds the last rows of the refit data,",
                 "so calibrating on data from before the end of the refit data is affected."
             )
         ))

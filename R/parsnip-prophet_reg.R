@@ -73,12 +73,12 @@
 #'
 #' @section Engine Details:
 #'
-#' The standardized parameter names in `modeltime` can be mapped to their original
+#' The standardized parameter names in `fcflow` can be mapped to their original
 #' names in each engine:
 #'
 #' ```{r echo = FALSE}
 #' tibble::tribble(
-#'     ~ "modeltime", ~ "prophet",
+#'     ~ "fcflow", ~ "prophet",
 #'     "growth", "growth ('linear')",
 #'     "changepoint_num", "n.changepoints (25)",
 #'     "changepoint_range", "changepoints.range (0.8)",
@@ -107,14 +107,14 @@
 #' ```
 #'
 #' Parameter Notes:
-#' - `df`: This is supplied via the parsnip / modeltime `fit()` interface
+#' - `df`: This is supplied via the parsnip / fcflow `fit()` interface
 #'  (so don't provide this manually). See Fit Details (below).
 #' - `holidays`: A data.frame of holidays can be supplied via `set_engine()`
 #' - Stan settings: `set_engine()` arguments that `prophet::prophet()` does not
 #'  take, such as `seed`, `iter`, `algorithm` or `chains`, are passed to Stan
 #'  through `prophet::fit.prophet()`.
 #' - `uncertainty.samples`: The default is set to 0 because the prophet
-#'  uncertainty intervals are not used as part of the Modeltime Workflow.
+#'  uncertainty intervals are not used as part of the fcflow Workflow.
 #'  You can override this setting if you plan to use prophet's uncertainty tools.
 #'
 #' Regressors:
@@ -325,7 +325,7 @@ translate.prophet_reg <- function(x, engine = x$engine, ...) {
 
 # FIT - prophet -----
 
-#' Low-Level PROPHET function for translating modeltime to PROPHET
+#' Low-Level PROPHET function for translating fcflow to PROPHET
 #'
 #' @inheritParams prophet::prophet
 #' @inheritParams prophet_reg
@@ -465,7 +465,7 @@ prophet_fit_impl <- function(x, y,
     }
 
     # RETURN
-    new_modeltime_bridge(
+    new_fc_bridge(
         class = "prophet_fit_impl",
 
         # Models

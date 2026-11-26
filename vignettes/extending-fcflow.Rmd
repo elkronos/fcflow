@@ -1,8 +1,8 @@
 ---
-title: "Extending Modeltime (Developer Tools)"
+title: "Extending fcflow (Developer Tools)"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{Extending Modeltime (Developer Tools)}
+  %\VignetteIndexEntry{Extending fcflow (Developer Tools)}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -25,16 +25,16 @@ knitr::opts_chunk$set(
 
 ## Introduction
 
-You can extend `modeltime` with new models. No single package covers the [R time series ecosystem](https://CRAN.R-project.org/view=TimeSeries), so you may need a model that `modeltime` does not include yet. The package gives you:
+You can extend `fcflow` with new models. No single package covers the [R time series ecosystem](https://CRAN.R-project.org/view=TimeSeries), so you may need a model that `fcflow` does not include yet. The package gives you:
 
-- A [systematic workflow](getting-started-with-modeltime.html) that can be used for time series analysis
+- A [systematic workflow](getting-started-with-fcflow.html) that can be used for time series analysis
 - A way to integrate time series into a [best-in-class modeling framework](https://www.tidymodels.org/) (i.e. `tidymodels`)
 
 You can build on both instead of starting from scratch.
 
 ### Before we get started, where are we coming from?
 
-Beyond being an amazing ecosystem for ___Machine Learning analysis in R___, `tidymodels` is a ___developer-friendly infrastructure___ that enables `parsnip`-adjacent packages like `modeltime`. The ecosystem provides basic building blocks for extending machine learning models, tuning parameters, performance metrics, and preprocessing (feature engineering) tools. Before you start building, review these resources:
+Beyond being an amazing ecosystem for ___Machine Learning analysis in R___, `tidymodels` is a ___developer-friendly infrastructure___ that enables `parsnip`-adjacent packages like `fcflow`. The ecosystem provides basic building blocks for extending machine learning models, tuning parameters, performance metrics, and preprocessing (feature engineering) tools. Before you start building, review these resources:
 
 - __Parsnip Models (Algorithms)__: [How to build a parsnip model](https://www.tidymodels.org/learn/develop/models/)
 - __Dials Parameters (Tuning)__: [How to create a tuning parameter function](https://www.tidymodels.org/learn/develop/parameters/)
@@ -45,7 +45,7 @@ The most important is the first resource - _"How to build a parsnip model"_.
 
 ### Where we are going!
 
-What we're going to do momentarily is modify the "How to build a parsnip model" article. Your learning _"How to build a modeltime model"_. There are a few key nuances:
+What we're going to do momentarily is modify the "How to build a parsnip model" article. Your learning _"How to build a fcflow model"_. There are a few key nuances:
 
 1. Managing Date and Date-time Features
 2. Processing Regressors and Dates separately
@@ -71,7 +71,7 @@ To use the code in this tutorial, you'll need to have the following packages ins
 library(parsnip)
 library(forecast)
 library(rsample)
-library(modeltime)
+library(fcflow)
 library(dplyr)
 library(stringr)
 library(timetk)
@@ -116,7 +116,7 @@ stlm_model %>%
 
 Looks like it's doing a pretty decent job of forecasting the Taylor 30-Min Data. 
 
-## How to build a modeltime model
+## How to build a fcflow model
 
 The first step we need to do is to think about the function. We can create:
 
@@ -131,7 +131,7 @@ We could add others, but let's keep it simple for now.
 
 We follow a very similar process to [_"How to build a parsnip model"_](https://www.tidymodels.org/learn/develop/models/#the-general-process) with a few additional aspects:
 
-1. We create a __"Modeltime Bridge"__ function to bridge between `parsnip` api functions and `forecast` time series.
+1. We create a __"fcflow Bridge"__ function to bridge between `parsnip` api functions and `forecast` time series.
 2. We handle feature preprocessing internally to the model bridge to avoid the issue of losing __dates and date-time information.__
 
 ### Step 1: Register the Model, Modes, and Arguments
@@ -179,7 +179,7 @@ set_model_arg(
 
 ```
 
-__Important note__: We are going to map these "modeltime" arguments to a lower-level bridge function, so we don't need `original = seasonal.periods`. In fact, we can't do this because you need to have a one-to-one relationship between your parsnip/modeltime model arguments and the lower-level modeling function.  
+__Important note__: We are going to map these "fcflow" arguments to a lower-level bridge function, so we don't need `original = seasonal.periods`. In fact, we can't do this because you need to have a one-to-one relationship between your parsnip/fcflow model arguments and the lower-level modeling function.  
 
 ### Step 2: Create the model function
 
@@ -214,9 +214,9 @@ For Time Series models, we need to do extra work to get them to fit the `parsnip
 
 #### Step 3A: Create the Fit Bridge
 
-__Time Series Developer Tools__ come included with `modeltime`:
+__Time Series Developer Tools__ come included with `fcflow`:
 
-- __Bridge Constructor__: `new_modeltime_bridge()`, A constructor for creating `modeltime` bridges that provide the connection between time series models and the `parsnip` infrastructure. 
+- __Bridge Constructor__: `new_fc_bridge()`, A constructor for creating `fcflow` bridges that provide the connection between time series models and the `parsnip` infrastructure. 
 - __Xreg Preprocessing Tools__: `create_xreg_recipe()`, `juice_xreg_recipe()`, and `bake_xreg_recipe()`
 - __Date and Date-Time Parsing Tools__: `parse_index_from_data()`, `parse_period_from_index()`
 
@@ -226,7 +226,7 @@ Here's a sample bridge function. It:
 2. Handles the timestamp data (index) - This column is parsed from `x`
 3. Handles the Predictors - formatting as necessary. The `ets()` model is univariate, so no predictors are necessary to be transformed.  
 4. Handles Fitting the model
-5. Creates a new model bridge using the constructor, `new_modeltime_bridge()`
+5. Creates a new model bridge using the constructor, `new_fc_bridge()`
 
 ```{r}
 bridge_stlm_ets_fit_impl <- function(x, y, period_seasonal_1 = NULL, period_seasonal_2 = NULL, ...) {
@@ -258,8 +258,8 @@ bridge_stlm_ets_fit_impl <- function(x, y, period_seasonal_1 = NULL, period_seas
   # 4. Fitting
   model_1 <- forecast::stlm(y = outcome_msts, method = "ets", ...)
   
-  # 5. New Modeltime Bridge
-  new_modeltime_bridge(
+  # 5. New fcflow Bridge
+  new_fc_bridge(
     class  = "bridge_stlm_ets_fit_impl",
     models = list(model_1 = model_1),
     data   = tibble(
@@ -418,7 +418,7 @@ parsnip::set_encoding(
 
 ## Does it work?
 
-The moment of truth is upon us! Let's test this new `modeltime` function out. 
+The moment of truth is upon us! Let's test this new `fcflow` function out. 
 
 ### Make the Fitted STL Decomposition Model
 
@@ -444,14 +444,14 @@ model_fit
 
 
 
-### Make a Calibrated Modeltime Table
+### Make a Calibrated Model Table
 
 Next, let's calibrate the fitted model. 
 
 ```{r, paged.print = FALSE}
 calibration_tbl <- model_fit %>%
-  modeltime_table() %>%
-  modeltime_calibrate(new_data = testing(splits))
+  fc_table() %>%
+  fc_calibrate(new_data = testing(splits))
 
 calibration_tbl
 ```
@@ -462,7 +462,7 @@ We'll refit on the full dataset.
 
 ```{r }
 refit_tbl <- calibration_tbl %>%
-  modeltime_refit(data = taylor_30_min)
+  fc_refit(data = taylor_30_min)
 ```
 
 
@@ -471,12 +471,12 @@ Then forecast forward 1 week.
 
 ```{r}
 refit_tbl %>%
-  modeltime_forecast(h = "1 week", actual_data = taylor_30_min) %>%
-  plot_modeltime_forecast(.interactive = FALSE)
+  fc_forecast(h = "1 week", actual_data = taylor_30_min) %>%
+  plot_fc_forecast(.interactive = FALSE)
 ```
 
 
-And now you've just created a new model. Just wrap it up in a package and you've extended `parsnip` and `modeltime`. Congrats!
+And now you've just created a new model. Just wrap it up in a package and you've extended `parsnip` and `fcflow`. Congrats!
 
 ## Further Resources
 

@@ -1,8 +1,8 @@
 ---
-title: "The Modeltime Spark Backend"
+title: "The fcflow Spark Backend"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{The Modeltime Spark Backend}
+  %\VignetteIndexEntry{The fcflow Spark Backend}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -22,13 +22,13 @@ knitr::opts_chunk$set(
 )
 ```
 
-__Modeltime is built for scale__, and as such many users may want to use a distributed backend that allows for scale beyond their local machine. One such tool is [__Spark__](https://spark.apache.org/), a unified engine for large-scale data analytics. In this tutorial, we'll show you how to use the __Modeltime Spark Backend__ for high-performance computing. 
+__fcflow is built for scale__, and as such many users may want to use a distributed backend that allows for scale beyond their local machine. One such tool is [__Spark__](https://spark.apache.org/), a unified engine for large-scale data analytics. In this tutorial, we'll show you how to use the __fcflow Spark Backend__ for high-performance computing. 
 
 # Spark for Iterative (Nested) Forecasting
 
 One of the most common situations that parallel computation is required is when doing __iterative forecasting__ where the data scientist needs to experiment with 10+ models across 10,000+ time series. It's common for this large-scale, high-performance forecasting exercise to take days. 
 
-We'll show you how we can __combine Modeltime Nested Forecasting and it's Parallel Spark Backend__ to scale this computation with distributed parallel Spark execution. Let's go!
+We'll show you how we can __combine fcflow Nested Forecasting and it's Parallel Spark Backend__ to scale this computation with distributed parallel Spark execution. Let's go!
 
 # System Requirements
 
@@ -46,7 +46,7 @@ Load the following libraries.
 
 ```{r}
 library(sparklyr)
-library(modeltime)
+library(fcflow)
 library(timetk)
 library(tidymodels)
 library(dplyr)
@@ -88,7 +88,7 @@ parallel_start(sc, .method = "spark")
 
 # Data Preparation (Nested Forecasting)
 
-We'll run through a minimal nested forecasting example. Refer to the [Nested Forecasting Tutorial](nested-forecasting.html) for further information on how to perform iterative forecasting with the "nested" data structure in `modeltime`.
+We'll run through a minimal nested forecasting example. Refer to the [Nested Forecasting Tutorial](nested-forecasting.html) for further information on how to perform iterative forecasting with the "nested" data structure in `fcflow`.
 
 The dataset we'll be forecasting is the `walmart_sales_weekly`, which we modify to just include 3 columns: "id", "date", "value". 
 
@@ -127,7 +127,7 @@ nested_data_tbl
 
 # Modeling
 
-We'll create two unfitted models: XGBoost and Prophet. Then we'll use `modeltime_nested_fit()` to iteratively fit the models to each of the time series using the Spark Backend. 
+We'll create two unfitted models: XGBoost and Prophet. Then we'll use `fc_nested_fit()` to iteratively fit the models to each of the time series using the Spark Backend. 
 
 ## XGBoost
 
@@ -165,13 +165,13 @@ wflw_prophet
 
 # Nested Forecasting with Spark
 
-Now, the beauty is that everything is set up for us to perform the nested forecasting with Spark. We simply use `modeltime_nested_fit()` and make sure it uses the Spark Backend by setting `control_nested_fit(allow_par = TRUE)`.
+Now, the beauty is that everything is set up for us to perform the nested forecasting with Spark. We simply use `fc_nested_fit()` and make sure it uses the Spark Backend by setting `control_nested_fit(allow_par = TRUE)`.
 
 Note that this will take about 30-seconds because we have a one-time cost to move data, libraries, and environment variables to the Spark clusters. But the good news is that when we scale up to 10,000+ time series, that the one-time cost is minimal compared to the speed up from distributed computation. 
 
 ```{r, message=TRUE}
-nested_modeltime_tbl <- nested_data_tbl %>%
-    modeltime_nested_fit(
+nested_fc_table <- nested_data_tbl %>%
+    fc_nested_fit(
         wflw_xgb,
         wflw_prophet,
         
@@ -179,10 +179,10 @@ nested_modeltime_tbl <- nested_data_tbl %>%
     )
 ```
 
-The nested modeltime object has now fit the models using Spark. 
+The nested fcflow object has now fit the models using Spark. 
 
 ```{r}
-nested_modeltime_tbl
+nested_fc_table
 ```
 
 ## Model Test Accuracy
@@ -190,9 +190,9 @@ nested_modeltime_tbl
 We can observe the results. First, we can check the accuracy for each model
 
 ```{r}
-nested_modeltime_tbl %>%
+nested_fc_table %>%
   extract_nested_test_accuracy() %>%
-  table_modeltime_accuracy(.interactive = F)
+  table_fc_accuracy(.interactive = F)
 ```
 
 ## Test Forecast
@@ -200,10 +200,10 @@ nested_modeltime_tbl %>%
 Next, we can examine the test forecast for each of the models. 
 
 ```{r}
-nested_modeltime_tbl %>%
+nested_fc_table %>%
   extract_nested_test_forecast() %>%
   dplyr::group_by(id) %>%
-  plot_modeltime_forecast(.facet_ncol = 2, .interactive = F)
+  plot_fc_forecast(.facet_ncol = 2, .interactive = F)
 ```
 
 # Close Clusters and Shutdown Spark

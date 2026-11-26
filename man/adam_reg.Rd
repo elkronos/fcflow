@@ -165,7 +165,7 @@ and \code{smooth::auto.adam()} selects among them.
 \item \code{use_constant} - Ignored, with a warning, while orders are selected,
 because \code{smooth::auto.adam()} chooses the constant itself. Set the
 orders or \code{select_order = FALSE} to use it.
-\item \code{xreg} - This is supplied via the parsnip / modeltime \code{fit()} interface
+\item \code{xreg} - This is supplied via the parsnip / fcflow \code{fit()} interface
 (so don't provide this manually). See Fit Details (below).
 }
 
@@ -202,7 +202,7 @@ Other options and argument can be set using \code{set_engine()}.
 
 Parameter Notes:
 \itemize{
-\item \code{xreg} - This is supplied via the parsnip / modeltime \code{fit()} interface
+\item \code{xreg} - This is supplied via the parsnip / fcflow \code{fit()} interface
 (so don't provide this manually). See Fit Details (below).
 }
 }

@@ -1,8 +1,8 @@
 ---
-title: "Getting Started with Modeltime"
+title: "Getting Started with fcflow"
 output: rmarkdown::html_vignette
 vignette: >
-  %\VignetteIndexEntry{Getting Started with Modeltime}
+  %\VignetteIndexEntry{Getting Started with fcflow}
   %\VignetteEngine{knitr::rmarkdown}
   %\VignetteEncoding{UTF-8}
 ---
@@ -26,15 +26,15 @@ knitr::opts_chunk$set(
 
 Forecasting with `tidymodels` made easy! This short tutorial shows how you can use:
 
-- __Modeltime models__ like `arima_reg()`, `arima_boost()`, `exp_smoothing()`, `prophet_reg()`, `prophet_boost()`, and more
+- __fcflow models__ like `arima_reg()`, `arima_boost()`, `exp_smoothing()`, `prophet_reg()`, `prophet_boost()`, and more
 - __Parsnip models__ like `linear_reg()`, `mars()`, `svm_rbf()`, `rand_forest()`, `boost_tree()` and more
 
-...to perform classical time series analysis and machine learning ___in one framework!___  The README table lists the `modeltime` models and engines.
+...to perform classical time series analysis and machine learning ___in one framework!___  The README table lists the `fcflow` models and engines.
 
 
-## The Modeltime Workflow
+## The fcflow Workflow
 
-Just follow the `modeltime` workflow, which is detailed in 6 convenient steps:
+Just follow the `fcflow` workflow, which is detailed in 6 convenient steps:
 
 1. Collect data and split into training and test sets
 2. Create & Fit Multiple Models
@@ -43,7 +43,7 @@ Just follow the `modeltime` workflow, which is detailed in 6 convenient steps:
 5. Perform Testing Set _Forecast_ & _Accuracy_ Evaluation
 6. __Refit__ the models to Full Dataset & _Forecast_ Forward
 
-Let's go through a guided tour to kick the tires on `modeltime`. 
+Let's go through a guided tour to kick the tires on `fcflow`. 
 
 ## Time Series Forecasting Example
 
@@ -52,7 +52,7 @@ Load libraries to complete this short tutorial.
 ```{r}
 library(xgboost)
 library(tidymodels)
-library(modeltime)
+library(fcflow)
 library(dplyr)
 library(lubridate)
 library(timetk)
@@ -86,7 +86,7 @@ splits <- initial_time_split(m750, prop = 0.9)
 
 ### Step 2 - Create & Fit Multiple Models
 
-We can easily create dozens of forecasting models by combining `modeltime` and `parsnip`. We can also use the `workflows` interface for adding preprocessing! Your forecasting possibilities are endless. Let's get a few basic models developed:
+We can easily create dozens of forecasting models by combining `fcflow` and `parsnip`. We can also use the `workflows` interface for adding preprocessing! Your forecasting possibilities are endless. Let's get a few basic models developed:
 
 - ARIMA
 - Exponential Smoothing
@@ -96,11 +96,11 @@ We can easily create dozens of forecasting models by combining `modeltime` and `
 
 __Important note: Handling Date Features__
 
-_Modeltime models_ (e.g. `arima_reg()`) are created with a date or date time feature in the model. You will see that most models include a formula like `fit(value ~ date, data)`. 
+_fcflow models_ (e.g. `arima_reg()`) are created with a date or date time feature in the model. You will see that most models include a formula like `fit(value ~ date, data)`. 
 
 _Parsnip models_ (e.g. `linear_reg()`) typically should not have date features, but may contain derivatives of dates (e.g. month, year, etc). You will often see formulas like `fit(value ~ as.numeric(date) + month(date), data)`.
 
-#### Model 1: Auto ARIMA (Modeltime)
+#### Model 1: Auto ARIMA (fcflow)
 
 First, we create a basic univariate ARIMA model using "Auto Arima" using `arima_reg()`
 
@@ -111,7 +111,7 @@ model_fit_arima_no_boost <- arima_reg() %>%
     fit(value ~ date, data = training(splits))
 ```
 
-#### Model 2: Boosted Auto ARIMA (Modeltime)
+#### Model 2: Boosted Auto ARIMA (fcflow)
 
 Next, we create a boosted ARIMA using `arima_boost()`. Boosting uses XGBoost to model the ARIMA errors. Note that model formula contains both a date feature and derivatives of date
  - ARIMA uses the date
@@ -131,7 +131,7 @@ model_fit_arima_boosted <- arima_boost(
 ```
 
 
-#### Model 3: Exponential Smoothing (Modeltime)
+#### Model 3: Exponential Smoothing (fcflow)
 
 Next, create an Error-Trend-Season (ETS) model using an Exponential Smoothing State Space model. This is accomplished with `exp_smoothing()`.
 
@@ -142,7 +142,7 @@ model_fit_ets <- exp_smoothing() %>%
     fit(value ~ date, data = training(splits))
 ```
 
-#### Model 4: Prophet (Modeltime)
+#### Model 4: Prophet (fcflow)
 
 We'll create a `prophet` model using `prophet_reg()`.
 
@@ -194,16 +194,16 @@ OK, with these 6 models, we'll show how easy it is to forecast.
 
 ### Step 3 - Add fitted models to a Model Table. 
 
-The next step is to add each of the models to a Modeltime Table using `modeltime_table()`. This step does some basic checking to make sure each of the models are fitted and that organizes into a scalable structure called a ___"Modeltime Table"___ that is used as part of our _forecasting workflow._
+The next step is to add each of the models to a Model Table using `fc_table()`. This step does some basic checking to make sure each of the models are fitted and that organizes into a scalable structure called a ___"Model Table"___ that is used as part of our _forecasting workflow._
 
 We have 6 models to add. A couple of notes before moving on:
 
 - Note that some of the models have _tunable parameters_. 
-- It's expected that tuning and parameter selection is performed prior to incorporating into a Modeltime Table. 
-- If you try to add an unfitted model, the `modeltime_table()` will complain (throw an informative error) saying you need to `fit()` the model. 
+- It's expected that tuning and parameter selection is performed prior to incorporating into a Model Table. 
+- If you try to add an unfitted model, the `fc_table()` will complain (throw an informative error) saying you need to `fit()` the model. 
 
 ```{r, paged.print = FALSE}
-models_tbl <- modeltime_table(
+models_tbl <- fc_table(
     model_fit_arima_no_boost,
     model_fit_arima_boosted,
     model_fit_ets,
@@ -225,7 +225,7 @@ Calibrating adds a new column, `.calibration_data`, with the test predictions an
 
 ```{r, paged.print = FALSE}
 calibration_tbl <- models_tbl %>%
-    modeltime_calibrate(new_data = testing(splits))
+    fc_calibrate(new_data = testing(splits))
 
 calibration_tbl
 ```
@@ -243,11 +243,11 @@ Visualizing the Test Error is easy to do using the __interactive plotly visualiz
 
 ```{r}
 calibration_tbl %>%
-    modeltime_forecast(
+    fc_forecast(
         new_data    = testing(splits),
         actual_data = m750
     ) %>%
-    plot_modeltime_forecast(
+    plot_fc_forecast(
       .legend_max_width = 25, # For mobile screens
       .interactive      = interactive
     )
@@ -263,7 +263,7 @@ From visualizing the test set forecast:
 
 #### 5B - Accuracy Metrics
 
-We can use `modeltime_accuracy()` to collect common accuracy metrics. The default reports the following metrics using `yardstick` functions:
+We can use `fc_accuracy()` to collect common accuracy metrics. The default reports the following metrics using `yardstick` functions:
 
 - __MAE__ - Mean absolute error, `mae()`
 - __MAPE__ - Mean absolute percentage error, `mape()`
@@ -274,12 +274,12 @@ We can use `modeltime_accuracy()` to collect common accuracy metrics. The defaul
 
 These of course can be customized following the rules for creating new yardstick metrics, but the defaults are very useful. Refer to `default_forecast_accuracy_metrics()` to learn more.
 
-`table_modeltime_accuracy()` formats the results as an interactive (`reactable`) or static (`gt`) table. 
+`table_fc_accuracy()` formats the results as an interactive (`reactable`) or static (`gt`) table. 
 
 ```{r}
 calibration_tbl %>%
-    modeltime_accuracy() %>%
-    table_modeltime_accuracy(
+    fc_accuracy() %>%
+    table_fc_accuracy(
         .interactive = interactive
     )
 ```
@@ -291,15 +291,15 @@ From the accuracy metrics:
 
 ### Step 6 - Refit to Full Dataset & Forecast Forward
 
-The final step is to refit the models to the full dataset using `modeltime_refit()` and forecast them forward. 
+The final step is to refit the models to the full dataset using `fc_refit()` and forecast them forward. 
 
 ```{r, paged.print = F, message=F}
 refit_tbl <- calibration_tbl %>%
-    modeltime_refit(data = m750)
+    fc_refit(data = m750)
 
 refit_tbl %>%
-    modeltime_forecast(h = "3 years", actual_data = m750) %>%
-    plot_modeltime_forecast(
+    fc_forecast(h = "3 years", actual_data = m750) %>%
+    plot_fc_forecast(
       .legend_max_width = 25, # For mobile screens
       .interactive      = interactive
     )
@@ -331,6 +331,6 @@ More often than not refitting is a good idea. Refitting:
 
 ## Summary
 
-This walkthrough covered the Modeltime workflow: split the data, fit several models, add them to a Modeltime Table, calibrate on a test set, evaluate the test forecast and accuracy, then refit on the full data and forecast forward.
+This walkthrough covered the fcflow workflow: split the data, fit several models, add them to a Model Table, calibrate on a test set, evaluate the test forecast and accuracy, then refit on the full data and forecast forward.
 
 For more, see the articles on global (panel) models, nested forecasting, recursive forecasting, conformal prediction intervals and parallel processing.

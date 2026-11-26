@@ -1,4 +1,4 @@
-# MODELTIME FIT WORKFLOWSET ----
+# FCFLOW FIT WORKFLOWSET ----
 
 #' Fit a `workflowset` object to one or multiple time series
 #'
@@ -44,14 +44,14 @@
 #' )
 #'
 #' # FIT WORKFLOWSETS
-#' # - Returns a Modeltime Table with fitted workflowsets
+#' # - Returns a Model Table with fitted workflowsets
 #'
-#' wfsets %>% modeltime_fit_workflowset(data_set)
+#' wfsets %>% fc_fit_workflowset(data_set)
 #'
 #' @return
-#' A Modeltime Table containing one or more fitted models.
+#' A Model Table containing one or more fitted models.
 #' @export
-modeltime_fit_workflowset <- function(object, data, ..., control = control_fit_workflowset()) {
+fc_fit_workflowset <- function(object, data, ..., control = control_fit_workflowset()) {
 
     if (!inherits(object, "workflow_set")){
         cli::cli_abort("object argument must be a `workflow_set` object created with {.fn workflowsets::workflow_set}.")
@@ -59,22 +59,22 @@ modeltime_fit_workflowset <- function(object, data, ..., control = control_fit_w
 
     # Parallel or Sequential
     if ((control$cores > 1) && control$allow_par) {
-        models <- modeltime_fit_workflowset_parallel(object, data = data, control = control, ...)
+        models <- fc_fit_workflowset_parallel(object, data = data, control = control, ...)
     } else {
-        models <- modeltime_fit_workflowset_sequential(object, data = data, control = control, ...)
+        models <- fc_fit_workflowset_sequential(object, data = data, control = control, ...)
     }
 
     names(models) <- NULL
 
     .model_desc <- toupper(object$wflow_id)
 
-    modeltime_tbl <- models %>% as_modeltime_table_from_workflowset(.model_desc = .model_desc)
+    fc_table_obj <- models %>% as_fc_table_from_workflowset(.model_desc = .model_desc)
 
-    return(modeltime_tbl)
+    return(fc_table_obj)
 
 }
 
-modeltime_fit_workflowset_sequential <- function(object, data, control, ...) {
+fc_fit_workflowset_sequential <- function(object, data, control, ...) {
 
     t1 <- Sys.time()
 
@@ -138,7 +138,7 @@ modeltime_fit_workflowset_sequential <- function(object, data, control, ...) {
 
 }
 
-modeltime_fit_workflowset_parallel <- function(object, data, control, ...) {
+fc_fit_workflowset_parallel <- function(object, data, control, ...) {
 
     t1 <- Sys.time()
 
@@ -243,7 +243,7 @@ modeltime_fit_workflowset_parallel <- function(object, data, control, ...) {
 #' This is a helper function that combines `dials` grids with
 #' `parsnip` model specifications. The intent is to make it easier
 #' to generate `workflowset` objects for forecast evaluations
-#' with `modeltime_fit_workflowset()`.
+#' with `fc_fit_workflowset()`.
 #'
 #' The process follows:
 #'
@@ -261,7 +261,7 @@ modeltime_fit_workflowset_parallel <- function(object, data, control, ...) {
 #' @seealso
 #' - [dials::grid_regular()]: For making parameter grids.
 #' - [workflowsets::workflow_set()]: For creating a `workflowset` from the `.models` list stored in the ".models" column.
-#' - [modeltime_fit_workflowset()]: For fitting a `workflowset` to forecast data.
+#' - [fc_fit_workflowset()]: For fitting a `workflowset` to forecast data.
 #'
 #' @examples
 #'
@@ -313,7 +313,7 @@ create_model_grid <- function(grid, f_model_spec, engine_name, ..., engine_param
 # HELPERS -----
 
 # Finds the model spec function given to create_model_grid(): a bare or quoted
-# name (looked up where the user called from, then in modeltime's namespace and
+# name (looked up where the user called from, then in fcflow's namespace and
 # the search path), a namespaced call such as parsnip::boost_tree, or a function
 find_model_spec_fn <- function(f_quo, call = rlang::caller_env()) {
 
@@ -344,7 +344,7 @@ find_model_spec_fn <- function(f_quo, call = rlang::caller_env()) {
     value
 }
 
-as_modeltime_table_from_workflowset <- function(.l, .model_desc) {
+as_fc_table_from_workflowset <- function(.l, .model_desc) {
 
     ret <- tibble::tibble(
         .model = .l
@@ -352,15 +352,15 @@ as_modeltime_table_from_workflowset <- function(.l, .model_desc) {
         tibble::rowid_to_column(var = ".model_id")
 
     # CHECKS
-    # validate_model_classes(ret, accept_classes = c("model_fit", "workflow", "mdl_time_ensemble"))
+    # validate_model_classes(ret, accept_classes = c("model_fit", "workflow", "fc_ensemble"))
     # validate_models_are_trained(ret)
-    validate_models_are_not_null(ret, msg_main = "Some models failed during fitting: modeltime_fit_workflowset()")
+    validate_models_are_not_null(ret, msg_main = "Some models failed during fitting: fc_fit_workflowset()")
 
-    # CREATE MODELTIME OBJECT
+    # CREATE FCFLOW OBJECT
     ret <- ret %>%
         dplyr::mutate(.model_desc = .model_desc)
 
-    class(ret) <- c("mdl_time_tbl", class(ret))
+    class(ret) <- c("fc_tbl", class(ret))
 
     return(ret)
 }

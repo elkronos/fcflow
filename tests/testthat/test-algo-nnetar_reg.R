@@ -39,8 +39,8 @@ test_that("nnetar_reg: Parsnip", {
 
     # Predictions
     predictions_tbl <- model_fit %>%
-        modeltime_calibrate(rsample::testing(splits)) %>%
-        modeltime_forecast(new_data = rsample::testing(splits))
+        fc_calibrate(rsample::testing(splits)) %>%
+        fc_forecast(new_data = rsample::testing(splits))
 
     expect_s3_class(model_fit$fit, "nnetar_fit_impl")
 
@@ -93,8 +93,8 @@ test_that("nnetar_reg: Parsnip", {
 
     # Predictions
     predictions_tbl <- model_fit %>%
-        modeltime_calibrate(rsample::testing(splits)) %>%
-        modeltime_forecast(new_data = rsample::testing(splits))
+        fc_calibrate(rsample::testing(splits)) %>%
+        fc_forecast(new_data = rsample::testing(splits))
 
 
     expect_s3_class(model_fit$fit, "nnetar_fit_impl")
@@ -172,8 +172,8 @@ test_that("nnetar_reg: (workflow)", {
 
     # Forecast
     predictions_tbl <- wflw_fit %>%
-        modeltime_calibrate(rsample::testing(splits)) %>%
-        modeltime_forecast(new_data = rsample::testing(splits), actual_data = rsample::training(splits)) %>%
+        fc_calibrate(rsample::testing(splits)) %>%
+        fc_forecast(new_data = rsample::testing(splits), actual_data = rsample::training(splits)) %>%
         dplyr::mutate(dplyr::across(.value, exp))
 
     expect_s3_class(wflw_fit$fit$fit$fit, "nnetar_fit_impl")

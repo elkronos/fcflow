@@ -1,12 +1,12 @@
-# MODELTIME REFIT ----
+# FCFLOW REFIT ----
 
 #' Refit one or more trained models to new data
 #'
 #' This is a wrapper for `fit()` that takes a
-#' Modeltime Table and retrains each model on _new data_ re-using the parameters
+#' Model Table and retrains each model on _new data_ re-using the parameters
 #' and preprocessing steps used during the training process.
 #'
-#' @param object A Modeltime Table
+#' @param object A Model Table
 #' @param data A `tibble` that contains data to retrain the model(s) using.
 #' @param ... Additional arguments to control refitting.
 #'
@@ -20,12 +20,12 @@
 #'  See [control_refit()].
 #'
 #' @return
-#' A Modeltime Table containing one or more re-trained models.
+#' A Model Table containing one or more re-trained models.
 #'
 #' @details
 #'
 #' Refitting is an important step prior to forecasting time series models.
-#' The `modeltime_refit()` function makes it easy to recycle models,
+#' The `fc_refit()` function makes it easy to recycle models,
 #' retraining on new data.
 #'
 #' __Recycling Parameters__
@@ -38,7 +38,7 @@
 #'
 #' __Refit__
 #'
-#' The `modeltime_refit()` function is used to retrain models trained with `fit()`.
+#' The `fc_refit()` function is used to retrain models trained with `fit()`.
 #'
 #' __Refit XY__
 #'
@@ -47,13 +47,13 @@
 #' __Calibration After Refitting__
 #'
 #' Refitting replaces the models but keeps the calibration data, so
-#' [modeltime_accuracy()], [modeltime_residuals()] and the intervals from
-#' [modeltime_forecast()] still come from the models as they were before the refit.
-#' `modeltime_accuracy()` and `modeltime_residuals()` show a note about this once per session.
+#' [fc_accuracy()], [fc_residuals()] and the intervals from
+#' [fc_forecast()] still come from the models as they were before the refit.
+#' `fc_accuracy()` and `fc_residuals()` show a note about this once per session.
 #'
 #' The refit table records the first and last date of `data`, overall and for each value
 #' of its character, factor and whole-number columns (such as a series id). When the
-#' table is calibrated again, [modeltime_calibrate()] warns if `new_data` has rows in that range:
+#' table is calibrated again, [fc_calibrate()] warns if `new_data` has rows in that range:
 #' the refit models were trained on those rows, so the residuals are in-sample,
 #' accuracy looks better than it is and intervals are too narrow. For panel data, a row
 #' counts only when its date is within the dates of its own series in `data`.
@@ -83,9 +83,9 @@
 #'     fit(value ~ date, data = training(splits))
 #'
 #'
-#' # ---- MODELTIME TABLE ----
+#' # ---- MODEL TABLE ----
 #'
-#' models_tbl <- modeltime_table(
+#' models_tbl <- fc_table(
 #'     model_fit_prophet
 #' )
 #'
@@ -93,52 +93,52 @@
 #' # - Calibrate on training data set
 #'
 #' calibration_tbl <- models_tbl %>%
-#'     modeltime_calibrate(new_data = testing(splits))
+#'     fc_calibrate(new_data = testing(splits))
 #'
 #'
 #' # ---- REFIT ----
 #' # - Refit on full data set
 #'
 #' refit_tbl <- calibration_tbl %>%
-#'     modeltime_refit(m750)
+#'     fc_refit(m750)
 #'
 #'
-#' @name modeltime_refit
+#' @name fc_refit
 #' @importFrom parsnip fit fit_xy
 NULL
 
 #' @export
-#' @rdname modeltime_refit
-modeltime_refit <- function(object, data, ..., control = control_refit()) {
-    UseMethod("modeltime_refit", object)
+#' @rdname fc_refit
+fc_refit <- function(object, data, ..., control = control_refit()) {
+    UseMethod("fc_refit", object)
 }
 
 #' @export
-modeltime_refit.mdl_time_tbl <- function(object, data, ..., control = control_refit()) {
+fc_refit.fc_tbl <- function(object, data, ..., control = control_refit()) {
 
     new_data <- data
-    data     <- object # object is a Modeltime Table
+    data     <- object # object is a Model Table
 
     # Backwards compatibility
     if (is.null(control)) control <- control_refit()
 
     # Save current model descriptions
     model_desc_user_vec          <- object$.model_desc
-    model_desc_modeltime_old_vec <- object$.model %>% purrr::map_chr(get_model_description)
+    model_desc_fc_old_vec <- object$.model %>% purrr::map_chr(get_model_description)
 
     # Parallel or Sequential
     if ((control$cores > 1) && control$allow_par) {
-        ret <- modeltime_refit_parallel(object, data = new_data, control = control, ...)
+        ret <- fc_refit_parallel(object, data = new_data, control = control, ...)
     } else {
-        ret <- modeltime_refit_sequential(object, data = new_data, control = control, ...)
+        ret <- fc_refit_sequential(object, data = new_data, control = control, ...)
     }
 
-    validate_models_are_not_null(ret, msg_main = "Some models failed during fitting: modeltime_refit()")
+    validate_models_are_not_null(ret, msg_main = "Some models failed during fitting: fc_refit()")
 
     # Get new Model Descriptions
     ret <- ret %>%
         dplyr::mutate(.model_desc_user = model_desc_user_vec) %>%
-        dplyr::mutate(.model_desc_old  = model_desc_modeltime_old_vec) %>%
+        dplyr::mutate(.model_desc_old  = model_desc_fc_old_vec) %>%
         dplyr::mutate(.model_desc_new  = purrr::map_chr(.model, .f = get_model_description)) %>%
 
         # Description Logic
@@ -156,10 +156,10 @@ modeltime_refit.mdl_time_tbl <- function(object, data, ..., control = control_re
         dplyr::select(-.model_desc_user, -.model_desc_old, -.model_desc_new)
 
     # Record the dates of the refit data, and whether the calibration in the
-    # table was made before this refit. modeltime_calibrate() warns when its
-    # new_data falls inside these dates, and modeltime_accuracy() and
-    # modeltime_residuals() note results that predate the refit.
-    attr(ret, "modeltime_refit") <- list(
+    # table was made before this refit. fc_calibrate() warns when its
+    # new_data falls inside these dates, and fc_accuracy() and
+    # fc_residuals() note results that predate the refit.
+    attr(ret, "fc_refit") <- list(
         index_range              = refit_index_range(new_data),
         series_ranges            = refit_series_ranges(new_data),
         calibration_before_refit = is_calibrated(ret)
@@ -262,7 +262,7 @@ warn_calibration_in_refit_data <- function(new_data, refit_info) {
         rlang::warn(c(
             paste0(
                 sum(inside), " of ", length(idx), " rows of `new_data` fall within the data passed to ",
-                "modeltime_refit() (", format(index_range[1]), " to ", format(index_range[2]), ")."
+                "fc_refit() (", format(index_range[1]), " to ", format(index_range[2]), ")."
             ),
             i = paste0(
                 "The refit models were trained on these rows, so the calibration residuals are ",
@@ -275,34 +275,34 @@ warn_calibration_in_refit_data <- function(new_data, refit_info) {
     invisible(NULL)
 }
 
-# Shown by modeltime_accuracy() and modeltime_residuals() when the calibration
-# in the table was made before modeltime_refit(). Shown once per session.
+# Shown by fc_accuracy() and fc_residuals() when the calibration
+# in the table was made before fc_refit(). Shown once per session.
 inform_calibration_before_refit <- function(object) {
-    if (isTRUE(attr(object, "modeltime_refit")$calibration_before_refit)) {
+    if (isTRUE(attr(object, "fc_refit")$calibration_before_refit)) {
         rlang::inform(
             c(
                 paste0(
-                    "The calibration data was made before modeltime_refit(), so these results ",
+                    "The calibration data was made before fc_refit(), so these results ",
                     "describe the models before the refit, under the refit model descriptions."
                 ),
                 i = "To evaluate the refit models, calibrate them on data the refit did not use."
             ),
             .frequency    = "once",
-            .frequency_id = "modeltime_calibration_before_refit"
+            .frequency_id = "fcflow_calibration_before_refit"
         )
     }
     invisible(NULL)
 }
 
-modeltime_refit_sequential <- function(object, data, ..., control) {
+fc_refit_sequential <- function(object, data, ..., control) {
 
     t1 <- Sys.time()
 
     new_data <- data
-    data     <- object # object is a Modeltime Table
+    data     <- object # object is a Model Table
 
     # Safely refit
-    safe_modeltime_refit <- purrr::safely(mdl_time_refit, otherwise = NULL, quiet = TRUE)
+    safe_fc_refit <- purrr::safely(fc_model_refit, otherwise = NULL, quiet = TRUE)
 
     # One seed per model, drawn as in the parallel path
     seeds    <- draw_task_seeds(nrow(data))
@@ -324,7 +324,7 @@ modeltime_refit_sequential <- function(object, data, ..., control) {
                     cli::cli_alert_info(cli::col_grey("Refitting Model: Model ID {id}"))
                 }
 
-                ret <- with_task_seed(seed, rng_kind = rng_kind, safe_modeltime_refit(
+                ret <- with_task_seed(seed, rng_kind = rng_kind, safe_fc_refit(
                     obj,
                     data    = new_data,
                     control = control,
@@ -357,12 +357,12 @@ modeltime_refit_sequential <- function(object, data, ..., control) {
 
 }
 
-modeltime_refit_parallel <- function(object, data, ..., control) {
+fc_refit_parallel <- function(object, data, ..., control) {
 
     t1 <- Sys.time()
 
     new_data <- data
-    data     <- object # object is a Modeltime Table
+    data     <- object # object is a Model Table
 
     # One seed per model, drawn before the backend starts as in the sequential path
     seeds    <- draw_task_seeds(nrow(data))
@@ -380,7 +380,7 @@ modeltime_refit_parallel <- function(object, data, ..., control) {
     `%op%` <- get_operator(allow_par = control$allow_par)
 
     # Safely refit
-    safe_modeltime_refit <- purrr::safely(mdl_time_refit, otherwise = NULL, quiet = FALSE)
+    safe_fc_refit <- purrr::safely(fc_model_refit, otherwise = NULL, quiet = FALSE)
 
     ret <- data %>% dplyr::ungroup()
 
@@ -393,7 +393,7 @@ modeltime_refit_parallel <- function(object, data, ..., control) {
     # Tasks seed themselves, so skip doFuture's check for undeclared RNG use
     local_task_seed_loop()
 
-    # Ship only the models (not the whole modeltime table with its
+    # Ship only the models (not the whole model table with its
     # calibration data) to the workers
     mod_list <- refit_models_foreach(
         models     = ret$.model,
@@ -402,7 +402,7 @@ modeltime_refit_parallel <- function(object, data, ..., control) {
         control    = control,
         dots       = list(...),
         rng_kind   = rng_kind,
-        safe_refit = safe_modeltime_refit,
+        safe_refit = safe_fc_refit,
         `%op%`     = `%op%`
     )
 
@@ -419,7 +419,7 @@ modeltime_refit_parallel <- function(object, data, ..., control) {
         }
     )
 
-    # Recombine models with modeltime table
+    # Recombine models with model table
     ret <- ret %>%
         dplyr::mutate(.model = models)
 
@@ -551,36 +551,36 @@ refit_model_tasks <- function(allow_par) {
 
 
 # #' @export
-# modeltime_refit_xy.mdl_time_tbl <- function(object, x, y, ..., control = NULL) {
+# fc_refit_xy.fc_tbl <- function(object, x, y, ..., control = NULL) {
 #     rlang::abort("Only models and workflows trained using `fit()` are supported at this time.")
 # }
 
 
 # REFIT ----
 
-#' Modeltime Refit Helpers
+#' fcflow Refit Helpers
 #'
-#' Used for low-level refitting of modeltime, parnsip and workflow models
+#' Used for low-level refitting of fcflow, parnsip and workflow models
 #' These functions are not intended for user use.
 #'
-#' @inheritParams modeltime_refit
+#' @inheritParams fc_refit
 #'
 #' @return A tibble with forecast features
 #'
 #' @keywords internal
 #'
 #' @export
-mdl_time_refit <- function(object, data, ..., control = NULL) {
-    UseMethod("mdl_time_refit", object)
+fc_model_refit <- function(object, data, ..., control = NULL) {
+    UseMethod("fc_model_refit", object)
 }
 
 #' @export
-mdl_time_refit.default <- function(object, data, ..., control = NULL) {
+fc_model_refit.default <- function(object, data, ..., control = NULL) {
     cli::cli_abort("No method for an object of class: {.obj_type_friendly {object}}. .")
 }
 
 #' @export
-mdl_time_refit.workflow <- function(object, data, ..., control = NULL) {
+fc_model_refit.workflow <- function(object, data, ..., control = NULL) {
 
     ret <- object %>% fit(data)
 
@@ -589,7 +589,7 @@ mdl_time_refit.workflow <- function(object, data, ..., control = NULL) {
 }
 
 #' @export
-mdl_time_refit.model_fit <- function(object, data, ...,  control = NULL) {
+fc_model_refit.model_fit <- function(object, data, ...,  control = NULL) {
 
     model_spec <- object$spec
 
@@ -603,7 +603,7 @@ mdl_time_refit.model_fit <- function(object, data, ...,  control = NULL) {
 }
 
 #' @export
-mdl_time_refit.recursive <- function(object, data, ..., control = NULL) {
+fc_model_refit.recursive <- function(object, data, ..., control = NULL) {
 
     if (inherits(object, "model_fit")) {
 
@@ -614,7 +614,7 @@ mdl_time_refit.recursive <- function(object, data, ..., control = NULL) {
         object$spec$train_tail <- recursive_refit_tail(data, n = nrow(train_tail_old))
 
         # Refit
-        object <- mdl_time_refit.model_fit(object, data, ..., control = control)
+        object <- fc_model_refit.model_fit(object, data, ..., control = control)
 
         # Reconstruct class
         .class        <- class(object)
@@ -633,7 +633,7 @@ mdl_time_refit.recursive <- function(object, data, ..., control = NULL) {
         train_tail_new <- recursive_refit_tail(data, n = nrow(train_tail_old))
 
         # Refit
-        object <- mdl_time_refit.workflow(object, data, ..., control = control)
+        object <- fc_model_refit.workflow(object, data, ..., control = control)
 
         # Make Recursive
         object <- recursive(object,
@@ -653,7 +653,7 @@ mdl_time_refit.recursive <- function(object, data, ..., control = NULL) {
 
 
 #' @export
-mdl_time_refit.recursive_panel <- function(object, data, ..., control = NULL) {
+fc_model_refit.recursive_panel <- function(object, data, ..., control = NULL) {
 
     if (inherits(object, "model_fit")) {
 
@@ -667,7 +667,7 @@ mdl_time_refit.recursive_panel <- function(object, data, ..., control = NULL) {
         object$spec$train_tail <- recursive_refit_tail(data, n = n, id = object$spec$id)
 
         # Refit
-        object <- mdl_time_refit.model_fit(object, data, ..., control = control)
+        object <- fc_model_refit.model_fit(object, data, ..., control = control)
 
         # Reconstruct class
         .class        <- class(object)
@@ -694,7 +694,7 @@ mdl_time_refit.recursive_panel <- function(object, data, ..., control = NULL) {
         chunk_size_old <- object$fit$fit$spec$chunk_size
 
         # Refit
-        object <- mdl_time_refit.workflow(object, data, ..., control = control)
+        object <- fc_model_refit.workflow(object, data, ..., control = control)
 
         # Make Recursive
         object <- recursive(
@@ -720,12 +720,12 @@ mdl_time_refit.recursive_panel <- function(object, data, ..., control = NULL) {
 # # REFIT XY ----
 #
 # #' @export
-# mdl_time_refit_xy.workflow <- function(object, x, y, control = NULL, ...) {
-#     rlang::abort("Using 'mdl_time_refit_xy()' on a workflow object is not allowed. Try using 'modeltime_refit()'.")
+# fc_model_refit_xy.workflow <- function(object, x, y, control = NULL, ...) {
+#     rlang::abort("Using 'fc_model_refit_xy()' on a workflow object is not allowed. Try using 'fc_refit()'.")
 # }
 #
 # #' @export
-# mdl_time_refit_xy.model_fit <- function(object, x, y, control = NULL, ...) {
+# fc_model_refit_xy.model_fit <- function(object, x, y, control = NULL, ...) {
 #
 #     if (is.null(control)) {
 #         control <- parsnip::control_parsnip()
@@ -741,6 +741,6 @@ mdl_time_refit.recursive_panel <- function(object, data, ..., control = NULL) {
 # }
 #
 # #' @export
-# mdl_time_refit_xy.default <- function(object, x, y, control = NULL, ...) {
+# fc_model_refit_xy.default <- function(object, x, y, control = NULL, ...) {
 #     rlang::abort(paste0("No method for class '", class(object)[1], "'."))
 # }

@@ -7,9 +7,9 @@
 #'
 #'
 #' @inheritParams timetk::plot_time_series
-#' @param .data A `tibble` that is the output of [modeltime_residuals()]
+#' @param .data A `tibble` that is the output of [fc_residuals()]
 #' @param .type One of "timeplot", "acf", or "seasonality". The default is "timeplot".
-#'  When the residuals have an id column (from `modeltime_calibrate(id = ...)`), the
+#'  When the residuals have an id column (from `fc_calibrate(id = ...)`), the
 #'  "acf" and "seasonality" plots have one panel per model and id (see `.by_id`).
 #'  The "acf" plot warns when repeated timestamps within a model, or within a model
 #'  and id, show that several series are pooled, and then uses their residuals in
@@ -28,7 +28,7 @@
 #'  take several seconds to draw. `FALSE` draws one panel per model. Its series
 #'  are pooled as for residuals without an id, in row order when timestamps
 #'  repeat, and no warning is given. The "timeplot" does not use `.by_id`, and
-#'  [modeltime_residuals_test()] always tests each series.
+#'  [fc_residuals_test()] always tests each series.
 #' @param ... Additional arguments passed to:
 #' - Time Plot: `timetk::plot_time_series()`
 #' - ACF Plot: `timetk::plot_acf_diagnostics()`
@@ -57,26 +57,26 @@
 #'     fit(value ~ date, data = training(splits))
 #'
 #'
-#' # ---- MODELTIME TABLE ----
+#' # ---- MODEL TABLE ----
 #'
-#' models_tbl <- modeltime_table(
+#' models_tbl <- fc_table(
 #'     model_fit_prophet
 #' )
 #'
 #' # ---- RESIDUALS ----
 #'
 #' residuals_tbl <- models_tbl %>%
-#'     modeltime_calibrate(new_data = testing(splits)) %>%
-#'     modeltime_residuals()
+#'     fc_calibrate(new_data = testing(splits)) %>%
+#'     fc_residuals()
 #'
 #' residuals_tbl %>%
-#'     plot_modeltime_residuals(
+#'     plot_fc_residuals(
 #'         .type = "timeplot",
 #'         .interactive = FALSE
 #'     )
 #'
 #' @export
-plot_modeltime_residuals <- function(.data,
+plot_fc_residuals <- function(.data,
                                      .type = c("timeplot", "acf", "seasonality"),
                                      .smooth = FALSE,
                                      .legend_show = TRUE,
@@ -91,11 +91,11 @@ plot_modeltime_residuals <- function(.data,
 
     # Checks
     if (!inherits(.data, "data.frame")) {
-        cli::cli_abort("No method for {.obj_type_friendly {(.data)}}. Expecting the output of 'modeltime_residuals()'.")
+        cli::cli_abort("No method for {.obj_type_friendly {(.data)}}. Expecting the output of 'fc_residuals()'.")
     }
 
     if (!all(c(".model_id", ".model_desc", ".type", ".index", ".actual", ".prediction", ".residuals") %in% names(.data))) {
-        rlang::abort("Expecting the following names to be in the data frame: .index, .actual, .prediction, and .residuals. Try using 'modeltime_residuals()' to return a data frame in the appropriate structure.")
+        rlang::abort("Expecting the following names to be in the data frame: .index, .actual, .prediction, and .residuals. Try using 'fc_residuals()' to return a data frame in the appropriate structure.")
     }
 
     .type <- tolower(.type[[1]])
@@ -117,7 +117,7 @@ plot_modeltime_residuals <- function(.data,
 
     # mutate() on grouped residuals drops the attribute that records the id
     # columns, so carry it over from the input
-    attr(data_prepared, "modeltime_id_cols") <- attr(.data, "modeltime_id_cols", exact = TRUE)
+    attr(data_prepared, "fc_id_cols") <- attr(.data, "fc_id_cols", exact = TRUE)
 
     # ACF and seasonality plots use one panel per model and series (id column
     # from calibration with `id`), with residuals in time order. With
@@ -148,7 +148,7 @@ plot_modeltime_residuals <- function(.data,
     } else if (.type == "acf") {
 
         if (.by_id) {
-            warn_pooled_residuals(data_prepared, id_cols, "plot_modeltime_residuals()")
+            warn_pooled_residuals(data_prepared, id_cols, "plot_fc_residuals()")
         }
 
         data_acf <- data_prepared %>%
@@ -252,7 +252,7 @@ drop_single_point_panels <- function(data, id_cols = character(), distinct_index
 
     if (all(short)) {
         rlang::abort(c(
-            paste0("plot_modeltime_residuals(): Every panel has a single ", point, ", so the plot cannot be drawn."),
+            paste0("plot_fc_residuals(): Every panel has a single ", point, ", so the plot cannot be drawn."),
             hint
         ))
     }
@@ -276,7 +276,7 @@ drop_single_point_panels <- function(data, id_cols = character(), distinct_index
     rlang::warn(c(
         if (length(failed_ids) > 0) {
             paste0(
-                "plot_modeltime_residuals(): Left out ",
+                "plot_fc_residuals(): Left out ",
                 if (length(failed_ids) == 1) "model " else "models ",
                 paste(failed_ids, collapse = ", "),
                 if (length(failed_ids) == 1) ", which failed calibration and has no residuals."
@@ -286,7 +286,7 @@ drop_single_point_panels <- function(data, id_cols = character(), distinct_index
         if (length(labels) > 0) {
             c(
                 paste0(
-                    "plot_modeltime_residuals(): Left out ", length(labels),
+                    "plot_fc_residuals(): Left out ", length(labels),
                     if (length(labels) == 1) " panel" else " panels",
                     " with a single ", point, ": ", paste(labels, collapse = ", "), "."
                 ),

@@ -19,6 +19,6 @@ library(yardstick)
 library(slider)
 
 library(timetk)
-library(modeltime)
+library(fcflow)
 
-test_check("modeltime")
+test_check("fcflow")

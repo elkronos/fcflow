@@ -4,18 +4,18 @@ template:
   bootswatch: lux
 navbar:
   bg: primary
-  title: modeltime
+  title: fcflow
   left:
   - icon: fa-home
     href: index.html
   - text: Start
-    href: articles/getting-started-with-modeltime.html
+    href: articles/getting-started-with-fcflow.html
   - text: Articles
     href: articles/index.html
     menu:
     - text: Getting Started
-    - text: Getting Started with Modeltime
-      href: articles/getting-started-with-modeltime.html
+    - text: Getting Started with fcflow
+      href: articles/getting-started-with-fcflow.html
     - text: '---'
     - text: Forecasting Many Time Series (Scale)
     - text: Global Model Forecasting
@@ -25,17 +25,17 @@ navbar:
     - text: '---'
     - text: Advanced Topics
     - text: Conformal Prediction Interval Forecasting
-      href: articles/modeltime-conformal-prediction.html
+      href: articles/conformal-prediction.html
     - text: Autoregressive (Recursive) Forecasting
       href: articles/recursive-forecasting.html
     - text: Hyperparameter Tuning & Parallel Processing
       href: articles/parallel-processing.html
-    - text: The Modeltime Spark Backend
-      href: articles/modeltime-spark.html
+    - text: The fcflow Spark Backend
+      href: articles/spark-backend.html
     - text: '---'
     - text: Developers
-    - text: Extending Modeltime (Developer Tools)
-      href: articles/extending-modeltime.html
+    - text: Extending fcflow (Developer Tools)
+      href: articles/extending-fcflow.html
   - text: API
     href: reference/index.html
     menu:
@@ -51,38 +51,38 @@ navbar:
   - icon: fab fa-github
     href: https://github.com/elkronos/forecast
 reference:
-- title: Modeltime Workflow
+- title: fcflow Workflow
   desc: The main workflow functions for time series modeling.
 - subtitle: Core Functions
   contents:
-  - modeltime_table
-  - modeltime_calibrate
-  - modeltime_forecast
-  - modeltime_accuracy
-  - modeltime_refit
-  - modeltime_fit_workflowset
+  - fc_table
+  - fc_calibrate
+  - fc_forecast
+  - fc_accuracy
+  - fc_refit
+  - fc_fit_workflowset
 - subtitle: Recursive Forecast Prediction
   contents:
   - recursive
   - panel_tail
 - subtitle: Plotting & Tables
   contents:
-  - starts_with("plot_modeltime")
-  - starts_with("table_modeltime")
+  - starts_with("plot_fc")
+  - starts_with("table_fc")
 - subtitle: Residual Analysis
   contents:
-  - modeltime_residuals
-  - modeltime_residuals_test
-  - plot_modeltime_residuals
+  - fc_residuals
+  - fc_residuals_test
+  - plot_fc_residuals
 - title: Nested Forecasting
-  desc: Forecast many time series iteratively using "nested modeltime tables". Used
+  desc: Forecast many time series iteratively using "nested model tables". Used
     to apply models to each time series panel independently.
 - subtitle: Core functions
   contents:
-  - modeltime_nested_fit
-  - modeltime_nested_select_best
-  - modeltime_nested_refit
-  - modeltime_nested_forecast
+  - fc_nested_fit
+  - fc_nested_select_best
+  - fc_nested_refit
+  - fc_nested_forecast
 - subtitle: Extractors
   contents: starts_with("extract_")
 - subtitle: Workflow
@@ -90,7 +90,7 @@ reference:
 - title: Algorithms
   desc: The `parsnip`-adjacent algorithms that implement time series models.
 - subtitle: Core Forecasting Methods
-  desc: These models come with modeltime.
+  desc: These models come with fcflow.
   contents:
   - prophet_reg
   - prophet_boost
@@ -114,15 +114,15 @@ reference:
   - starts_with("parallel_")
   - starts_with("control_")
   - create_model_grid
-- title: Modeltime Workflow Helpers
+- title: fcflow Workflow Helpers
   contents:
-  - combine_modeltime_tables
-  - add_modeltime_model
-  - drop_modeltime_model
-  - update_modeltime_model
+  - combine_fc_tables
+  - add_fc_model
+  - drop_fc_model
+  - update_fc_model
   - update_modeltime_description
-  - pluck_modeltime_model
-  - pull_modeltime_residuals
+  - pluck_fc_model
+  - pull_fc_residuals
   - pull_parsnip_preprocessor
 - title: Accuracy Metrics (Yardstick)
 - subtitle: Metric Sets and Summarizers
@@ -152,9 +152,9 @@ reference:
 - subtitle: Temporal Hierachical Models
   contents: combination_method
 - title: Developer Tools
-  desc: Tools for extending `modeltime`.
+  desc: Tools for extending `fcflow`.
   contents:
-  - new_modeltime_bridge
+  - new_fc_bridge
   - create_xreg_recipe
   - juice_xreg_recipe
   - parse_index_from_data

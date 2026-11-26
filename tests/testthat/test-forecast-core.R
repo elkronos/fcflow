@@ -15,67 +15,67 @@ p1_fit_lm <- parsnip::linear_reg() %>%
 
 # P1-35: input validation and error causes ----
 
-test_that("modeltime_forecast() rejects a vector conf_method and suggests a proportion", {
+test_that("fc_forecast() rejects a vector conf_method and suggests a proportion", {
 
-    calib_tbl <- modeltime_table(p1_fit_lm) %>% modeltime_calibrate(p1_test)
+    calib_tbl <- fc_table(p1_fit_lm) %>% fc_calibrate(p1_test)
 
     expect_error(
-        modeltime_forecast(calib_tbl, new_data = p1_test, conf_method = c("conformal_default", "conformal_split")),
+        fc_forecast(calib_tbl, new_data = p1_test, conf_method = c("conformal_default", "conformal_split")),
         "must be a single string"
     )
     expect_error(
-        modeltime_forecast(calib_tbl, new_data = p1_test, conf_method = "conformal"),
+        fc_forecast(calib_tbl, new_data = p1_test, conf_method = "conformal"),
         "must be one of"
     )
     expect_error(
-        modeltime_forecast(calib_tbl, new_data = p1_test, conf_interval = 95),
+        fc_forecast(calib_tbl, new_data = p1_test, conf_interval = 95),
         "conf_interval = 0.95"
     )
 })
 
 test_that("conf_interval = 100 does not suggest another invalid value", {
 
-    calib_tbl <- modeltime_table(p1_fit_lm) %>% modeltime_calibrate(p1_test)
+    calib_tbl <- fc_table(p1_fit_lm) %>% fc_calibrate(p1_test)
 
     err <- tryCatch(
-        modeltime_forecast(calib_tbl, new_data = p1_test, conf_interval = 100),
+        fc_forecast(calib_tbl, new_data = p1_test, conf_interval = 100),
         error = function(e) e
     )
     expect_match(conditionMessage(err), "single proportion between 0 and 1")
     expect_false(grepl("Did you mean", conditionMessage(err)))
 
     expect_error(
-        modeltime_forecast(calib_tbl, new_data = p1_test, conf_interval = 99.5),
+        fc_forecast(calib_tbl, new_data = p1_test, conf_interval = 99.5),
         "conf_interval = 0.995"
     )
 })
 
-test_that("modeltime_calibrate() reports a bad id clearly", {
+test_that("fc_calibrate() reports a bad id clearly", {
 
-    model_tbl <- modeltime_table(p1_fit_lm)
+    model_tbl <- fc_table(p1_fit_lm)
 
     expect_error(
-        modeltime_calibrate(model_tbl, p1_test, id = "nope"),
+        fc_calibrate(model_tbl, p1_test, id = "nope"),
         "not a valid column name in `new_data`"
     )
     expect_error(
-        modeltime_calibrate(model_tbl, dplyr::mutate(p1_test, a = 1, b = 2), id = c("a", "b")),
+        fc_calibrate(model_tbl, dplyr::mutate(p1_test, a = 1, b = 2), id = c("a", "b")),
         "quoted character string"
     )
     expect_error(
-        modeltime_calibrate(model_tbl, p1_test, id = some_unquoted_column),
+        fc_calibrate(model_tbl, p1_test, id = some_unquoted_column),
         "quoted character string"
     )
 })
 
 test_that("forecast errors keep the underlying error", {
 
-    calib_tbl <- modeltime_table(p1_fit_lm) %>% modeltime_calibrate(p1_test)
+    calib_tbl <- fc_table(p1_fit_lm) %>% fc_calibrate(p1_test)
 
     # The cause from future_frame() is kept instead of a generic message.
     # Calibration data without a date column cannot be extended.
     err <- tryCatch(
-        suppressWarnings(mdl_time_forecast(
+        suppressWarnings(fc_model_forecast(
             calib_tbl$.model[[1]], tibble::tibble(x = 1:3), h = 3
         )),
         error = function(e) e
@@ -88,32 +88,32 @@ test_that("forecast errors keep the underlying error", {
 
 # P1-24: recalibrating a refit table ----
 
-test_that("modeltime_calibrate() warns when new_data was used by modeltime_refit()", {
+test_that("fc_calibrate() warns when new_data was used by fc_refit()", {
 
-    calib_tbl <- modeltime_table(p1_fit_lm) %>% modeltime_calibrate(p1_test)
-    refit_tbl <- calib_tbl %>% modeltime_refit(p1_tbl)
+    calib_tbl <- fc_table(p1_fit_lm) %>% fc_calibrate(p1_test)
+    refit_tbl <- calib_tbl %>% fc_refit(p1_tbl)
 
-    refit_info <- attr(refit_tbl, "modeltime_refit")
+    refit_info <- attr(refit_tbl, "fc_refit")
     expect_equal(refit_info$index_range, range(p1_tbl$date))
     expect_true(refit_info$calibration_before_refit)
 
     # The test split is now inside the refit data
     expect_warning(
-        recal_tbl <- modeltime_calibrate(refit_tbl, p1_test),
-        "24 of 24 rows of `new_data` fall within the data passed to modeltime_refit"
+        recal_tbl <- fc_calibrate(refit_tbl, p1_test),
+        "24 of 24 rows of `new_data` fall within the data passed to fc_refit"
     )
-    expect_false(attr(recal_tbl, "modeltime_refit")$calibration_before_refit)
+    expect_false(attr(recal_tbl, "fc_refit")$calibration_before_refit)
 
     # Data after the refit data is fine
     later_tbl <- tibble::tibble(
         date  = seq(as.Date("1961-01-01"), by = "month", length.out = 6),
         value = c(420, 400, 450, 470, 480, 520)
     )
-    expect_warning(modeltime_calibrate(refit_tbl, later_tbl), NA)
+    expect_warning(fc_calibrate(refit_tbl, later_tbl), NA)
 
     # A refit on the training data only does not warn about the test data
-    train_refit_tbl <- calib_tbl %>% modeltime_refit(p1_train)
-    expect_warning(modeltime_calibrate(train_refit_tbl, p1_test), NA)
+    train_refit_tbl <- calib_tbl %>% fc_refit(p1_train)
+    expect_warning(fc_calibrate(train_refit_tbl, p1_test), NA)
 })
 
 test_that("the refit overlap warning compares panel rows with their own series", {
@@ -127,23 +127,23 @@ test_that("the refit overlap warning compares panel rows with their own series",
     fit_panel <- parsnip::linear_reg() %>%
         parsnip::set_engine("lm") %>%
         parsnip::fit(value ~ as.numeric(date), data = panel_tbl)
-    refit_tbl <- modeltime_table(fit_panel) %>% modeltime_refit(panel_tbl)
+    refit_tbl <- fc_table(fit_panel) %>% fc_refit(panel_tbl)
 
-    series_ranges <- attr(refit_tbl, "modeltime_refit")$series_ranges
+    series_ranges <- attr(refit_tbl, "fc_refit")$series_ranges
     expect_equal(series_ranges$id$max, c(dates[108], dates[120]))
 
     # New rows of series a fall inside the dates of series b only
     new_a <- tibble::tibble(date = dates[109:120], id = "a", value = 208 + seq_len(12))
-    expect_warning(modeltime_calibrate(refit_tbl, new_a, id = "id"), NA)
-    expect_warning(modeltime_calibrate(refit_tbl, new_a), NA)
+    expect_warning(fc_calibrate(refit_tbl, new_a, id = "id"), NA)
+    expect_warning(fc_calibrate(refit_tbl, new_a), NA)
 
     # A series that was not in the refit data
-    expect_warning(modeltime_calibrate(refit_tbl, dplyr::mutate(new_a, id = "c")), NA)
+    expect_warning(fc_calibrate(refit_tbl, dplyr::mutate(new_a, id = "c")), NA)
 
     # Rows of series b were in the refit data
     old_b <- dplyr::filter(panel_tbl, id == "b", date >= dates[109])
     expect_warning(
-        modeltime_calibrate(refit_tbl, dplyr::bind_rows(new_a, old_b), id = "id"),
+        fc_calibrate(refit_tbl, dplyr::bind_rows(new_a, old_b), id = "id"),
         "12 of 24 rows of `new_data` fall within"
     )
 
@@ -151,16 +151,16 @@ test_that("the refit overlap warning compares panel rows with their own series",
     # refit data has double ids and the calibration data has integer ids.
     for (ids in list(c(1, 2), c(1e5, 2e5))) {
         num_tbl <- dplyr::mutate(panel_tbl, id = ifelse(id == "a", ids[1], ids[2]))
-        num_refit_tbl <- modeltime_table(fit_panel) %>% modeltime_refit(num_tbl)
-        expect_named(attr(num_refit_tbl, "modeltime_refit")$series_ranges, "id")
+        num_refit_tbl <- fc_table(fit_panel) %>% fc_refit(num_tbl)
+        expect_named(attr(num_refit_tbl, "fc_refit")$series_ranges, "id")
 
         new_1 <- dplyr::mutate(new_a, id = as.integer(ids[1]))
-        expect_warning(modeltime_calibrate(num_refit_tbl, new_1, id = "id"), NA)
+        expect_warning(fc_calibrate(num_refit_tbl, new_1, id = "id"), NA)
 
         old_2 <- dplyr::filter(num_tbl, id == ids[2], date >= dates[109]) %>%
             dplyr::mutate(id = as.integer(id))
         expect_warning(
-            modeltime_calibrate(num_refit_tbl, dplyr::bind_rows(new_1, old_2), id = "id"),
+            fc_calibrate(num_refit_tbl, dplyr::bind_rows(new_1, old_2), id = "id"),
             "12 of 24 rows of `new_data` fall within"
         )
     }
@@ -205,28 +205,28 @@ test_that("accuracy and residuals note a calibration made before the refit", {
 
     rlang::local_options(rlib_message_verbosity = "verbose")
 
-    calib_tbl <- modeltime_table(p1_fit_lm) %>% modeltime_calibrate(p1_test)
-    refit_tbl <- calib_tbl %>% modeltime_refit(p1_tbl)
+    calib_tbl <- fc_table(p1_fit_lm) %>% fc_calibrate(p1_test)
+    refit_tbl <- calib_tbl %>% fc_refit(p1_tbl)
 
-    expect_message(modeltime_accuracy(refit_tbl), "made before modeltime_refit")
-    expect_message(modeltime_residuals(refit_tbl), "made before modeltime_refit")
+    expect_message(fc_accuracy(refit_tbl), "made before fc_refit")
+    expect_message(fc_residuals(refit_tbl), "made before fc_refit")
 
     # No note before a refit, or once the refit table is calibrated again
-    expect_message(modeltime_accuracy(calib_tbl), NA)
-    recal_tbl <- suppressWarnings(modeltime_calibrate(refit_tbl, p1_test))
-    expect_message(modeltime_accuracy(recal_tbl), NA)
-    expect_message(modeltime_residuals(recal_tbl), NA)
+    expect_message(fc_accuracy(calib_tbl), NA)
+    recal_tbl <- suppressWarnings(fc_calibrate(refit_tbl, p1_test))
+    expect_message(fc_accuracy(recal_tbl), NA)
+    expect_message(fc_residuals(recal_tbl), NA)
 })
 
 
 # P1-28: h after a refit, and h together with new_data ----
 
-test_that("modeltime_forecast() rejects new_data and h together", {
+test_that("fc_forecast() rejects new_data and h together", {
 
-    calib_tbl <- modeltime_table(p1_fit_lm) %>% modeltime_calibrate(p1_test)
+    calib_tbl <- fc_table(p1_fit_lm) %>% fc_calibrate(p1_test)
 
     expect_error(
-        modeltime_forecast(calib_tbl, new_data = p1_test, h = 12),
+        fc_forecast(calib_tbl, new_data = p1_test, h = 12),
         "either `new_data` or `h`, not both"
     )
 })
@@ -234,25 +234,25 @@ test_that("modeltime_forecast() rejects new_data and h together", {
 test_that("h tells the user when the forecast overlaps observed or refit data", {
 
     # Calibrated on 1959 only, then refit on data through 1960
-    calib_tbl <- modeltime_table(p1_fit_lm) %>%
-        modeltime_calibrate(dplyr::filter(p1_test, date <= as.Date("1959-12-01")))
-    refit_tbl <- calib_tbl %>% modeltime_refit(p1_tbl)
+    calib_tbl <- fc_table(p1_fit_lm) %>%
+        fc_calibrate(dplyr::filter(p1_test, date <= as.Date("1959-12-01")))
+    refit_tbl <- calib_tbl %>% fc_refit(p1_tbl)
 
     expect_message(
-        fcast_tbl <- modeltime_forecast(refit_tbl, h = 3),
+        fcast_tbl <- fc_forecast(refit_tbl, h = 3),
         "calibration data, which ends on 1959-12-01"
     )
     expect_equal(fcast_tbl$.index[1], as.Date("1960-01-01"))
-    expect_message(modeltime_forecast(refit_tbl, h = 3), "The refit data ends on 1960-12-01")
+    expect_message(fc_forecast(refit_tbl, h = 3), "The refit data ends on 1960-12-01")
 
     expect_message(
-        modeltime_forecast(calib_tbl, h = 3, actual_data = p1_tbl),
+        fc_forecast(calib_tbl, h = 3, actual_data = p1_tbl),
         "`actual_data` ends on 1960-12-01"
     )
 
     # No message when the data end with the calibration data
     expect_message(
-        modeltime_forecast(calib_tbl, h = 3, actual_data = dplyr::filter(p1_tbl, date <= as.Date("1959-12-01"))),
+        fc_forecast(calib_tbl, h = 3, actual_data = dplyr::filter(p1_tbl, date <= as.Date("1959-12-01"))),
         NA
     )
 })
@@ -260,12 +260,12 @@ test_that("h tells the user when the forecast overlaps observed or refit data", 
 
 # P1-40: forecast edge cases ----
 
-test_that("modeltime_forecast() stops on repeated model ids", {
+test_that("fc_forecast() stops on repeated model ids", {
 
-    calib_tbl <- modeltime_table(p1_fit_lm) %>% modeltime_calibrate(p1_test)
+    calib_tbl <- fc_table(p1_fit_lm) %>% fc_calibrate(p1_test)
 
     expect_error(
-        modeltime_forecast(dplyr::bind_rows(calib_tbl, calib_tbl), new_data = p1_test),
+        fc_forecast(dplyr::bind_rows(calib_tbl, calib_tbl), new_data = p1_test),
         "these ids are repeated"
     )
 })
@@ -291,8 +291,8 @@ test_that("keep_data matches rows that a recipe dropped or reordered", {
         workflows::add_model(lm_spec) %>%
         parsnip::fit(train_tbl)
 
-    fcast_tbl <- modeltime_table(wflw_date) %>%
-        modeltime_forecast(new_data = test_tbl, keep_data = TRUE)
+    fcast_tbl <- fc_table(wflw_date) %>%
+        fc_forecast(new_data = test_tbl, keep_data = TRUE)
 
     expect_equal(nrow(fcast_tbl), 23)
     expect_equal(fcast_tbl$.index, fcast_tbl$date)
@@ -309,8 +309,8 @@ test_that("keep_data matches rows that a recipe dropped or reordered", {
         workflows::add_model(lm_spec) %>%
         parsnip::fit(train_tbl)
 
-    fcast_tbl <- modeltime_table(wflw_nodate) %>%
-        modeltime_forecast(new_data = test_tbl, keep_data = TRUE)
+    fcast_tbl <- fc_table(wflw_nodate) %>%
+        fc_forecast(new_data = test_tbl, keep_data = TRUE)
 
     expect_equal(nrow(fcast_tbl), 23)
     expect_equal(fcast_tbl$.index, fcast_tbl$date)
@@ -325,8 +325,8 @@ test_that("keep_data matches rows that a recipe dropped or reordered", {
         parsnip::fit(train_tbl)
 
     test_full <- dplyr::filter(xreg_tbl, date >= as.Date("1959-01-01"))
-    fcast_tbl <- modeltime_table(wflw_arrange) %>%
-        modeltime_forecast(new_data = test_full, actual_data = test_full, keep_data = TRUE)
+    fcast_tbl <- fc_table(wflw_arrange) %>%
+        fc_forecast(new_data = test_full, actual_data = test_full, keep_data = TRUE)
 
     expect_equal(fcast_tbl$.index, fcast_tbl$date)
     actual_tbl <- dplyr::filter(fcast_tbl, .key == "actual")
@@ -362,8 +362,8 @@ test_that("a recipe that reorders rows and removes the date keeps forecasts on t
             recipes::step_rm(date)
     )
 
-    fcast_tbl <- modeltime_table(wflw_desc) %>%
-        modeltime_forecast(new_data = test_6, actual_data = test_6, keep_data = TRUE)
+    fcast_tbl <- fc_table(wflw_desc) %>%
+        fc_forecast(new_data = test_6, actual_data = test_6, keep_data = TRUE)
 
     expect_equal(fcast_tbl$.index, fcast_tbl$date)
     pred_tbl <- dplyr::filter(fcast_tbl, .key == "prediction")
@@ -372,8 +372,8 @@ test_that("a recipe that reorders rows and removes the date keeps forecasts on t
     expect_equal(actual_tbl$.value, actual_tbl$value)
 
     # Without keep_data and without the outcome in new_data
-    fcast_tbl <- modeltime_table(wflw_desc) %>%
-        modeltime_forecast(new_data = dplyr::select(test_6, date))
+    fcast_tbl <- fc_table(wflw_desc) %>%
+        fc_forecast(new_data = dplyr::select(test_6, date))
     expect_equal(fcast_tbl$.value, lm_at(wflw_desc, fcast_tbl$.index))
 
     # A transformed outcome still carries the row numbers when the transform
@@ -385,8 +385,8 @@ test_that("a recipe that reorders rows and removes the date keeps forecasts on t
             recipes::step_mutate(t = as.numeric(date)) %>%
             recipes::step_rm(date)
     )
-    fcast_tbl <- modeltime_table(wflw_log_asc) %>%
-        modeltime_forecast(new_data = test_6, keep_data = TRUE)
+    fcast_tbl <- fc_table(wflw_log_asc) %>%
+        fc_forecast(new_data = test_6, keep_data = TRUE)
     expect_equal(fcast_tbl$.value, lm_at(wflw_log_asc, fcast_tbl$.index))
 
     wflw_log_desc <- fit_rec(
@@ -396,8 +396,8 @@ test_that("a recipe that reorders rows and removes the date keeps forecasts on t
             recipes::step_mutate(t = as.numeric(date)) %>%
             recipes::step_rm(date)
     )
-    fcast_tbl <- modeltime_table(wflw_log_desc) %>%
-        modeltime_forecast(new_data = test_6, keep_data = TRUE)
+    fcast_tbl <- fc_table(wflw_log_desc) %>%
+        fc_forecast(new_data = test_6, keep_data = TRUE)
     expect_equal(fcast_tbl$.value, lm_at(wflw_log_desc, fcast_tbl$.index))
     expect_equal(fcast_tbl$.index, fcast_tbl$date)
 
@@ -411,7 +411,7 @@ test_that("a recipe that reorders rows and removes the date keeps forecasts on t
             recipes::step_rm(date)
     )
     expect_error(
-        modeltime_table(wflw_cos_desc) %>% modeltime_forecast(new_data = test_6),
+        fc_table(wflw_cos_desc) %>% fc_forecast(new_data = test_6),
         "added, removed or reordered"
     )
 })
@@ -432,8 +432,8 @@ test_that("calibration keeps rows reordered by a recipe on their dates and ids",
         workflows::add_model(lm_spec) %>%
         parsnip::fit(p1_train)
 
-    cal_data <- modeltime_table(wflw_desc) %>%
-        modeltime_calibrate(test_6) %>%
+    cal_data <- fc_table(wflw_desc) %>%
+        fc_calibrate(test_6) %>%
         dplyr::pull(.calibration_data) %>%
         purrr::pluck(1)
 
@@ -466,13 +466,13 @@ test_that("calibration keeps rows reordered by a recipe on their dates and ids",
         sorted_forged <- hardhat::forge(sorted_tbl, workflows::extract_mold(wflw)$blueprint, outcomes = TRUE)
         sorted_tbl$.pred <- stats::predict(workflows::extract_fit_parsnip(wflw), sorted_forged$predictors)$.pred
 
-        calib_tbl <- modeltime_table(wflw) %>% modeltime_calibrate(test_tbl, id = "id")
+        calib_tbl <- fc_table(wflw) %>% fc_calibrate(test_tbl, id = "id")
         cal_data <- calib_tbl$.calibration_data[[1]] %>%
             dplyr::left_join(sorted_tbl, by = c("date", "id"))
         expect_equal(cal_data$.actual, outcome_fn(cal_data$value))
         expect_equal(cal_data$.prediction, cal_data$.pred)
 
-        fcast_tbl <- modeltime_forecast(calib_tbl, new_data = test_tbl, conf_by_id = TRUE) %>%
+        fcast_tbl <- fc_forecast(calib_tbl, new_data = test_tbl, conf_by_id = TRUE) %>%
             dplyr::left_join(sorted_tbl, by = c(".index" = "date", "id"))
         expect_equal(fcast_tbl$.value, fcast_tbl$.pred)
     }
@@ -518,7 +518,7 @@ test_that("calibration keeps rows reordered by a recipe on their dates and ids",
     utils::capture.output({
         err <- tryCatch(
             withCallingHandlers(
-                modeltime_table(wflw_cos) %>% modeltime_calibrate(test_tbl, id = "id", quiet = FALSE),
+                fc_table(wflw_cos) %>% fc_calibrate(test_tbl, id = "id", quiet = FALSE),
                 message = function(m) {
                     msgs <<- c(msgs, conditionMessage(m))
                     invokeRestart("muffleMessage")
@@ -534,8 +534,8 @@ test_that("calibration keeps rows reordered by a recipe on their dates and ids",
 
     # A column of new_data named like a forecast column keeps the ids in place
     fit_panel <- lm_spec %>% parsnip::fit(value ~ as.numeric(date) + id, data = train_tbl)
-    cal_data <- modeltime_table(fit_panel) %>%
-        modeltime_calibrate(dplyr::mutate(test_tbl, .value = 1), id = "id") %>%
+    cal_data <- fc_table(fit_panel) %>%
+        fc_calibrate(dplyr::mutate(test_tbl, .value = 1), id = "id") %>%
         dplyr::pull(.calibration_data) %>%
         purrr::pluck(1)
     expect_equal(cal_data$id, test_tbl$id)
@@ -582,8 +582,8 @@ test_that("a recipe that changes the dates keeps each row with its id", {
         # Calibration fills the predictors of the actual rows, so it is not
         # checked with a dropped row
         if (!drop_row) {
-            cal_data <- modeltime_table(wflw) %>%
-                modeltime_calibrate(test_tbl, id = "id") %>%
+            cal_data <- fc_table(wflw) %>%
+                fc_calibrate(test_tbl, id = "id") %>%
                 dplyr::pull(.calibration_data) %>%
                 purrr::pluck(1)
             expect_equal(cal_data$id, test_tbl$id)
@@ -591,8 +591,8 @@ test_that("a recipe that changes the dates keeps each row with its id", {
             expect_equal(cal_data$.prediction, expected)
         }
 
-        fcast_tbl <- modeltime_table(wflw) %>%
-            modeltime_forecast(new_data = test_tbl, keep_data = TRUE)
+        fcast_tbl <- fc_table(wflw) %>%
+            fc_forecast(new_data = test_tbl, keep_data = TRUE)
         expect_equal(fcast_tbl$id, kept_tbl$id)
         expect_equal(fcast_tbl$time, kept_tbl$time)
         expect_equal(fcast_tbl$.value, expected)
@@ -625,7 +625,7 @@ test_that("a recipe that changes the dates keeps each row with its id", {
         workflows::add_model(lm_spec) %>%
         parsnip::fit(train_tbl)
     expect_error(
-        modeltime_table(wflw_high) %>% modeltime_forecast(new_data = test_tbl, keep_data = TRUE),
+        fc_table(wflw_high) %>% fc_forecast(new_data = test_tbl, keep_data = TRUE),
         "could not match the forecast rows"
     )
 })
@@ -646,8 +646,8 @@ test_that("step_sample() rows are matched only by a date with unique values", {
         recipes::recipe(value ~ date, p1_train) %>%
             recipes::step_sample(size = 6, skip = FALSE)
     )
-    fcast_tbl <- modeltime_table(wflw_date) %>%
-        modeltime_forecast(new_data = p1_test, keep_data = TRUE)
+    fcast_tbl <- fc_table(wflw_date) %>%
+        fc_forecast(new_data = p1_test, keep_data = TRUE)
     expect_equal(nrow(fcast_tbl), 6)
     expect_equal(fcast_tbl$.index, fcast_tbl$date)
 
@@ -660,7 +660,7 @@ test_that("step_sample() rows are matched only by a date with unique values", {
             recipes::step_rm(date)
     )
     expect_error(
-        modeltime_table(wflw_nodate) %>% modeltime_forecast(new_data = p1_test, keep_data = TRUE),
+        fc_table(wflw_nodate) %>% fc_forecast(new_data = p1_test, keep_data = TRUE),
         "added, removed or reordered"
     )
 })
@@ -678,8 +678,8 @@ test_that("rows sorted by step_ts_pad() keep their dates with a log outcome", {
         workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm")) %>%
         parsnip::fit(p1_train)
 
-    fcast_tbl <- modeltime_table(wflw_pad_log) %>%
-        modeltime_forecast(new_data = test_mixed, keep_data = TRUE)
+    fcast_tbl <- fc_table(wflw_pad_log) %>%
+        fc_forecast(new_data = test_mixed, keep_data = TRUE)
     expect_equal(fcast_tbl$.index, fcast_tbl$date)
 })
 
@@ -697,9 +697,9 @@ test_that("keep_data names added rows when it cannot match them", {
     # March is missing, and the recipe pads it back
     test_gap <- p1_test[c(1, 2, 4, 5, 6), ]
 
-    expect_equal(nrow(modeltime_table(wflw_pad) %>% modeltime_forecast(new_data = test_gap)), 6)
+    expect_equal(nrow(fc_table(wflw_pad) %>% fc_forecast(new_data = test_gap)), 6)
     expect_error(
-        modeltime_table(wflw_pad) %>% modeltime_forecast(new_data = test_gap, keep_data = TRUE),
+        fc_table(wflw_pad) %>% fc_forecast(new_data = test_gap, keep_data = TRUE),
         "removed, added or reordered rows"
     )
 })
@@ -719,23 +719,23 @@ test_that("predictors computed from a missing outcome stop the forecast", {
     future_tbl <- timetk::future_frame(p1_tbl, .date_var = date, .length_out = 3)
 
     expect_error(
-        modeltime_table(wflw_lag) %>% modeltime_forecast(new_data = future_tbl),
+        fc_table(wflw_lag) %>% fc_forecast(new_data = future_tbl),
         "computes predictors from the outcome"
     )
 
     # With the outcome in new_data the recipe runs as before
-    fcast_tbl <- modeltime_table(wflw_lag) %>% modeltime_forecast(new_data = p1_test)
+    fcast_tbl <- fc_table(wflw_lag) %>% fc_forecast(new_data = p1_test)
     expect_equal(nrow(fcast_tbl), nrow(p1_test))
 
     # A recipe that does not use the outcome is unaffected
-    fcast_tbl <- modeltime_table(p1_fit_lm) %>% modeltime_forecast(new_data = future_tbl)
+    fcast_tbl <- fc_table(p1_fit_lm) %>% fc_forecast(new_data = future_tbl)
     expect_equal(nrow(fcast_tbl), 3)
 })
 
 test_that("conf_by_id on an uncalibrated table returns plain forecasts", {
 
-    fcast_tbl <- modeltime_table(p1_fit_lm) %>%
-        modeltime_forecast(new_data = dplyr::mutate(p1_test, id = "a"), conf_by_id = TRUE)
+    fcast_tbl <- fc_table(p1_fit_lm) %>%
+        fc_forecast(new_data = dplyr::mutate(p1_test, id = "a"), conf_by_id = TRUE)
 
     expect_equal(names(fcast_tbl), c(".model_id", ".model_desc", ".key", ".index", ".value"))
     expect_false(attr(fcast_tbl, "conf_by_id"))
@@ -752,7 +752,7 @@ test_that("workflows with a tailor postprocessor are rejected", {
     wflw_fit$post$actions$tailor <- structure(list(tailor = NULL), class = c("action_tailor", "action_post", "action"))
 
     expect_error(
-        modeltime_table(wflw_fit) %>% modeltime_forecast(new_data = p1_test),
+        fc_table(wflw_fit) %>% fc_forecast(new_data = p1_test),
         "tailor postprocessor"
     )
 })
@@ -779,19 +779,19 @@ test_that("recipe steps that clean the outcome of new data are reported", {
     )
 
     expect_warning(
-        calib_tbl <- modeltime_table(p1_fit_lm, wflw_clean) %>% modeltime_calibrate(test_spike),
+        calib_tbl <- fc_table(p1_fit_lm, wflw_clean) %>% fc_calibrate(test_spike),
         "Model 2: step_ts_clean\\(\\) changed 1 of 24 values"
     )
     # The cleaned value is what the calibration holds
     expect_true(calib_tbl$.calibration_data[[2]]$.actual[6] < 5000)
 
     expect_warning(
-        modeltime_table(wflw_clean) %>% modeltime_forecast(new_data = test_spike, actual_data = test_spike),
+        fc_table(wflw_clean) %>% fc_forecast(new_data = test_spike, actual_data = test_spike),
         "The actual data rows of the forecast show the processed outcome"
     )
 
     # Without the spike the cleaning step changes nothing, so there is no warning
-    expect_warning(modeltime_table(wflw_clean) %>% modeltime_calibrate(p1_test), NA)
+    expect_warning(fc_table(wflw_clean) %>% fc_calibrate(p1_test), NA)
 
     # Imputing a missing test value is reported too
     test_gap <- test_spike %>% dplyr::mutate(value = ifelse(dplyr::row_number() == 2, NA, value))
@@ -799,7 +799,7 @@ test_that("recipe steps that clean the outcome of new data are reported", {
         base_rec %>% recipes::step_impute_mean(value) %>% recipes::step_rm(date)
     )
     expect_warning(
-        modeltime_table(wflw_impute) %>% modeltime_calibrate(test_gap),
+        fc_table(wflw_impute) %>% fc_calibrate(test_gap),
         "step_impute_mean\\(\\) changed 1 of 24 values"
     )
 
@@ -808,7 +808,7 @@ test_that("recipe steps that clean the outcome of new data are reported", {
         base_rec %>% timetk::step_ts_clean(value, period = 12, skip = TRUE) %>% recipes::step_rm(date)
     )
     expect_warning(
-        calib_skip <- modeltime_table(wflw_skip) %>% modeltime_calibrate(test_spike),
+        calib_skip <- fc_table(wflw_skip) %>% fc_calibrate(test_spike),
         NA
     )
     expect_equal(calib_skip$.calibration_data[[1]]$.actual, test_spike$value)
@@ -817,7 +817,7 @@ test_that("recipe steps that clean the outcome of new data are reported", {
     wflw_log <- fit_with(
         base_rec %>% recipes::step_log(value) %>% recipes::step_rm(date)
     )
-    expect_warning(modeltime_table(wflw_log) %>% modeltime_calibrate(test_spike), NA)
+    expect_warning(fc_table(wflw_log) %>% fc_calibrate(test_spike), NA)
     expect_equal(outcome_cleaning_steps(wflw_log), character(0))
 })
 
@@ -844,30 +844,30 @@ test_that("the outcome cleaning warning reports only actual values the steps cha
 
     # NA only in the training outcome: the test actuals are the observed values
     expect_warning(
-        calib_tbl <- modeltime_table(wflw_impute) %>% modeltime_calibrate(p1_test),
+        calib_tbl <- fc_table(wflw_impute) %>% fc_calibrate(p1_test),
         NA
     )
     expect_equal(calib_tbl$.calibration_data[[1]]$.actual, p1_test$value)
     expect_warning(
-        modeltime_table(wflw_impute) %>% modeltime_forecast(new_data = p1_test, actual_data = p1_test),
+        fc_table(wflw_impute) %>% fc_forecast(new_data = p1_test, actual_data = p1_test),
         NA
     )
 
     # NA in the test outcome: the warning names the step and counts the imputed values
     expect_warning(
-        modeltime_table(wflw_impute) %>% modeltime_calibrate(test_na),
+        fc_table(wflw_impute) %>% fc_calibrate(test_na),
         "Model 1: step_impute_linear\\(\\) changed 2 of 24 values"
     )
     expect_warning(
-        modeltime_table(wflw_impute) %>% modeltime_forecast(new_data = p1_test, actual_data = test_na),
+        fc_table(wflw_impute) %>% fc_forecast(new_data = p1_test, actual_data = test_na),
         "Model 1: step_impute_linear\\(\\) changed 2 of 24 values"
     )
 
     # A log outcome differs from the observed values, but only the imputation counts
     wflw_log <- fit_with(impute_rec %>% recipes::step_log(value) %>% recipes::step_rm(date))
-    expect_warning(modeltime_table(wflw_log) %>% modeltime_calibrate(p1_test), NA)
+    expect_warning(fc_table(wflw_log) %>% fc_calibrate(p1_test), NA)
     expect_warning(
-        modeltime_table(wflw_log) %>% modeltime_calibrate(test_na),
+        fc_table(wflw_log) %>% fc_calibrate(test_na),
         "step_impute_linear\\(\\) changed 2 of 24 values"
     )
 
@@ -875,14 +875,14 @@ test_that("the outcome cleaning warning reports only actual values the steps cha
     wflw_arrange <- fit_with(
         impute_rec %>% recipes::step_arrange(dplyr::desc(date)) %>% recipes::step_rm(date)
     )
-    expect_warning(modeltime_table(wflw_arrange) %>% modeltime_calibrate(p1_test), NA)
+    expect_warning(fc_table(wflw_arrange) %>% fc_calibrate(p1_test), NA)
     expect_warning(
-        modeltime_table(wflw_arrange) %>%
-            modeltime_forecast(new_data = p1_test, actual_data = p1_test, arrange_index = TRUE),
+        fc_table(wflw_arrange) %>%
+            fc_forecast(new_data = p1_test, actual_data = p1_test, arrange_index = TRUE),
         NA
     )
     expect_warning(
-        modeltime_table(wflw_arrange) %>% modeltime_calibrate(test_na),
+        fc_table(wflw_arrange) %>% fc_calibrate(test_na),
         "step_impute_linear\\(\\) changed 2 of 24 values"
     )
 
@@ -898,8 +898,8 @@ test_that("the outcome cleaning warning reports only actual values the steps cha
         data = train_x
     )
     expect_warning(
-        fcast_tbl <- modeltime_table(wflw_omit) %>%
-            modeltime_forecast(new_data = test_x, actual_data = test_x),
+        fcast_tbl <- fc_table(wflw_omit) %>%
+            fc_forecast(new_data = test_x, actual_data = test_x),
         "Recipe steps can change the outcome of new data"
     )
     expect_equal(sum(fcast_tbl$.key == "actual"), nrow(test_x))
@@ -932,28 +932,28 @@ test_that("single-series bridges warn when new_data does not continue the traini
         parsnip::set_engine("arima") %>%
         parsnip::fit(value ~ date, data = p1_train)
 
-    model_tbl <- modeltime_table(fit_arima)
+    model_tbl <- fc_table(fit_arima)
 
     # A calibration window that skips 1959
     test_1960 <- dplyr::filter(p1_test, date >= as.Date("1960-01-01"))
     expect_warning(
-        modeltime_calibrate(model_tbl, test_1960),
+        fc_calibrate(model_tbl, test_1960),
         "skip periods after the training data"
     )
     # The warning is not wrapped in a dplyr::mutate() warning
-    cnd <- tryCatch(modeltime_calibrate(model_tbl, test_1960), warning = function(w) w)
+    cnd <- tryCatch(fc_calibrate(model_tbl, test_1960), warning = function(w) w)
     expect_false(grepl("mutate", conditionMessage(cnd)))
 
     # Rows out of date order
     expect_warning(
-        modeltime_forecast(model_tbl, new_data = p1_test[nrow(p1_test):1, ]),
+        fc_forecast(model_tbl, new_data = p1_test[nrow(p1_test):1, ]),
         "not in date order"
     )
 
     # Rows inside the training data, as with an rsample split made with `lag`
     lag_test <- dplyr::filter(p1_tbl, date >= as.Date("1958-01-01"))
     expect_warning(
-        modeltime_forecast(model_tbl, new_data = lag_test),
+        fc_forecast(model_tbl, new_data = lag_test),
         "12 of 36 rows are on or before the last training date"
     )
 
@@ -963,16 +963,16 @@ test_that("single-series bridges warn when new_data does not continue the traini
         workflows::add_model(fit_arima$spec) %>%
         parsnip::fit(p1_train)
     expect_warning(
-        modeltime_table(wflw_arima) %>% modeltime_forecast(new_data = lag_test),
+        fc_table(wflw_arima) %>% fc_forecast(new_data = lag_test),
         "on or before the last training date"
     )
 
     # new_data that continues the training data is fine
-    expect_warning(modeltime_forecast(model_tbl, new_data = p1_test), NA)
-    expect_warning(modeltime_calibrate(model_tbl, p1_test), NA)
+    expect_warning(fc_forecast(model_tbl, new_data = p1_test), NA)
+    expect_warning(fc_calibrate(model_tbl, p1_test), NA)
 
     # In-sample calibration uses the stored fitted values and does not warn
-    expect_warning(modeltime_calibrate(model_tbl, p1_train), NA)
+    expect_warning(fc_calibrate(model_tbl, p1_train), NA)
 })
 
 test_that("business day data does not count weekends as gaps", {
@@ -987,13 +987,13 @@ test_that("business day data does not count weekends as gaps", {
         parsnip::fit(value ~ date, data = day_tbl[seq_len(n_train), ])
 
     expect_warning(
-        modeltime_table(fit_window) %>% modeltime_forecast(new_data = day_tbl[-seq_len(n_train), ]),
+        fc_table(fit_window) %>% fc_forecast(new_data = day_tbl[-seq_len(n_train), ]),
         NA
     )
 
     # Skipping a whole week is a gap
     expect_warning(
-        modeltime_table(fit_window) %>% modeltime_forecast(new_data = day_tbl[-seq_len(n_train + 5), ]),
+        fc_table(fit_window) %>% fc_forecast(new_data = day_tbl[-seq_len(n_train + 5), ]),
         "skip periods"
     )
 })
@@ -1001,8 +1001,8 @@ test_that("business day data does not count weekends as gaps", {
 test_that("SNAIVE and window models are not warned about rows they place by date", {
 
     forecast_values <- function(model, new_data) {
-        modeltime_table(model) %>%
-            modeltime_forecast(new_data = new_data) %>%
+        fc_table(model) %>%
+            fc_forecast(new_data = new_data) %>%
             dplyr::pull(.value)
     }
 
@@ -1072,7 +1072,7 @@ test_that("SNAIVE and window models are not warned about rows they place by date
 test_that("models that forecast one value for every row are not warned about row order or gaps", {
 
     forecast_tbl <- function(model, new_data) {
-        modeltime_table(model) %>% modeltime_forecast(new_data = new_data)
+        fc_table(model) %>% fc_forecast(new_data = new_data)
     }
 
     fits <- list(
@@ -1098,7 +1098,7 @@ test_that("models that forecast one value for every row are not warned about row
         expect_warning(reversed <- forecast_tbl(fit, p1_test[24:1, ]), NA)
         expect_equal(reversed$.value, in_order$.value)
         expect_warning(forecast_tbl(fit, p1_test[13:24, ]), NA)
-        expect_warning(modeltime_calibrate(modeltime_table(fit), p1_test[13:24, ]), NA)
+        expect_warning(fc_calibrate(fc_table(fit), p1_test[13:24, ]), NA)
 
         # Rows inside the training data get the forecast, not fitted values
         expect_warning(
@@ -1122,17 +1122,17 @@ test_that("a message notes forecasts that reach further than the calibration dat
 
     rlang::local_options(rlib_message_verbosity = "verbose")
 
-    calib_tbl <- modeltime_table(p1_fit_lm) %>%
-        modeltime_calibrate(dplyr::filter(p1_test, date <= as.Date("1959-12-01")))
+    calib_tbl <- fc_table(p1_fit_lm) %>%
+        fc_calibrate(dplyr::filter(p1_test, date <= as.Date("1959-12-01")))
 
     expect_message(
-        modeltime_forecast(calib_tbl, new_data = p1_test),
+        fc_forecast(calib_tbl, new_data = p1_test),
         "Model 1 is forecast for 24 dates and was calibrated on 12"
     )
 
     # Same horizon as the calibration window, or no intervals: no message
-    expect_message(modeltime_forecast(calib_tbl, new_data = p1_test[1:12, ]), NA)
-    expect_message(modeltime_forecast(calib_tbl, new_data = p1_test, conf_interval = NULL), NA)
+    expect_message(fc_forecast(calib_tbl, new_data = p1_test[1:12, ]), NA)
+    expect_message(fc_forecast(calib_tbl, new_data = p1_test, conf_interval = NULL), NA)
 
     # By id, each series is compared with its own calibration rows
     panel_tbl <- dplyr::bind_rows(
@@ -1146,11 +1146,11 @@ test_that("a message notes forecasts that reach further than the calibration dat
         parsnip::set_engine("lm") %>%
         parsnip::fit(value ~ as.numeric(date) + id, data = panel_train)
 
-    calib_panel <- modeltime_table(fit_panel) %>% modeltime_calibrate(panel_test, id = "id")
+    calib_panel <- fc_table(fit_panel) %>% fc_calibrate(panel_test, id = "id")
     future_panel <- dplyr::filter(panel_tbl, date >= as.Date("1959-01-01"))
 
     expect_message(
-        modeltime_forecast(calib_panel, new_data = future_panel, conf_by_id = TRUE),
+        fc_forecast(calib_panel, new_data = future_panel, conf_by_id = TRUE),
         "Model 1 \\(id b\\) is forecast for 24 dates and was calibrated on 12"
     )
 })
@@ -1158,34 +1158,34 @@ test_that("a message notes forecasts that reach further than the calibration dat
 test_that("a suppressed forecast does not silence the horizon message", {
 
     # Default verbosity, as in a user session. Nested fits and refits run
-    # modeltime_forecast() inside suppressMessages().
+    # fc_forecast() inside suppressMessages().
     rlang::local_options(rlib_message_verbosity = "default")
 
-    calib_tbl <- modeltime_table(p1_fit_lm) %>%
-        modeltime_calibrate(dplyr::filter(p1_test, date <= as.Date("1959-12-01")))
+    calib_tbl <- fc_table(p1_fit_lm) %>%
+        fc_calibrate(dplyr::filter(p1_test, date <= as.Date("1959-12-01")))
 
-    suppressMessages(modeltime_forecast(calib_tbl, new_data = p1_test))
+    suppressMessages(fc_forecast(calib_tbl, new_data = p1_test))
 
     expect_message(
-        modeltime_forecast(calib_tbl, new_data = p1_test),
+        fc_forecast(calib_tbl, new_data = p1_test),
         "Model 1 is forecast for 24 dates and was calibrated on 12"
     )
     expect_message(
-        modeltime_forecast(calib_tbl, new_data = p1_test),
+        fc_forecast(calib_tbl, new_data = p1_test),
         "Model 1 is forecast for 24 dates and was calibrated on 12"
     )
 })
 
-test_that("help pages that inherit modeltime_forecast() arguments repeat its text", {
+test_that("help pages that inherit fc_forecast() arguments repeat its text", {
 
     # The Rd source under load_all, the help database of an installed package
-    path    <- getNamespaceInfo("modeltime", "path")
+    path    <- getNamespaceInfo("fcflow", "path")
     rd_page <- function(topic) {
         file <- file.path(path, "man", paste0(topic, ".Rd"))
         if (file.exists(file)) {
             return(tools::parse_Rd(file))
         }
-        db <- tryCatch(tools::Rd_db("modeltime", lib.loc = dirname(path)), error = function(e) list())
+        db <- tryCatch(tools::Rd_db("fcflow", lib.loc = dirname(path)), error = function(e) list())
         db[[paste0(topic, ".Rd")]]
     }
     rd_tag <- function(x) {
@@ -1201,10 +1201,10 @@ test_that("help pages that inherit modeltime_forecast() arguments repeat its tex
         stats::setNames(lapply(items, function(x) text(x[[2]])), vapply(items, function(x) text(x[[1]]), ""))
     }
 
-    forecast_args <- rd_arguments("modeltime_forecast")
+    forecast_args <- rd_arguments("fc_forecast")
     inherited <- list(
-        modeltime_nested_fit = c("conf_interval", "conf_method"),
-        mdl_time_forecast    = c("object", "new_data", "h", "actual_data", "keep_data", "arrange_index", "...")
+        fc_nested_fit = c("conf_interval", "conf_method"),
+        fc_model_forecast    = c("object", "new_data", "h", "actual_data", "keep_data", "arrange_index", "...")
     )
     for (topic in names(inherited)) {
         args <- rd_arguments(topic)
@@ -1214,5 +1214,5 @@ test_that("help pages that inherit modeltime_forecast() arguments repeat its tex
     }
 
     # conformal_default is described as a normal approximation everywhere
-    expect_false(grepl("All CI's are Conformal", rd_arguments("modeltime_nested_fit")$conf_method))
+    expect_false(grepl("All CI's are Conformal", rd_arguments("fc_nested_fit")$conf_method))
 })

@@ -18,7 +18,7 @@ make_nnetar_reg <- function() {
     parsnip::set_model_mode(model, mode)
     parsnip::set_model_engine(model, mode = mode, eng = engine)
     parsnip::set_dependency(model, engine, "forecast")
-    parsnip::set_dependency(model, engine, "modeltime")
+    parsnip::set_dependency(model, engine, "fcflow")
 
     # * Args ----
     parsnip::set_model_arg(
@@ -26,7 +26,7 @@ make_nnetar_reg <- function() {
         eng          = engine,
         parsnip      = "seasonal_period",
         original     = "period",
-        func         = list(pkg = "modeltime", fun = "seasonal_period"),
+        func         = list(pkg = "fcflow", fun = "seasonal_period"),
         has_submodel = FALSE
     )
 
@@ -35,7 +35,7 @@ make_nnetar_reg <- function() {
         eng          = engine,
         parsnip      = "non_seasonal_ar",
         original     = "p",
-        func         = list(pkg = "modeltime", fun = "non_seasonal_ar"),
+        func         = list(pkg = "fcflow", fun = "non_seasonal_ar"),
         has_submodel = FALSE
     )
 
@@ -44,7 +44,7 @@ make_nnetar_reg <- function() {
         eng          = engine,
         parsnip      = "seasonal_ar",
         original     = "P",
-        func         = list(pkg = "modeltime", fun = "seasonal_ar"),
+        func         = list(pkg = "fcflow", fun = "seasonal_ar"),
         has_submodel = FALSE
     )
 
@@ -62,7 +62,7 @@ make_nnetar_reg <- function() {
         eng          = engine,
         parsnip      = "num_networks",
         original     = "repeats",
-        func         = list(pkg = "modeltime", fun = "num_networks"),
+        func         = list(pkg = "fcflow", fun = "num_networks"),
         has_submodel = FALSE
     )
 

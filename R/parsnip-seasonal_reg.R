@@ -40,13 +40,13 @@
 #'
 #' @section Engine Details:
 #'
-#' The standardized parameter names in `modeltime` can be mapped to their original
+#' The standardized parameter names in `fcflow` can be mapped to their original
 #' names in each engine:
 #'
 #' ```{r echo = FALSE}
 #' # parsnip::convert_args("seasonal_reg")
 #' tibble::tribble(
-#'     ~ "modeltime", ~ "forecast::stlm", ~ "forecast::tbats",
+#'     ~ "fcflow", ~ "forecast::stlm", ~ "forecast::tbats",
 #'     "seasonal_period_1, seasonal_period_2, seasonal_period_3", "msts(seasonal.periods)", "msts(seasonal.periods)"
 #' ) %>% knitr::kable()
 #' ```
@@ -297,7 +297,7 @@ parse_seasonal_period_1 <- function(index_tbl, period_1) {
 
 # FIT - TBATS -----
 
-#' Low-Level tbats function for translating modeltime to forecast
+#' Low-Level tbats function for translating fcflow to forecast
 #'
 #' @param x A dataframe of xreg (exogenous regressors)
 #' @param y A numeric vector of values to fit
@@ -346,7 +346,7 @@ tbats_fit_impl <- function(x, y, period_1 = "auto", period_2 = NULL, period_3 = 
     fit_tbats <- forecast::tbats(y = outcome, use.parallel = use.parallel, ...)
 
     # RETURN
-    new_modeltime_bridge(
+    new_fc_bridge(
         class = "tbats_fit_impl",
 
         # Models
@@ -420,7 +420,7 @@ tbats_predict_impl <- function(object, new_data, ...) {
 
 # FIT - STLM ETS -----
 
-#' Low-Level stlm function for translating modeltime to forecast
+#' Low-Level stlm function for translating fcflow to forecast
 #'
 #' @param x A dataframe of xreg (exogenous regressors)
 #' @param y A numeric vector of values to fit
@@ -467,7 +467,7 @@ stlm_ets_fit_impl <- function(x, y, period_1 = "auto", period_2 = NULL, period_3
     fit_stlm <- forecast::stlm(y = outcome, method = "ets", ...)
 
     # RETURN
-    new_modeltime_bridge(
+    new_fc_bridge(
         class = "stlm_ets_fit_impl",
 
         # Models
@@ -554,7 +554,7 @@ stlm_ets_predict_impl <- function(object, new_data, ...) {
 
 # FIT - STLM ARIMA -----
 
-#' Low-Level stlm function for translating modeltime to forecast
+#' Low-Level stlm function for translating fcflow to forecast
 #'
 #' @param x A dataframe of xreg (exogenous regressors)
 #' @param y A numeric vector of values to fit
@@ -604,7 +604,7 @@ stlm_arima_fit_impl <- function(x, y, period_1 = "auto", period_2 = NULL, period
     }
 
     # RETURN
-    new_modeltime_bridge(
+    new_fc_bridge(
         class = "stlm_arima_fit_impl",
 
         # Models

@@ -1,10 +1,10 @@
 # RESIDUALS TESTS-----
-context("TEST MODELTIME RESIDUALS TESTS")
+context("TEST FCFLOW RESIDUALS TESTS")
 
 
 # RESIDUALS TESTS ----
 
-test_that("Test Modeltime Residuals Tests", {
+test_that("Test fcflow Residuals Tests", {
 
     skip_on_cran()
 
@@ -28,33 +28,33 @@ test_that("Test Modeltime Residuals Tests", {
             rsample::training(splits))
 
     # Model Table
-    model_tbl <- modeltime_table(
+    model_tbl <- fc_table(
         model_fit_arima,
         model_fit_prophet,
         model_fit_lm
     )
 
     residuals_tbl <- model_tbl %>%
-        modeltime_calibrate(rsample::testing(splits)) %>%
-        modeltime_residuals()
+        fc_calibrate(rsample::testing(splits)) %>%
+        fc_residuals()
 
-    res_tbl_1 <- residuals_tbl %>% modeltime_residuals_test()
+    res_tbl_1 <- residuals_tbl %>% fc_residuals_test()
 
-    res_tbl_2 <- model_tbl %>% modeltime_residuals_test(rsample::training(splits))
+    res_tbl_2 <- model_tbl %>% fc_residuals_test(rsample::training(splits))
 
-    res_tbl_3 <- model_tbl %>% modeltime_residuals_test(rsample::testing(splits))
+    res_tbl_3 <- model_tbl %>% fc_residuals_test(rsample::testing(splits))
 
     res_tbl_4 <- model_fit_arima %>%
-                 modeltime_calibrate(new_data = rsample::training(splits)) %>%
-                 modeltime_residuals_test(new_data = rsample::training(splits))
+                 fc_calibrate(new_data = rsample::training(splits)) %>%
+                 fc_residuals_test(new_data = rsample::training(splits))
 
     res_tbl_5 <- model_fit_arima %>%
-                 modeltime_calibrate(new_data = rsample::testing(splits)) %>%
-                 modeltime_residuals_test(new_data = rsample::testing(splits))
+                 fc_calibrate(new_data = rsample::testing(splits)) %>%
+                 fc_residuals_test(new_data = rsample::testing(splits))
 
-    res_tbl_6 <- residuals_tbl %>% modeltime_residuals_test(rsample::training(splits))
+    res_tbl_6 <- residuals_tbl %>% fc_residuals_test(rsample::training(splits))
 
-    res_tbl_7 <- residuals_tbl %>% modeltime_residuals_test(rsample::testing(splits))
+    res_tbl_7 <- residuals_tbl %>% fc_residuals_test(rsample::testing(splits))
 
     # Structure
     nms_expected <- c(".model_id", ".model_desc", "shapiro_wilk", "box_pierce", "ljung_box", "durbin_watson")
@@ -83,17 +83,17 @@ test_that("Test Modeltime Residuals Tests", {
     # Errors
     expect_error({
         # Missing new_data or calibration data
-        model_tbl %>% modeltime_residuals_test()
+        model_tbl %>% fc_residuals_test()
     })
 
     expect_error({
         # Missing new_data or calibration data
-        model_fit_arima %>% modeltime_residuals_test(new_data = rsample::training(splits))
+        model_fit_arima %>% fc_residuals_test(new_data = rsample::training(splits))
     })
 
     expect_error({
         # Missing new_data or calibration data
-        model_fit_arima %>% modeltime_residuals_test()
+        model_fit_arima %>% fc_residuals_test()
     })
 
 })

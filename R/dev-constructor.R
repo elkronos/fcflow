@@ -1,6 +1,6 @@
-#' Constructor for creating modeltime models
+#' Constructor for creating fcflow models
 #'
-#' These functions are used to construct new `modeltime` bridge functions that
+#' These functions are used to construct new `fcflow` bridge functions that
 #' connect the `tidymodels` infrastructure to time-series models containing date or date-time features.
 #'
 #' @param class A class name that is used for creating custom printing messages
@@ -9,7 +9,7 @@
 #'  (date column with name that matches input data), .actual, .fitted, and .residuals.
 #' @param extras An optional list that is typically used for transferring preprocessing recipes
 #'  to the predict method.
-#' @param desc An optional model description to appear when printing your modeltime objects
+#' @param desc An optional model description to appear when printing your fcflow objects
 #'
 #'
 #' @examples
@@ -28,7 +28,7 @@
 #'     .residuals  = lm_model$residuals %>% as.numeric()
 #' )
 #'
-#' new_modeltime_bridge(
+#' new_fc_bridge(
 #'     class  = "lm_time_series_impl",
 #'     models = list(model_1 = lm_model),
 #'     data   = data,
@@ -37,7 +37,7 @@
 #'
 #'
 #' @export
-new_modeltime_bridge <- function(class, models, data, extras = NULL, desc = NULL) {
+new_fc_bridge <- function(class, models, data, extras = NULL, desc = NULL) {
 
     if (missing(class)) rlang::abort("'class' must be a character vector. This is used to define a print method.")
     if (!is.character(class)) rlang::abort("'class' must be a character vector. This is used to define a print method.")
@@ -77,14 +77,14 @@ new_modeltime_bridge <- function(class, models, data, extras = NULL, desc = NULL
         desc   = desc
     )
 
-    class(ret) <- c(class, "modeltime_bridge")
+    class(ret) <- c(class, "fc_bridge")
 
     return(ret)
 
 }
 
 #' @export
-print.modeltime_bridge <- function(x, ...) {
+print.fc_bridge <- function(x, ...) {
     if (!is.null(x$desc)) cat(paste0(x$desc, "\n"))
     print(x$models)
     invisible(x)

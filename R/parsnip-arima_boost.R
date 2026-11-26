@@ -85,7 +85,7 @@
 #'
 #' @section Engine Details:
 #'
-#' The standardized parameter names in `modeltime` can be mapped to their original
+#' The standardized parameter names in `fcflow` can be mapped to their original
 #' names in each engine:
 #'
 #' Model 1: ARIMA:
@@ -93,7 +93,7 @@
 #' ```{r echo = FALSE}
 #' # parsnip::convert_args("arima_reg")
 #' tibble::tribble(
-#'     ~ "modeltime", ~ "forecast::auto.arima", ~ "forecast::Arima",
+#'     ~ "fcflow", ~ "forecast::auto.arima", ~ "forecast::Arima",
 #'     "seasonal_period", "ts(frequency)", "ts(frequency)",
 #'     "non_seasonal_ar, non_seasonal_differences, non_seasonal_ma", "max.p(5), max.d(2), max.q(5)", "order = c(p(0), d(0), q(0))",
 #'     "seasonal_ar, seasonal_differences, seasonal_ma", "max.P(2), max.D(1), max.Q(2)", "seasonal = c(P(0), D(0), Q(0))"
@@ -105,7 +105,7 @@
 #' ```{r echo = FALSE}
 #' # parsnip::convert_args("arima_boost")
 #' tibble::tribble(
-#'     ~ "modeltime", ~ "xgboost::xgb.train",
+#'     ~ "fcflow", ~ "xgboost::xgb.train",
 #'     "tree_depth", "max_depth (6)",
 #'     "trees", "nrounds (15)",
 #'     "learn_rate", "eta (0.3)",
@@ -139,7 +139,7 @@
 #'
 #' Parameter Notes:
 #' - XGBoost uses a `params = list()` to capture.
-#'  Parsnip / Modeltime automatically sends any args provided as `...` inside of `set_engine()` to
+#'  Parsnip / fcflow automatically sends any args provided as `...` inside of `set_engine()` to
 #'  the `params = list(...)`.
 #'
 #'
@@ -541,7 +541,7 @@ auto_arima_xgboost_fit_impl <- function(x, y, period = "auto",
         xgboost_fitted    <- rep(0, length(arima_residuals))
     }
 
-    # RETURN A NEW MODELTIME BRIDGE
+    # RETURN A NEW FCFLOW BRIDGE
 
     # Class - Add a class for the model
     class <- "auto_arima_xgboost_fit_impl"
@@ -570,7 +570,7 @@ auto_arima_xgboost_fit_impl <- function(x, y, period = "auto",
                    ifelse(is.null(fit_xgboost), "", " w/ XGBoost Errors"))
 
     # Create new model
-    new_modeltime_bridge(
+    new_fc_bridge(
         class  = class,
         models = models,
         data   = data,
@@ -740,7 +740,7 @@ arima_xgboost_fit_impl <- function(x, y, period = "auto",
         xgboost_fitted    <- rep(0, length(arima_residuals))
     }
 
-    # RETURN A NEW MODELTIME BRIDGE
+    # RETURN A NEW FCFLOW BRIDGE
 
     # Class - Add a class for the model
     class <- "arima_xgboost_fit_impl"
@@ -769,7 +769,7 @@ arima_xgboost_fit_impl <- function(x, y, period = "auto",
                    ifelse(is.null(fit_xgboost), "", " w/ XGBoost Errors"))
 
     # Create new model
-    new_modeltime_bridge(
+    new_fc_bridge(
         class  = class,
         models = models,
         data   = data,

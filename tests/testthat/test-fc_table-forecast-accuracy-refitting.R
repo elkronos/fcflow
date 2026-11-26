@@ -1,8 +1,8 @@
-context("TEST MODELTIME WORKFLOW VS MODELS")
+context("TEST FCFLOW WORKFLOW VS MODELS")
 
 # Objectives
 # - Test Multiple Parsnip Objects
-# - Test Multiple Modeltime Objects
+# - Test Multiple fcflow Objects
 
 # Data
 m750 <- timetk::m4_monthly %>% dplyr::filter(id == "M750")
@@ -11,7 +11,7 @@ m750 <- timetk::m4_monthly %>% dplyr::filter(id == "M750")
 splits <- rsample::initial_time_split(m750, prop = 0.9)
 
 
-# MODELTIME MODELS ----
+# FCFLOW MODELS ----
 
 # * Auto ARIMA (Parsnip) ----
 
@@ -25,18 +25,18 @@ test_that("Auto ARIMA (Parsnip)", {
 
 
     # ** Model Table ----
-    model_table <- modeltime_table(model_fit_no_boost)
+    model_table <- fc_table(model_fit_no_boost)
 
-    expect_s3_class(model_table, "mdl_time_tbl")
+    expect_s3_class(model_table, "fc_tbl")
 
     expect_true(all(c(".model_id", ".model", ".model_desc") %in% names(model_table)))
 
     # ** Calibrate ----
 
     calibrated_tbl <- model_table %>%
-        modeltime_calibrate(rsample::testing(splits))
+        fc_calibrate(rsample::testing(splits))
 
-    expect_s3_class(calibrated_tbl, "mdl_time_tbl")
+    expect_s3_class(calibrated_tbl, "fc_tbl")
 
     expect_equal(nrow(calibrated_tbl), 1)
 
@@ -46,17 +46,17 @@ test_that("Auto ARIMA (Parsnip)", {
     expect_message({
         # Using calibration data
         calibrated_tbl %>%
-            modeltime_forecast()
+            fc_forecast()
     })
 
     forecast_tbl <- calibrated_tbl %>%
-        modeltime_forecast(rsample::testing(splits))
+        fc_forecast(rsample::testing(splits))
 
     expect_equal(nrow(forecast_tbl), nrow(rsample::testing(splits)))
 
     # ** Accuracy ----
     accuracy_tbl <- calibrated_tbl %>%
-        modeltime_accuracy(metric_set = yardstick::metric_set(rsq, yardstick::mae))
+        fc_accuracy(metric_set = yardstick::metric_set(rsq, yardstick::mae))
 
     expect_equal(nrow(accuracy_tbl), 1)
 
@@ -68,8 +68,8 @@ test_that("Auto ARIMA (Parsnip)", {
 
     # ** Refit ----
     future_forecast_tbl <- calibrated_tbl %>%
-        modeltime_refit(data = m750) %>%
-        modeltime_forecast(h = "3 years")
+        fc_refit(data = m750) %>%
+        fc_forecast(h = "3 years")
 
     expect_equal(future_forecast_tbl$.index[1], lubridate::ymd("2015-07-01"))
 })
@@ -98,18 +98,18 @@ test_that("Auto ARIMA (Workflow)", {
         fit(rsample::training(splits))
 
     # ** Model Table ----
-    model_table <- modeltime_table(wflw_fit_arima)
+    model_table <- fc_table(wflw_fit_arima)
 
-    expect_s3_class(model_table, "mdl_time_tbl")
+    expect_s3_class(model_table, "fc_tbl")
 
     expect_true(all(c(".model_id", ".model", ".model_desc") %in% names(model_table)))
 
     # ** Calibrate ----
 
     calibrated_tbl <- model_table %>%
-        modeltime_calibrate(rsample::testing(splits))
+        fc_calibrate(rsample::testing(splits))
 
-    expect_s3_class(calibrated_tbl, "mdl_time_tbl")
+    expect_s3_class(calibrated_tbl, "fc_tbl")
 
     expect_equal(nrow(calibrated_tbl), 1)
 
@@ -117,13 +117,13 @@ test_that("Auto ARIMA (Workflow)", {
 
     # ** Forecast ----
     forecast_tbl <- calibrated_tbl %>%
-        modeltime_forecast(rsample::testing(splits))
+        fc_forecast(rsample::testing(splits))
 
     expect_equal(nrow(forecast_tbl), nrow(rsample::testing(splits)))
 
     # ** Accuracy ----
     accuracy_tbl <- calibrated_tbl %>%
-        modeltime_accuracy(metric_set = yardstick::metric_set(rsq, yardstick::mae))
+        fc_accuracy(metric_set = yardstick::metric_set(rsq, yardstick::mae))
 
     expect_equal(nrow(accuracy_tbl), 1)
 
@@ -135,14 +135,14 @@ test_that("Auto ARIMA (Workflow)", {
 
     # ** Refit ----
     future_forecast_tbl <- calibrated_tbl %>%
-        modeltime_refit(data = m750) %>%
-        modeltime_forecast(h = "3 years")
+        fc_refit(data = m750) %>%
+        fc_forecast(h = "3 years")
 
     expect_equal(future_forecast_tbl$.index[1], lubridate::ymd("2015-07-01"))
 })
 
 
-# MORE MODELTIME MODELS -----
+# MORE FCFLOW MODELS -----
 # - Use these to do a mega test below
 test_that("Models for Mega Test", {
 
@@ -310,8 +310,8 @@ test_that("Models for Mega Test", {
     #         data = rsample::training(splits))
     #
     # model_fit_glmnet %>%
-    #     modeltime_calibrate(rsample::testing(splits)) %>%
-    #     modeltime_accuracy()
+    #     fc_calibrate(rsample::testing(splits)) %>%
+    #     fc_accuracy()
 
 
     # * GLMNET (workflow) ----
@@ -332,8 +332,8 @@ test_that("Models for Mega Test", {
     #     fit(rsample::training(splits))
     #
     # wflw_fit_glmnet %>%
-    #     modeltime_calibrate(rsample::testing(splits)) %>%
-    #     modeltime_accuracy()
+    #     fc_calibrate(rsample::testing(splits)) %>%
+    #     fc_accuracy()
 
     # * randomForest (parsnip) ----
 
@@ -393,10 +393,10 @@ test_that("Models for Mega Test", {
 
 
 
-    # MODELTIME TABLE ----
+    # MODEL TABLE ----
 
-    model_table <- modeltime_table(
-        # Modeltime
+    model_table <- fc_table(
+        # fcflow
         model_fit_no_boost,
         wflw_fit_arima,
         model_fit_boosted,
@@ -418,23 +418,23 @@ test_that("Models for Mega Test", {
         wflw_fit_xgboost
     )
 
-    # MODELTIME TABLE ----
+    # MODEL TABLE ----
 
-    expect_error(modeltime_table("a"))
+    expect_error(fc_table("a"))
 
-    expect_s3_class(model_table, "mdl_time_tbl")
+    expect_s3_class(model_table, "fc_tbl")
 
     expect_equal(ncol(model_table), 3)
 
 
 
-    # MODELTIME ACCURACY ----
+    # FCFLOW ACCURACY ----
 
-    expect_error(modeltime_accuracy(1))
+    expect_error(fc_accuracy(1))
 
     accuracy_tbl <- model_table %>%
-        modeltime_calibrate(rsample::testing(splits)) %>%
-        modeltime_accuracy()
+        fc_calibrate(rsample::testing(splits)) %>%
+        fc_accuracy()
 
     # Structure
     expect_s3_class(accuracy_tbl, "tbl_df")
@@ -444,17 +444,17 @@ test_that("Models for Mega Test", {
 
 
     # FORECAST ----
-    expect_error(modeltime_forecast(1))
+    expect_error(fc_forecast(1))
 
     forecast_tbl <- model_table %>%
-        modeltime_calibrate(rsample::testing(splits)) %>%
-        modeltime_forecast(
+        fc_calibrate(rsample::testing(splits)) %>%
+        fc_forecast(
             new_data    = rsample::testing(splits),
             actual_data = dplyr::bind_rows(rsample::training(splits), rsample::testing(splits))
         )
 
     # forecast_tbl %>%
-    #     plot_modeltime_forecast()
+    #     plot_fc_forecast()
 
     # Structure
     expect_s3_class(forecast_tbl, "tbl_df")
@@ -471,11 +471,11 @@ test_that("Models for Mega Test", {
     model_table_refit <- model_table %>%
         # filter(.model_id %in% c(10)) %>%
         # filter(.model_id %in% c(1,3,4,6,8,10,12,14)) %>%
-        modeltime_calibrate(rsample::testing(splits)) %>%
-        modeltime_refit(data = m750)
+        fc_calibrate(rsample::testing(splits)) %>%
+        fc_refit(data = m750)
 
     # Refit Structure
-    expect_s3_class(model_table_refit, "mdl_time_tbl")
+    expect_s3_class(model_table_refit, "fc_tbl")
 
     # Forecast
     forecast_tbl <- model_table_refit %>%
@@ -484,11 +484,11 @@ test_that("Models for Mega Test", {
         # - Issue: https://github.com/tidymodels/parsnip/issues/341
         filter(!.model_id %in% c(8)) %>%
 
-        modeltime_forecast(
+        fc_forecast(
             new_data    = future_frame(m750, .length_out = "3 years"),
             actual_data = m750
         )
-    # forecast_tbl %>% plot_modeltime_forecast()
+    # forecast_tbl %>% plot_fc_forecast()
 
     # Forecast Structure
     expect_s3_class(forecast_tbl, "tbl_df")

@@ -386,7 +386,7 @@ window_function_fit_impl <- function(x, y, id = NULL,
 
     # return(window_model)
 
-    # RETURN A NEW MODELTIME BRIDGE
+    # RETURN A NEW FCFLOW BRIDGE
 
     # Class - Add a class for the model
     class <- "window_function_fit_impl"
@@ -423,7 +423,7 @@ window_function_fit_impl <- function(x, y, id = NULL,
     desc <- glue::glue("WINDOW FUNC [{period}]")
 
     # Create new model
-    modeltime::new_modeltime_bridge(
+    fcflow::new_fc_bridge(
         class  = class,
         models = models,
         data   = data,
@@ -561,7 +561,7 @@ predict.window_function_fit_impl <- function(object, new_data, ...) {
 #     # FIT
 #     fit_lm <- stats::lm(value ~ ., data = constructed_window_tbl, ...)
 #
-#     # RETURN A NEW MODELTIME BRIDGE
+#     # RETURN A NEW FCFLOW BRIDGE
 #
 #     # Class - Add a class for the model
 #     class <- "window_lm_fit_impl"
@@ -593,7 +593,7 @@ predict.window_function_fit_impl <- function(object, new_data, ...) {
 #     desc <- glue::glue("WINDOW LM [{period}]")
 #
 #     # Create new model
-#     modeltime::new_modeltime_bridge(
+#     fcflow::new_fc_bridge(
 #         class  = class,
 #         models = models,
 #         data   = data,

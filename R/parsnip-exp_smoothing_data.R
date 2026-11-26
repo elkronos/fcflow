@@ -16,7 +16,7 @@ make_exp_smoothing <- function() {
     # * Model ----
     parsnip::set_model_engine("exp_smoothing", mode = "regression", eng = "ets")
     parsnip::set_dependency("exp_smoothing", "ets", "forecast")
-    parsnip::set_dependency("exp_smoothing", "ets", "modeltime")
+    parsnip::set_dependency("exp_smoothing", "ets", "fcflow")
 
     # * Args ----
     parsnip::set_model_arg(
@@ -24,7 +24,7 @@ make_exp_smoothing <- function() {
         eng          = "ets",
         parsnip      = "seasonal_period",
         original     = "period",
-        func         = list(pkg = "modeltime", fun = "seasonal_period"),
+        func         = list(pkg = "fcflow", fun = "seasonal_period"),
         has_submodel = FALSE
     )
     parsnip::set_model_arg(
@@ -32,7 +32,7 @@ make_exp_smoothing <- function() {
         eng          = "ets",
         parsnip      = "error",
         original     = "error",
-        func         = list(pkg = "modeltime", fun = "error"),
+        func         = list(pkg = "fcflow", fun = "error"),
         has_submodel = FALSE
     )
     parsnip::set_model_arg(
@@ -40,7 +40,7 @@ make_exp_smoothing <- function() {
         eng          = "ets",
         parsnip      = "trend",
         original     = "trend",
-        func         = list(pkg = "modeltime", fun = "trend"),
+        func         = list(pkg = "fcflow", fun = "trend"),
         has_submodel = FALSE
     )
     parsnip::set_model_arg(
@@ -48,7 +48,7 @@ make_exp_smoothing <- function() {
         eng          = "ets",
         parsnip      = "season",
         original     = "season",
-        func         = list(pkg = "modeltime", fun = "season"),
+        func         = list(pkg = "fcflow", fun = "season"),
         has_submodel = FALSE
     )
     parsnip::set_model_arg(
@@ -56,7 +56,7 @@ make_exp_smoothing <- function() {
         eng          = "ets",
         parsnip      = "damping",
         original     = "damping",
-        func         = list(pkg = "modeltime", fun = "damping"),
+        func         = list(pkg = "fcflow", fun = "damping"),
         has_submodel = FALSE
     )
     parsnip::set_model_arg(
@@ -64,7 +64,7 @@ make_exp_smoothing <- function() {
         eng          = "ets",
         parsnip      = "smooth_level",
         original     = "alpha",
-        func         = list(pkg = "modeltime", fun = "smooth_level"),
+        func         = list(pkg = "fcflow", fun = "smooth_level"),
         has_submodel = FALSE
     )
     parsnip::set_model_arg(
@@ -72,7 +72,7 @@ make_exp_smoothing <- function() {
         eng          = "ets",
         parsnip      = "smooth_trend",
         original     = "beta",
-        func         = list(pkg = "modeltime", fun = "smooth_trend"),
+        func         = list(pkg = "fcflow", fun = "smooth_trend"),
         has_submodel = FALSE
     )
     parsnip::set_model_arg(
@@ -80,7 +80,7 @@ make_exp_smoothing <- function() {
         eng          = "ets",
         parsnip      = "smooth_seasonal",
         original     = "gamma",
-        func         = list(pkg = "modeltime", fun = "smooth_seasonal"),
+        func         = list(pkg = "fcflow", fun = "smooth_seasonal"),
         has_submodel = FALSE
     )
 
@@ -135,7 +135,7 @@ make_exp_smoothing <- function() {
     # * Model ----
     parsnip::set_model_engine("exp_smoothing", mode = "regression", eng = "croston")
     parsnip::set_dependency("exp_smoothing", "croston", "forecast")
-    parsnip::set_dependency("exp_smoothing", "croston", "modeltime")
+    parsnip::set_dependency("exp_smoothing", "croston", "fcflow")
 
     # * Args ----
 
@@ -144,7 +144,7 @@ make_exp_smoothing <- function() {
         eng          = "croston",
         parsnip      = "smooth_level",
         original     = "alpha",
-        func         = list(pkg = "modeltime", fun = "smooth_level"),
+        func         = list(pkg = "fcflow", fun = "smooth_level"),
         has_submodel = FALSE
     )
 
@@ -199,7 +199,7 @@ make_exp_smoothing <- function() {
     # * Model ----
     parsnip::set_model_engine("exp_smoothing", mode = "regression", eng = "theta")
     parsnip::set_dependency("exp_smoothing", "theta", "forecast")
-    parsnip::set_dependency("exp_smoothing", "theta", "modeltime")
+    parsnip::set_dependency("exp_smoothing", "theta", "fcflow")
 
     # * Args ----
     parsnip::set_model_arg(
@@ -207,7 +207,7 @@ make_exp_smoothing <- function() {
         eng          = "theta",
         parsnip      = "seasonal_period",
         original     = "period",
-        func         = list(pkg = "modeltime", fun = "seasonal_period"),
+        func         = list(pkg = "fcflow", fun = "seasonal_period"),
         has_submodel = FALSE
     )
 
@@ -260,7 +260,7 @@ make_exp_smoothing <- function() {
     # * Model ----
     parsnip::set_model_engine("exp_smoothing", mode = "regression", eng = "smooth_es")
     parsnip::set_dependency("exp_smoothing", "smooth_es", "smooth")
-    parsnip::set_dependency("exp_smoothing", "smooth_es", "modeltime")
+    parsnip::set_dependency("exp_smoothing", "smooth_es", "fcflow")
 
     # * Args ----
     parsnip::set_model_arg(
@@ -268,7 +268,7 @@ make_exp_smoothing <- function() {
         eng          = "smooth_es",
         parsnip      = "seasonal_period",
         original     = "period",
-        func         = list(pkg = "modeltime", fun = "seasonal_period"),
+        func         = list(pkg = "fcflow", fun = "seasonal_period"),
         has_submodel = FALSE
     )
 
@@ -277,7 +277,7 @@ make_exp_smoothing <- function() {
         eng          = "smooth_es",
         parsnip      = "error",
         original     = "error",
-        func         = list(pkg = "modeltime", fun = "error"),
+        func         = list(pkg = "fcflow", fun = "error"),
         has_submodel = FALSE
     )
 
@@ -286,7 +286,7 @@ make_exp_smoothing <- function() {
         eng          = "smooth_es",
         parsnip      = "trend",
         original     = "trend",
-        func         = list(pkg = "modeltime", fun = "trend_smooth"),
+        func         = list(pkg = "fcflow", fun = "trend_smooth"),
         has_submodel = FALSE
     )
 
@@ -295,7 +295,7 @@ make_exp_smoothing <- function() {
         eng          = "smooth_es",
         parsnip      = "season",
         original     = "season",
-        func         = list(pkg = "modeltime", fun = "season"),
+        func         = list(pkg = "fcflow", fun = "season"),
         has_submodel = FALSE
     )
 
@@ -304,7 +304,7 @@ make_exp_smoothing <- function() {
         eng          = "smooth_es",
         parsnip      = "damping",
         original     = "damping",
-        func         = list(pkg = "modeltime", fun = "damping_smooth"),
+        func         = list(pkg = "fcflow", fun = "damping_smooth"),
         has_submodel = FALSE
     )
 
@@ -313,7 +313,7 @@ make_exp_smoothing <- function() {
         eng          = "smooth_es",
         parsnip      = "smooth_level",
         original     = "alpha",
-        func         = list(pkg = "modeltime", fun = "smooth_level"),
+        func         = list(pkg = "fcflow", fun = "smooth_level"),
         has_submodel = FALSE
     )
 
@@ -322,7 +322,7 @@ make_exp_smoothing <- function() {
         eng          = "smooth_es",
         parsnip      = "smooth_trend",
         original     = "beta",
-        func         = list(pkg = "modeltime", fun = "smooth_trend"),
+        func         = list(pkg = "fcflow", fun = "smooth_trend"),
         has_submodel = FALSE
     )
 
@@ -331,7 +331,7 @@ make_exp_smoothing <- function() {
         eng          = "smooth_es",
         parsnip      = "smooth_seasonal",
         original     = "gamma",
-        func         = list(pkg = "modeltime", fun = "smooth_seasonal"),
+        func         = list(pkg = "fcflow", fun = "smooth_seasonal"),
         has_submodel = FALSE
     )
 

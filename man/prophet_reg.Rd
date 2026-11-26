@@ -106,9 +106,9 @@ in lieu of recreating the object from scratch.
 \section{Engine Details}{
 
 
-The standardized parameter names in \code{modeltime} can be mapped to their original
+The standardized parameter names in \code{fcflow} can be mapped to their original
 names in each engine:\tabular{ll}{
-   modeltime \tab prophet \cr
+   fcflow \tab prophet \cr
    growth \tab growth ('linear') \cr
    changepoint_num \tab n.changepoints (25) \cr
    changepoint_range \tab changepoints.range (0.8) \cr
@@ -142,14 +142,14 @@ Function Parameters:
 
 Parameter Notes:
 \itemize{
-\item \code{df}: This is supplied via the parsnip / modeltime \code{fit()} interface
+\item \code{df}: This is supplied via the parsnip / fcflow \code{fit()} interface
 (so don't provide this manually). See Fit Details (below).
 \item \code{holidays}: A data.frame of holidays can be supplied via \code{set_engine()}
 \item Stan settings: \code{set_engine()} arguments that \code{prophet::prophet()} does not
 take, such as \code{seed}, \code{iter}, \code{algorithm} or \code{chains}, are passed to Stan
 through \code{prophet::fit.prophet()}.
 \item \code{uncertainty.samples}: The default is set to 0 because the prophet
-uncertainty intervals are not used as part of the Modeltime Workflow.
+uncertainty intervals are not used as part of the fcflow Workflow.
 You can override this setting if you plan to use prophet's uncertainty tools.
 }
 

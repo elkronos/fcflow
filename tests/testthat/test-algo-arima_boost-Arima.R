@@ -64,8 +64,8 @@ test_that("arima_boost: Arima, (No xregs), Test Model Fit Object", {
 
     # Predictions
     predictions_tbl <- model_fit %>%
-        modeltime_calibrate(rsample::testing(splits)) %>%
-        modeltime_forecast(new_data = rsample::testing(splits))
+        fc_calibrate(rsample::testing(splits)) %>%
+        fc_forecast(new_data = rsample::testing(splits))
 
     expect_s3_class(model_fit$fit, "arima_xgboost_fit_impl")
 
@@ -122,8 +122,8 @@ test_that("arima_boost: Arima, (XREGS), Test Model Fit Object", {
 
     # Predictions
     predictions_tbl <- model_fit %>%
-        modeltime_calibrate(rsample::testing(splits)) %>%
-        modeltime_forecast(new_data = rsample::testing(splits))
+        fc_calibrate(rsample::testing(splits)) %>%
+        fc_forecast(new_data = rsample::testing(splits))
 
     expect_s3_class(model_fit$fit, "arima_xgboost_fit_impl")
 
@@ -231,8 +231,8 @@ test_that("arima_boost: Arima (workflow), Test Model Fit Object", {
 
     # Forecast
     predictions_tbl <- wflw_fit %>%
-        modeltime_calibrate(rsample::testing(splits)) %>%
-        modeltime_forecast(new_data = rsample::testing(splits), actual_data = rsample::training(splits)) %>%
+        fc_calibrate(rsample::testing(splits)) %>%
+        fc_forecast(new_data = rsample::testing(splits), actual_data = rsample::training(splits)) %>%
         dplyr::mutate(dplyr::across(.value, exp))
 
 

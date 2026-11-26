@@ -16,7 +16,7 @@ make_temporal_hierarchy <- function() {
     # * Model ----
     parsnip::set_model_engine("temporal_hierarchy", mode = "regression", eng = "thief")
     parsnip::set_dependency("temporal_hierarchy", "thief", "thief")
-    parsnip::set_dependency("temporal_hierarchy", "thief", "modeltime")
+    parsnip::set_dependency("temporal_hierarchy", "thief", "fcflow")
 
     # * Args ----
     parsnip::set_model_arg(
@@ -24,7 +24,7 @@ make_temporal_hierarchy <- function() {
         eng          = "thief",
         parsnip      = "seasonal_period",
         original     = "period",
-        func         = list(pkg = "modeltime", fun = "seasonal_period"),
+        func         = list(pkg = "fcflow", fun = "seasonal_period"),
         has_submodel = FALSE
     )
 
@@ -33,7 +33,7 @@ make_temporal_hierarchy <- function() {
         eng          = "thief",
         parsnip      = "combination_method",
         original     = "comb",
-        func         = list(pkg = "modeltime", fun = "combination_method"),
+        func         = list(pkg = "fcflow", fun = "combination_method"),
         has_submodel = FALSE
     )
 
@@ -42,7 +42,7 @@ make_temporal_hierarchy <- function() {
         eng          = "thief",
         parsnip      = "use_model",
         original     = "usemodel",
-        func         = list(pkg = "modeltime", fun = "use_model"),
+        func         = list(pkg = "fcflow", fun = "use_model"),
         has_submodel = FALSE
     )
 

@@ -19,7 +19,7 @@ make_arima_reg <- function() {
     # * Model ----
     parsnip::set_model_engine("arima_reg", mode = "regression", eng = "auto_arima")
     parsnip::set_dependency("arima_reg", "auto_arima", "forecast")
-    parsnip::set_dependency("arima_reg", "auto_arima", "modeltime")
+    parsnip::set_dependency("arima_reg", "auto_arima", "fcflow")
 
     # * Args ----
     parsnip::set_model_arg(
@@ -27,7 +27,7 @@ make_arima_reg <- function() {
         eng          = "auto_arima",
         parsnip      = "seasonal_period",
         original     = "period",
-        func         = list(pkg = "modeltime", fun = "seasonal_period"),
+        func         = list(pkg = "fcflow", fun = "seasonal_period"),
         has_submodel = FALSE
     )
 
@@ -36,7 +36,7 @@ make_arima_reg <- function() {
         eng          = "auto_arima",
         parsnip      = "non_seasonal_ar",
         original     = "max.p",
-        func         = list(pkg = "modeltime", fun = "non_seasonal_ar"),
+        func         = list(pkg = "fcflow", fun = "non_seasonal_ar"),
         has_submodel = FALSE
     )
 
@@ -45,7 +45,7 @@ make_arima_reg <- function() {
         eng          = "auto_arima",
         parsnip      = "non_seasonal_differences",
         original     = "max.d",
-        func         = list(pkg = "modeltime", fun = "non_seasonal_differences"),
+        func         = list(pkg = "fcflow", fun = "non_seasonal_differences"),
         has_submodel = FALSE
     )
 
@@ -54,7 +54,7 @@ make_arima_reg <- function() {
         eng          = "auto_arima",
         parsnip      = "non_seasonal_ma",
         original     = "max.q",
-        func         = list(pkg = "modeltime", fun = "non_seasonal_ma"),
+        func         = list(pkg = "fcflow", fun = "non_seasonal_ma"),
         has_submodel = FALSE
     )
 
@@ -63,7 +63,7 @@ make_arima_reg <- function() {
         eng          = "auto_arima",
         parsnip      = "seasonal_ar",
         original     = "max.P",
-        func         = list(pkg = "modeltime", fun = "seasonal_ar"),
+        func         = list(pkg = "fcflow", fun = "seasonal_ar"),
         has_submodel = FALSE
     )
 
@@ -72,7 +72,7 @@ make_arima_reg <- function() {
         eng          = "auto_arima",
         parsnip      = "seasonal_differences",
         original     = "max.D",
-        func         = list(pkg = "modeltime", fun = "seasonal_differences"),
+        func         = list(pkg = "fcflow", fun = "seasonal_differences"),
         has_submodel = FALSE
     )
 
@@ -81,7 +81,7 @@ make_arima_reg <- function() {
         eng          = "auto_arima",
         parsnip      = "seasonal_ma",
         original     = "max.Q",
-        func         = list(pkg = "modeltime", fun = "seasonal_ma"),
+        func         = list(pkg = "fcflow", fun = "seasonal_ma"),
         has_submodel = FALSE
     )
 
@@ -135,7 +135,7 @@ make_arima_reg <- function() {
     # * Model ----
     parsnip::set_model_engine("arima_reg", mode = "regression", eng = "arima")
     parsnip::set_dependency("arima_reg", "arima", "forecast")
-    parsnip::set_dependency("arima_reg", "arima", "modeltime")
+    parsnip::set_dependency("arima_reg", "arima", "fcflow")
 
     # * Args ----
     parsnip::set_model_arg(
@@ -143,7 +143,7 @@ make_arima_reg <- function() {
         eng          = "arima",
         parsnip      = "seasonal_period",
         original     = "period",
-        func         = list(pkg = "modeltime", fun = "seasonal_period"),
+        func         = list(pkg = "fcflow", fun = "seasonal_period"),
         has_submodel = FALSE
     )
 
@@ -152,7 +152,7 @@ make_arima_reg <- function() {
         eng          = "arima",
         parsnip      = "non_seasonal_ar",
         original     = "p",
-        func         = list(pkg = "modeltime", fun = "non_seasonal_ar"),
+        func         = list(pkg = "fcflow", fun = "non_seasonal_ar"),
         has_submodel = FALSE
     )
 
@@ -161,7 +161,7 @@ make_arima_reg <- function() {
         eng          = "arima",
         parsnip      = "non_seasonal_differences",
         original     = "d",
-        func         = list(pkg = "modeltime", fun = "non_seasonal_differences"),
+        func         = list(pkg = "fcflow", fun = "non_seasonal_differences"),
         has_submodel = FALSE
     )
 
@@ -170,7 +170,7 @@ make_arima_reg <- function() {
         eng          = "arima",
         parsnip      = "non_seasonal_ma",
         original     = "q",
-        func         = list(pkg = "modeltime", fun = "non_seasonal_ma"),
+        func         = list(pkg = "fcflow", fun = "non_seasonal_ma"),
         has_submodel = FALSE
     )
 
@@ -179,7 +179,7 @@ make_arima_reg <- function() {
         eng          = "arima",
         parsnip      = "seasonal_ar",
         original     = "P",
-        func         = list(pkg = "modeltime", fun = "seasonal_ar"),
+        func         = list(pkg = "fcflow", fun = "seasonal_ar"),
         has_submodel = FALSE
     )
 
@@ -188,7 +188,7 @@ make_arima_reg <- function() {
         eng          = "arima",
         parsnip      = "seasonal_differences",
         original     = "D",
-        func         = list(pkg = "modeltime", fun = "seasonal_differences"),
+        func         = list(pkg = "fcflow", fun = "seasonal_differences"),
         has_submodel = FALSE
     )
 
@@ -197,7 +197,7 @@ make_arima_reg <- function() {
         eng          = "arima",
         parsnip      = "seasonal_ma",
         original     = "Q",
-        func         = list(pkg = "modeltime", fun = "seasonal_ma"),
+        func         = list(pkg = "fcflow", fun = "seasonal_ma"),
         has_submodel = FALSE
     )
 

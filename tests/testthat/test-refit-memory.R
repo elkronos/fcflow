@@ -34,7 +34,7 @@ count_fitted_models <- function(x) {
 }
 
 # A foreach backend that reports two workers and the backend name `name`, so
-# modeltime runs its parallel loop and picks the loop for that backend, and
+# fcflow runs its parallel loop and picks the loop for that backend, and
 # runs the tasks in this session. It records
 # - `exported`: the objects of the calling frame that the loop body uses,
 #   found with foreach::getexports() as doParallel does. doParallel sends
@@ -143,9 +143,9 @@ test_that("P2-7: doParallel clusters run main's refit loop, doFuture a task per 
     fake_backend("doFuture", workers = 1L)
     expect_false(refit_model_tasks(allow_par = TRUE))
 
-    model_tbl <- do.call(modeltime_table, lm_fits_global(formulas_p2))
+    model_tbl <- do.call(fc_table, lm_fits_global(formulas_p2))
     set.seed(123)
-    refit_seq <- modeltime_refit(model_tbl, m750_p2)
+    refit_seq <- fc_refit(model_tbl, m750_p2)
 
     # doParallel with a cluster: the model list goes to each worker once, and
     # each task is a model position and its seed, so doParallel gives each
@@ -153,7 +153,7 @@ test_that("P2-7: doParallel clusters run main's refit loop, doFuture a task per 
     record <- new.env()
     local_recording_backend(record, name = "doParallelSNOW")
     set.seed(123)
-    refit_snow <- modeltime_refit(model_tbl, m750_p2, control = control_refit_recording())
+    refit_snow <- fc_refit(model_tbl, m750_p2, control = control_refit_recording())
 
     expect_identical(record$exported$models, model_tbl$.model)
     expect_equal(count_fitted_models(record$exported), 6L)
@@ -167,7 +167,7 @@ test_that("P2-7: doParallel clusters run main's refit loop, doFuture a task per 
     record <- new.env()
     local_recording_backend(record, name = "doFuture")
     set.seed(123)
-    refit_future <- modeltime_refit(model_tbl, m750_p2, control = control_refit_recording())
+    refit_future <- fc_refit(model_tbl, m750_p2, control = control_refit_recording())
 
     expect_true(length(record$exported) > 0)
     expect_equal(count_fitted_models(record$exported), 0L)
@@ -186,16 +186,16 @@ test_that("P2-7: doParallel clusters run main's refit loop, doFuture a task per 
 
 test_that("P2-7: fork backends refit a model per task, other backends run main's loop", {
 
-    model_tbl <- do.call(modeltime_table, lm_fits_global(formulas_p2))
+    model_tbl <- do.call(fc_table, lm_fits_global(formulas_p2))
     set.seed(123)
-    refit_seq <- modeltime_refit(model_tbl, m750_p2)
+    refit_seq <- fc_refit(model_tbl, m750_p2)
 
     for (name in c("doParallelMC", "doMC", "p2_recording")) {
         record <- new.env()
         local_recording_backend(record, name = name)
 
         set.seed(123)
-        refit_par <- modeltime_refit(model_tbl, m750_p2, control = control_refit_recording())
+        refit_par <- fc_refit(model_tbl, m750_p2, control = control_refit_recording())
 
         models_per_task <- if (name == "p2_recording") 0L else 1L
         expect_equal(count_fitted_models(record$exported), 6L * (1L - models_per_task))
@@ -214,7 +214,7 @@ test_that("P2-7: parallel refit keeps ids, failed models and their messages", {
 
     # .model_id 2, 3 and 4 at list positions 1, 2 and 3. Model 3 needs a
     # column that the refit data lacks.
-    model_tbl <- modeltime_table(
+    model_tbl <- fc_table(
         lm_fit_p2(value ~ date),
         lm_fit_p2(value ~ date),
         lm_fit_p2(value ~ date + extra, data = data_extra),
@@ -226,7 +226,7 @@ test_that("P2-7: parallel refit keeps ids, failed models and their messages", {
         msgs <- character()
         set.seed(123)
         res <- withCallingHandlers(
-            modeltime_refit(model_tbl, m750_p2, control = control),
+            fc_refit(model_tbl, m750_p2, control = control),
             message = function(m) {
                 msgs <<- c(msgs, conditionMessage(m))
                 invokeRestart("muffleMessage")
@@ -268,19 +268,19 @@ test_that("P2-7: parallel refit keeps ids, failed models and their messages", {
 test_that("P2-7: each model keeps its own seed with either loop", {
 
     # The formula draws a noise column, so each refit depends on its seed
-    model_tbl <- do.call(modeltime_table, lm_fits_global(
+    model_tbl <- do.call(fc_table, lm_fits_global(
         rep(list(value ~ date + I(stats::rnorm(length(date)))), 5)
     ))
 
     set.seed(123)
-    refit_seq <- modeltime_refit(model_tbl, m750_p2)
+    refit_seq <- fc_refit(model_tbl, m750_p2)
 
     for (name in c("doParallelSNOW", "doFuture")) {
         record <- new.env()
         local_recording_backend(record, name = name)
 
         set.seed(123)
-        refit_par <- modeltime_refit(model_tbl, m750_p2, control = control_refit_recording())
+        refit_par <- fc_refit(model_tbl, m750_p2, control = control_refit_recording())
 
         expect_equal(length(record$tasks), 5L)
         expect_identical(coefs_p2(refit_par), coefs_p2(refit_seq))
@@ -294,13 +294,13 @@ test_that("P2-7: each model keeps its own seed with either loop", {
 
 test_that("P2-7: parallel refit of one model and of an empty table", {
 
-    one_tbl <- modeltime_table(lm_fit_p2(value ~ date))
+    one_tbl <- fc_table(lm_fit_p2(value ~ date))
     set.seed(123)
-    one_seq <- modeltime_refit(one_tbl, m750_p2)
+    one_seq <- fc_refit(one_tbl, m750_p2)
 
     empty_tbl <- one_tbl[0, ]
     empty_seq <- tryCatch(
-        modeltime_refit(empty_tbl, m750_p2),
+        fc_refit(empty_tbl, m750_p2),
         error = function(e) e
     )
 
@@ -309,13 +309,13 @@ test_that("P2-7: parallel refit of one model and of an empty table", {
         local_recording_backend(record, name = name)
 
         set.seed(123)
-        one_par <- modeltime_refit(one_tbl, m750_p2, control = control_refit_recording())
+        one_par <- fc_refit(one_tbl, m750_p2, control = control_refit_recording())
 
         expect_equal(length(record$tasks), 1L)
         expect_equal(preds_p2(one_par), preds_p2(one_seq))
 
         empty_par <- tryCatch(
-            modeltime_refit(empty_tbl, m750_p2, control = control_refit_recording()),
+            fc_refit(empty_tbl, m750_p2, control = control_refit_recording()),
             error = function(e) e
         )
 
@@ -354,15 +354,15 @@ test_that("P2-7: parallel refit of a model that stores a call with ..1", {
     stored_fn <- workflows::extract_recipe(wflw)$steps[[2]]$fn
     expect_true("..1" %in% all.names(stored_fn))
 
-    model_tbl <- modeltime_table(wflw, wflw)
+    model_tbl <- fc_table(wflw, wflw)
 
     set.seed(123)
-    refit_par <- modeltime_refit(
+    refit_par <- fc_refit(
         model_tbl, m750_p2,
         control = control_refit(allow_par = TRUE, cores = 2)
     )
     set.seed(123)
-    refit_seq <- modeltime_refit(model_tbl, m750_p2)
+    refit_seq <- fc_refit(model_tbl, m750_p2)
 
     expect_false(any(purrr::map_lgl(refit_par$.model, is.null)))
     expect_equal(preds_p2(refit_par), preds_p2(refit_seq))
@@ -376,7 +376,7 @@ test_that("P2-7: parallel refit on doParallel workers matches sequential", {
     withr::defer(parallel_stop())
 
     # Models 4 and 5 draw a noise column, so their refits depend on the seed
-    model_tbl <- modeltime_table(
+    model_tbl <- fc_table(
         lm_fit_p2(value ~ date),
         lm_fit_p2(value ~ 1),
         lm_fit_p2(value ~ splines::ns(as.numeric(date), df = 3)),
@@ -389,14 +389,14 @@ test_that("P2-7: parallel refit on doParallel workers matches sequential", {
     expect_false(refit_model_tasks(allow_par = TRUE))
 
     set.seed(123)
-    refit_par <- modeltime_refit(
+    refit_par <- fc_refit(
         model_tbl, m750_p2,
         control = control_refit(allow_par = TRUE, cores = 2)
     )
     parallel_stop()
 
     set.seed(123)
-    refit_seq <- modeltime_refit(model_tbl, m750_p2)
+    refit_seq <- fc_refit(model_tbl, m750_p2)
 
     expect_equal(preds_p2(refit_par[1:3, ]), preds_p2(refit_seq[1:3, ]))
     expect_identical(coefs_p2(refit_par), coefs_p2(refit_seq))
@@ -519,7 +519,7 @@ test_that("P2-8: fitted models keep the xreg recipe without the training data", 
     fit_rds <- round_trip_p2(fit_arima)
     expect_identical(predict(fit_rds, test), preds)
 
-    refit_tbl <- modeltime_table(fit_rds) %>% modeltime_refit(m750_x_p2)
+    refit_tbl <- fc_table(fit_rds) %>% fc_refit(m750_x_p2)
     refit_new <- refit_tbl$.model[[1]]
     expect_equal(nrow(refit_new$fit$extras$xreg_recipe$template), 0L)
     expect_equal(nrow(predict(refit_new, test)), nrow(test))
@@ -629,7 +629,7 @@ test_that("P2-8: recursive recipe transforms keep only the prepped recipe", {
     expect_identical(predict(fit_prepped, future), preds)
 
     # Refit keeps the slim transform
-    refit_tbl <- modeltime_table(fit_rds) %>% modeltime_refit(full)
+    refit_tbl <- fc_table(fit_rds) %>% fc_refit(full)
     refit_env <- environment(refit_tbl$.model[[1]]$spec$transform)
     expect_equal(nrow(refit_env$.recipe$template), 0L)
 
@@ -828,13 +828,13 @@ test_that("P2-8: the best-model report is a plain tibble with every id", {
             .type             = "Test",
             .calibration_data = list(paste0("c1_", id), paste0("c2_", id))
         )
-        class(tbl) <- c("mdl_time_tbl", class(tbl))
+        class(tbl) <- c("fc_tbl", class(tbl))
         tbl
     }
 
     # "A" has no usable metric
     ids <- c("C", "A", "B")
-    obj <- tibble::tibble(id = ids, .modeltime_tables = lapply(ids, make_tbl))
+    obj <- tibble::tibble(id = ids, .model_tables = lapply(ids, make_tbl))
     attr(obj, "id") <- "id"
     acc <- tibble::tibble(
         id          = rep(ids, each = 2),
@@ -845,10 +845,10 @@ test_that("P2-8: the best-model report is a plain tibble with every id", {
     )
     attr(obj, "accuracy_tbl")      <- acc
     attr(obj, "test_forecast_tbl") <- tibble::tibble(id = ids, .model_id = 1L, .value = 1)
-    class(obj) <- c("nested_mdl_time", class(obj))
+    class(obj) <- c("fc_nested_tbl", class(obj))
 
     expect_warning(
-        best <- modeltime_nested_select_best(obj, metric = "rmse", filter_test_forecasts = FALSE),
+        best <- fc_nested_select_best(obj, metric = "rmse", filter_test_forecasts = FALSE),
         "did not have a best local model"
     )
     report <- extract_nested_best_model_report(best)

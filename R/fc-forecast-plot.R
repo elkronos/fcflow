@@ -4,7 +4,7 @@
 #' (`ggplot2`) plot with the forecasted data.
 #'
 #' @inheritParams timetk::plot_time_series
-#' @param .data A `tibble` that is the output of [modeltime_forecast()]
+#' @param .data A `tibble` that is the output of [fc_forecast()]
 #' @param .legend_show Logical. Whether or not to show the legend.
 #'  Can save space with long model descriptions.
 #' @param .legend_max_width Numeric. The width of truncation to apply to the legend text.
@@ -38,24 +38,24 @@
 #'     fit(value ~ date, data = training(splits))
 #'
 #'
-#' # ---- MODELTIME TABLE ----
+#' # ---- MODEL TABLE ----
 #'
-#' models_tbl <- modeltime_table(
+#' models_tbl <- fc_table(
 #'     model_fit_prophet
 #' )
 #'
 #' # ---- FORECAST ----
 #'
 #' models_tbl %>%
-#'     modeltime_calibrate(new_data = testing(splits)) %>%
-#'     modeltime_forecast(
+#'     fc_calibrate(new_data = testing(splits)) %>%
+#'     fc_forecast(
 #'         new_data    = testing(splits),
 #'         actual_data = m750
 #'     ) %>%
-#'     plot_modeltime_forecast(.interactive = FALSE)
+#'     plot_fc_forecast(.interactive = FALSE)
 #'
 #' @export
-plot_modeltime_forecast <- function(
+plot_fc_forecast <- function(
     .data,
     .conf_interval_show = TRUE,
     .conf_interval_fill = "grey20",
@@ -79,12 +79,12 @@ plot_modeltime_forecast <- function(
 
     # Checks
     if (!inherits(.data, "data.frame")) {
-        cli::cli_abort("No method for {.obj_type_friendly {(.data)}}. Expecting the output of 'modeltime_forecast()'.")
+        cli::cli_abort("No method for {.obj_type_friendly {(.data)}}. Expecting the output of 'fc_forecast()'.")
     }
 
     if (!all(c(".model_id", ".model_desc", ".key", ".index", ".value") %in% names(.data))) {
         rlang::abort(c("Expecting the following names to be in the data frame: `.key`, `.index`, `.value.`.",
-                     "Try using 'modeltime_forecast()' to return a data frame in the appropriate structure."))
+                     "Try using 'fc_forecast()' to return a data frame in the appropriate structure."))
     }
 
     if (.conf_interval_show) {
@@ -93,12 +93,12 @@ plot_modeltime_forecast <- function(
             rlang::warn(c(
                 x = "Expecting the following names to be in the data frame: .conf_hi, .conf_lo.",
                 i = "Proceeding with '.conf_interval_show = FALSE' to visualize the forecast without confidence intervals.",
-                "Alternatively, try using `modeltime_calibrate()` before forecasting to add confidence intervals."))
+                "Alternatively, try using `fc_calibrate()` before forecasting to add confidence intervals."))
         }
     }
 
 
-    g <- plot_modeltime_forecast_multi(
+    g <- plot_fc_forecast_multi(
         .data                  = .data,
         .conf_interval_show    = .conf_interval_show,
         .conf_interval_fill    = .conf_interval_fill,
@@ -175,7 +175,7 @@ plot_modeltime_forecast <- function(
 
 
 
-plot_modeltime_forecast_multi <- function(
+plot_fc_forecast_multi <- function(
     .data,
     .conf_interval_show = TRUE,
     .conf_interval_fill = "grey20",

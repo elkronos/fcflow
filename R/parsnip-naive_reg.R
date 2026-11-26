@@ -315,7 +315,7 @@ naive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
         ))
     }
 
-    # RETURN A NEW MODELTIME BRIDGE
+    # RETURN A NEW FCFLOW BRIDGE
 
     # Class - Add a class for the model
     class <- "naive_fit_impl"
@@ -349,7 +349,7 @@ naive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
     desc <- "NAIVE"
 
     # Create new model
-    modeltime::new_modeltime_bridge(
+    fcflow::new_fc_bridge(
         class  = class,
         models = models,
         data   = data,
@@ -456,7 +456,7 @@ snaive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
     season <- snaive_season(constructed_tbl, id = id, idx_col = idx_col, period = period, step = step)
     snaive_model <- season$model
 
-    # RETURN A NEW MODELTIME BRIDGE
+    # RETURN A NEW FCFLOW BRIDGE
 
     # Class - Add a class for the model
     class <- "snaive_fit_impl"
@@ -496,7 +496,7 @@ snaive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
     desc <- glue::glue("SNAIVE [{period}]")
 
     # Create new model
-    modeltime::new_modeltime_bridge(
+    fcflow::new_fc_bridge(
         class  = class,
         models = models,
         data   = data,

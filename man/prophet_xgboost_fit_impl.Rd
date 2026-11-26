@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-prophet_boost.R
 \name{prophet_xgboost_fit_impl}
 \alias{prophet_xgboost_fit_impl}
-\title{Low-Level PROPHET function for translating modeltime to Boosted PROPHET}
+\title{Low-Level PROPHET function for translating fcflow to Boosted PROPHET}
 \usage{
 prophet_xgboost_fit_impl(
   x,
@@ -152,6 +152,6 @@ is used.}
 \item{...}{Additional arguments passed to \code{xgboost::xgb.train}}
 }
 \description{
-Low-Level PROPHET function for translating modeltime to Boosted PROPHET
+Low-Level PROPHET function for translating fcflow to Boosted PROPHET
 }
 \keyword{internal}

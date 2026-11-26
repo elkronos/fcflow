@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-exp_smoothing.R
 \name{croston_fit_impl}
 \alias{croston_fit_impl}
-\title{Low-Level Exponential Smoothing function for translating modeltime to forecast}
+\title{Low-Level Exponential Smoothing function for translating fcflow to forecast}
 \usage{
 croston_fit_impl(x, y, alpha = 0.1, ...)
 }
@@ -16,6 +16,6 @@ croston_fit_impl(x, y, alpha = 0.1, ...)
 \item{...}{Additional arguments passed to \code{forecast::ets}}
 }
 \description{
-Low-Level Exponential Smoothing function for translating modeltime to forecast
+Low-Level Exponential Smoothing function for translating fcflow to forecast
 }
 \keyword{internal}

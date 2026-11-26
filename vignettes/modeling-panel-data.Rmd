@@ -64,7 +64,7 @@ We'll cover a short tutorial on global forecasting. The first thing to do is to 
 
 ```{r}
 library(tidymodels)
-library(modeltime)
+library(fcflow)
 library(timetk)
 library(dplyr)
 ```
@@ -162,16 +162,16 @@ wflw_xgb <- workflow() %>%
 wflw_xgb
 ```
 
-## Modeltime Workflow
+## fcflow Workflow
 
-We'll step through the modeltime workflow, which is used to test many different models on the time series and organize the entire process. 
+We'll step through the fcflow workflow, which is used to test many different models on the time series and organize the entire process. 
 
-### Step 1: Create a Modeltime Table
+### Step 1: Create a Model Table
 
-The first step is to create a Modeltime Table with `modeltime_table()`.
+The first step is to create a Model Table with `fc_table()`.
 
 ```{r}
-model_tbl <- modeltime_table(
+model_tbl <- fc_table(
     wflw_xgb
 )
 
@@ -180,11 +180,11 @@ model_tbl
 
 ### Step 2: Calibrate by ID
 
-Next, we need to calibrate, which calculates the forecast error on our test set. Use `modeltime_calibrate()` to perform calibration.  Note that when we add the `id`, we are able to track the the out-of-sample residual error by the "id" column. 
+Next, we need to calibrate, which calculates the forecast error on our test set. Use `fc_calibrate()` to perform calibration.  Note that when we add the `id`, we are able to track the the out-of-sample residual error by the "id" column. 
 
 ```{r}
 calib_tbl <- model_tbl %>%
-    modeltime_calibrate(
+    fc_calibrate(
       new_data = testing(splits), 
       id       = "id"
     )
@@ -198,37 +198,37 @@ Next, we measure the global and local accuracy on the global model.
 
 #### Global Accuracy
 
-The default is `modeltime_accuracy(acc_by_id = FALSE)`, which returns a global model accuracy. 
+The default is `fc_accuracy(acc_by_id = FALSE)`, which returns a global model accuracy. 
 
 ```{r}
 calib_tbl %>% 
-    modeltime_accuracy(acc_by_id = FALSE) %>% 
-    table_modeltime_accuracy(.interactive = FALSE)
+    fc_accuracy(acc_by_id = FALSE) %>% 
+    table_fc_accuracy(.interactive = FALSE)
 ```
 
 #### Local Accuracy
 
-By toggling `modeltime_accuracy(acc_by_id = TRUE)`, we can obtain the local model accuracy. This can be useful for identifying specifically which time series the model does well on (and which it does poorly on). We can then __apply model selection logic__ to select specific global models for specific IDs. 
+By toggling `fc_accuracy(acc_by_id = TRUE)`, we can obtain the local model accuracy. This can be useful for identifying specifically which time series the model does well on (and which it does poorly on). We can then __apply model selection logic__ to select specific global models for specific IDs. 
 
 ```{r}
 calib_tbl %>% 
-    modeltime_accuracy(acc_by_id = TRUE) %>% 
-    table_modeltime_accuracy(.interactive = FALSE)
+    fc_accuracy(acc_by_id = TRUE) %>% 
+    table_fc_accuracy(.interactive = FALSE)
 ```
 
 ### Step 4: Forecast the Test Data
 
-Next, we need to forecast the test dataset. This is useful to evaluate the model using a sampling of the time series within the panel dataset. We use `modeltime_forecast(conf_by_id  = TRUE)` to allow the confidence intervals (prediction intervals) to be calculated by time series identifier. Note, that the `modeltime_calibrate()` must have been performed with an `id` specified. 
+Next, we need to forecast the test dataset. This is useful to evaluate the model using a sampling of the time series within the panel dataset. We use `fc_forecast(conf_by_id  = TRUE)` to allow the confidence intervals (prediction intervals) to be calculated by time series identifier. Note, that the `fc_calibrate()` must have been performed with an `id` specified. 
 
 ```{r}
 calib_tbl %>%
-    modeltime_forecast(
+    fc_forecast(
         new_data    = testing(splits),
         actual_data = data_tbl,
         conf_by_id  = TRUE
     ) %>%
     group_by(id) %>%
-    plot_modeltime_forecast(
+    plot_fc_forecast(
         .facet_ncol  = 3,
         .interactive = FALSE
     )
@@ -240,11 +240,11 @@ We see that our global model performs well on this dataset. Now, we will forecas
 
 #### Refit the Models
 
-The refitting step is needed to incorporate the most recent information into our models. We use `modeltime_refit()` to update the model(s) in our modeltime tables. 
+The refitting step is needed to incorporate the most recent information into our models. We use `fc_refit()` to update the model(s) in our model tables. 
 
 ```{r}
 refit_tbl <- calib_tbl %>%
-  modeltime_refit(data = data_tbl)
+  fc_refit(data = data_tbl)
 
 refit_tbl
 ```
@@ -269,13 +269,13 @@ Finally, we can forecast the future using our future data.
 
 ```{r}
 refit_tbl %>%
-  modeltime_forecast(
+  fc_forecast(
     new_data    = future_tbl,
     actual_data = data_tbl, 
     conf_by_id  = TRUE
   ) %>%
   group_by(id) %>%
-  plot_modeltime_forecast(
+  plot_fc_forecast(
     .interactive = F,
     .facet_ncol  = 2
   )

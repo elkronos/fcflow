@@ -44,9 +44,9 @@ default to \code{parallelly::availableCores(logical = FALSE)} or 2 if unknown.
 }
 
 Without \code{doFuture}, the plan is set with a warning. Packages that use \code{future} directly,
-such as \code{tune} 2.0 and later, use the plan, but modeltime's own foreach loops do not:
+such as \code{tune} 2.0 and later, use the plan, but fcflow's own foreach loops do not:
 calls with \code{allow_par = TRUE} and \code{cores > 1} start a PSOCK cluster with \code{doParallel}
-and stop it when the call ends, and other calls run sequentially (see \link{control_modeltime}).
+and stop it when the call ends, and other calls run sequentially (see \link{control_fc}).
 }
 
 \subsection{parallel (\code{.method = "parallel"})}{

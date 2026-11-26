@@ -475,7 +475,7 @@ test_that("smooth_es assigns smoothing parameters by name", {
 
 # P1-13: DIALS FUNCTIONS IN THE TUNING REGISTRY ----
 
-test_that("every modeltime dials function in the registry exists and is exported", {
+test_that("every fcflow dials function in the registry exists and is exported", {
 
     models <- c(
         "adam_reg", "arima_boost", "arima_reg", "exp_smoothing", "naive_reg",
@@ -483,13 +483,13 @@ test_that("every modeltime dials function in the registry exists and is exported
         "temporal_hierarchy", "window_reg"
     )
 
-    exports <- getNamespaceExports("modeltime")
+    exports <- getNamespaceExports("fcflow")
     for (model in models) {
         args <- parsnip::get_from_env(paste0(model, "_args"))
         for (i in seq_len(nrow(args))) {
             f <- args$func[[i]]
             # id names a column and is documented as not tunable
-            if (identical(f$pkg, "modeltime") && args$parsnip[i] != "id") {
+            if (identical(f$pkg, "fcflow") && args$parsnip[i] != "id") {
                 expect_true(f$fun %in% exports, info = paste(model, args$parsnip[i]))
             }
         }
@@ -845,9 +845,9 @@ test_that("snaive fitted values keep the season when a row is missing", {
         dplyr::filter(data, date >= as.Date("2021-06-01"), date <= as.Date("2022-02-01"))
     }
     calib_data <- in_window(train)
-    calib_tbl  <- modeltime_table(model_fit) %>% modeltime_calibrate(calib_data)
+    calib_tbl  <- fc_table(model_fit) %>% fc_calibrate(calib_data)
     expect_equal(calib_tbl$.type, "Fitted")
-    expect_equal(modeltime_accuracy(calib_tbl)$mae, 0)
+    expect_equal(fc_accuracy(calib_tbl)$mae, 0)
 
     # The same for one series of a panel
     panel <- dplyr::bind_rows(month_tbl(36, "A"), month_tbl(36, "B")[-15, ])
@@ -856,10 +856,10 @@ test_that("snaive fitted values keep the season when a row is missing", {
         parsnip::fit(value ~ date + id, data = panel)
     expect_equal(panel_fit$fit$data$.fitted[panel$id == "B"], expected)
 
-    calib_panel <- modeltime_table(panel_fit) %>%
-        modeltime_calibrate(in_window(panel), id = "id")
+    calib_panel <- fc_table(panel_fit) %>%
+        fc_calibrate(in_window(panel), id = "id")
     expect_equal(calib_panel$.type, "Fitted")
-    expect_equal(modeltime_accuracy(calib_panel, acc_by_id = TRUE)$mae, c(0, 0))
+    expect_equal(fc_accuracy(calib_panel, acc_by_id = TRUE)$mae, c(0, 0))
 
     # Business-day data placed by row order still lags by rows
     days <- seq(as.Date("2024-01-01"), by = "day", length.out = 60)
@@ -924,13 +924,13 @@ test_that("snaive follows row order for business-day data", {
     expect_equal(predict(model_fit, new_data)$.pred, new_data$value)
 
     # Calibration on the business days after the training data
-    accuracy_tbl <- modeltime_table(
+    accuracy_tbl <- fc_table(
         naive_reg(seasonal_period = 5) %>%
             parsnip::set_engine("snaive") %>%
             parsnip::fit(value ~ date, data = train)
     ) %>%
-        modeltime_calibrate(test) %>%
-        modeltime_accuracy()
+        fc_calibrate(test) %>%
+        fc_accuracy()
 
     expect_equal(accuracy_tbl$mae, 0)
 
@@ -1101,9 +1101,9 @@ test_that("snaive follows row order for a 6-day week with the auto period", {
     expect_equal(model_fit$fit$extras$period, 6)
     expect_equal(predict(model_fit, test)$.pred, rep(1:6, 2))
 
-    acc <- modeltime_table(model_fit) %>%
-        modeltime_calibrate(test) %>%
-        modeltime_accuracy()
+    acc <- fc_table(model_fit) %>%
+        fc_calibrate(test) %>%
+        fc_accuracy()
     expect_equal(acc$mae, 0)
 
     # Two weeks per season
@@ -1231,8 +1231,8 @@ test_that("snaive fitted on one row returns one forecast per new_data row", {
     new_data <- future_tbl(train$date[1], 3)
     expect_length(predict(model_fit, new_data)$.pred, 3)
 
-    forecast_tbl <- modeltime_table(model_fit) %>%
-        modeltime_forecast(new_data = new_data, actual_data = train)
+    forecast_tbl <- fc_table(model_fit) %>%
+        fc_forecast(new_data = new_data, actual_data = train)
     expect_equal(nrow(forecast_tbl), 4)
 
     # Rows without a date forecast NA, one per row

@@ -1,11 +1,11 @@
-# MODELTIME FORECAST ----
+# FCFLOW FORECAST ----
 
 #' Forecast future data
 #'
-#' The goal of `modeltime_forecast()` is to simplify the process of
+#' The goal of `fc_forecast()` is to simplify the process of
 #' forecasting future data.
 #'
-#' @param object A Modeltime Table. Each model needs its own `.model_id`.
+#' @param object A Model Table. Each model needs its own `.model_id`.
 #' @param new_data A `tibble` containing future information to forecast.
 #'  If `NULL`, forecasts the calibration data.
 #' @param h The forecast horizon (can be used instead of `new_data` for
@@ -21,7 +21,7 @@
 #'  - When `FALSE`, a global model confidence interval is provided.
 #'
 #'  - If `TRUE`, a local confidence interval is provided group-wise for each time series ID.
-#'    To enable local confidence interval, an `id` must be provided during `modeltime_calibrate()`.
+#'    To enable local confidence interval, an `id` must be provided during `fc_calibrate()`.
 #'    Has no effect when the table is not calibrated, because no intervals are computed.
 #'
 #' @param conf_method Algorithm used to produce confidence intervals. Choose one of:
@@ -50,14 +50,14 @@
 #' - `.index`: The timestamp index.
 #' - `.value`: The value being forecasted.
 #'
-#' Additionally, if the Modeltime Table has been previously calibrated using [modeltime_calibrate()],
+#' Additionally, if the Model Table has been previously calibrated using [fc_calibrate()],
 #' you will gain confidence intervals.
 #' - `.conf_lo`: The lower limit of the confidence interval.
 #' - `.conf_hi`: The upper limit of the confidence interval.
 #'
 #' Additional descriptive columns are included:
-#' - `.model_id`: Model ID from the Modeltime Table
-#' - `.model_desc`: Model Description from the Modeltime Table
+#' - `.model_id`: Model ID from the Model Table
+#' - `.model_desc`: Model Description from the Model Table
 #'
 #' Unnecessary columns are _dropped_ to save space:
 #' - `.model`
@@ -65,11 +65,11 @@
 #'
 #' @details
 #'
-#' The `modeltime_forecast()` function prepares a forecast for visualization with
-#' with [plot_modeltime_forecast()]. The forecast is controlled by `new_data` or `h`,
+#' The `fc_forecast()` function prepares a forecast for visualization with
+#' with [plot_fc_forecast()]. The forecast is controlled by `new_data` or `h`,
 #' which can be combined with existing data (controlled by `actual_data`).
-#' Confidence intervals are included if the incoming Modeltime Table has been
-#' calibrated using [modeltime_calibrate()].
+#' Confidence intervals are included if the incoming Model Table has been
+#' calibrated using [fc_calibrate()].
 #' Otherwise confidence intervals are not estimated.
 #'
 #' __New Data__
@@ -111,15 +111,15 @@
 #'
 #'    - Extending `.calibration_data` - Calibration data is given 1st priority.
 #'      The forecast starts right after the last calibration date, also after
-#'      [modeltime_refit()], which keeps the calibration data. When `actual_data` or
+#'      [fc_refit()], which keeps the calibration data. When `actual_data` or
 #'      the refit data end later than the calibration data, the forecast overlaps
 #'      observed data and a message is shown. To forecast after the end of the data,
 #'      pass `new_data = timetk::future_frame(<data>, .length_out = h)` instead.
 #'      Internally, a call is made to `timetk::future_frame()` to
 #'      expedite creating new data using the date feature.
-#'    - Extending `actual_data` - If `h` is provided, and the modeltime table has not been
+#'    - Extending `actual_data` - If `h` is provided, and the model table has not been
 #'      calibrated, the "actual_data" will be extended into the future. This is useful
-#'      in situations where you want to go directly from `modeltime_table()` to `modeltime_forecast()`
+#'      in situations where you want to go directly from `fc_table()` to `fc_forecast()`
 #'      without calibrating or refitting.
 #'    - __Xregs__: Cannot be used because future data must include new xregs.
 #'      If xregs are desired, build a future data frame and use `new_data`.
@@ -129,7 +129,7 @@
 #' This is reference data that contains the true values of the time-stamp data.
 #' It helps in visualizing the performance of the forecast vs the actual data.
 #'
-#' When `h` is used and the Modeltime Table has _not been calibrated_, then the
+#' When `h` is used and the Model Table has _not been calibrated_, then the
 #' actual data is extended into the future periods that are defined by `h`.
 #'
 #' For a workflow, the actual values are the outcome after the recipe is applied to
@@ -144,7 +144,7 @@
 #' __Confidence Interval Estimation__
 #'
 #' Confidence intervals (`.conf_lo`, `.conf_hi`) are estimated from the testing errors
-#' (out-of-sample residuals) stored by [modeltime_calibrate()].
+#' (out-of-sample residuals) stored by [fc_calibrate()].
 #' Each model (or each series, with `conf_by_id = TRUE`) gets one interval width, which is
 #' applied to every forecast row, whatever the horizon.
 #'
@@ -183,7 +183,7 @@
 #' _What happens to the confidence interval after refitting models?_
 #'
 #' Refitting does not change the intervals: they still come from the calibration residuals of
-#' the models before the refit (see [modeltime_refit()]). Do not assume that they are
+#' the models before the refit (see [fc_refit()]). Do not assume that they are
 #' conservative. For a trending series, or a horizon longer than the calibration window, they
 #' can be too narrow. To update them, calibrate the refit models on data the refit did not use.
 #'
@@ -211,7 +211,7 @@
 #'
 #' __Arrange Index__
 #'
-#' By default, `modeltime_forecast()` keeps the original order of the data.
+#' By default, `fc_forecast()` keeps the original order of the data.
 #' If desired, the user can sort the output by `.key`, `.model_id` and `.index`.
 #'
 #' @references
@@ -238,26 +238,26 @@
 #'     fit(value ~ date, data = training(splits))
 #'
 #'
-#' # ---- MODELTIME TABLE ----
+#' # ---- MODEL TABLE ----
 #'
-#' models_tbl <- modeltime_table(
+#' models_tbl <- fc_table(
 #'     model_fit_prophet
 #' )
 #'
 #' # ---- CALIBRATE ----
 #'
 #' calibration_tbl <- models_tbl %>%
-#'     modeltime_calibrate(new_data = testing(splits))
+#'     fc_calibrate(new_data = testing(splits))
 #'
 #' # ---- ACCURACY ----
 #'
 #' calibration_tbl %>%
-#'     modeltime_accuracy()
+#'     fc_accuracy()
 #'
 #' # ---- FUTURE FORECAST ----
 #'
 #' calibration_tbl %>%
-#'     modeltime_forecast(
+#'     fc_forecast(
 #'         new_data    = testing(splits),
 #'         actual_data = m750
 #'     )
@@ -266,7 +266,7 @@
 #' # Skips Calibration Step, No Confidence Intervals
 #'
 #' models_tbl %>%
-#'     modeltime_forecast(
+#'     fc_forecast(
 #'         new_data    = testing(splits),
 #'         actual_data = m750
 #'     )
@@ -276,17 +276,17 @@
 #' #  like ID features that should be kept with the forecast data
 #'
 #' calibration_tbl %>%
-#'     modeltime_forecast(
+#'     fc_forecast(
 #'         new_data      = testing(splits),
 #'         keep_data     = TRUE
 #'     )
 #'
-#' @name modeltime_forecast
+#' @name fc_forecast
 NULL
 
 #' @export
-#' @rdname modeltime_forecast
-modeltime_forecast <- function(object, new_data = NULL, h = NULL, actual_data = NULL,
+#' @rdname fc_forecast
+fc_forecast <- function(object, new_data = NULL, h = NULL, actual_data = NULL,
                                conf_interval = 0.95, conf_by_id = FALSE, conf_method = "conformal_default",
                                keep_data = FALSE, arrange_index = FALSE, ...) {
 
@@ -317,14 +317,14 @@ modeltime_forecast <- function(object, new_data = NULL, h = NULL, actual_data = 
         using_actual <- FALSE
         if (!all(c(".type", ".calibration_data") %in% names(object))) {
             if (is.null(actual_data)) {
-               rlang::abort("Forecasting with 'h' requires one of: \n - '.calibration_data' (see '?modeltime_calibrate()') \n - 'actual_data'")
+               rlang::abort("Forecasting with 'h' requires one of: \n - '.calibration_data' (see '?fc_calibrate()') \n - 'actual_data'")
             }
             using_actual <- TRUE
         }
 
         # Ensure no overlapping timestamps if using `h`
         # - `h` doesn't know how to handle overlapping time series
-        abort_msg <- "modeltime_forecast(): Overlapping dates detected indicating time series groups. 'h' cannot be used to forecast. Try using 'new_data' that has been extended using `timetk::future_frame()`."
+        abort_msg <- "fc_forecast(): Overlapping dates detected indicating time series groups. 'h' cannot be used to forecast. Try using 'new_data' that has been extended using `timetk::future_frame()`."
         if (using_actual) {
             validate_no_overlapping_dates(
                 data          = actual_data,
@@ -343,7 +343,7 @@ modeltime_forecast <- function(object, new_data = NULL, h = NULL, actual_data = 
             inform_h_inside_data(
                 calibration_data = calib_data,
                 actual_data      = actual_data,
-                refit_range      = attr(object, "modeltime_refit")$index_range
+                refit_range      = attr(object, "fc_refit")$index_range
             )
         }
     }
@@ -369,20 +369,20 @@ modeltime_forecast <- function(object, new_data = NULL, h = NULL, actual_data = 
         }
     }
 
-    UseMethod("modeltime_forecast")
+    UseMethod("fc_forecast")
 }
 
 #' @export
-modeltime_forecast.default <- function(object, new_data = NULL, h = NULL, actual_data = NULL,
+fc_forecast.default <- function(object, new_data = NULL, h = NULL, actual_data = NULL,
                                        conf_interval = 0.95, conf_by_id = FALSE,  conf_method = "conformal_default",
                                        keep_data = FALSE, arrange_index = FALSE, ...) {
     cli::cli_abort(c("Received an object of class: {.obj_type_friendly {object}}.",
                      "Expected an object of class:",
-                     "1. 'mdl_time_tbl' - A Model Time Table made with 'modeltime_table()' and calibrated with 'modeltime_calibrate()'."))
+                     "1. 'fc_tbl' - A Model Table made with 'fc_table()' and calibrated with 'fc_calibrate()'."))
 }
 
 #' @export
-modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, actual_data = NULL,
+fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = NULL,
                                             conf_interval = 0.95, conf_by_id = FALSE, conf_method = "conformal_default",
                                             keep_data = FALSE, arrange_index = FALSE, ...) {
 
@@ -393,7 +393,7 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
     if (length(dup_ids) > 0) {
         cli::cli_abort(c(
             "Each model needs its own {.var .model_id}, but these ids are repeated: {.val {dup_ids}}.",
-            i = "Combine tables with {.fn combine_modeltime_tables}, or number the models again with {.code dplyr::mutate(.model_id = dplyr::row_number())}."
+            i = "Combine tables with {.fn combine_fc_tables}, or number the models again with {.code dplyr::mutate(.model_id = dplyr::row_number())}."
         ))
     }
 
@@ -407,7 +407,7 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
 
     # HANDLE CALIBRATION DATA
     if (!all(c(".type", ".calibration_data") %in% names(data))) {
-        # cli::cli_abort("Expecting columns '.type' and '.calibration_data'. Try running 'modeltime_calibrate()' before using 'modeltime_forecast()'.")
+        # cli::cli_abort("Expecting columns '.type' and '.calibration_data'. Try running 'fc_calibrate()' before using 'fc_forecast()'.")
         conf_interval = NULL
         data <- data %>%
             dplyr::mutate(
@@ -431,7 +431,7 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
     # Compute first model with actual data
     ret_1 <- data %>%
         dplyr::dplyr_row_slice(seq_len(min(nrow(data), 1L))) %>%
-        safe_modeltime_forecast_map(
+        safe_fc_forecast_map(
             new_data      = new_data,
             h             = h,
             actual_data   = actual_data,
@@ -454,7 +454,7 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
 
         ret_2 <- data %>%
             dplyr::dplyr_row_slice(2:nrow(data)) %>%
-            safe_modeltime_forecast_map(
+            safe_fc_forecast_map(
                 new_data      = new_data,
                 h             = h,
                 actual_data   = actual_data,
@@ -476,7 +476,7 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
             ret_k <- data %>%
                 dplyr::ungroup() %>%
                 dplyr::slice(k) %>%
-                safe_modeltime_forecast_map(
+                safe_fc_forecast_map(
                     new_data      = new_data,
                     h             = h,
                     actual_data   = actual_data,
@@ -642,7 +642,7 @@ modeltime_forecast.mdl_time_tbl <- function(object, new_data = NULL, h = NULL, a
 
 
     # STRUCTURE ----
-    class(ret) <- c("mdl_forecast_tbl", class(ret))
+    class(ret) <- c("fc_forecast_tbl", class(ret))
 
     attr(ret, "conf_interval") <- conf_interval
     attr(ret, "conf_method")   <- conf_method
@@ -817,7 +817,7 @@ find_calibration_id <- function(calibration_list) {
 }
 
 #' @export
-print.mdl_forecast_tbl <- function(x, ...) {
+print.fc_forecast_tbl <- function(x, ...) {
 
     # Collect inputs
     conf_interval <- attr(x, 'conf_interval')
@@ -834,22 +834,22 @@ print.mdl_forecast_tbl <- function(x, ...) {
     cat("  ")
     cli::cli_text(cli::col_grey("Conf Method: {conf_method} | Conf Interval: {conf_interval} | Conf By ID: {conf_by_id} ({conf_by_id_desc})"))
     # cli::cli_rule()
-    class(x) <- class(x)[!(class(x) %in% c("mdl_forecast_tbl"))]
+    class(x) <- class(x)[!(class(x) %in% c("fc_forecast_tbl"))]
     print(x, ...)
 }
 
 
 # SAFE FORECAST MAPPERS ----
 
-safe_modeltime_forecast_map <- function(data, new_data = NULL, h = NULL, actual_data = NULL, bind_actual = TRUE, keep_data = FALSE, arrange_index = FALSE, ...) {
+safe_fc_forecast_map <- function(data, new_data = NULL, h = NULL, actual_data = NULL, bind_actual = TRUE, keep_data = FALSE, arrange_index = FALSE, ...) {
 
-    safe_modeltime_forecast <- purrr::safely(mdl_time_forecast, otherwise = NA, quiet = TRUE)
+    safe_fc_forecast <- purrr::safely(fc_model_forecast, otherwise = NA, quiet = TRUE)
 
     results <- purrr::map2(
         .x = data$.model,
         .y = data$.calibration_data,
         .f = function(obj, cal) {
-            safe_modeltime_forecast(
+            safe_fc_forecast(
                 obj, cal,
                 new_data      = new_data,
                 h             = h,
@@ -876,7 +876,7 @@ safe_modeltime_forecast_map <- function(data, new_data = NULL, h = NULL, actual_
             tidyr::unnest(cols = .nested.col)
     }
 
-    # Keep the errors so modeltime_forecast() can report them
+    # Keep the errors so fc_forecast() can report them
     attr(ret, "forecast_errors") <- tibble::tibble(
         .model_id   = data$.model_id[failed],
         .model_desc = data$.model_desc[failed],
@@ -909,7 +909,7 @@ safe_conf_interval_map <- function(data, data_calibration, conf_interval, conf_m
     )
 
     # A forecast without rows: the former nest() and unnest() version returned
-    # no .value column here, so modeltime_forecast() stops when it moves the
+    # no .value column here, so fc_forecast() stops when it moves the
     # interval columns. Keep that until zero-row forecasts get their own fix.
     if (nrow(data) == 0) {
         return(data[".model_id"])
@@ -1163,14 +1163,14 @@ conformal_interval_cols <- function(value, residuals, set, conf_interval, conf_m
 
 # FUTURE FRAME FOR `h` ----
 
-# The future frames made during one modeltime_forecast() call with `h`, NULL
+# The future frames made during one fc_forecast() call with `h`, NULL
 # outside such a call
 future_frame_cache <- new.env(parent = emptyenv())
 
 # New data for `h`: `data` extended `h` periods after its date column, with
 # timetk::future_frame() and its date column message suppressed. For an
 # ungrouped data frame, future_frame() reads only the date column, so within
-# modeltime_forecast() the result is reused for data with the same date
+# fc_forecast() the result is reused for data with the same date
 # column name and values. Other future_frame() arguments skip the reuse.
 future_frame_h <- function(data, h, ...) {
 
@@ -1204,9 +1204,9 @@ future_frame_h <- function(data, h, ...) {
 
 # PREDICTION REUSE ----
 
-# modeltime_nested_fit() calibrates each model on the test split and then
+# fc_nested_fit() calibrates each model on the test split and then
 # forecasts the same rows with the same models. local_prediction_reuse() keeps
-# the prediction rows that mdl_time_forecast() computes for a model and new
+# the prediction rows that fc_model_forecast() computes for a model and new
 # data until the calling function returns, so the forecast reuses those of the
 # calibration. `entries` is NULL outside that scope.
 prediction_reuse <- new.env(parent = emptyenv())
@@ -1252,12 +1252,12 @@ reuse_predictions <- function(object, new_data, value) {
 
 # FORECAST UTILITIES ----
 
-#' Modeltime Forecast Helpers
+#' fcflow Forecast Helpers
 #'
-#' Used for low-level forecasting of modeltime, parnsip and workflow models.
+#' Used for low-level forecasting of fcflow, parnsip and workflow models.
 #' These functions are not intended for user use.
 #'
-#' @inheritParams modeltime_forecast
+#' @inheritParams fc_forecast
 #' @param calibration_data Data that has been calibrated from a testing set
 #' @param bind_actual Logical. Whether or not to skip rowwise binding of `actual_data``
 #'
@@ -1266,12 +1266,12 @@ reuse_predictions <- function(object, new_data, value) {
 #' @keywords internal
 #'
 #' @export
-mdl_time_forecast <- function(object, calibration_data, new_data = NULL, h = NULL, actual_data = NULL, bind_actual = TRUE, keep_data = FALSE, arrange_index = FALSE, ...) {
-    UseMethod("mdl_time_forecast", object)
+fc_model_forecast <- function(object, calibration_data, new_data = NULL, h = NULL, actual_data = NULL, bind_actual = TRUE, keep_data = FALSE, arrange_index = FALSE, ...) {
+    UseMethod("fc_model_forecast", object)
 }
 
 #' @export
-mdl_time_forecast.model_fit <- function(object, calibration_data, new_data = NULL, h = NULL, actual_data = NULL, bind_actual = TRUE, keep_data = FALSE, arrange_index = FALSE, ...) {
+fc_model_forecast.model_fit <- function(object, calibration_data, new_data = NULL, h = NULL, actual_data = NULL, bind_actual = TRUE, keep_data = FALSE, arrange_index = FALSE, ...) {
 
     calib_provided <- FALSE
     h_provided     <- FALSE
@@ -1343,7 +1343,7 @@ mdl_time_forecast.model_fit <- function(object, calibration_data, new_data = NUL
     #     )
     # })
 
-    # Prediction rows: .key, .pred and .index. In modeltime_nested_fit(), the
+    # Prediction rows: .key, .pred and .index. In fc_nested_fit(), the
     # test forecast reuses those of the calibration (see reuse_predictions()).
     data_formatted <- reuse_predictions(object, new_data, tryCatch({
 
@@ -1462,7 +1462,7 @@ mdl_time_forecast.model_fit <- function(object, calibration_data, new_data = NUL
         } else {
             # XY Interface
 
-            rlang::abort("XY Interface not yet implemented for 'modeltime_forecast()'. Try using the Formula Interface with `fit()` or a `workflow()`.")
+            rlang::abort("XY Interface not yet implemented for 'fc_forecast()'. Try using the Formula Interface with `fit()` or a `workflow()`.")
 
             # actual_data <- prepare_data(object, actual_data) %>%
             #     tibble::as_tibble() %>%
@@ -1522,7 +1522,7 @@ mdl_time_forecast.model_fit <- function(object, calibration_data, new_data = NUL
 }
 
 #' @export
-mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL, h = NULL, actual_data = NULL, bind_actual = TRUE, keep_data = FALSE, arrange_index = FALSE, ...) {
+fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL, h = NULL, actual_data = NULL, bind_actual = TRUE, keep_data = FALSE, arrange_index = FALSE, ...) {
 
     calib_provided <- FALSE
     h_provided     <- FALSE
@@ -1593,7 +1593,7 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
     actual_is_new_data <- !is.null(actual_data) && bind_actual &&
         all(y_var %in% names(new_data)) && identical(actual_data, new_data)
 
-    # Forge new_data and predict. In modeltime_nested_fit(), the test forecast
+    # Forge new_data and predict. In fc_nested_fit(), the test forecast
     # reuses the result of the calibration (see reuse_predictions()).
     predicted <- reuse_predictions(
         object, new_data,
@@ -1708,12 +1708,12 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
                     dplyr::mutate(.index = idx_actual)
 
             } else {
-                rlang::warn("Could not reconcile actual data. To reconcile, please remove actual data from modeltime_forecast() and add manually using bind_rows().")
+                rlang::warn("Could not reconcile actual data. To reconcile, please remove actual data from fc_forecast() and add manually using bind_rows().")
                 actual_data_prepped <- NULL
             }
 
         } else {
-            rlang::warn("Transformations are causing your actual data to increase in size. To reconcile, please remove actual data from modeltime_forecast() and add manually using bind_rows().")
+            rlang::warn("Transformations are causing your actual data to increase in size. To reconcile, please remove actual data from fc_forecast() and add manually using bind_rows().")
             actual_data_prepped <- NULL
         }
 
@@ -1762,7 +1762,7 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
                 "`keep_data = TRUE` could not match the forecast rows to the rows of `new_data`.",
                 i = "The recipe removed, added or reordered rows of `new_data`, and they could not be matched by their missing values, by date or by row number.",
                 i = "Use `keep_data = FALSE`, or remove rows with missing values from `new_data`."
-            ), class = "modeltime_keep_data_unmatched")
+            ), class = "fc_keep_data_unmatched")
         }
 
         if (!is.null(actual_data) && bind_actual) {
@@ -1799,7 +1799,7 @@ mdl_time_forecast.workflow <- function(object, calibration_data, new_data = NULL
 # Forge `new_data` with the workflow's blueprint and predict. Returns the
 # forged data, the row of new_data behind each forged row (NULL if unknown),
 # the prediction rows, and whether the forge drew random numbers or raised
-# warnings or messages. Errors name the mdl_time_forecast() call (`call`).
+# warnings or messages. Errors name the fc_model_forecast() call (`call`).
 workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_provided,
                                      call = rlang::caller_env()) {
 
@@ -1953,7 +1953,7 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
 
 # FORECAST ROW HELPERS ----
 
-# The prediction rows that mdl_time_forecast() makes with
+# The prediction rows that fc_model_forecast() makes with
 #   predictions %>%
 #       dplyr::bind_cols(time_stamp_tbl) %>%
 #       dplyr::mutate(.key = "prediction", .before = 0)
@@ -2209,7 +2209,7 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
             )
             hint <- paste0(
                 "Rows on or before the last training date get this forecast, not a fitted value. ",
-                "Use `new_data` that starts after the training data, or refit the model with modeltime_refit()."
+                "Use `new_data` that starts after the training data, or refit the model with fc_refit()."
             )
         } else if (date_use$uses_spacing) {
             headline <- paste0(
@@ -2219,7 +2219,7 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
             hint <- paste0(
                 "Rows on or before the last training date get the latest training value at their ",
                 "seasonal position, not a forecast. Use `new_data` that starts after the training ",
-                "data, or refit the model with modeltime_refit()."
+                "data, or refit the model with fc_refit()."
             )
         } else {
             headline <- paste0(
@@ -2230,7 +2230,7 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
             )
             hint <- paste0(
                 "These forecasts are attached to the wrong dates. Use `new_data` that starts right after ",
-                "the training data, in date order and without gaps, or refit the model with modeltime_refit()."
+                "the training data, in date order and without gaps, or refit the model with fc_refit()."
             )
         }
         rlang::warn(c(

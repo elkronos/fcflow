@@ -1,10 +1,10 @@
-context("TEST MODELTIME TABLE HELPERS")
+context("TEST MODEL TABLE HELPERS")
 
 
 
-# * Pluck Modeltime Table Works ----
+# * Pluck Model Table Works ----
 
-test_that("TEST MODELTIME TABLE HELPERS", {
+test_that("TEST MODEL TABLE HELPERS", {
 
     skip_on_cran()
 
@@ -50,7 +50,7 @@ test_that("TEST MODELTIME TABLE HELPERS", {
 
     # TESTS ----
 
-    model_tbl <- modeltime_table(
+    model_tbl <- fc_table(
         model_fit_arima_1,
         model_fit_arima_12,
         workflow_fit_arima_1,
@@ -60,13 +60,13 @@ test_that("TEST MODELTIME TABLE HELPERS", {
     # Pluck Model
 
     mdl_1 <- model_tbl %>%
-        pluck_modeltime_model(1)
+        pluck_fc_model(1)
 
     expect_s3_class(mdl_1, "model_fit")
 
     expect_error({
         "Hi" %>%
-            pluck_modeltime_model(1)
+            pluck_fc_model(1)
     })
 
 
@@ -102,8 +102,8 @@ test_that("TEST MODELTIME TABLE HELPERS", {
     # Description Updates, Post Refit
 
     refit_tbl <- updated_model_tbl %>%
-        modeltime_calibrate(rsample::training(splits)) %>%
-        modeltime_refit(m750)
+        fc_calibrate(rsample::training(splits)) %>%
+        fc_refit(m750)
 
     expected <- c(
         "UPDATE: ARIMA(2,1,3) WITH DRIFT",
