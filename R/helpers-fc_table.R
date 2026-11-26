@@ -180,7 +180,7 @@ drop_fc_model <- function(object, .model_id) {
     }
 
     if (!is_fc_table(object)){
-        rlang::abort("object must be a 'fc_table'")
+        rlang::abort("object must be a Model Table (class 'fc_tbl'). Try using `fc_table()`.")
     }
 
     ret <- object %>%

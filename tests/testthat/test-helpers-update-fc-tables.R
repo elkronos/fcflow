@@ -117,4 +117,12 @@ test_that("TEST MODEL TABLE HELPERS", {
 })
 
 
+test_that("drop_fc_model() names the Model Table class when given other data", {
 
+    expect_error(
+        drop_fc_model(mtcars, .model_id = 1),
+        "object must be a Model Table (class 'fc_tbl'). Try using `fc_table()`.",
+        fixed = TRUE
+    )
+
+})
