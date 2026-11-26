@@ -166,7 +166,7 @@ With the calibration table in hand, we can now implement the conformal predictio
 
 ### Conformal Default Method
 
-The default method has been implemented in fcflow from the start of the `fcflow` package. 
+The default method is the interval method fcflow uses unless you choose another. 
 
 * This method uses `qnorm()` to produce a 95% confidence interval by default. It estimates a normal (Gaussian distribution) based on the out-of-sample errors (residuals).
 

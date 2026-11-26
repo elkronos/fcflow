@@ -998,7 +998,7 @@ test_that("P1-48: nested functions handle zero-length inputs", {
 })
 
 # Registers an S3 method for one of fcflow's generics, the way an extension
-# package such as modeltime.ensemble does, and removes it when `.env` ends
+# package does, and removes it when `.env` ends
 local_fc_s3_method <- function(generic, class, method, .env = parent.frame()) {
     ns    <- asNamespace("fcflow")
     table <- get(".__S3MethodsTable__.", envir = ns, inherits = FALSE)
@@ -1012,7 +1012,7 @@ test_that("P1-48: nested fit accepts a class with its own fc_model_refit() metho
     nested_data <- make_nested_p1(ids = c("a", "b"))
     wflw        <- lm_workflow_p1(extract_nested_train_split(nested_data))
 
-    # Neither a workflow nor a model_fit, like the ensembles of modeltime.ensemble
+    # Neither a workflow nor a model_fit, like an ensemble from an extension package
     wrapped <- structure(list(wflw = wflw), class = "p1_wrapped_model")
 
     expect_error(

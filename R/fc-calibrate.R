@@ -593,7 +593,7 @@ warn_outcome_cleaning_steps <- function(models, model_ids, data, data_name, resu
     invisible(NULL)
 }
 
-# Extras of a fcflow bridge inside a model_fit or a workflow
+# Extras of an fcflow bridge inside a model_fit or a workflow
 stored_bridge_extras <- function(object) {
     fit_obj <- if (inherits(object, "workflow")) object$fit$fit else object
     fit_obj$fit$extras

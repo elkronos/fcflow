@@ -73,8 +73,8 @@ Models must be in the form of \verb{tidymodels workflow} objects. The models can
 }
 
 Fitted parsnip models (\code{model_fit} objects) are also accepted, as are objects of any
-other class with its own \code{fc_model_refit()} method. Extension packages register such
-methods for their model classes, as \code{modeltime.ensemble} does for its ensembles.
+other class with its own \code{fc_model_refit()} method. Extension packages can register
+such methods for their model classes.
 Supplying no models, or an object without such a method, is an error.
 }
 

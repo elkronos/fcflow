@@ -24,13 +24,13 @@ knitr::opts_chunk$set(
 
 > Train `fcflow` models at scale with parallel processing
 
-Fitting many time series models can be an expensive process. To help speed up computation, `fcflow` now includes __parallel processing__, which is support for high-performance computing by spreading the model fitting steps across multiple CPUs or clusters. 
+Fitting many time series models can be an expensive process. To help speed up computation, `fcflow` includes __parallel processing__, which is support for high-performance computing by spreading the model fitting steps across multiple CPUs or clusters. 
 
 In this example, we go through a common __Hyperparameter Tuning__ workflow that shows off the `fcflow` parallel processing integration and support for `workflowsets` from the tidymodels ecosystem. 
 
 # Out-of-the-Box<br><small>Parallel Processing Functionality Included</small>
 
-The `fcflow` package (>= 0.6.1) comes with __parallel processing functionality.__ 
+The `fcflow` package comes with __parallel processing functionality.__ 
 
 - Use of `parallel_start()` and `parallel_stop()` to simplify the parallel processing setup.
 

@@ -179,7 +179,7 @@ nested_fc_table <- nested_data_tbl %>%
     )
 ```
 
-The nested fcflow object has now fit the models using Spark. 
+The nested model table now holds the models fit with Spark. 
 
 ```{r}
 nested_fc_table

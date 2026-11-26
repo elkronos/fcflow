@@ -205,7 +205,7 @@ model_fit_lm_recursive
 
 Once we have our fitted model, we can follow the [fcflow Workflow](getting-started-with-fcflow.html) (note we are skipping calibration and refitting, but this can be performed to get confidence intervals):
 
-First, we add fitted models to a **Model Table** using `fc_table()`. (Note - If your model description says "LM", install the development version of `fcflow`, which has improved model descriptions for recursive models).
+First, we add fitted models to a **Model Table** using `fc_table()`.
 
 ```{r}
 model_tbl <- fc_table(
@@ -356,7 +356,7 @@ model_fit_xgb_recursive
 
 ## fcflow Forecasting Workflow
 
-First, create a Model Table. Note - If your model description says "XGBOOST", install the development version of `fcflow`, which has improved model descriptions for recursive models).
+First, create a Model Table.
 
 ```{r}
 model_tbl <- fc_table(

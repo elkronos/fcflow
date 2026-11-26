@@ -280,7 +280,7 @@ durbin_watson_test <- function(x, lag = 1) {
 # tibble built another way, without the attribute, or when a recorded id
 # column was renamed or removed, the ids are character or factor columns that
 # vary within a model. Numeric columns added for inspection and
-# table-level extras such as modeltime.resample's list column are not ids.
+# table-level extras such as a list column of resampling results are not ids.
 residuals_id_cols <- function(data) {
 
     ids <- attr(data, "fc_id_cols", exact = TRUE)

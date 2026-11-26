@@ -2,7 +2,7 @@
 % Please edit documentation in R/helpers-fc_residuals.R
 \name{pull_fc_residuals}
 \alias{pull_fc_residuals}
-\title{Extracts fcflow residuals data from a fcflow Model}
+\title{Extracts residuals data from an fcflow model}
 \usage{
 pull_fc_residuals(object)
 }
@@ -13,6 +13,6 @@ pull_fc_residuals(object)
 A \code{tibble} containing the model timestamp, actual, fitted, and residuals data
 }
 \description{
-If a fcflow model contains \code{data} with residuals information,
+If an fcflow model contains \code{data} with residuals information,
 this function will extract the data frame.
 }

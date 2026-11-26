@@ -44,8 +44,8 @@
 #' 2. Using `model_list` parameter: You can supply one or more workflow objects that are wrapped in a `list()`.
 #'
 #' Fitted parsnip models (`model_fit` objects) are also accepted, as are objects of any
-#' other class with its own `fc_model_refit()` method. Extension packages register such
-#' methods for their model classes, as `modeltime.ensemble` does for its ensembles.
+#' other class with its own `fc_model_refit()` method. Extension packages can register
+#' such methods for their model classes.
 #' Supplying no models, or an object without such a method, is an error.
 #'
 #' ## Controlling the fitting process
@@ -554,7 +554,7 @@ nested_forecast_and_log <- function(log, object, is_fit, stage, id_text, id, ...
 
 # Nested fit refits each model with fc_model_refit(). It takes tidymodels
 # workflows, fitted parsnip models and objects of any other class with its own
-# fc_model_refit() method, such as the ensembles from modeltime.ensemble.
+# fc_model_refit() method, such as ensembles from an extension package.
 check_nested_model_list <- function(model_list) {
 
     if (length(model_list) == 0) {

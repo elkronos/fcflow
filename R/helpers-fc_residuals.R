@@ -1,8 +1,8 @@
 # HELPERS FOR FCFLOW RESIDUALS ----
 
-#' Extracts fcflow residuals data from a fcflow Model
+#' Extracts residuals data from an fcflow model
 #'
-#' If a fcflow model contains `data` with residuals information,
+#' If an fcflow model contains `data` with residuals information,
 #' this function will extract the data frame.
 #'
 #' @param object A fitted `parsnip` / `fcflow` model or `workflow`

@@ -45,7 +45,7 @@ The most important is the first resource - _"How to build a parsnip model"_.
 
 ### Where we are going!
 
-What we're going to do momentarily is modify the "How to build a parsnip model" article. Your learning _"How to build a fcflow model"_. There are a few key nuances:
+What we're going to do momentarily is modify the "How to build a parsnip model" article. Your learning _"How to build an fcflow model"_. There are a few key nuances:
 
 1. Managing Date and Date-time Features
 2. Processing Regressors and Dates separately
@@ -116,7 +116,7 @@ stlm_model %>%
 
 Looks like it's doing a pretty decent job of forecasting the Taylor 30-Min Data. 
 
-## How to build a fcflow model
+## How to build an fcflow model
 
 The first step we need to do is to think about the function. We can create:
 
@@ -131,7 +131,7 @@ We could add others, but let's keep it simple for now.
 
 We follow a very similar process to [_"How to build a parsnip model"_](https://www.tidymodels.org/learn/develop/models/#the-general-process) with a few additional aspects:
 
-1. We create a __"fcflow Bridge"__ function to bridge between `parsnip` api functions and `forecast` time series.
+1. We create a __"bridge"__ function to bridge between `parsnip` api functions and `forecast` time series.
 2. We handle feature preprocessing internally to the model bridge to avoid the issue of losing __dates and date-time information.__
 
 ### Step 1: Register the Model, Modes, and Arguments
@@ -258,7 +258,7 @@ bridge_stlm_ets_fit_impl <- function(x, y, period_seasonal_1 = NULL, period_seas
   # 4. Fitting
   model_1 <- forecast::stlm(y = outcome_msts, method = "ets", ...)
   
-  # 5. New fcflow Bridge
+  # 5. New bridge
   new_fc_bridge(
     class  = "bridge_stlm_ets_fit_impl",
     models = list(model_1 = model_1),

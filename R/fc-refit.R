@@ -8,13 +8,9 @@
 #'
 #' @param object A Model Table
 #' @param data A `tibble` that contains data to retrain the model(s) using.
-#' @param ... Additional arguments to control refitting.
-#'
-#'  __Ensemble Model Spec (`modeltime.ensemble`):__
-#'
-#'    When making a meta-learner with `modeltime.ensemble::ensemble_model_spec()`,
-#'    used to pass `resamples` argument containing results
-#'    from `modeltime.resample::modeltime_fit_resamples()`.
+#' @param ... Additional arguments passed on to the refit method of each
+#'   model. Workflows and fitted parsnip models ignore them. A model class
+#'   with its own `fc_model_refit()` method can use them.
 #'
 #' @param control Used to control verbosity and parallel processing.
 #'  See [control_refit()].

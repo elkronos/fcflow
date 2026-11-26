@@ -11,13 +11,9 @@ fc_refit(object, data, ..., control = control_refit())
 
 \item{data}{A \code{tibble} that contains data to retrain the model(s) using.}
 
-\item{...}{Additional arguments to control refitting.
-
-\strong{Ensemble Model Spec (\code{modeltime.ensemble}):}
-
-When making a meta-learner with \code{modeltime.ensemble::ensemble_model_spec()},
-used to pass \code{resamples} argument containing results
-from \code{modeltime.resample::modeltime_fit_resamples()}.}
+\item{...}{Additional arguments passed on to the refit method of each
+model. Workflows and fitted parsnip models ignore them. A model class
+with its own \code{fc_model_refit()} method can use them.}
 
 \item{control}{Used to control verbosity and parallel processing.
 See \code{\link[=control_refit]{control_refit()}}.}
