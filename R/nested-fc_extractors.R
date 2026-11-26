@@ -1,6 +1,6 @@
 # NESTED TEST ACCURACY / TEST FORECAST / ERROR REPORTING ----
 
-#' Log Extractor Functions for fcflow Nested Tables
+#' Log Extractor Functions for Nested Model Tables
 #'
 #' @description
 #' Extract logged information calculated during the `fc_nested_fit()`,

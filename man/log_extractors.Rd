@@ -10,7 +10,7 @@
 \alias{extract_nested_fc_table}
 \alias{extract_nested_train_split}
 \alias{extract_nested_test_split}
-\title{Log Extractor Functions for fcflow Nested Tables}
+\title{Log Extractor Functions for Nested Model Tables}
 \usage{
 extract_nested_test_accuracy(object)
 
