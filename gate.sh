@@ -15,7 +15,9 @@
 #                    checkout, else $FCTOOLS_REPO, else /home/user/forecast)
 #   --head <rev>     commit to audit when <tree> is a plain copy. Without it a plain copy
 #                    is not audited and the gate is at best WARN
-#   --as-cran        add --as-cran to R CMD check
+#   --as-cran        add --as-cran to R CMD check. It needs the CRAN index: where CRAN
+#                    is blocked, the check halts at "checking package dependencies"
+#                    and the step fails ("R CMD check did not finish")
 #   --filter <re>    run only the test files whose name matches
 #   --quick-harness  snapshot only the four edge-case matrices (m1 to m4, 2 tokens, about
 #                    1 min) instead of every scenario (4 tokens, about 4 min)
@@ -66,7 +68,9 @@
 #              of the base tree; else the gate makes one from git archive of <base>.
 #              Snapshots are cached by tree in <cache>/snaps/
 #   check      R CMD build and R CMD check (no manual, no vignettes, no tests); the
-#              NOTE, WARNING and ERROR blocks are compared with the base's cached blocks
+#              NOTE, WARNING and ERROR blocks are compared with the base's cached blocks.
+#              A check that writes no Status line (it halted), or exits non-zero with
+#              no ERROR or WARNING block, FAILs and is never kept as a base
 #   dupdefs    dupdefs.R, new duplicates against the base
 #   pkgdown    pkgdown-index.R
 #   audit      guard.sh audit <base>..<head>, plus the uncommitted files of a worktree
@@ -505,11 +509,24 @@ else
     if [ ! -f "$G/00check.log" ]; then
       signal_rc $rc && infra=1
       record check FAIL $(( $(date +%s) - t )) "no 00check.log (exit $rc), see check.log"
+    elif ! grep -q '^Status:' "$G/00check.log"; then
+      # R CMD check stopped before its last step (for example --as-cran without the CRAN
+      # index: "checking package dependencies ... Execution halted"). The later checks did
+      # not run, so there is nothing to compare, and no check-problems.txt is written: a
+      # halted run never becomes the base of another gate.
+      signal_rc $rc && infra=1
+      record check FAIL $(( $(date +%s) - t )) "R CMD check did not finish (exit $rc, no Status line), see check.log and 00check.log"
     else
       problems_of "$G/00check.log" "$pkg" > "$G/check-problems.txt"
       status=$(grep '^Status:' "$G/00check.log" | tail -n 1)
       nerr=$(awk -F' [|] ' '$1 ~ /(WARNING|ERROR)$/' "$G/check-problems.txt" | grep -c .)
-      if [ "$BG" = "$G" ]; then
+      if [ $rc -ne 0 ] && [ "$nerr" -eq 0 ]; then
+        # A non-zero exit without an ERROR or WARNING block: the log is not complete
+        # enough to compare, and it must not become a base either.
+        signal_rc $rc && infra=1
+        rm -f "$G/check-problems.txt"
+        record check FAIL $(( $(date +%s) - t )) "R CMD check exited $rc with no ERROR in 00check.log ($status), see check.log"
+      elif [ "$BG" = "$G" ]; then
         if [ "$nerr" -gt 0 ]; then record check FAIL $(( $(date +%s) - t )) "$status (this is the base)"
         else record check PASS $(( $(date +%s) - t )) "$status (this is the base)"; fi
       elif [ -f "$BG/check-problems.txt" ]; then
