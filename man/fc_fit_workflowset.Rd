@@ -4,12 +4,7 @@
 \alias{fc_fit_workflowset}
 \title{Fit a \code{workflowset} object to one or multiple time series}
 \usage{
-fc_fit_workflowset(
-  object,
-  data,
-  ...,
-  control = control_fit_workflowset()
-)
+fc_fit_workflowset(object, data, ..., control = control_fit_workflowset())
 }
 \arguments{
 \item{object}{A workflow_set object, created with workflowsets::workflow_set().}
