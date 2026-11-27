@@ -35,9 +35,9 @@
 #'
 #' # --- MODELS ---
 #'
-#' # Model 1: prophet ----
-#' model_fit_prophet <- prophet_reg() %>%
-#'     set_engine(engine = "prophet") %>%
+#' # Model 1: auto_arima ----
+#' model_fit_arima <- arima_reg() %>%
+#'     set_engine(engine = "auto_arima") %>%
 #'     fit(value ~ date, data = training(splits))
 #'
 #'
@@ -45,11 +45,11 @@
 #'
 #' # Make a Model Table
 #' models_tbl <- fc_table(
-#'     model_fit_prophet
+#'     model_fit_arima
 #' )
 #'
 #' # Can also convert a list of models
-#' list(model_fit_prophet) %>%
+#' list(model_fit_arima) %>%
 #'     as_fc_table()
 #'
 #' # ---- CALIBRATE ----

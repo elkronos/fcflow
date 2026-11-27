@@ -49,13 +49,13 @@ model_fit_arima <- arima_reg() \%>\%
     set_engine("auto_arima") \%>\%
     fit(value ~ date, training(splits))
 
-model_fit_prophet <- prophet_reg() \%>\%
-    set_engine("prophet") \%>\%
+model_fit_ets <- exp_smoothing() \%>\%
+    set_engine("ets") \%>\%
     fit(value ~ date, training(splits))
 
 # Multiple Model Tables
 model_tbl_1 <- fc_table(model_fit_arima)
-model_tbl_2 <- fc_table(model_fit_prophet)
+model_tbl_2 <- fc_table(model_fit_ets)
 
 # Combine
 combine_fc_tables(model_tbl_1, model_tbl_2)

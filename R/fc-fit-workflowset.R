@@ -33,7 +33,7 @@
 #'
 #' mod1 <- linear_reg() %>% set_engine("lm")
 #'
-#' mod2 <- prophet_reg() %>% set_engine("prophet")
+#' mod2 <- exp_smoothing() %>% set_engine("ets")
 #'
 #' wfsets <- workflowsets::workflow_set(
 #'     preproc = list(rec1 = rec1),
