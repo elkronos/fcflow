@@ -1,5 +1,3 @@
-context("FCFLOW NESTED (ITERATIVE) FORECASTING")
-
 # FCFLOW NESTED (ITERATIVE) FORECASTING -----
 
 
@@ -106,7 +104,7 @@ test_that("FCFLOW NESTED (ITERATIVE) FORECASTING", {
 
                 control = control_nested_fit(verbose = TRUE)
             )
-    })
+    }, "Some models had errors")
 
 
     attrib <- attributes(nested_fc_table)
@@ -147,7 +145,8 @@ test_that("FCFLOW NESTED (ITERATIVE) FORECASTING", {
 
     expect_warning(
         best_nested_fc_tbl <- nested_fc_table %>%
-            fc_nested_select_best(metric = "rsq", minimize = FALSE)
+            fc_nested_select_best(metric = "rsq", minimize = FALSE),
+        "did not have a best local model"
     )
 
 
@@ -173,7 +172,7 @@ test_that("FCFLOW NESTED (ITERATIVE) FORECASTING", {
             fc_nested_refit(
                 control = control_nested_refit(verbose = TRUE)
             )
-    })
+    }, "Some models had errors")
 
     nested_fc_refit_tbl %>% extract_nested_error_report()
 
@@ -198,7 +197,7 @@ test_that("FCFLOW NESTED (ITERATIVE) FORECASTING", {
 
                 control = control_nested_fit(verbose = TRUE)
             )
-    })
+    }, "Some models had errors")
 
 
     attrib <- attributes(nested_fc_table)
@@ -242,7 +241,7 @@ test_that("FCFLOW NESTED (ITERATIVE) FORECASTING", {
     expect_error({
         nested_fc_table %>%
             fc_nested_select_best(metric = "rsq", minimize = FALSE)
-    })
+    }, "rsq is not detected")
 
 
     # ** Refit ----
@@ -252,7 +251,7 @@ test_that("FCFLOW NESTED (ITERATIVE) FORECASTING", {
             fc_nested_refit(
                 control = control_nested_refit(verbose = TRUE)
             )
-    })
+    }, "Some models had errors")
 
     nested_fc_refit_tbl %>% extract_nested_error_report()
 

@@ -68,7 +68,7 @@ test_that("pull_parsnip_preprocessor error", {
 
     skip_on_cran()
 
-    expect_error(pull_parsnip_preprocessor(1))
+    expect_error(pull_parsnip_preprocessor(1), "no applicable method")
 
 })
 

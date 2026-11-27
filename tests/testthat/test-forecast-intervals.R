@@ -1,5 +1,3 @@
-context("P2 PERFORMANCE: FORECAST AND CALIBRATE")
-
 # Monthly series with a known date column
 p2_tbl <- tibble::tibble(
     date  = seq(as.Date("1949-01-01"), by = "month", length.out = 144),

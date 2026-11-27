@@ -1,6 +1,3 @@
-context("TEST FORECASTING WITH NO CALIBRATION")
-
-
 # SIMPLE PREDICTION ----
 
 # library(tidymodels)
@@ -101,7 +98,7 @@ test_that("No Calibration", {
             model_fit_lm
         ) %>%
             fc_forecast()
-    })
+    }, "Forecast requires either")
 
     # Error - Only h provided - Needs calibration data or actual data
     expect_error({
@@ -109,7 +106,7 @@ test_that("No Calibration", {
             model_fit_lm
         ) %>%
             fc_forecast(h = "3 years")
-    })
+    }, "Forecasting with 'h' requires one of")
 
 
 })

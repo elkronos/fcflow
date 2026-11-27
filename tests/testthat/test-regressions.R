@@ -1,5 +1,3 @@
-context("TEST regressions: engine, print and control fixes")
-
 # SETUP ----
 
 m750 <- timetk::m4_monthly %>% dplyr::filter(id == "M750")

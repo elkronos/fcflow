@@ -1,7 +1,3 @@
-context("RECURSIVE MODELS")
-
-
-
 # SINGLE / RECIPE / PARSNIP ----
 
 test_that("Chunked Recursive Tests ", {

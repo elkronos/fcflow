@@ -1,5 +1,3 @@
-context("TEST FCFLOW WORKFLOW VS MODELS")
-
 # Objectives
 # - Test Multiple Parsnip Objects
 # - Test Multiple fcflow Objects
@@ -420,7 +418,7 @@ test_that("Models for Mega Test", {
 
     # MODEL TABLE ----
 
-    expect_error(fc_table("a"))
+    expect_error(fc_table("a"), "must be fitted workflow or parsnip models")
 
     expect_s3_class(model_table, "fc_tbl")
 
@@ -430,7 +428,7 @@ test_that("Models for Mega Test", {
 
     # FCFLOW ACCURACY ----
 
-    expect_error(fc_accuracy(1))
+    expect_error(fc_accuracy(1), "must be calibrated")
 
     accuracy_tbl <- model_table %>%
         fc_calibrate(rsample::testing(splits)) %>%
@@ -444,7 +442,7 @@ test_that("Models for Mega Test", {
 
 
     # FORECAST ----
-    expect_error(fc_forecast(1))
+    expect_error(fc_forecast(1), "Forecast requires either")
 
     forecast_tbl <- model_table %>%
         fc_calibrate(rsample::testing(splits)) %>%

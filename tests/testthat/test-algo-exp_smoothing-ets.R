@@ -1,5 +1,4 @@
 # ---- ETS, CROSTON ----
-context("TEST exp_smoothing()")
 
 
 # SETUP ----

@@ -1,5 +1,4 @@
 # ---- STANDARD ARIMA ----
-context("TEST arima_reg: Arima")
 
 
 # SETUP ----

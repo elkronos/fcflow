@@ -1,5 +1,4 @@
 # FORECAST PLOTS -----
-context("TEST FCFLOW ACCURACY & TABLES")
 
 # SETUP ----
 
@@ -84,7 +83,7 @@ test_that("Test fcflow Accuracy", {
     expect_error({
         # Missing new_data or calibration data
         model_tbl %>% fc_accuracy()
-    })
+    }, "must be calibrated")
 
 
 

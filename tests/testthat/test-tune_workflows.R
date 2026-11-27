@@ -1,5 +1,3 @@
-context("TEST TUNE WORKFLOWS")
-
 # TESTS ----
 
 # 1. ARIMA BOOST ----

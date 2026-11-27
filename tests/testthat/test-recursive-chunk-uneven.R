@@ -1,7 +1,3 @@
-context("RECURSIVE MODELS UNEVEN CHUNKS")
-
-
-
 # SINGLE / RECIPE / PARSNIP ----
 
 test_that("Chunked Recursive Tests - Uneven ", {

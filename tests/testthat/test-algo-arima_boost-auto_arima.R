@@ -1,5 +1,4 @@
 # ---- STANDARD ARIMA ----
-context("TEST arima_boost: auto_arima_xgboost")
 
 
 # SETUP ----

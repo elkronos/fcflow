@@ -1,5 +1,3 @@
-context("TEST window_reg() and naive_reg()")
-
 # Data - Single Time Series
 m750 <- timetk::m4_monthly %>% dplyr::filter(id == "M750")
 
@@ -130,7 +128,7 @@ test_that("NAIVE - Check New Factors", {
                 ),
                 keep_data   = TRUE
             )
-    })
+    }, "Novel levels found in column 'id'")
 
 
 
@@ -271,7 +269,7 @@ test_that("SNAIVE - Check New Factors", {
                 ),
                 keep_data   = TRUE
             )
-    })
+    }, "Novel levels found in column 'id'")
 
 
     future_forecast_vec <- future_forecast_panel_tbl %>%
@@ -433,7 +431,7 @@ test_that("SNAIVE - Check New Factors", {
                 ),
                 keep_data   = TRUE
             )
-    })
+    }, "Novel levels found in column 'id'")
 
 
     future_forecast_vec <- future_forecast_panel_tbl %>%

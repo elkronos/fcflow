@@ -1,7 +1,3 @@
-context("TEST MODEL TABLE HELPERS")
-
-
-
 # * Pluck Model Table Works ----
 
 test_that("TEST MODEL TABLE HELPERS", {
@@ -67,7 +63,7 @@ test_that("TEST MODEL TABLE HELPERS", {
     expect_error({
         "Hi" %>%
             pluck_fc_model(1)
-    })
+    }, "no applicable method")
 
 
     # 1 - Description Updates, Automatic

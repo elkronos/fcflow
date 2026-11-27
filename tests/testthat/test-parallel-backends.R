@@ -81,7 +81,7 @@ test_that("P1-1: without doFuture the loop runs on doParallel workers, which are
     info$teardown()
 
     expect_identical(backend_state(), before)
-    expect_error(parallel::clusterEvalQ(info$cl, 1))
+    expect_error(parallel::clusterEvalQ(info$cl, 1), "invalid connection")
 })
 
 
@@ -165,7 +165,7 @@ test_that("P1-1: parallel_start('future') without doFuture sets the plan and war
     info$teardown()
 
     expect_identical(backend_state(), before)
-    expect_error(parallel::clusterEvalQ(info$cl, 1))
+    expect_error(parallel::clusterEvalQ(info$cl, 1), "invalid connection")
 })
 
 test_that("P1-1: parallel_start('future') registers doFuture when it is installed", {

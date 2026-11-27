@@ -1,5 +1,3 @@
-context("WORKFLOWSETS")
-
 library(tidymodels)
 library(workflowsets)
 library(dplyr)

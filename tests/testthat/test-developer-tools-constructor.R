@@ -1,6 +1,3 @@
-context("TEST DEVELOPER TOOLS - CONSTRUCTORS")
-
-
 # NEW FCFLOW BRIDGE ----
 
 # Tests ----
@@ -11,7 +8,7 @@ test_that("fcflow bridge: Good Structure", {
 
     #
 
-    lm_model <- lm(value ~ as.numeric(date) + hour(date) + wday(date, label = TRUE),
+    lm_model <- lm(value ~ as.numeric(date) + lubridate::hour(date) + lubridate::wday(date, label = TRUE),
                    data = timetk::taylor_30_min)
 
     data = tibble(
@@ -48,7 +45,7 @@ test_that("fcflow bridge: Good Structure", {
             data   = data,
             extras = NULL
         )
-    })
+    }, "'class' must be a character vector")
 
     # Class not a number
     expect_error({
@@ -58,7 +55,7 @@ test_that("fcflow bridge: Good Structure", {
             data   = data,
             extras = NULL
         )
-    })
+    }, "'class' must be a character vector")
 
     # models missing
     expect_error({
@@ -68,7 +65,7 @@ test_that("fcflow bridge: Good Structure", {
             data   = data,
             extras = NULL
         )
-    })
+    }, "'models' is missing")
 
     # Bad model names
     expect_error({
@@ -78,7 +75,7 @@ test_that("fcflow bridge: Good Structure", {
             data   = data,
             extras = NULL
         )
-    })
+    }, "'models' has missing or bad list names")
 
     # Missing data
     expect_error({
@@ -88,7 +85,7 @@ test_that("fcflow bridge: Good Structure", {
 
             extras = NULL
         )
-    })
+    }, "'data' is missing")
 
     # data not formatted correctly
     expect_error({
@@ -98,7 +95,7 @@ test_that("fcflow bridge: Good Structure", {
             data   = tibble(target = "black"),
             extras = NULL
         )
-    })
+    }, "'data' does not have 4 columns")
 
     # data: 4 columns but bad column name detected
     expect_error({
@@ -113,7 +110,7 @@ test_that("fcflow bridge: Good Structure", {
             ),
             extras = NULL
         )
-    })
+    }, "Column names don't contain")
 
     # extras not a list
     expect_error({
@@ -123,7 +120,7 @@ test_that("fcflow bridge: Good Structure", {
             data   = data,
             extras = 1
         )
-    })
+    }, "'extras' should be a list")
 
     # desc not a character
     expect_error({
@@ -134,7 +131,7 @@ test_that("fcflow bridge: Good Structure", {
             extras = NULL,
             desc   = 1
         )
-    })
+    }, "'desc' is not of class character")
 
     # desc not length 1
     expect_error({
@@ -145,7 +142,7 @@ test_that("fcflow bridge: Good Structure", {
             extras = NULL,
             desc   = c("a", "b")
         )
-    })
+    }, "'desc' length is not 1")
 
 
 })

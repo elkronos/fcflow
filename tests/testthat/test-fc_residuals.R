@@ -1,6 +1,3 @@
-context("fcflow Residuals")
-
-
 test_that("fc_residuals(): Returns correct order", {
 
     skip_on_cran()

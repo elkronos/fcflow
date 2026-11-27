@@ -1,5 +1,4 @@
 # ---- HIERARCHICAL REG ----
-context("TEST temporal_hierarchy: thief")
 
 
 # TESTS

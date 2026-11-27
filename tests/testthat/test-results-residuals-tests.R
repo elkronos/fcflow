@@ -1,5 +1,4 @@
 # RESIDUALS TESTS-----
-context("TEST FCFLOW RESIDUALS TESTS")
 
 
 # RESIDUALS TESTS ----
@@ -84,17 +83,17 @@ test_that("Test fcflow Residuals Tests", {
     expect_error({
         # Missing new_data or calibration data
         model_tbl %>% fc_residuals_test()
-    })
+    }, "must be extracted from fc_residuals")
 
     expect_error({
         # Missing new_data or calibration data
         model_fit_arima %>% fc_residuals_test(new_data = rsample::training(splits))
-    })
+    }, "Expected an object of class")
 
     expect_error({
         # Missing new_data or calibration data
         model_fit_arima %>% fc_residuals_test()
-    })
+    }, "must be extracted from fc_residuals")
 
 })
 

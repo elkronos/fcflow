@@ -1,5 +1,4 @@
 # ---- AUTO ARIMA ----
-context("TEST arima_reg: auto.arima")
 
 # SETUP ----
 

@@ -1,5 +1,4 @@
 # ---- Auto ADAM ----
-context("TEST adam_reg: Auto ADAM")
 
 # SETUP ----
 # Data

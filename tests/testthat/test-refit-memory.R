@@ -1,5 +1,3 @@
-context("P2: PARALLEL REFIT TRANSFER AND STORED TRAINING DATA")
-
 # HELPERS ----
 
 m750_p2 <- timetk::m4_monthly %>% dplyr::filter(id == "M750")

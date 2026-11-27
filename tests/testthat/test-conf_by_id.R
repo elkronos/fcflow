@@ -1,6 +1,3 @@
-context("ACCURACY / CONFIDENCE INTERVAL BY ID")
-
-
 test_that("Confidence and Accuracy by ID", {
 
     skip_on_cran()

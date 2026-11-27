@@ -1,5 +1,3 @@
-context("TEST P1 engine fixes")
-
 # SETUP ----
 
 m750 <- timetk::m4_monthly %>% dplyr::filter(id == "M750")

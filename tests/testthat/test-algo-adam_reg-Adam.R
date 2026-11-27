@@ -1,5 +1,4 @@
 # ---- STANDARD ADAM ----
-context("TEST adam_reg: ADAM")
 
 # SETUP ----
 # Data

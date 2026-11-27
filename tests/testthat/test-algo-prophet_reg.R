@@ -1,5 +1,4 @@
 # ---- STANDARD ARIMA ----
-context("TEST prophet_reg: prophet")
 
 
 # SETUP ----
@@ -108,7 +107,7 @@ test_that("prophet_reg: prophet, (XREGS), Test Model Fit Object", {
 
     # Model Fit
     model_fit <- model_spec %>%
-        fit(log(value) ~ date + as.numeric(date) + factor(month(date, label = TRUE), ordered = F),
+        fit(log(value) ~ date + as.numeric(date) + factor(lubridate::month(date, label = TRUE), ordered = F),
             data = rsample::training(splits))
 
     # Structure
@@ -323,7 +322,7 @@ test_that("prophet_reg: prophet, Logistic Growth", {
         ) %>%
             parsnip::set_engine(engine = "prophet") %>%
             fit(value ~ date, m750)
-    })
+    }, "must be supplied for")
 
 })
 

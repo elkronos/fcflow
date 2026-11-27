@@ -1,6 +1,3 @@
-context("PANEL DATA")
-
-
 # PANEL DATA - FORECAST JUMBLED ----
 
 test_that("Panel Data - Forecast Jumbled", {
@@ -111,7 +108,7 @@ test_that("Panel Data - Forecast Jumbled", {
             wflw_fit_svm
         ) %>%
             fc_forecast(h = "2 years", actual_data = data_set)
-    })
+    }, "Overlapping dates detected")
 
     # Using h with overlapping actual data
     expect_error({
@@ -121,7 +118,7 @@ test_that("Panel Data - Forecast Jumbled", {
         ) %>%
             fc_calibrate(data_set, quiet = FALSE) %>%
             fc_forecast(h = "2 years")
-    })
+    }, "Overlapping dates detected")
 
 })
 

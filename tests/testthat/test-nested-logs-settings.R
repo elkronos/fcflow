@@ -141,7 +141,8 @@ test_that("P1-23: nested error reports keep the full condition message", {
             nested_data,
             lm_workflow_p1(train),
             lm_workflow_p1(train, abort_fit)
-        )
+        ),
+        "Some models had errors"
     )
 
     err_tbl <- extract_nested_error_report(fit_tbl)
@@ -149,10 +150,11 @@ test_that("P1-23: nested error reports keep the full condition message", {
     expect_true(all(grepl("Headline of the error", err_tbl$.error_desc)))
     expect_true(all(grepl("Detail line", err_tbl$.error_desc)))
 
-    expect_warning(refit_tbl <- fc_nested_refit(fit_tbl))
+    expect_warning(refit_tbl <- fc_nested_refit(fit_tbl), "Some models had errors")
 
     expect_warning(
-        fcast <- fc_nested_forecast(refit_tbl, h = 3, conf_method = "not_a_method")
+        fcast <- fc_nested_forecast(refit_tbl, h = 3, conf_method = "not_a_method"),
+        "had errors during forecasting"
     )
     fcast_err <- attr(fcast, "error_tbl")
     expect_equal(nrow(fcast_err), 3)

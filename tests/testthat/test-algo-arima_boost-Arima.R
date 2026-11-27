@@ -1,5 +1,4 @@
 # ---- STANDARD ARIMA ----
-context("TEST arima_boost: arima_xgboost")
 
 library(xgboost)
 library(randomForest)
@@ -16,7 +15,6 @@ library(dials)
 library(yardstick)
 library(timetk)
 library(dplyr)
-library(lubridate)
 
 
 # SETUP ----
