@@ -2,11 +2,6 @@ test_that("fc_residuals(): Returns correct order", {
 
     skip_on_cran()
 
-    library(tidymodels)
-    library(dplyr)
-    library(timetk)
-
-
     data <- walmart_sales_weekly %>%
         dplyr::select(ID = id, date = Date, value = Weekly_Sales)
 

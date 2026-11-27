@@ -1,11 +1,3 @@
-library(tidymodels)
-library(workflowsets)
-library(dplyr)
-library(timetk)
-
-
-
-
 test_that("Workflowsets Tests", {
 
     skip_on_cran()

@@ -9,11 +9,6 @@ test_that("FCFLOW NESTED (ITERATIVE) FORECASTING", {
 
     # SETUP
 
-    library(tidymodels)
-    library(dplyr)
-    library(timetk)
-
-
     # DATA PREP FUNCTIONS ----
 
     data_prep_tbl <- walmart_sales_weekly %>%

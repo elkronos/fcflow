@@ -1,7 +1,3 @@
-library(tidymodels)
-library(dplyr)
-library(timetk)
-
 test_that("extended_forecast_accuracy_metric_set works", {
 
     skip_on_cran()

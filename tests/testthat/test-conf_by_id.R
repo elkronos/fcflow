@@ -2,10 +2,6 @@ test_that("Confidence and Accuracy by ID", {
 
     skip_on_cran()
 
-    library(tidymodels)
-    library(timetk)
-    library(dplyr)
-
     # Data
     data <- walmart_sales_weekly %>%
         dplyr::select(ID = id, date = Date, value = Weekly_Sales)
