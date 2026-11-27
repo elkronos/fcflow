@@ -23,6 +23,13 @@ This is a wrapper for \code{fit()} that takes a
 \code{workflowset} object and fits each model on one or multiple
 time series either sequentially or in parallel.
 }
+\details{
+Each workflow is fitted as it is in the set. A workflow with parameters marked with
+\code{tune()} cannot be fitted, so \code{fc_fit_workflowset()} stops and names them. Tune the
+set first (for example with \code{workflowsets::workflow_map()}), then fit a set of
+workflows that hold the chosen values (see \code{tune::finalize_workflow()} and
+\code{workflowsets::as_workflow_set()}).
+}
 \examples{
 library(tidymodels)
 library(workflowsets)

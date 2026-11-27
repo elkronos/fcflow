@@ -11,6 +11,13 @@
 #' @param control An object used to modify the fitting process. See [control_fit_workflowset()].
 #' @param ... Not currently used.
 #'
+#' @details
+#' Each workflow is fitted as it is in the set. A workflow with parameters marked with
+#' `tune()` cannot be fitted, so `fc_fit_workflowset()` stops and names them. Tune the
+#' set first (for example with `workflowsets::workflow_map()`), then fit a set of
+#' workflows that hold the chosen values (see `tune::finalize_workflow()` and
+#' `workflowsets::as_workflow_set()`).
+#'
 #' @seealso
 #' [control_fit_workflowset()]
 #'
@@ -57,6 +64,9 @@ fc_fit_workflowset <- function(object, data, ..., control = control_fit_workflow
         cli::cli_abort("object argument must be a `workflow_set` object created with {.fn workflowsets::workflow_set}.")
     }
 
+    # A workflow with tune() placeholders cannot be fitted
+    check_workflowset_tune_args(object)
+
     # Parallel or Sequential
     if ((control$cores > 1) && control$allow_par) {
         models <- fc_fit_workflowset_parallel(object, data = data, control = control, ...)
@@ -72,6 +82,37 @@ fc_fit_workflowset <- function(object, data, ..., control = control_fit_workflow
 
     return(fc_table_obj)
 
+}
+
+# Stop when workflows of the set have parameters marked with tune(). Each
+# would otherwise fail to fit and leave a NULL model in the table.
+check_workflowset_tune_args <- function(object, call = rlang::caller_env()) {
+
+    ids <- as.character(object$wflow_id)
+
+    tune_names <- purrr::map(ids, function(id) {
+        wflw <- workflowsets::extract_workflow(object, id = id)
+        recipes::tune_args(wflw)$id
+    })
+
+    has_tune <- lengths(tune_names) > 0
+    if (!any(has_tune)) return(invisible(NULL))
+
+    lines <- paste0(ids[has_tune], ": ", purrr::map_chr(tune_names[has_tune], paste, collapse = ", "))
+    lines <- gsub("}", "}}", gsub("{", "{{", lines, fixed = TRUE), fixed = TRUE)
+
+    cli::cli_abort(
+        c(
+            "These workflows have parameters marked with {.code tune()}, which cannot be fitted:",
+            stats::setNames(lines, rep("*", length(lines))),
+            i = paste(
+                "Tune them first, then fit workflows that hold the chosen values: for example,",
+                "pass the result of {.fn tune::select_best} to {.fn tune::finalize_workflow}",
+                "and build a set of the finalized workflows with {.fn workflowsets::as_workflow_set}."
+            )
+        ),
+        call = call
+    )
 }
 
 fc_fit_workflowset_sequential <- function(object, data, control, ...) {
