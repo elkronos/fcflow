@@ -112,5 +112,8 @@ $T/tests/test-rename.sh $S/rename /home/user/forecast <pre-rename main> <branch 
 ```
 
 `test-rename.sh` needs a branch that started from the given main and is not
-merged into it (run 1 used main at 7ae1be1 with the c0-ci branch). Run one
-test that starts R processes at a time.
+merged into it (run 1 used main at 7ae1be1 with the c0-ci branch). The test
+clones the repository, so the branch must be a local branch there or a
+commit: since c0-ci was merged, only `origin/c0-ci` is left, and run 2 passed
+its commit (`7ae1be1 a14ef72`). Run one test that starts R processes at a
+time.

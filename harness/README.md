@@ -19,6 +19,22 @@ bc9b01e) with R 4.3.3 and the 2024 package library. A second run of the same
 tree compared 15 of 15 identical with it, and the renamed dry-run tree
 compared 15 of 15 identical with `--map=../rename-map.tsv`.
 
+After B (the rename) every later phase compares against a baseline of the
+renamed tree, made with a worker library that holds fcflow only, and without
+`--map`. A modeltime baseline serves only the comparison of the rename
+itself. In run 2 that baseline was made from `b-rename` at c0df56d (tree
+efc1634) with `bootstrap.sh --baseline-only --main b-rename`: 195 s of
+scenarios, about 205 s with the worker library. A second run compared 15 of
+15 identical with it, and the run 1 modeltime baseline compared 15 of 15
+identical with it under `--map=../rename-map.tsv` (no allow file). gate.sh
+uses such a baseline as `main-snap` once `main` has the tree it was made
+from; until then it snapshots the base itself.
+
+The scenario files are still written for modeltime and converted on each
+run (see "Package name and scenario conversion"). Converting them for good
+changes the `scenario_files` hashes in `_run-info.rds`, so every baseline
+and cached base snapshot must be made again after that change.
+
 ## Files
 
 | File | Purpose |
