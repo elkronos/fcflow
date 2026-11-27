@@ -376,11 +376,13 @@ predict.recursive <- function(object, new_data, type = NULL, opts = list(), ...)
     if (inherits(object, "model_fit")) {
         # print("Recursive Model fit")
         ret <- predict_recursive_model_fit(object, new_data, type = type, opts = opts, ...)
-    }
-
-    if (inherits(object, "workflow")) {
+    } else if (inherits(object, "workflow")) {
         # print("Recursive Workflow")
         ret <- predict_recursive_workflow(object, new_data, type = type, opts = opts, ...)
+    } else {
+        cli::cli_abort(
+            "Recursive prediction needs a fitted parsnip model or a workflow, not {.obj_type_friendly {object}}."
+        )
     }
 
     return(ret)
@@ -400,11 +402,13 @@ predict.recursive_panel <- function(object, new_data, type = NULL, opts = list()
     if (inherits(object, "model_fit")) {
         # print("Recursive Model fit")
         ret <- predict_recursive_panel_model_fit(object, new_data, type = type, opts = opts, ...)
-    }
-
-    if (inherits(object, "workflow")) {
+    } else if (inherits(object, "workflow")) {
         # print("Recursive Workflow")
         ret <- predict_recursive_panel_workflow(object, new_data, type = type, opts = opts, ...)
+    } else {
+        cli::cli_abort(
+            "Recursive prediction needs a fitted parsnip model or a workflow, not {.obj_type_friendly {object}}."
+        )
     }
 
     return(ret)

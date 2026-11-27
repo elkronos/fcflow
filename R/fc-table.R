@@ -92,8 +92,10 @@ model_list_names <- function(models) {
 #' @export
 print.fc_tbl <- function(x, ...) {
     cat("# Model Table\n")
-    class(x) <- class(x)[!(class(x) %in% c("fc_tbl"))]
-    print(x, ...)
+    y <- x
+    class(y) <- class(y)[!(class(y) %in% c("fc_tbl"))]
+    print(y, ...)
+    invisible(x)
 }
 
 #' @export

@@ -852,8 +852,10 @@ print.fc_forecast_tbl <- function(x, ...) {
     cat("  ")
     cli::cli_text(cli::col_grey("Conf Method: {conf_method} | Conf Interval: {conf_interval} | Conf By ID: {conf_by_id} ({conf_by_id_desc})"))
     # cli::cli_rule()
-    class(x) <- class(x)[!(class(x) %in% c("fc_forecast_tbl"))]
-    print(x, ...)
+    y <- x
+    class(y) <- class(y)[!(class(y) %in% c("fc_forecast_tbl"))]
+    print(y, ...)
+    invisible(x)
 }
 
 

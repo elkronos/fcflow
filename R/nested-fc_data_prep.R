@@ -390,6 +390,7 @@ make_ts_splits <- function(.data, .length_test, .length_train = NULL) {
 #' @export
 print.ts_split_indicies <- function(x, ...) {
     print(stringr::str_glue("split [{length(x$idx_train)}|{length(x$idx_test)}|{length(x$idx_test)+length(x$idx_train)}]"))
+    invisible(x)
 }
 
 # Extract Train / Test Splits from Nested fcflow Data
