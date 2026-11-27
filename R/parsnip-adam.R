@@ -536,6 +536,25 @@ predict.Adam_fit_impl <- function(object, new_data, ...) {
     Adam_predict_impl(object, new_data, ...)
 }
 
+# smooth 4.5 and later keep a C++ object (adamCpp) in an ADAM fit and
+# forecast with it. Its pointer does not survive saveRDS() and readRDS(), so
+# a reloaded fit could not forecast. Rebuild the object from the fitted
+# model: smooth::adam() with a fitted model as `model` reuses its parameters
+# without estimating them again. Fits from older smooth versions have no
+# such object and are returned as they are.
+refresh_adam_cpp <- function(model) {
+
+    cpp <- if (is.list(model)) model[["adamCpp", exact = TRUE]] else NULL
+    if (is.null(cpp) || !isS4(cpp)) return(model)
+
+    pointer <- tryCatch(get(".pointer", envir = cpp@.xData), error = function(e) NULL)
+    stale   <- inherits(pointer, "externalptr") && identical(pointer, methods::new("externalptr"))
+    if (!stale || is.null(model[["data", exact = TRUE]])) return(model)
+
+    model$adamCpp <- smooth::adam(model$data, model = model)$adamCpp
+    model
+}
+
 #' Bridge prediction function for ADAM models
 #'
 #' @inheritParams parsnip::predict.model_fit
@@ -546,7 +565,7 @@ predict.Adam_fit_impl <- function(object, new_data, ...) {
 Adam_predict_impl <- function(object, new_data, ...) {
 
     # PREPARE INPUTS
-    model       <- object$models$model_1
+    model       <- refresh_adam_cpp(object$models$model_1)
     xreg_recipe <- object$extras$xreg_recipe
     h_horizon   <- nrow(new_data)
 
@@ -801,7 +820,7 @@ predict.Auto_adam_fit_impl <- function(object, new_data, ...) {
 Auto_adam_predict_impl <- function(object, new_data, ...) {
 
     # PREPARE INPUTS
-    model       <- object$models$model_1
+    model       <- refresh_adam_cpp(object$models$model_1)
     xreg_recipe <- object$extras$xreg_recipe
     h_horizon   <- nrow(new_data)
 
