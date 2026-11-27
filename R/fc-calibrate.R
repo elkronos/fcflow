@@ -12,7 +12,8 @@
 #' @param new_data A test data set `tibble` containing future information (timestamps and actual values).
 #' @param id A quoted column name containing an identifier column identifying time series that are grouped.
 #' @param quiet Hide errors (`TRUE`, the default), or display them as they occur?
-#' @param ... Additional arguments passed to [fc_forecast()].
+#' @param ... Not used. Arguments given here are ignored with a warning.
+#'  Interval settings such as `conf_interval` are arguments of [fc_forecast()].
 #'
 #'
 #' @return A Model Table (`fc_tbl`) with nested `.calibration_data` added
@@ -143,6 +144,10 @@ fc_calibrate <- function(object, new_data, id = NULL,
 
     }
 
+    # Nothing uses the arguments in ...: warn about them. The methods for a
+    # fitted model or workflow do not pass them on, so the warning comes once.
+    use_dots(rlang::list2(...), fn = "fc_calibrate")
+
     UseMethod("fc_calibrate")
 }
 
@@ -266,7 +271,7 @@ fc_calibrate.model_fit <- function(object, new_data, id = NULL,
                                           quiet = TRUE, ...) {
 
     ret <- fc_table(object) %>%
-        fc_calibrate(new_data = new_data, id = id, quiet = quiet, ...)
+        fc_calibrate(new_data = new_data, id = id, quiet = quiet)
 
     message("Converting to Model Table.")
 
@@ -284,7 +289,7 @@ fc_calibrate.workflow <- function(object, new_data, id = NULL,
     }
 
     ret <- fc_table(object) %>%
-        fc_calibrate(new_data = new_data, id = id, quiet = quiet, ...)
+        fc_calibrate(new_data = new_data, id = id, quiet = quiet)
 
     message("Converting to Model Table.")
 

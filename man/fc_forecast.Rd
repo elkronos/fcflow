@@ -61,7 +61,10 @@ Default: \code{FALSE}.}
 keep the original order of the data.
 Default: \code{FALSE}.}
 
-\item{...}{Not currently used}
+\item{...}{Arguments passed to \code{\link[timetk:future_frame]{timetk::future_frame()}} when \code{h} is used:
+\code{.date_var}, \code{.inspect_weekdays}, \code{.inspect_months}, \code{.skip_values} and
+\code{.insert_values}. \code{fc_forecast()} ignores any other argument, and any
+argument when \code{h} is not used, with a warning.}
 }
 \value{
 A tibble with predictions and time-stamp data. For ease of plotting and calculations,
@@ -152,6 +155,9 @@ expedite creating new data using the date feature.
 calibrated, the "actual_data" will be extended into the future. This is useful
 in situations where you want to go directly from \code{fc_table()} to \code{fc_forecast()}
 without calibrating or refitting.
+\item \strong{Future frame options}: In both cases, the arguments \code{.date_var},
+\code{.inspect_weekdays}, \code{.inspect_months}, \code{.skip_values} and \code{.insert_values}
+in \code{...} are passed to \code{timetk::future_frame()}, for example to skip holidays.
 \item \strong{Xregs}: Cannot be used because future data must include new xregs.
 If xregs are desired, build a future data frame and use \code{new_data}.
 }

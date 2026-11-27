@@ -44,7 +44,10 @@ Default: \code{FALSE}.}
 keep the original order of the data.
 Default: \code{FALSE}.}
 
-\item{...}{Not currently used}
+\item{...}{Arguments passed to \code{\link[timetk:future_frame]{timetk::future_frame()}} when \code{h} is used:
+\code{.date_var}, \code{.inspect_weekdays}, \code{.inspect_months}, \code{.skip_values} and
+\code{.insert_values}. \code{fc_forecast()} ignores any other argument, and any
+argument when \code{h} is not used, with a warning.}
 }
 \value{
 A tibble with forecast features

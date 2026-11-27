@@ -41,7 +41,10 @@
 #' @param arrange_index Whether or not to sort the index in rowwise chronological order (oldest to newest) or to
 #'  keep the original order of the data.
 #'  Default: `FALSE`.
-#' @param ... Not currently used
+#' @param ... Arguments passed to [timetk::future_frame()] when `h` is used:
+#'  `.date_var`, `.inspect_weekdays`, `.inspect_months`, `.skip_values` and
+#'  `.insert_values`. `fc_forecast()` ignores any other argument, and any
+#'  argument when `h` is not used, with a warning.
 #'
 #'
 #' @return
@@ -123,6 +126,9 @@
 #'      calibrated, the "actual_data" will be extended into the future. This is useful
 #'      in situations where you want to go directly from `fc_table()` to `fc_forecast()`
 #'      without calibrating or refitting.
+#'    - __Future frame options__: In both cases, the arguments `.date_var`,
+#'      `.inspect_weekdays`, `.inspect_months`, `.skip_values` and `.insert_values`
+#'      in `...` are passed to `timetk::future_frame()`, for example to skip holidays.
 #'    - __Xregs__: Cannot be used because future data must include new xregs.
 #'      If xregs are desired, build a future data frame and use `new_data`.
 #'
@@ -390,6 +396,10 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
 
     data <- object
 
+    # Arguments in ... for timetk::future_frame() with `h`; a warning names
+    # the others
+    future_frame_args <- future_frame_dots(rlang::list2(...), h = h)
+
     # Forecasts, actual rows and calibration data are matched on .model_id
     dup_ids <- unique(data$.model_id[duplicated(data$.model_id)])
     if (length(dup_ids) > 0) {
@@ -442,7 +452,8 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
             actual_data   = actual_data,
             keep_data     = if (conf_by_id) TRUE else keep_data,
             arrange_index = arrange_index,
-            bind_actual   = TRUE # Rowwise binds the actual data during the forecast
+            bind_actual   = TRUE, # Rowwise binds the actual data during the forecast
+            future_frame_args = future_frame_args
         )
 
     forecast_errors <- attr(ret_1, "forecast_errors")
@@ -465,7 +476,8 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
                 actual_data   = actual_data,
                 keep_data     = if (conf_by_id) TRUE else keep_data,
                 arrange_index = arrange_index,
-                bind_actual   = FALSE # Skips iterative rowwise binding of actual_data
+                bind_actual   = FALSE, # Skips iterative rowwise binding of actual_data
+                future_frame_args = future_frame_args
             )
 
         forecast_errors <- dplyr::bind_rows(forecast_errors, attr(ret_2, "forecast_errors"))
@@ -487,7 +499,8 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
                     actual_data   = actual_data,
                     keep_data     = if (conf_by_id) TRUE else keep_data,
                     arrange_index = arrange_index,
-                    bind_actual   = TRUE
+                    bind_actual   = TRUE,
+                    future_frame_args = future_frame_args
                 )
 
             if (nrow(attr(ret_k, "forecast_errors")) == 0 && ".key" %in% names(ret_k)) {
@@ -846,7 +859,8 @@ print.fc_forecast_tbl <- function(x, ...) {
 
 # SAFE FORECAST MAPPERS ----
 
-safe_fc_forecast_map <- function(data, new_data = NULL, h = NULL, actual_data = NULL, bind_actual = TRUE, keep_data = FALSE, arrange_index = FALSE, ...) {
+# `future_frame_args`: arguments for timetk::future_frame() when `h` is used
+safe_fc_forecast_map <- function(data, new_data = NULL, h = NULL, actual_data = NULL, bind_actual = TRUE, keep_data = FALSE, arrange_index = FALSE, future_frame_args = list(), ...) {
 
     safe_fc_forecast <- purrr::safely(fc_model_forecast, otherwise = NA, quiet = TRUE)
 
@@ -854,15 +868,16 @@ safe_fc_forecast_map <- function(data, new_data = NULL, h = NULL, actual_data = 
         .x = data$.model,
         .y = data$.calibration_data,
         .f = function(obj, cal) {
-            safe_fc_forecast(
+            rlang::inject(safe_fc_forecast(
                 obj, cal,
                 new_data      = new_data,
                 h             = h,
                 actual_data   = actual_data,
                 bind_actual   = bind_actual,
                 keep_data     = keep_data,
-                arrange_index = arrange_index
-            )
+                arrange_index = arrange_index,
+                !!!future_frame_args
+            ))
         }
     )
 

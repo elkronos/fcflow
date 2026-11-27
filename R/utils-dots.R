@@ -1,0 +1,54 @@
+# ARGUMENTS IN `...` ----
+
+# The arguments of timetk::future_frame() that fc_forecast() passes on when
+# `h` builds the new data. fc_forecast() sets .data, .length_out (from `h`)
+# and .bind_data itself.
+future_frame_dot_args <- c(
+    ".date_var", ".inspect_weekdays", ".inspect_months", ".skip_values", ".insert_values"
+)
+
+# Labels of the arguments in `dots` for messages: the name, or the position
+# (..1, ..2) of an unnamed argument
+dots_labels <- function(dots) {
+    nms <- names(dots)
+    if (is.null(nms)) nms <- rep("", length(dots))
+    ifelse(nzchar(nms), nms, paste0("..", seq_along(dots)))
+}
+
+# The arguments in `dots` that `fn` uses (named in `used`). Warns once about
+# all the others. The arguments are checked by name, not with
+# rlang::check_dots_used(), which also flags arguments that an S3 method
+# down the line takes.
+use_dots <- function(dots, fn, used = character(), info = NULL, call = rlang::caller_env()) {
+    labels <- dots_labels(dots)
+    keep   <- labels %in% used
+    unused <- labels[!keep]
+
+    if (length(unused) > 0) {
+        cli::cli_warn(
+            c(
+                "{.fn {fn}} does not use {cli::qty(length(unused))}{?this argument/these arguments} in {.arg ...}: {.arg {unused}}.",
+                info
+            ),
+            class = "fc_unused_dots",
+            call  = call
+        )
+    }
+
+    dots[keep]
+}
+
+# The future_frame() arguments in the `...` of fc_forecast(), which only the
+# `h` path uses
+future_frame_dots <- function(dots, h, call = rlang::caller_env()) {
+    use_dots(
+        dots,
+        fn   = "fc_forecast",
+        used = if (is.null(h)) character() else future_frame_dot_args,
+        info = c(i = paste0(
+            "With {.arg h}, {.arg ...} passes {.arg {future_frame_dot_args}} to ",
+            "{.fn timetk::future_frame}. Without {.arg h}, it is not used."
+        )),
+        call = call
+    )
+}

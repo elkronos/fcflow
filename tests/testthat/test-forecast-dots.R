@@ -1,0 +1,159 @@
+# Arguments in ... of fc_forecast() and fc_calibrate()
+#
+# fc_forecast() passes the timetk::future_frame() arguments in ... to the new
+# data that `h` builds and warns about every other argument. fc_calibrate()
+# uses no argument in ... and warns about each one.
+
+fdots_data <- tibble::tibble(
+    date  = seq(as.Date("2020-01-01"), by = "month", length.out = 36),
+    value = round(100 + 1:36 + 3 * sin(1:36), 2)
+)
+fdots_train <- fdots_data[1:30, ]
+fdots_test  <- fdots_data[31:36, ]
+
+fdots_fit_lm <- function() {
+    parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        parsnip::fit(value ~ as.numeric(date), data = fdots_train)
+}
+
+fdots_table <- function() {
+    wflw <- workflows::workflow() %>%
+        workflows::add_recipe(
+            recipes::recipe(value ~ date, data = fdots_train) %>%
+                recipes::step_mutate(t = as.numeric(date)) %>%
+                recipes::step_rm(date)
+        ) %>%
+        workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm")) %>%
+        parsnip::fit(fdots_train)
+    fit_naive <- naive_reg() %>%
+        parsnip::set_engine("naive") %>%
+        parsnip::fit(value ~ date, data = fdots_train)
+    fc_table(fdots_fit_lm(), wflw, fit_naive)
+}
+
+# Count the warnings of class fc_unused_dots and return the value
+fdots_count <- function(expr) {
+    n <- 0L
+    value <- withCallingHandlers(expr, fc_unused_dots = function(w) {
+        n <<- n + 1L
+        invokeRestart("muffleWarning")
+    })
+    list(value = value, n = n)
+}
+
+test_that("P3-1: fc_forecast() passes future_frame() arguments in ... to the h path", {
+
+    tbl <- fc_calibrate(fdots_table(), new_data = fdots_test)
+
+    # The calibration data ends in 2022-12; skip the second future month
+    skip_date <- as.Date("2023-02-01")
+    dates     <- as.Date(c("2023-01-01", "2023-03-01", "2023-04-01"))
+
+    expect_no_warning(fc <- fc_forecast(tbl, h = 3, .skip_values = skip_date))
+
+    pred <- fc[fc$.key == "prediction", ]
+    expect_equal(nrow(pred), 3 * nrow(tbl))
+    for (id in tbl$.model_id) {
+        expect_equal(pred$.index[pred$.model_id == id], dates, info = id)
+    }
+
+    # The same values as a forecast of new data with those dates
+    fc_new <- fc_forecast(tbl, new_data = tibble::tibble(date = dates))
+    expect_equal(pred$.value, fc_new$.value[fc_new$.key == "prediction"])
+    expect_equal(pred$.conf_lo, fc_new$.conf_lo[fc_new$.key == "prediction"])
+})
+
+test_that("P3-1: an uncalibrated table extends actual_data with the future_frame() arguments", {
+
+    tbl <- fdots_table()
+
+    skip_date <- as.Date("2023-02-01")
+    expect_no_warning(
+        fc <- fc_forecast(tbl, h = 3, actual_data = fdots_data, .skip_values = skip_date)
+    )
+
+    pred <- fc[fc$.key == "prediction", ]
+    expect_equal(nrow(pred), 3 * nrow(tbl))
+    expect_false(skip_date %in% pred$.index)
+    expect_equal(sort(unique(pred$.index)), as.Date(c("2023-01-01", "2023-03-01", "2023-04-01")))
+    expect_equal(sum(fc$.key == "actual"), nrow(fdots_data))
+})
+
+test_that("P3-1: fc_forecast() warns about arguments in ... that it does not use", {
+
+    tbl <- fc_calibrate(fdots_table(), new_data = fdots_test)
+    expected <- fc_forecast(tbl, h = 3)
+
+    # A misspelled argument
+    expect_warning(
+        got <- fc_forecast(tbl, h = 3, conf_level = 0.8),
+        regexp = "conf_level",
+        class  = "fc_unused_dots"
+    )
+    expect_equal(got, expected)
+
+    # Arguments that fc_forecast() sets itself: `h` gives the length
+    expect_warning(
+        got <- fc_forecast(tbl, h = 3, .length_out = 12, .bind_data = TRUE),
+        regexp = "\\.length_out.*\\.bind_data",
+        class  = "fc_unused_dots"
+    )
+    expect_equal(got, expected)
+
+    # A future_frame() argument without `h`
+    expected_new <- fc_forecast(tbl, new_data = fdots_test)
+    expect_warning(
+        got <- fc_forecast(tbl, new_data = fdots_test, .skip_values = as.Date("2023-02-01")),
+        regexp = "\\.skip_values",
+        class  = "fc_unused_dots"
+    )
+    expect_equal(got, expected_new)
+
+    # An unnamed argument
+    expect_warning(
+        got <- fc_forecast(tbl, NULL, 3, NULL, 0.95, FALSE, "conformal_default", FALSE, FALSE, "extra"),
+        regexp = "\\.\\.1",
+        class  = "fc_unused_dots"
+    )
+    expect_equal(got, expected)
+
+    # The warning names what ... is for
+    w <- tryCatch(fc_forecast(tbl, h = 3, conf_level = 0.8), warning = function(w) w)
+    expect_match(conditionMessage(w), "future_frame")
+    expect_match(conditionMessage(w), ".skip_values", fixed = TRUE)
+
+    # One warning per call, whatever the number of models
+    res <- fdots_count(fc_forecast(tbl, h = 3, conf_level = 0.8, foo = 1))
+    expect_equal(res$n, 1L)
+})
+
+test_that("P3-1: fc_calibrate() warns about arguments in ... and ignores them", {
+
+    tbl <- fdots_table()
+    expected <- fc_calibrate(tbl, new_data = fdots_test)
+
+    expect_warning(
+        got <- fc_calibrate(tbl, new_data = fdots_test, conf_interval = 0.8),
+        regexp = "conf_interval",
+        class  = "fc_unused_dots"
+    )
+    expect_equal(got, expected)
+
+    # A fitted model goes through the table method once: one warning
+    res <- fdots_count(suppressMessages(
+        fc_calibrate(fdots_fit_lm(), fdots_test, NULL, TRUE, foo = 1, 2)
+    ))
+    expect_equal(res$n, 1L)
+    expect_s3_class(res$value, "fc_tbl")
+
+    w <- tryCatch(
+        suppressMessages(fc_calibrate(fdots_fit_lm(), fdots_test, NULL, TRUE, foo = 1, 2)),
+        warning = function(w) w
+    )
+    expect_match(conditionMessage(w), "foo")
+    expect_match(conditionMessage(w), "..2", fixed = TRUE)
+
+    # No warning without arguments in ...
+    expect_no_warning(fc_calibrate(tbl, new_data = fdots_test))
+})
