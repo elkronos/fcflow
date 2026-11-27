@@ -3,6 +3,8 @@
 test_that("refit works in parallel", {
 
     skip_on_cran()
+    skip_if_not_installed("prophet")
+    skip_if_not_installed("xgboost")
     m4_monthly_jumbled <- timetk::m4_monthly %>%
         dplyr::arrange(dplyr::desc(date))
 

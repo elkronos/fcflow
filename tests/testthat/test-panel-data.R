@@ -4,6 +4,8 @@ test_that("Panel Data - Forecast Jumbled", {
 
     skip_on_cran()
     skip_if_not_installed("kernlab")
+    skip_if_not_installed("prophet")
+    skip_if_not_installed("xgboost")
     #
 
     m4_monthly_jumbled <- timetk::m4_monthly %>%

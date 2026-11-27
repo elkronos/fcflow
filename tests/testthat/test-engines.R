@@ -30,6 +30,7 @@ test_that("boosted models register trees without submodels and sample_size as a 
 test_that("arima_boost tunes trees and sample_size", {
 
     skip_on_cran()
+    skip_if_not_installed("xgboost")
 
     resamples <- timetk::time_series_cv(
         m750,
@@ -207,6 +208,8 @@ test_that("croston and theta keep engine arguments for horizons beyond the store
 
 test_that("engines fit without xreg when every regressor is constant", {
 
+    skip_if_not_installed("xgboost")
+
     # Show the rate-limited message on every call, whatever ran earlier in
     # the session
     rlang::local_options(rlib_message_verbosity = "verbose")
@@ -244,6 +247,8 @@ test_that("engines fit without xreg when every regressor is constant", {
 
 
 test_that("a constant id column gives one message and no warning", {
+
+    skip_if_not_installed("prophet")
 
     # A single-series workflow whose only extra predictor is a constant id
     train <- m750[1:280, ]
@@ -532,6 +537,9 @@ test_that("outliers_ci, logistic_cap and logistic_floor can be tuned", {
 
 test_that("prophet engines pass Stan arguments to fit.prophet", {
 
+    skip_if_not_installed("prophet")
+    skip_if_not_installed("xgboost")
+
     train <- m750[1:200, ]
 
     stan_dots <- NULL
@@ -566,6 +574,9 @@ test_that("prophet engines pass Stan arguments to fit.prophet", {
 })
 
 test_that("prophet engines require logistic_cap for logistic growth", {
+
+    skip_if_not_installed("prophet")
+    skip_if_not_installed("xgboost")
 
     train <- m750[1:200, ]
 
@@ -622,6 +633,9 @@ test_that("default smoothing parameter ranges give candidates ets can fit", {
 # P1-45: BOOSTED MODELS WITH GAPS IN THE OUTCOME ----
 
 test_that("boosted models train XGBoost on rows with finite residuals", {
+
+    skip_if_not_installed("prophet")
+    skip_if_not_installed("xgboost")
 
     data_tbl <- m750 %>%
         dplyr::mutate(month = as.numeric(lubridate::month(date)))

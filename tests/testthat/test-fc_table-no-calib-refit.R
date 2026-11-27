@@ -11,6 +11,7 @@
 test_that("No Calibration", {
 
     skip_on_cran()
+    skip_if_not_installed("prophet")
 
     # SETUP ----
     m750 <- timetk::m4_monthly %>%

@@ -37,6 +37,7 @@ test_that("smooth_es uses external regressors at predict time", {
 test_that("arima_xgboost respects a user supplied lambda", {
 
     skip_on_cran()
+    skip_if_not_installed("xgboost")
 
     model_fit <- arima_boost(
         seasonal_period          = 12,
@@ -57,6 +58,7 @@ test_that("arima_xgboost respects a user supplied lambda", {
 test_that("arima_boost print shows the xgboost model call", {
 
     skip_on_cran()
+    skip_if_not_installed("xgboost")
 
     model_fit <- arima_boost(
         seasonal_period          = 12,
@@ -339,6 +341,7 @@ test_that("fc_residuals_test returns NA instead of failing", {
 test_that("prophet predictions stay on their own rows when data is not sorted by date", {
 
     skip_on_cran()
+    skip_if_not_installed("prophet")
 
     train_tbl <- rsample::training(splits)
     test_tbl  <- rsample::testing(splits)
@@ -370,6 +373,8 @@ test_that("prophet predictions stay on their own rows when data is not sorted by
 test_that("prophet_boost predictions and fitted values stay on their own rows", {
 
     skip_on_cran()
+    skip_if_not_installed("prophet")
+    skip_if_not_installed("xgboost")
 
     train_tbl    <- rsample::training(splits)
     test_tbl     <- rsample::testing(splits)
@@ -462,6 +467,7 @@ test_that("adam_reg rounds a non-integer seasonal period", {
 test_that("arima_boost with lambda trains XGBoost on data-scale residuals", {
 
     skip_on_cran()
+    skip_if_not_installed("xgboost")
 
     set.seed(42)
     train_tbl <- rsample::training(splits) %>%
@@ -946,6 +952,7 @@ test_that("grouped baseline calibration handles outcome steps, NA ids, fit_xy an
 test_that("panel models without saved ids are predicted when ids are requested", {
 
     skip_on_cran()
+    skip_if_not_installed("prophet")
 
     panel_tbl <- timetk::m4_monthly %>%
         dplyr::filter(id %in% c("M1", "M750")) %>%

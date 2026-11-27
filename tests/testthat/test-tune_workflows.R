@@ -4,6 +4,7 @@
 test_that("Tuning, arima_boost", {
 
     skip_on_cran()
+    skip_if_not_installed("xgboost")
     testthat::skip_if_not_installed("future")
 
     m750 <- timetk::m4_monthly %>% dplyr::filter(id == "M750")

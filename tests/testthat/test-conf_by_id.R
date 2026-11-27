@@ -1,6 +1,7 @@
 test_that("Confidence and Accuracy by ID", {
 
     skip_on_cran()
+    skip_if_not_installed("xgboost")
 
     # Data
     data <- walmart_sales_weekly %>%

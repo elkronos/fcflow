@@ -12,6 +12,7 @@ splits <- rsample::initial_time_split(m750, prop = 0.8)
 test_that("Test fcflow Accuracy", {
 
     skip_on_cran()
+    skip_if_not_installed("prophet")
 
     #
 

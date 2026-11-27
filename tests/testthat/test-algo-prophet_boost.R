@@ -41,6 +41,8 @@ model_spec <- prophet_boost(
 test_that("prophet_boost: No Xregs", {
 
     skip_on_cran()
+    skip_if_not_installed("prophet")
+    skip_if_not_installed("xgboost")
 
     # ** MODEL FIT ----
 
@@ -110,6 +112,8 @@ test_that("prophet_boost: No Xregs", {
 
 test_that("prophet_boost: prophet, XREGS", {
 
+    skip_if_not_installed("prophet")
+    skip_if_not_installed("xgboost")
 
     # ** MODEL FIT ----
 
@@ -208,6 +212,8 @@ test_that("prophet_boost: prophet, XREGS", {
 test_that("prophet_boost: prophet_xgboost (workflow)", {
 
     skip_on_cran()
+    skip_if_not_installed("prophet")
+    skip_if_not_installed("xgboost")
 
     #
 
@@ -320,6 +326,8 @@ test_that("prophet_reg: prophet, Logistic Growth", {
 
 
     skip_on_cran()
+    skip_if_not_installed("prophet")
+    skip_if_not_installed("xgboost")
 
     # ** MODEL FIT ----
 

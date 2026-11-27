@@ -145,6 +145,7 @@ test_that("Auto ARIMA (Workflow)", {
 test_that("Models for Mega Test", {
 
     skip_on_cran()
+    skip_if_not_installed("xgboost")
 
     # * Auto ARIMA (Parsnip) ----
     model_fit_no_boost <- arima_reg() %>%

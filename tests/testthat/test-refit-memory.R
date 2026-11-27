@@ -644,6 +644,8 @@ test_that("P2-8: recursive recipe transforms keep only the prepped recipe", {
 
 test_that("P2-8: arima_boost stores the ARIMA call with the series and without the function", {
 
+    skip_if_not_installed("xgboost")
+
     train <- m750_x_p2[1:280, ]
     test  <- m750_x_p2[281:306, ]
 
@@ -687,6 +689,8 @@ test_that("P2-8: arima_boost stores the ARIMA call with the series and without t
 })
 
 test_that("P2-8: update() on the arima_xgboost ARIMA refits on the training series", {
+
+    skip_if_not_installed("xgboost")
 
     train <- m750_x_p2[1:120, ]
 

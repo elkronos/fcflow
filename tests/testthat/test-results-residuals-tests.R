@@ -6,6 +6,7 @@
 test_that("Test fcflow Residuals Tests", {
 
     skip_on_cran()
+    skip_if_not_installed("prophet")
 
     # Data
     m750   <- timetk::m4_monthly %>% dplyr::filter(id == "M750")

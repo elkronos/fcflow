@@ -32,6 +32,7 @@ model_spec <- prophet_reg(
 test_that("prophet_reg: prophet, (NO XREGS), Test Model Fit Object", {
 
     skip_on_cran()
+    skip_if_not_installed("prophet")
 
     # ** MODEL FIT ----
 
@@ -102,6 +103,7 @@ test_that("prophet_reg: prophet, (NO XREGS), Test Model Fit Object", {
 test_that("prophet_reg: prophet, (XREGS), Test Model Fit Object", {
 
     skip_on_cran()
+    skip_if_not_installed("prophet")
 
     # ** MODEL FIT ----
 
@@ -175,6 +177,7 @@ test_that("prophet_reg: prophet, (XREGS), Test Model Fit Object", {
 test_that("prophet_reg: prophet (workflow), Test Model Fit Object", {
 
     skip_on_cran()
+    skip_if_not_installed("prophet")
 
     #
 
@@ -263,6 +266,7 @@ test_that("prophet_reg: prophet (workflow), Test Model Fit Object", {
 test_that("prophet_reg: prophet, Logistic Growth", {
 
     skip_on_cran()
+    skip_if_not_installed("prophet")
 
     # ** MODEL FIT ----
 
