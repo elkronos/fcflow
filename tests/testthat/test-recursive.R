@@ -2,6 +2,7 @@
 
 test_that("Recursive Tests ", {
 
+  skip_if_quick()
   skip_on_cran()
 
   FORECAST_HORIZON <- 24

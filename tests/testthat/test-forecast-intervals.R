@@ -1319,6 +1319,7 @@ test_that("the prediction reuse calls only packages that DESCRIPTION imports", {
 
 test_that("nested fit with reused predictions matches sequentially and in parallel", {
 
+    skip_if_quick()
     skip_on_cran()
     skip_if_not_installed("future")
     skip_if_not_installed("doFuture")

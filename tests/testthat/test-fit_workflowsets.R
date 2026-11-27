@@ -1,5 +1,6 @@
 test_that("Workflowsets Tests", {
 
+    skip_if_quick()
     skip_on_cran()
     skip_if_not_installed("prophet")
 

@@ -17,6 +17,7 @@ rf_workflow_p1 <- function(data) {
 
 test_that("P1-20: refit gives the same results sequentially and in parallel", {
 
+    skip_if_quick()
     skip_on_cran()
     skip_if_not_installed("randomForest")
     skip_if_not_installed("future")
@@ -54,6 +55,7 @@ test_that("P1-20: refit gives the same results sequentially and in parallel", {
 
 test_that("P1-20: workflowset fits match sequentially and in parallel", {
 
+    skip_if_quick()
     skip_on_cran()
     skip_if_not_installed("randomForest")
     skip_if_not_installed("workflowsets")
@@ -89,6 +91,7 @@ test_that("P1-20: workflowset fits match sequentially and in parallel", {
 
 test_that("P1-20: nested fit, refit and forecast match sequentially and in parallel", {
 
+    skip_if_quick()
     skip_on_cran()
     skip_if_not_installed("randomForest")
     skip_if_not_installed("future")

@@ -144,6 +144,7 @@ test_that("Auto ARIMA (Workflow)", {
 # - Use these to do a mega test below
 test_that("Models for Mega Test", {
 
+    skip_if_quick()
     skip_on_cran()
     skip_if_not_installed("xgboost")
 

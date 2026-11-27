@@ -74,6 +74,7 @@ test_that("P1-21: nested refit logs future forecast failures", {
 
 test_that("P1-21: parallel nested fit, refit and forecast log the same errors as sequential", {
 
+    skip_if_quick()
     skip_on_cran()
     skip_if_not_installed("future")
     skip_if_not_installed("doFuture")
@@ -318,6 +319,7 @@ test_that("P1-22: nested forecast defaults to the logged interval settings", {
 
 test_that("P1-22: models with regressors are forecast again on .future_data", {
 
+    skip_if_quick()
     skip_on_cran()
 
     set.seed(2)

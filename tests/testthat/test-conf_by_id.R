@@ -1,5 +1,6 @@
 test_that("Confidence and Accuracy by ID", {
 
+    skip_if_quick()
     skip_on_cran()
     skip_if_not_installed("xgboost")
 

@@ -422,6 +422,7 @@ test_that("P1-41: cores above the available number are reduced with a warning", 
 
 test_that("P1-41: parallel refit names failed models by .model_id", {
 
+    skip_if_quick()
     skip_on_cran()
     skip_if_not_installed("future")
     skip_if_not_installed("doFuture")
@@ -481,6 +482,7 @@ test_that("P1-19: loading fcflow leaves OMP_THREAD_LIMIT alone", {
 
 test_that("P1-47: parallel workflowset fits take the workflow by name", {
 
+    skip_if_quick()
     skip_on_cran()
     skip_if_not_installed("workflowsets")
     skip_if_not_installed("future")

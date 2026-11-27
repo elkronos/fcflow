@@ -8,6 +8,7 @@ splits <- rsample::initial_time_split(m750, prop = 0.8)
 
 # TESTS
 test_that("adam_reg: Adam, (No xregs), Test Model Fit Object", {
+    skip_if_quick()
     skip_on_cran()
 
     # Reproducibility across runners

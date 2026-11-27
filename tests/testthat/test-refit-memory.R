@@ -329,6 +329,7 @@ test_that("P2-7: parallel refit of one model and of an empty table", {
 
 test_that("P2-7: parallel refit of a model that stores a call with ..1", {
 
+    skip_if_quick()
     skip_on_cran()
     skip_if_not_installed("future")
     skip_if_not_installed("doFuture")
@@ -762,6 +763,7 @@ test_that("P2-8: update() on the arima_xgboost ARIMA refits on the training seri
 
 test_that("P2-8: ADAM models with the slim xreg recipe predict the same after saveRDS()", {
 
+    skip_if_quick()
     skip_if_not_installed("smooth")
 
     train <- m750_x_p2[1:280, ]

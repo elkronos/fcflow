@@ -2,6 +2,7 @@
 
 test_that("refit works in parallel", {
 
+    skip_if_quick()
     skip_on_cran()
     skip_if_not_installed("prophet")
     skip_if_not_installed("xgboost")

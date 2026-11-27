@@ -3,6 +3,7 @@
 # 1. ARIMA BOOST ----
 test_that("Tuning, arima_boost", {
 
+    skip_if_quick()
     skip_on_cran()
     skip_if_not_installed("xgboost")
     testthat::skip_if_not_installed("future")

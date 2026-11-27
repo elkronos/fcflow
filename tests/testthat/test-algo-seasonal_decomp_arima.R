@@ -4,6 +4,7 @@
 # TESTS
 test_that("seasonal_reg - arima: parnip", {
 
+    skip_if_quick()
     skip_on_cran()
 
     # PARSNIP ----
