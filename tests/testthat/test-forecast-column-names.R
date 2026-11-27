@@ -1,4 +1,4 @@
-# User columns named like the columns of a forecast
+# User columns named like the columns of a forecast or of the predictions
 #
 # keep_data = TRUE, and conf_by_id = TRUE, bind the columns of new_data and
 # actual_data to the forecast columns. Columns with the name of a forecast
@@ -120,4 +120,30 @@ test_that("a column with the new name already in the data gets another prefix", 
     expect_equal(sum(names(fcast) == ".value"), 1)
     expect_equal(fcast$data.value[fcast$.key == "actual"], actual_data$data.value)
     expect_equal(fcast$datadata.value[fcast$.key == "actual"], actual_data$.value)
+})
+
+test_that("user columns named .pred or .pred_res do not change calibration or forecasts", {
+
+    tbl      <- fcn_single_tbl()
+    cal      <- fc_calibrate(tbl, new_data = fcn_test)
+    expected <- list(
+        accuracy = fc_accuracy(cal),
+        forecast = fc_forecast(cal, new_data = fcn_test, actual_data = fcn_single)
+    )
+
+    for (nm in c(".pred", ".pred_res")) {
+        for (as_kind in list(tibble::as_tibble, as.data.frame)) {
+            new_data    <- as_kind(fcn_add(fcn_test, nm))
+            actual_data <- as_kind(fcn_add(fcn_single, nm))
+
+            cal_nm <- fc_calibrate(tbl, new_data = new_data)
+            expect_equal(cal_nm$.calibration_data, cal$.calibration_data, info = nm)
+            expect_equal(fc_accuracy(cal_nm), expected$accuracy, info = nm)
+            expect_equal(
+                fc_forecast(cal_nm, new_data = new_data, actual_data = actual_data),
+                expected$forecast,
+                info = nm
+            )
+        }
+    }
 })

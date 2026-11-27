@@ -1432,6 +1432,11 @@ fc_model_forecast.model_fit <- function(object, calibration_data, new_data = NUL
                 }
             }
 
+            # Columns of actual_data named like the prediction columns would
+            # replace the actual values (.pred) or clash with the predictions
+            # (.pred_res): only the outcome, .key and .index are used
+            actual_data <- actual_data[setdiff(names(actual_data), setdiff(c(".pred", ".pred_res"), nm_target))]
+
             # The usual shapes are bound with vctrs (see bind_actual_values())
             vctrs_bind <- is_simple_prediction_rows(data_formatted) &&
                 is_plain_tibble(actual_data) &&
