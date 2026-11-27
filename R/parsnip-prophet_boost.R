@@ -24,7 +24,7 @@
 #'
 #' The main arguments (tuning parameters) for the __PROPHET__ model are:
 #'
-#' - `growth`: String 'linear' or 'logistic' to specify a linear or logistic trend.
+#' - `growth`: String 'linear', 'logistic' or 'flat' to specify a linear, logistic or flat trend.
 #' - `changepoint_num`: Number of potential changepoints to include for modeling trend.
 #' - `changepoint_range`: Range changepoints that adjusts how close to the end
 #'    the last changepoint can be located.
@@ -458,9 +458,14 @@ prophet_xgboost_fit_impl <- function(x, y,
 
     growth <- tolower(growth)
 
-    if (!growth[1] %in% c("linear", "logistic")) {
-        message("growth must be 'linear' or 'logistic'. Defaulting to 'linear'.")
+    if (!growth[1] %in% c("linear", "logistic", "flat")) {
+        message("growth must be 'linear', 'logistic' or 'flat'. Defaulting to 'linear'.")
         growth <- 'linear'
+    }
+
+    # prophet 1.0 added flat growth
+    if (growth == "flat") {
+        check_engine_pkg("prophet", reason = "for `growth = \"flat\"`.", version = "1.0")
     }
 
     if (!seasonality.mode[1] %in% c("additive", "multiplicative")) {

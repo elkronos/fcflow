@@ -8,7 +8,8 @@
 #'
 #' @param mode A single character string for the type of model.
 #'  The only possible value for this model is "regression".
-#' @param growth String 'linear' or 'logistic' to specify a linear or logistic trend.
+#' @param growth String 'linear', 'logistic' or 'flat' to specify a linear,
+#'  logistic or flat (constant) trend. 'flat' needs prophet 1.0 or later.
 #' @param changepoint_num Number of potential changepoints to include for modeling trend.
 #' @param changepoint_range Adjusts the flexibility of the trend component by limiting to a percentage of data
 #'  before the end of the time series. 0.80 means that a changepoint cannot exist after the first 80% of the data.
@@ -45,7 +46,7 @@
 #'
 #' The main arguments (tuning parameters) for the model are:
 #'
-#' - `growth`: String 'linear' or 'logistic' to specify a linear or logistic trend.
+#' - `growth`: String 'linear', 'logistic' or 'flat' to specify a linear, logistic or flat trend.
 #' - `changepoint_num`: Number of potential changepoints to include for modeling trend.
 #' - `changepoint_range`: Range changepoints that adjusts how close to the end
 #'    the last changepoint can be located.
@@ -373,9 +374,14 @@ prophet_fit_impl <- function(x, y,
 
     growth <- tolower(growth)
 
-    if (!growth[1] %in% c("linear", "logistic")) {
-        message("growth must be 'linear' or 'logistic'. Defaulting to 'linear'.")
+    if (!growth[1] %in% c("linear", "logistic", "flat")) {
+        message("growth must be 'linear', 'logistic' or 'flat'. Defaulting to 'linear'.")
         growth <- 'linear'
+    }
+
+    # prophet 1.0 added flat growth
+    if (growth == "flat") {
+        check_engine_pkg("prophet", reason = "for `growth = \"flat\"`.", version = "1.0")
     }
 
     if (!seasonality.mode[1] %in% c("additive", "multiplicative")) {
