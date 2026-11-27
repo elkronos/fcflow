@@ -1,7 +1,5 @@
 # IMPORTS ----
-# StanHeaders - Used to prevent issues with Prophet dynload error
 
-#' @import StanHeaders
 #' @importFrom rlang %||%
 NULL
 

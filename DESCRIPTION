@@ -17,7 +17,6 @@ LazyData: true
 Depends:
     R (>= 3.6.0)
 Imports:
-    StanHeaders,
     timetk (>= 2.8.1),
     parsnip (>= 0.2.1),
     dials,
@@ -43,8 +42,6 @@ Imports:
     foreach,
     magrittr,
     forecast,
-    xgboost (>= 1.2.0.1),
-    prophet,
     methods,
     cli,
     withr
@@ -67,6 +64,8 @@ Suggests:
     thief,
     smooth,
     greybox,
+    prophet,
+    xgboost (>= 1.2.0.1),
     earth,
     randomForest,
     trelliscopejs,
