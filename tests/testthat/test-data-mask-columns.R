@@ -218,11 +218,15 @@ test_that("P3-12: nested fit, extractors and refit ignore columns named like loc
     skip_on_cran()
 
     expected <- dmc_nested_results(dmc_nested(dmc_panel))
-    got      <- dmc_nested_results(dmc_nested(dmc_add_locals(dmc_panel)))
 
-    expect_equal(nrow(got$errors), 0)
-    for (nm in names(expected)) {
-        expect_equal(dmc_drop(got[[nm]]), dmc_drop(expected[[nm]]), info = nm)
+    for (kind in names(dmc_kinds)) {
+        data <- dmc_kinds[[kind]](dmc_add_locals(dmc_panel))
+        got  <- dmc_nested_results(dmc_nested(data))
+
+        expect_equal(nrow(got$errors), 0, info = kind)
+        for (nm in names(expected)) {
+            expect_equal(dmc_drop(got[[nm]]), dmc_drop(expected[[nm]]), info = paste(kind, nm))
+        }
     }
 })
 
