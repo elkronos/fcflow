@@ -1357,7 +1357,7 @@ fc_model_forecast.model_fit <- function(object, calibration_data, new_data = NUL
         } else if (detect_net(object) && inherits(object, "recursive_panel")) {
             predictions_tbl <- object %>% predict.recursive_panel(new_data = new_data)
         } else {
-            predictions_tbl <- object %>% stats::predict(new_data = new_data)
+            predictions_tbl <- predict_known_ids(object, new_data)
         }
 
         prediction_rows(predictions_tbl, time_stamp_predictors_tbl)
@@ -2042,6 +2042,50 @@ index_types_combine <- function(actual_index, pred_index) {
 # `data` itself, so evaluating it would leave the column unchanged
 is_unchanged_outcome <- function(formula_lhs, target_sym, data) {
     identical(formula_lhs, target_sym) && rlang::as_string(target_sym) %in% names(data)
+}
+
+# IDS WITHOUT TRAINING DATA ----
+
+# The id column of a grouped model (naive, seasonal naive or window with an
+# `id`), or NULL
+grouped_model_id <- function(object) {
+    extras <- if (is.list(object$fit)) object$fit$extras else NULL
+    id     <- if (is.list(extras)) extras$id else NULL
+    if (isTRUE(extras$is_grouped) && is.character(id) && length(id) == 1) id else NULL
+}
+
+# predict() of a parsnip model. A grouped model has no history for an id that
+# was not in its training data (or whose training rows were all missing), and
+# model.frame() stops on such a new factor level, so the model failed for
+# every id. Its rows now get NA predictions, with a warning, and the other ids
+# keep theirs.
+predict_known_ids <- function(object, new_data) {
+
+    id     <- grouped_model_id(object)
+    levels <- if (!is.null(id)) object$preproc$xlevels[[id]] else NULL
+    if (is.null(levels) || !id %in% names(new_data)) {
+        return(stats::predict(object, new_data = new_data))
+    }
+
+    id_values <- new_data[[id]]
+    unknown   <- !is.na(id_values) & !as.character(id_values) %in% levels
+    if (!any(unknown)) {
+        return(stats::predict(object, new_data = new_data))
+    }
+
+    model_desc <- tryCatch(get_model_description(object), error = function(e) "A model")
+    new_ids    <- unique(as.character(id_values[unknown]))
+    rlang::warn(paste0(
+        model_desc, " has no training data for id: ", paste(new_ids, collapse = ", "),
+        ". Its predictions for these ids are NA."
+    ), class = "fc_unknown_id")
+
+    preds <- tibble::tibble(.pred = rep(NA_real_, nrow(new_data)))
+    if (!all(unknown)) {
+        known <- stats::predict(object, new_data = new_data[!unknown, , drop = FALSE])
+        preds$.pred[!unknown] <- known$.pred
+    }
+    preds
 }
 
 # KEPT DATA ----

@@ -1,0 +1,115 @@
+# Ids without training rows, with one row or with only missing values
+#
+# A grouped model (naive, seasonal naive or window with an `id`) has no
+# history for an id that was not in its training data, or whose training rows
+# were all missing. Its predictions for that id are NA, and the other ids keep
+# theirs.
+
+iss_series <- function(id, level, n = 30, seed = 1) {
+    set.seed(seed)
+    tibble::tibble(
+        id    = id,
+        date  = seq(as.Date("2019-01-01"), by = "month", length.out = n),
+        value = round(level + 2 * seq_len(n) + stats::rnorm(n, sd = 3), 2)
+    )
+}
+
+iss_panel <- dplyr::bind_rows(
+    iss_series("a", 100, seed = 11),
+    iss_series("b", 200, seed = 12),
+    iss_series("c", 300, seed = 13)
+)
+iss_split <- function(data, k = 6) {
+    g <- dplyr::group_by(data, id)
+    list(
+        train = dplyr::ungroup(dplyr::slice_head(g, n = -k)),
+        test  = dplyr::ungroup(dplyr::slice_tail(g, n = k))
+    )
+}
+
+iss_table <- function(train) {
+    fc_table(
+        parsnip::linear_reg() %>%
+            parsnip::set_engine("lm") %>%
+            parsnip::fit(value ~ as.numeric(date), data = train),
+        window_reg(id = "id", window_size = 3) %>%
+            parsnip::set_engine("window_function", window_function = mean, na.rm = TRUE) %>%
+            parsnip::fit(value ~ date + id, data = train)
+    )
+}
+
+test_that("a grouped model predicts NA for an id it was not trained on", {
+
+    sp  <- iss_split(iss_panel)
+    tbl <- iss_table(sp$train)
+
+    # Calibration rows for an id with one row and no training rows
+    one_row <- tibble::tibble(id = "d", date = max(sp$test$date), value = 250)
+    test    <- dplyr::bind_rows(sp$test, one_row)
+
+    expect_warning(
+        cal <- fc_calibrate(tbl, new_data = test, id = "id"),
+        "no training data for id: d"
+    )
+    expect_false(any(is.na(cal$.type)))
+
+    cal_ref <- fc_calibrate(tbl, new_data = sp$test, id = "id")
+    window_cal <- cal$.calibration_data[[2]]
+    expect_true(is.na(window_cal$.prediction[window_cal$id == "d"]))
+    expect_equal(window_cal[window_cal$id != "d", ], cal_ref$.calibration_data[[2]])
+
+    # Forecast: the other ids keep their predictions and intervals
+    fcast     <- suppressWarnings(fc_forecast(cal, new_data = test, conf_by_id = TRUE))
+    fcast_ref <- fc_forecast(cal_ref, new_data = sp$test, conf_by_id = TRUE)
+    window_rows <- fcast$.model_id == 2
+    expect_true(is.na(fcast$.value[window_rows & fcast$id == "d"]))
+    expect_equal(
+        fcast[window_rows & fcast$id != "d", ],
+        fcast_ref[fcast_ref$.model_id == 2, ],
+        ignore_attr = TRUE
+    )
+})
+
+test_that("a grouped model predicts NA for an id whose training values are all missing", {
+
+    all_na <- dplyr::mutate(iss_series("e", 400, seed = 19), value = NA_real_)
+    data   <- dplyr::bind_rows(iss_panel, all_na)
+    sp     <- iss_split(data)
+    tbl    <- iss_table(sp$train)
+
+    expect_warning(
+        cal <- fc_calibrate(tbl, new_data = sp$test, id = "id"),
+        "no training data for id: e"
+    )
+    expect_false(any(is.na(cal$.type)))
+
+    window_cal <- cal$.calibration_data[[2]]
+    expect_true(all(is.na(window_cal$.prediction[window_cal$id == "e"])))
+    expect_false(anyNA(window_cal$.prediction[window_cal$id != "e"]))
+})
+
+test_that("unknown ids in the forecast data give NA rows instead of a failed model", {
+
+    sp  <- iss_split(iss_panel)
+    tbl <- iss_table(sp$train)
+    cal <- fc_calibrate(tbl, new_data = sp$test, id = "id")
+
+    unknown  <- tibble::tibble(id = "u", date = utils::tail(sort(unique(sp$test$date)), 2), value = c(400, 410))
+    new_data <- dplyr::bind_rows(sp$test, unknown)
+
+    expect_warning(
+        fcast <- fc_forecast(cal, new_data = new_data, keep_data = TRUE),
+        "no training data for id: u"
+    )
+    expect_equal(nrow(attr(fcast, "error_tbl")), 0)
+    expect_equal(sum(fcast$.model_id == 2), nrow(new_data))
+    expect_true(all(is.na(fcast$.value[fcast$.model_id == 2 & fcast$id == "u"])))
+    expect_false(anyNA(fcast$.value[fcast$.model_id == 1]))
+
+    fcast_ref <- fc_forecast(cal, new_data = sp$test, keep_data = TRUE)
+    expect_equal(
+        fcast[fcast$id != "u", ],
+        fcast_ref,
+        ignore_attr = TRUE
+    )
+})
