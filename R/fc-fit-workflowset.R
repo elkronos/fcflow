@@ -295,7 +295,7 @@ create_model_grid <- function(grid, f_model_spec, engine_name, ..., engine_param
         purrr::map(.f = function(x) {
 
             params <- grid %>%
-                dplyr::slice(x) %>%
+                dplyr::slice(.env$x) %>%
                 as.list() %>%
                 append(list(...))
 
@@ -358,7 +358,7 @@ as_fc_table_from_workflowset <- function(.l, .model_desc) {
 
     # CREATE FCFLOW OBJECT
     ret <- ret %>%
-        dplyr::mutate(.model_desc = .model_desc)
+        dplyr::mutate(.model_desc = .env$.model_desc)
 
     class(ret) <- c("fc_tbl", class(ret))
 

@@ -280,7 +280,7 @@ split_nested_timeseries <- function(.data, .length_test, .length_train = NULL, .
 
                 tryCatch({
 
-                    make_ts_splits(x, .length_test = .length_test, .length_train = .length_train)
+                    make_ts_splits(x, .length_test = .env$.length_test, .length_train = .env$.length_train)
 
                 }, error = function(e) {
                     # rlang::warn("Problem with: {as.character(i)}")

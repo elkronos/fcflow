@@ -190,7 +190,7 @@ fc_calibrate.fc_tbl <- function(object, new_data, id = NULL,
     ret <- unnest_model_results(data, calibration_list)
     if (is.null(ret)) {
         ret <- data %>%
-            dplyr::mutate(.nested.col = calibration_list) %>%
+            dplyr::mutate(.nested.col = .env$calibration_list) %>%
             # dplyr::select(-.model) %>%
             tidyr::unnest(cols = .nested.col)
     }
@@ -349,7 +349,7 @@ fc_model_forecast_to_residuals <- function(forecast_data, test_data, idx_var_tex
             ret[[id_var_text]] <- ids
         } else {
             ret <- ret %>%
-                dplyr::mutate(!! rlang::ensym(id_var_text) := ids)
+                dplyr::mutate(!! rlang::ensym(id_var_text) := .env$ids)
         }
     }
 
@@ -703,7 +703,7 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ...) {
 
                     if (!is.null(id)) {
                         residual_tbl <- residual_tbl %>%
-                            dplyr::mutate(!! rlang::ensym(id) := test_data %>% dplyr::pull(!! rlang::ensym(id)))
+                            dplyr::mutate(!! rlang::ensym(id) := .env$test_data %>% dplyr::pull(!! rlang::ensym(id)))
                     }
 
                     test_metrics_tbl <- residual_tbl %>%

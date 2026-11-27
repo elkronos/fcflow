@@ -205,9 +205,9 @@ fc_residuals_test.tbl_df <- function(object,
         dplyr::mutate(
             n_finite      = purrr::map_int(data, ~sum(is.finite(.x$.residuals))),
             shapiro_wilk  = purrr::map_dbl(data, ~shapiro_p_value(.x$.residuals)),
-            box_pierce    = purrr::map_dbl(data, ~box_p_value(.x$.residuals, lag = lag, fitdf = fitdf, type = "Box-Pierce")),
-            ljung_box     = purrr::map_dbl(data, ~box_p_value(.x$.residuals, lag = lag, fitdf = fitdf, type = "Ljung-Box")),
-            durbin_watson = purrr::map_dbl(data, ~durbin_watson_test(.x$.residuals, lag = lag))
+            box_pierce    = purrr::map_dbl(data, ~box_p_value(.x$.residuals, lag = .env$lag, fitdf = .env$fitdf, type = "Box-Pierce")),
+            ljung_box     = purrr::map_dbl(data, ~box_p_value(.x$.residuals, lag = .env$lag, fitdf = .env$fitdf, type = "Ljung-Box")),
+            durbin_watson = purrr::map_dbl(data, ~durbin_watson_test(.x$.residuals, lag = .env$lag))
 
         ) %>%
         dplyr::select(-data) %>%

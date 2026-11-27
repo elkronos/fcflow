@@ -111,7 +111,7 @@ fc_nested_forecast.fc_nested_tbl <- function(object, h = NULL, include_actual = 
         id_expr <- rlang::sym(id_text)
 
         object <- object %>%
-            dplyr::filter(!! id_expr %in% id_subset)
+            dplyr::filter(!! id_expr %in% .env$id_subset)
     }
 
     # Parallel or Sequential

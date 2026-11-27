@@ -232,7 +232,7 @@ nested_refit_id <- function(x, d, f, id, id_text, conf_interval, conf_method, ve
     ret <- tibble::tibble(
         .model = refitted
     ) %>%
-        dplyr::mutate(.model_id = as.integer(model_ids)) %>%
+        dplyr::mutate(.model_id = as.integer(.env$model_ids)) %>%
         dplyr::mutate(.model_desc = purrr::map_chr(.model, .f = get_model_description)) %>%
 
         # Simplify Naming
@@ -285,7 +285,7 @@ nested_refit_results <- function(object, results, id_text, control, t1) {
     # FORMAT RESULTS ----
 
     nested_fc_object <- object %>%
-        dplyr::mutate(.model_tables = fc_list)
+        dplyr::mutate(.model_tables = .env$fc_list)
 
     error_tbl <- bind_nested_errors(error_list, id_text, object[[id_text]])
 

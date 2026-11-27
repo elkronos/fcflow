@@ -217,8 +217,8 @@ plot_fc_forecast_multi <- function(
 
     data_prepared <- data_prepared %>%
         dplyr::mutate(.model_desc = ifelse(!is.na(.model_id), stringr::str_c(.model_id, "_", .model_desc), .model_desc)) %>%
-        dplyr::mutate(.model_desc = ifelse(model_failed, stringr::str_c("(ERROR) ", .model_desc), .model_desc)) %>%
-        dplyr::mutate(.model_desc = .model_desc %>% stringr::str_trunc(width = .legend_max_width)) %>%
+        dplyr::mutate(.model_desc = ifelse(.env$model_failed, stringr::str_c("(ERROR) ", .model_desc), .model_desc)) %>%
+        dplyr::mutate(.model_desc = .model_desc %>% stringr::str_trunc(width = .env$.legend_max_width)) %>%
         dplyr::mutate(.model_desc = forcats::as_factor(.model_desc)) %>%
         dplyr::group_by(!!! rlang::syms(group_names))
 

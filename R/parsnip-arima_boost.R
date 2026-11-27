@@ -555,8 +555,8 @@ auto_arima_xgboost_fit_impl <- function(x, y, period = "auto",
     # Data - Start with index tbl and add .actual, .fitted, and .residuals columns
     data <- index_tbl %>%
         dplyr::mutate(
-            .actual    =  y,
-            .fitted    =  arima_fitted + xgboost_fitted,
+            .actual    =  .env$y,
+            .fitted    =  .env$arima_fitted + .env$xgboost_fitted,
             .residuals = .actual - .fitted
         )
 
@@ -754,8 +754,8 @@ arima_xgboost_fit_impl <- function(x, y, period = "auto",
     # Data - Start with index tbl and add .actual, .fitted, and .residuals columns
     data <- index_tbl %>%
         dplyr::mutate(
-            .actual    =  y,
-            .fitted    =  arima_fitted + xgboost_fitted,
+            .actual    =  .env$y,
+            .fitted    =  .env$arima_fitted + .env$xgboost_fitted,
             .residuals = .actual - .fitted
         )
 

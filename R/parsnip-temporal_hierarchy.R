@@ -279,7 +279,7 @@ temporal_hier_fit_impl <- function(x, y,
         idx <- idx %>%
             timetk::tk_tbl(preserve_index = FALSE) %>%
             tibble::rowid_to_column() %>%
-            dplyr::filter(rowid %in% val$rowid)
+            dplyr::filter(rowid %in% .env$val$rowid)
 
         data <- tibble::tibble(
             !! idx_col := idx$data,

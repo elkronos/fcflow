@@ -287,7 +287,7 @@ nested_fit_id <- function(x, d, id, id_text, model_list, metric_set,
     } else {
 
         safe_fit   <- purrr::safely(fc_model_refit, otherwise = NULL, quiet = TRUE)
-        train_data <- dplyr::slice(d, x$idx_train)
+        train_data <- dplyr::slice(d, .env$x$idx_train)
 
         fitted <- purrr::map(model_ids, function(i) {
 
@@ -322,7 +322,7 @@ nested_fit_id <- function(x, d, id, id_text, model_list, metric_set,
 
     class(ret) <- c("fc_tbl", class(ret))
 
-    test_data <- if (is.null(x)) d[0, , drop = FALSE] else dplyr::slice(d, x$idx_test)
+    test_data <- if (is.null(x)) d[0, , drop = FALSE] else dplyr::slice(d, .env$x$idx_test)
 
     # Calibration and the test forecast predict test_data with the same
     # models: the forecast reuses the predictions of the calibration

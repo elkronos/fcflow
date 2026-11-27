@@ -44,3 +44,8 @@
 #' @aliases expr enquo enquos sym syms .data := as_name as_label
 #' @export expr enquo enquos sym syms .data := as_name as_label
 NULL
+
+# Inside dplyr verbs, .env$name reads a variable of the calling function even
+# when the data has a column of the same name
+#' @importFrom rlang .env
+NULL

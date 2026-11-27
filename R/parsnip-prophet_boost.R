@@ -593,8 +593,8 @@ prophet_xgboost_fit_impl <- function(x, y,
     # Data - Start with index tbl and add .actual, .fitted, and .residuals columns
     data <- index_tbl %>%
         dplyr::mutate(
-            .actual    =  y,
-            .fitted    =  prophet_fitted + xgboost_fitted,
+            .actual    =  .env$y,
+            .fitted    =  .env$prophet_fitted + .env$xgboost_fitted,
             .residuals = .actual - .fitted
         )
 

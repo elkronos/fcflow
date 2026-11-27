@@ -117,7 +117,7 @@ extract_nested_future_forecast <- function(object, .include_actual = TRUE, .id_s
 extract_nested_fc_table <- function(object, .row_id = 1) {
     id_text <- nested_id_text(object)
     object %>%
-        dplyr::slice(.row_id) %>%
+        dplyr::slice(.env$.row_id) %>%
         dplyr::select(dplyr::all_of(c(id_text, ".model_tables"))) %>%
         tidyr::unnest(.model_tables)
 }
@@ -130,7 +130,7 @@ extract_nested_train_split <- function(object, .row_id = 1) {
     actual_data <- object$.actual_data[[.row_id]]
     split_list  <- object$.splits[[.row_id]]
 
-    actual_data %>% dplyr::slice(split_list$idx_train)
+    actual_data %>% dplyr::slice(.env$split_list$idx_train)
 }
 
 #' @export
@@ -140,7 +140,7 @@ extract_nested_test_split <- function(object, .row_id = 1) {
     actual_data <- object$.actual_data[[.row_id]]
     split_list  <- object$.splits[[.row_id]]
 
-    actual_data %>% dplyr::slice(split_list$idx_test)
+    actual_data %>% dplyr::slice(.env$split_list$idx_test)
 }
 
 
@@ -160,7 +160,7 @@ fcast_extract <- function(fcast_tbl, .include_actual = TRUE, .id_subset = NULL, 
 
         if (!is.null(.id_subset)) {
             ret <- ret %>%
-                dplyr::filter(!! rlang::sym(.id_text) %in% .id_subset)
+                dplyr::filter(!! rlang::sym(.id_text) %in% .env$.id_subset)
         }
 
     }

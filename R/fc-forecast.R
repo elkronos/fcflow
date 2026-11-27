@@ -475,7 +475,7 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
         for (k in ok_rows) {
             ret_k <- data %>%
                 dplyr::ungroup() %>%
-                dplyr::slice(k) %>%
+                dplyr::slice(.env$k) %>%
                 safe_fc_forecast_map(
                     new_data      = new_data,
                     h             = h,
@@ -1404,7 +1404,7 @@ fc_model_forecast.model_fit <- function(object, calibration_data, new_data = NUL
                 if (!is.null(formula_lhs)) {
                     if (!is_unchanged_outcome(formula_lhs, target_sym, actual_data)) {
                         actual_data <- actual_data %>%
-                            dplyr::mutate(!! target_sym := eval(formula_lhs))
+                            dplyr::mutate(!! target_sym := eval(.env$formula_lhs))
                     }
                 } else {
                     warning(call. = FALSE, paste0("Cannot determine if transformation is required on 'actual_data'"))
@@ -1420,7 +1420,7 @@ fc_model_forecast.model_fit <- function(object, calibration_data, new_data = NUL
                 if (!is.null(formula_lhs)) {
                     if (!is_unchanged_outcome(formula_lhs, target_sym, actual_data)) {
                         actual_data <- actual_data %>%
-                            dplyr::mutate(!! target_sym := eval(formula_lhs))
+                            dplyr::mutate(!! target_sym := eval(.env$formula_lhs))
                     }
                 } else {
                     warning(call. = FALSE, paste0("Cannot determine if transformation is required on 'actual_data'"))
@@ -1676,7 +1676,7 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
                 actual_data_prepped <- NULL
             } else {
                 actual_data_prepped <- actual_data_prepped %>%
-                    dplyr::mutate(.index = idx_actual[actual_map])
+                    dplyr::mutate(.index = .env$idx_actual[.env$actual_map])
             }
             actual_data_unprocessed <- actual_data_unprocessed[actual_map, , drop = FALSE]
 
@@ -1705,7 +1705,7 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
                 # message("Reconciliation successful.")
 
                 actual_data_prepped <- actual_data_reconcile_prepped %>%
-                    dplyr::mutate(.index = idx_actual)
+                    dplyr::mutate(.index = .env$idx_actual)
 
             } else {
                 rlang::warn("Could not reconcile actual data. To reconcile, please remove actual data from fc_forecast() and add manually using bind_rows().")
@@ -1879,7 +1879,7 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
             time_stamp_predictors_tbl$.index <- idx[row_map]
         } else {
             time_stamp_predictors_tbl <- new_data_forged$predictors %>%
-                dplyr::mutate(.index = idx[row_map])
+                dplyr::mutate(.index = .env$idx[.env$row_map])
         }
     }
 
@@ -2045,7 +2045,7 @@ add_actual_key_index <- function(actual_data, idx) {
         return(
             actual_data %>%
                 dplyr::mutate(.key = "actual") %>%
-                dplyr::mutate(.index = idx)
+                dplyr::mutate(.index = .env$idx)
         )
     }
 

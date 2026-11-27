@@ -133,8 +133,8 @@ fc_refit.fc_tbl <- function(object, data, ..., control = control_refit()) {
 
     # Get new Model Descriptions
     ret <- ret %>%
-        dplyr::mutate(.model_desc_user = model_desc_user_vec) %>%
-        dplyr::mutate(.model_desc_old  = model_desc_fc_old_vec) %>%
+        dplyr::mutate(.model_desc_user = .env$model_desc_user_vec) %>%
+        dplyr::mutate(.model_desc_old  = .env$model_desc_fc_old_vec) %>%
         dplyr::mutate(.model_desc_new  = purrr::map_chr(.model, .f = get_model_description)) %>%
 
         # Description Logic
@@ -310,38 +310,42 @@ fc_refit_sequential <- function(object, data, ..., control) {
     #     message(stringr::str_glue(" Beginning Sequential Loop | {round(t-t1, 3)} seconds"))
     # }
 
+    # Defined outside the verb, so that columns of the model table never take
+    # the place of its variables
+    refit_one <- function(obj, id, seed) {
+
+        if (control$verbose) {
+            cli::cli_alert_info(cli::col_grey("Refitting Model: Model ID {id}"))
+        }
+
+        ret <- with_task_seed(seed, rng_kind = rng_kind, safe_fc_refit(
+            obj,
+            data    = new_data,
+            control = control,
+            ...
+        ))
+
+        res <- ret %>% purrr::pluck("result")
+
+        if (!is.null(ret$error)) message(stringr::str_glue("Model {id} Error: {conditionMessage(ret$error)}"))
+
+        if (control$verbose) {
+            if (is.null(res)) {
+                cli::cli_alert_danger(cli::col_grey("Model Failed Refitting: Model ID {id}"))
+            } else {
+                cli::cli_alert_success(cli::col_grey("Model Successfully Refitted: Model ID {id}"))
+            }
+        }
+
+        return(res)
+    }
+
     ret <- data %>%
         dplyr::ungroup() %>%
         dplyr::mutate(.model = purrr::pmap(
-            .l         = list(.model, .model_id, seeds),
-            .f         = function(obj, id, seed) {
-
-                if (control$verbose) {
-                    cli::cli_alert_info(cli::col_grey("Refitting Model: Model ID {id}"))
-                }
-
-                ret <- with_task_seed(seed, rng_kind = rng_kind, safe_fc_refit(
-                    obj,
-                    data    = new_data,
-                    control = control,
-                    ...
-                ))
-
-                res <- ret %>% purrr::pluck("result")
-
-                if (!is.null(ret$error)) message(stringr::str_glue("Model {id} Error: {conditionMessage(ret$error)}"))
-
-                if (control$verbose) {
-                    if (is.null(res)) {
-                        cli::cli_alert_danger(cli::col_grey("Model Failed Refitting: Model ID {id}"))
-                    } else {
-                        cli::cli_alert_success(cli::col_grey("Model Successfully Refitted: Model ID {id}"))
-                    }
-                }
-
-                return(res)
-            })
-        )
+            .l         = list(.model, .model_id, .env$seeds),
+            .f         = .env$refit_one
+        ))
 
     # PRINT TOTAL TIME
     if (control$verbose) {
@@ -417,7 +421,7 @@ fc_refit_parallel <- function(object, data, ..., control) {
 
     # Recombine models with model table
     ret <- ret %>%
-        dplyr::mutate(.model = models)
+        dplyr::mutate(.model = .env$models)
 
 
     # Finish Parallel Backend. Close clusters if we set up internally.

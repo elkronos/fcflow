@@ -538,7 +538,7 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
     unique_id_train_tail <- train_tail %>% dplyr::select(!! .id) %>% unique() %>% dplyr::pull()
 
     if (length(dplyr::setdiff(unique_id_train_tail, unique_id_new_data)) >= 1){
-        train_tail <- train_tail %>% dplyr::filter(!! .id %in% unique_id_new_data)
+        train_tail <- train_tail %>% dplyr::filter(!! .id %in% .env$unique_id_new_data)
     }
 
     # Ids of new_data without rows in train_tail have no history for their lags.
@@ -824,7 +824,7 @@ panel_tail <- function(data, id, n){
             # re-sorting by row id
             .transform(temp_new_data) %>%
                 dplyr::ungroup() %>%
-                dplyr::filter(rowid.. %in% slice_idx)
+                dplyr::filter(rowid.. %in% .env$slice_idx)
         }
     } else if (inherits(.transform, "recipe")) {
         rlang::abort("Recursive Panel Data cannot use a recipe. Please use a transform function.")
