@@ -14,7 +14,7 @@ test_that("thief", {
     # Data
     m750 <- timetk::m4_monthly %>% dplyr::filter(id == "M750")
 
-    # Split Data 80/20
+    # Split Data 90/10
     splits <- rsample::initial_time_split(m750, prop = 0.9)
 
     # Model Spec

@@ -68,14 +68,12 @@ test_that("TEST MODEL TABLE HELPERS", {
 
     # 1 - Description Updates, Automatic
 
-    expected <- c(
-        "ARIMA(2,1,1) WITH DRIFT",
-        "ARIMA(0,1,1)(1,1,1)[12]",
-        "ARIMA(2,1,1) WITH DRIFT",
-        "ARIMA(0,1,1)(1,1,1)[12]"
-    )
-
-    expect_equal(model_tbl$.model_desc, expected)
+    # The orders come from forecast::auto.arima() and can change with its
+    # version, so check the form of the descriptions, not the orders
+    expect_match(model_tbl$.model_desc, "^ARIMA\\(")
+    expect_equal(model_tbl$.model_desc[1:2], model_tbl$.model_desc[3:4])
+    expect_match(model_tbl$.model_desc[c(2, 4)], "\\[12\\]$")
+    expect_no_match(model_tbl$.model_desc[c(1, 3)], "\\[12\\]")
 
 
     # 2 - Description Updates, Post Refit
@@ -87,8 +85,7 @@ test_that("TEST MODEL TABLE HELPERS", {
     expected <- c(
         "ARIMA - Parsnip",
         "ARIMA - Workflow",
-        "ARIMA(2,1,1) WITH DRIFT",
-        "ARIMA(0,1,1)(1,1,1)[12]"
+        model_tbl$.model_desc[3:4]
     )
 
     expect_equal(updated_model_tbl$.model_desc, expected)
@@ -101,14 +98,17 @@ test_that("TEST MODEL TABLE HELPERS", {
         fc_calibrate(rsample::training(splits)) %>%
         fc_refit(m750)
 
-    expected <- c(
-        "UPDATE: ARIMA(2,1,3) WITH DRIFT",
-        "ARIMA - Workflow",
-        "UPDATE: ARIMA(2,1,3) WITH DRIFT",
-        "ARIMA(0,1,1)(1,1,1)[12]"
-    )
+    # A model whose orders changed in the refit gets "UPDATE: " and its new
+    # description; the others keep the description in the table
+    desc_before <- purrr::map_chr(updated_model_tbl$.model, get_model_description)
+    desc_after  <- purrr::map_chr(refit_tbl$.model, get_model_description)
+    updated     <- desc_before != desc_after
 
-    expect_equal(refit_tbl$.model_desc, expected)
+    # The non-seasonal model picks other orders on the longer data
+    expect_true(all(updated[c(1, 3)]))
+    expect_match(refit_tbl$.model_desc[updated], "^UPDATE: ARIMA\\(")
+    expect_equal(refit_tbl$.model_desc[updated], paste0("UPDATE: ", desc_after[updated]))
+    expect_equal(refit_tbl$.model_desc[!updated], updated_model_tbl$.model_desc[!updated])
 
 })
 

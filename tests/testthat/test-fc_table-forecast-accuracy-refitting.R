@@ -237,63 +237,68 @@ test_that("Models for Mega Test", {
 
 
 
+    # Models of the fcflow engines, then the parsnip models whose engine
+    # package is installed. A missing engine package leaves its models out
+    # instead of skipping the whole test.
+    models <- list(
+        arima_parsnip   = model_fit_no_boost,
+        arima_workflow  = wflw_fit_arima,
+        boosted_parsnip = model_fit_boosted,
+        ets_parsnip     = model_fit_ets,
+        ets_workflow    = wflw_fit_ets,
+        lm_parsnip      = model_fit_lm,
+        lm_workflow     = wflw_fit_lm
+    )
+
     # * MARS (Parsnip Model) ----
-    skip_if_not_installed("earth")
-    model_fit_mars <- parsnip::mars(mode = "regression") %>%
-        parsnip::set_engine("earth") %>%
-        fit(log(value) ~ as.numeric(date) + lubridate::month(date, label = TRUE),
-            data = rsample::training(splits))
+    if (rlang::is_installed("earth")) {
+        models$mars_parsnip <- parsnip::mars(mode = "regression") %>%
+            parsnip::set_engine("earth") %>%
+            fit(log(value) ~ as.numeric(date) + lubridate::month(date, label = TRUE),
+                data = rsample::training(splits))
 
+        # * MARS (Workflow) -----
 
+        model_spec <- parsnip::mars(mode = "regression") %>%
+            parsnip::set_engine("earth")
 
+        recipe_spec <- recipes::recipe(value ~ date, data = rsample::training(splits)) %>%
+            recipes::step_date(date, features = "month", ordinal = FALSE) %>%
+            recipes::step_mutate(date_num = as.numeric(date)) %>%
+            recipes::step_normalize(date_num) %>%
+            recipes::step_rm(date) %>%
+            recipes::step_log(value)
 
-    # * MARS (Workflow) -----
-
-    model_spec <- parsnip::mars(mode = "regression") %>%
-        parsnip::set_engine("earth")
-
-    recipe_spec <- recipes::recipe(value ~ date, data = rsample::training(splits)) %>%
-        recipes::step_date(date, features = "month", ordinal = FALSE) %>%
-        recipes::step_mutate(date_num = as.numeric(date)) %>%
-        recipes::step_normalize(date_num) %>%
-        recipes::step_rm(date) %>%
-        recipes::step_log(value)
-
-    wflw_fit_mars <- workflows::workflow() %>%
-        workflows::add_recipe(recipe_spec) %>%
-        workflows::add_model(model_spec) %>%
-        fit(rsample::training(splits))
-
-
-
+        models$mars_workflow <- workflows::workflow() %>%
+            workflows::add_recipe(recipe_spec) %>%
+            workflows::add_model(model_spec) %>%
+            fit(rsample::training(splits))
+    }
 
     # * SVM (Parsnip Model) ----
-    skip_if_not_installed("kernlab")
-    model_fit_svm <- parsnip::svm_rbf(mode = "regression") %>%
-        parsnip::set_engine("kernlab") %>%
-        fit(log(value) ~ as.numeric(date) + lubridate::month(date, label = TRUE),
-            data = rsample::training(splits))
+    if (rlang::is_installed("kernlab")) {
+        models$svm_parsnip <- parsnip::svm_rbf(mode = "regression") %>%
+            parsnip::set_engine("kernlab") %>%
+            fit(log(value) ~ as.numeric(date) + lubridate::month(date, label = TRUE),
+                data = rsample::training(splits))
 
+        # * SVM (Workflow) -----
 
+        model_spec <- parsnip::svm_rbf(mode = "regression") %>%
+            parsnip::set_engine("kernlab")
 
+        recipe_spec <- recipes::recipe(value ~ date, data = rsample::training(splits)) %>%
+            recipes::step_date(date, features = "month") %>%
+            recipes::step_rm(date) %>%
+            # SVM requires dummy variables
+            recipes::step_dummy(recipes::all_nominal()) %>%
+            recipes::step_log(value)
 
-    # * SVM (Workflow) -----
-    skip_if_not_installed("kernlab")
-
-    model_spec <- parsnip::svm_rbf(mode = "regression") %>%
-        parsnip::set_engine("kernlab")
-
-    recipe_spec <- recipes::recipe(value ~ date, data = rsample::training(splits)) %>%
-        recipes::step_date(date, features = "month") %>%
-        recipes::step_rm(date) %>%
-        # SVM requires dummy variables
-        recipes::step_dummy(recipes::all_nominal()) %>%
-        recipes::step_log(value)
-
-    wflw_fit_svm <- workflows::workflow() %>%
-        workflows::add_recipe(recipe_spec) %>%
-        workflows::add_model(model_spec) %>%
-        fit(rsample::training(splits))
+        models$svm_workflow <- workflows::workflow() %>%
+            workflows::add_recipe(recipe_spec) %>%
+            workflows::add_model(model_spec) %>%
+            fit(rsample::training(splits))
+    }
 
 
 
@@ -336,37 +341,33 @@ test_that("Models for Mega Test", {
     #     fc_accuracy()
 
     # * randomForest (parsnip) ----
+    if (rlang::is_installed("randomForest")) {
+        models$rf_parsnip <- parsnip::rand_forest(mode = "regression") %>%
+            parsnip::set_engine("randomForest") %>%
+            fit(log(value) ~ as.numeric(date) + lubridate::month(date, label = TRUE),
+                data = rsample::training(splits))
 
-    model_fit_randomForest <- parsnip::rand_forest(mode = "regression") %>%
-        parsnip::set_engine("randomForest") %>%
-        fit(log(value) ~ as.numeric(date) + lubridate::month(date, label = TRUE),
-            data = rsample::training(splits))
+        # * randomForest (workflow) ----
 
+        model_spec <- parsnip::rand_forest("regression") %>%
+            parsnip::set_engine("randomForest")
 
+        recipe_spec <- recipes::recipe(value ~ date, data = rsample::training(splits)) %>%
+            recipes::step_date(date, features = "month") %>%
+            recipes::step_mutate(date_num = as.numeric(date)) %>%
+            recipes::step_rm(date) %>%
+            recipes::step_dummy(recipes::all_nominal()) %>%
+            recipes::step_log(value)
 
-
-    # * randomForest (workflow) ----
-
-    model_spec <- parsnip::rand_forest("regression") %>%
-        parsnip::set_engine("randomForest")
-
-    recipe_spec <- recipes::recipe(value ~ date, data = rsample::training(splits)) %>%
-        recipes::step_date(date, features = "month") %>%
-        recipes::step_mutate(date_num = as.numeric(date)) %>%
-        recipes::step_rm(date) %>%
-        recipes::step_dummy(recipes::all_nominal()) %>%
-        recipes::step_log(value)
-
-    wflw_fit_randomForest <- workflows::workflow() %>%
-        workflows::add_recipe(recipe_spec) %>%
-        workflows::add_model(model_spec) %>%
-        fit(rsample::training(splits))
-
-
+        models$rf_workflow <- workflows::workflow() %>%
+            workflows::add_recipe(recipe_spec) %>%
+            workflows::add_model(model_spec) %>%
+            fit(rsample::training(splits))
+    }
 
     # * XGBoost (parsnip) ----
 
-    model_fit_xgboost <- parsnip::boost_tree(mode = "regression") %>%
+    models$xgb_parsnip <- parsnip::boost_tree(mode = "regression") %>%
         parsnip::set_engine("xgboost", objective = "reg:squarederror") %>%
         fit(log(value) ~ as.numeric(date) + lubridate::month(date, label = TRUE),
             data = rsample::training(splits))
@@ -385,46 +386,22 @@ test_that("Models for Mega Test", {
         recipes::step_dummy(recipes::all_nominal()) %>%
         recipes::step_log(value)
 
-    wflw_fit_xgboost <- workflows::workflow() %>%
+    models$xgb_workflow <- workflows::workflow() %>%
         workflows::add_recipe(recipe_spec) %>%
         workflows::add_model(model_spec) %>%
         fit(rsample::training(splits))
 
 
-
-
     # MODEL TABLE ----
 
-    model_table <- fc_table(
-        # fcflow
-        model_fit_no_boost,
-        wflw_fit_arima,
-        model_fit_boosted,
-        model_fit_ets,
-        wflw_fit_ets,
-
-        # Parsnip
-        model_fit_lm,
-        wflw_fit_lm,
-        model_fit_mars,
-        wflw_fit_mars,
-        model_fit_svm,
-        wflw_fit_svm,
-        # model_fit_glmnet,
-        # wflw_fit_glmnet,
-        model_fit_randomForest,
-        wflw_fit_randomForest,
-        model_fit_xgboost,
-        wflw_fit_xgboost
-    )
-
-    # MODEL TABLE ----
+    model_table <- do.call(fc_table, unname(models))
 
     expect_error(fc_table("a"), "must be fitted workflow or parsnip models")
 
     expect_s3_class(model_table, "fc_tbl")
 
     expect_equal(ncol(model_table), 3)
+    expect_equal(nrow(model_table), length(models))
 
 
 
@@ -482,7 +459,7 @@ test_that("Models for Mega Test", {
 
         # REMOVE MARS-PARSNIP MODEL
         # - Issue: https://github.com/tidymodels/parsnip/issues/341
-        filter(!.model_id %in% c(8)) %>%
+        dplyr::filter(!.model_id %in% which(names(models) == "mars_parsnip")) %>%
 
         fc_forecast(
             new_data    = future_frame(m750, .length_out = "3 years"),

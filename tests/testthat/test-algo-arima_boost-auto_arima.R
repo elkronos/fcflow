@@ -1,4 +1,4 @@
-# ---- STANDARD ARIMA ----
+# ---- AUTO ARIMA ----
 
 
 # SETUP ----
@@ -35,7 +35,7 @@ model_spec <- arima_boost(
 
 
 # TESTS
-test_that("arima_boost: Arima, (No xregs), Test Model Fit Object", {
+test_that("arima_boost: auto_arima_xgboost, (No xregs), Test Model Fit Object", {
 
     skip_on_cran()
     skip_if_not_installed("xgboost")
@@ -93,7 +93,7 @@ test_that("arima_boost: Arima, (No xregs), Test Model Fit Object", {
 # * XREGS ----
 
 # TESTS
-test_that("arima_boost: Arima, (XREGS), Test Model Fit Object", {
+test_that("arima_boost: auto_arima_xgboost, (XREGS), Test Model Fit Object", {
 
     skip_on_cran()
     skip_if_not_installed("xgboost")
@@ -173,7 +173,7 @@ test_that("arima_boost: Arima, (XREGS), Test Model Fit Object", {
 
 
 # TESTS
-test_that("arima_boost: Arima (workflow), Test Model Fit Object", {
+test_that("arima_boost: auto_arima_xgboost (workflow), Test Model Fit Object", {
 
     skip_on_cran()
     skip_if_not_installed("xgboost")

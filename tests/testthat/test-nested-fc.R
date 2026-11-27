@@ -126,13 +126,13 @@ test_that("FCFLOW NESTED (ITERATIVE) FORECASTING", {
     expect_equal(ncol(fcast_tbl), 8)
 
     fcast_tbl <- nested_fc_table %>%
-        extract_nested_test_forecast(.include_actual = F)
+        extract_nested_test_forecast(.include_actual = FALSE)
 
     expect_equal(nrow(fcast_tbl), 104)
     expect_equal(ncol(fcast_tbl), 8)
 
     fcast_tbl <- nested_fc_table %>%
-        extract_nested_test_forecast(.include_actual = F, .id_subset = "1_1")
+        extract_nested_test_forecast(.include_actual = FALSE, .id_subset = "1_1")
 
     expect_equal(nrow(fcast_tbl), 52)
     expect_equal(ncol(fcast_tbl), 8)
@@ -170,7 +170,12 @@ test_that("FCFLOW NESTED (ITERATIVE) FORECASTING", {
             )
     }, "Some models had errors")
 
-    nested_fc_refit_tbl %>% extract_nested_error_report()
+    # Only id 1_8, which has no train/test split, has no model to refit
+    refit_err_tbl <- nested_fc_refit_tbl %>% extract_nested_error_report()
+
+    expect_equal(as.character(refit_err_tbl$id), "1_8")
+    expect_equal(refit_err_tbl$.stage, "fit")
+    expect_match(refit_err_tbl$.error_desc, "no model to refit")
 
     fcast_tbl <- nested_fc_refit_tbl %>%
         extract_nested_future_forecast()
@@ -221,13 +226,13 @@ test_that("FCFLOW NESTED (ITERATIVE) FORECASTING", {
     expect_equal(ncol(fcast_tbl), 0)
 
     fcast_tbl <- nested_fc_table %>%
-        extract_nested_test_forecast(.include_actual = F)
+        extract_nested_test_forecast(.include_actual = FALSE)
 
     expect_equal(nrow(fcast_tbl), 0)
     expect_equal(ncol(fcast_tbl), 0)
 
     fcast_tbl <- nested_fc_table %>%
-        extract_nested_test_forecast(.include_actual = F, .id_subset = "1_1")
+        extract_nested_test_forecast(.include_actual = FALSE, .id_subset = "1_1")
 
     expect_equal(nrow(fcast_tbl), 0)
     expect_equal(ncol(fcast_tbl), 0)
@@ -249,10 +254,15 @@ test_that("FCFLOW NESTED (ITERATIVE) FORECASTING", {
             )
     }, "Some models had errors")
 
-    nested_fc_refit_tbl %>% extract_nested_error_report()
+    # No id has a model to refit
+    refit_err_tbl <- nested_fc_refit_tbl %>% extract_nested_error_report()
+
+    expect_equal(as.character(refit_err_tbl$id), c("1_1", "1_3", "1_8"))
+    expect_equal(unique(refit_err_tbl$.stage), "fit")
+    expect_match(refit_err_tbl$.error_desc, "no model to refit")
 
     fcast_tbl <- nested_fc_refit_tbl %>%
-        extract_nested_future_forecast(.include_actual = F)
+        extract_nested_future_forecast(.include_actual = FALSE)
 
     expect_equal(nrow(fcast_tbl), 0)
     expect_equal(ncol(fcast_tbl), 0)

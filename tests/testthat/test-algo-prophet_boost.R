@@ -112,6 +112,7 @@ test_that("prophet_boost: No Xregs", {
 
 test_that("prophet_boost: prophet, XREGS", {
 
+    skip_on_cran()
     skip_if_not_installed("prophet")
     skip_if_not_installed("xgboost")
 
@@ -119,7 +120,7 @@ test_that("prophet_boost: prophet, XREGS", {
 
     # Model Fit
     model_fit <- model_spec %>%
-        fit(log(value) ~ date + as.numeric(date) + factor(lubridate::month(date, label = TRUE), ordered = F),
+        fit(log(value) ~ date + as.numeric(date) + factor(lubridate::month(date, label = TRUE), ordered = FALSE),
             data = rsample::training(splits))
 
     # Structure
@@ -322,7 +323,7 @@ test_that("prophet_boost: prophet_xgboost (workflow)", {
 
 # * MODELS ----
 
-test_that("prophet_reg: prophet, Logistic Growth", {
+test_that("prophet_boost: prophet_xgboost, Logistic Growth", {
 
 
     skip_on_cran()
