@@ -34,7 +34,9 @@
 #'
 #' @param keep_data Whether or not to keep the `new_data` and `actual_data` as extra columns in the results.
 #'  This can be useful if there is an important feature in the `new_data` and `actual_data` needed
-#'  when forecasting.
+#'  when forecasting. A column with the name of a forecast column (`.model_id`, `.model_desc`,
+#'  `.key`, `.index`, `.value`, `.conf_lo` or `.conf_hi`) is kept with the prefix `data`, for
+#'  example `data.value`, with a warning.
 #'  Default: `FALSE`.
 #' @param arrange_index Whether or not to sort the index in rowwise chronological order (oldest to newest) or to
 #'  keep the original order of the data.
@@ -423,6 +425,9 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
     # keep_data or report LOCAL CONFIDENCE
     if (is.null(conf_interval)) conf_by_id <- FALSE
 
+    # Kept columns named like forecast columns get new names
+    if (keep_data) warn_kept_data_names(new_data, actual_data)
+
     # CREATE FORECAST ----
 
     # Rows are taken with dplyr_row_slice(), which dplyr::slice() calls
@@ -576,7 +581,7 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
 
                 # Keep the id column, plus the forecast data when `keep_data = TRUE`
                 std_cols  <- c(".model_id", ".model_desc", ".key", ".index", ".value", ".conf_lo", ".conf_hi")
-                data_cols <- if (!is.null(new_data)) names(new_data) else setdiff(names(ret), std_cols)
+                data_cols <- if (!is.null(new_data)) kept_data_names(names(new_data)) else setdiff(names(ret), std_cols)
                 keep_cols <- if (keep_data) unique(c(id_col, data_cols)) else id_col
 
                 if (is_tbl_df_class(ret) && all(std_cols %in% names(ret)) && !anyDuplicated(names(ret))) {
@@ -1501,12 +1506,12 @@ fc_model_forecast.model_fit <- function(object, calibration_data, new_data = NUL
         if (!is.null(actual_data) && bind_actual) {
             act_tbl <- ret %>%
                 dplyr::dplyr_row_slice(which(ret$.key == "actual")) %>%
-                dplyr::bind_cols(actual_data_unprocessed)
+                dplyr::bind_cols(rename_kept_data(actual_data_unprocessed))
         }
 
         pred_tbl <- ret %>%
             dplyr::dplyr_row_slice(which(ret$.key == "prediction")) %>%
-            dplyr::bind_cols(new_data_unprocessed)
+            dplyr::bind_cols(rename_kept_data(new_data_unprocessed))
 
         ret <- dplyr::bind_rows(act_tbl, pred_tbl)
 
@@ -1771,13 +1776,13 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
             # Actual rows are left out when they could not be reconciled
             if (nrow(act_rows) == nrow(actual_data_unprocessed)) {
                 act_tbl <- act_rows %>%
-                    dplyr::bind_cols(actual_data_unprocessed)
+                    dplyr::bind_cols(rename_kept_data(actual_data_unprocessed))
             }
         }
 
         pred_tbl <- ret %>%
             dplyr::dplyr_row_slice(which(ret$.key == "prediction")) %>%
-            dplyr::bind_cols(new_data_unprocessed[row_map, , drop = FALSE])
+            dplyr::bind_cols(rename_kept_data(new_data_unprocessed[row_map, , drop = FALSE]))
 
         ret <- dplyr::bind_rows(act_tbl, pred_tbl)
 
@@ -2032,6 +2037,55 @@ index_types_combine <- function(actual_index, pred_index) {
 # `data` itself, so evaluating it would leave the column unchanged
 is_unchanged_outcome <- function(formula_lhs, target_sym, data) {
     identical(formula_lhs, target_sym) && rlang::as_string(target_sym) %in% names(data)
+}
+
+# KEPT DATA ----
+
+# Columns of a forecast that the columns kept with keep_data = TRUE (or
+# conf_by_id = TRUE) must not repeat. `.nested.col` holds the per-model
+# results while they are combined.
+forecast_col_names <- c(
+    ".model_id", ".model_desc", ".key", ".index", ".value", ".conf_lo", ".conf_hi", ".nested.col"
+)
+
+# The names that columns of new_data or actual_data get in the forecast: the
+# name of a forecast column gets the prefix "data", repeated until the name
+# is new (`.value` becomes `data.value`). A prefix keeps `.conf_lo` and
+# `.conf_hi` from becoming names that start with ".conf_", which the
+# forecast places next to its intervals.
+kept_data_names <- function(nms) {
+    out <- nms
+    for (i in which(nms %in% forecast_col_names)) {
+        new <- paste0("data", nms[i])
+        while (new %in% c(nms, out, forecast_col_names)) new <- paste0("data", new)
+        out[i] <- new
+    }
+    out
+}
+
+rename_kept_data <- function(data) {
+    if (!is.data.frame(data)) return(data)
+    old <- names(data)
+    new <- kept_data_names(old)
+    changed <- old != new
+    if (!any(changed)) return(data)
+    dplyr::rename(data, dplyr::all_of(stats::setNames(old[changed], new[changed])))
+}
+
+warn_kept_data_names <- function(new_data, actual_data) {
+    old <- unique(c(
+        if (is.data.frame(new_data)) names(new_data),
+        if (is.data.frame(actual_data)) names(actual_data)
+    ))
+    new <- kept_data_names(old)
+    changed <- old != new
+    if (!any(changed)) return(invisible(NULL))
+    bullets <- paste0("`", old[changed], "` as `", new[changed], "`")
+    names(bullets) <- rep("*", length(bullets))
+    rlang::warn(c(
+        "`keep_data = TRUE` keeps these columns of `new_data` or `actual_data` under a new name, because the forecast has columns of the same name:",
+        bullets
+    ), class = "fc_kept_data_renamed")
 }
 
 # actual_data %>%

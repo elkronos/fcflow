@@ -52,7 +52,9 @@ conformal method.
 
 \item{keep_data}{Whether or not to keep the \code{new_data} and \code{actual_data} as extra columns in the results.
 This can be useful if there is an important feature in the \code{new_data} and \code{actual_data} needed
-when forecasting.
+when forecasting. A column with the name of a forecast column (\code{.model_id}, \code{.model_desc},
+\code{.key}, \code{.index}, \code{.value}, \code{.conf_lo} or \code{.conf_hi}) is kept with the prefix \code{data}, for
+example \code{data.value}, with a warning.
 Default: \code{FALSE}.}
 
 \item{arrange_index}{Whether or not to sort the index in rowwise chronological order (oldest to newest) or to
