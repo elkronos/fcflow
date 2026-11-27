@@ -38,6 +38,7 @@ auto_arima_xgboost_fit_impl(
   allowmean = TRUE,
   lambda = NULL,
   biasadj = FALSE,
+  arima_args = list(),
   max_depth = 6,
   nrounds = 15,
   eta = 0.3,
@@ -146,6 +147,9 @@ data transformed before model is estimated.}
 transformations. If transformed data is used to produce forecasts and fitted values,
 a regular back transformation will result in median forecasts. If biasadj is TRUE,
 an adjustment will be made to produce mean forecasts and fitted values.}
+
+\item{arima_args}{A named list of other arguments for \code{forecast::auto.arima()}.
+They take precedence over the arguments above of the same name.}
 
 \item{max_depth}{An integer for the maximum depth of the tree.}
 

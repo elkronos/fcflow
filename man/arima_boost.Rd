@@ -164,6 +164,21 @@ Model 2: XGBoost:\tabular{ll}{
 
 Other options can be set using \code{set_engine()}.
 
+\strong{Options for the ARIMA stage}
+
+Arguments in \code{set_engine()} that the engine does not name go to XGBoost.
+Give options for the ARIMA model in the \code{arima_args} engine argument, a named list
+passed to \code{forecast::auto.arima()} or \code{forecast::Arima()}, for example
+\code{set_engine("arima_xgboost", arima_args = list(method = "ML", optim.control = list(maxit = 500)))}.
+A value in \code{arima_args} takes precedence over an engine argument of the same name.
+\code{arima_args} cannot set the series (\code{y}, \code{x}), the regressors (\code{xreg}, which go to
+XGBoost) or the orders that the model specification sets (\code{order} and \code{seasonal}
+for \code{forecast::Arima()}, \code{max.p} to \code{max.Q} for \code{forecast::auto.arima()}).
+
+The \code{arima_xgboost} engine fits with \code{method = "CSS-ML"}, the default of
+\code{forecast::Arima()}. The \code{arima} engine of \code{\link[=arima_reg]{arima_reg()}} uses \code{"ML"}; to match it, use
+\code{arima_args = list(method = "ML")}.
+
 \strong{auto_arima_xgboost (default engine)}
 
 Model 1: Auto ARIMA (\code{forecast::auto.arima}):

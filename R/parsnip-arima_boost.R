@@ -120,6 +120,21 @@
 #'
 #' Other options can be set using `set_engine()`.
 #'
+#' __Options for the ARIMA stage__
+#'
+#' Arguments in `set_engine()` that the engine does not name go to XGBoost.
+#' Give options for the ARIMA model in the `arima_args` engine argument, a named list
+#' passed to `forecast::auto.arima()` or `forecast::Arima()`, for example
+#' `set_engine("arima_xgboost", arima_args = list(method = "ML", optim.control = list(maxit = 500)))`.
+#' A value in `arima_args` takes precedence over an engine argument of the same name.
+#' `arima_args` cannot set the series (`y`, `x`), the regressors (`xreg`, which go to
+#' XGBoost) or the orders that the model specification sets (`order` and `seasonal`
+#' for `forecast::Arima()`, `max.p` to `max.Q` for `forecast::auto.arima()`).
+#'
+#' The `arima_xgboost` engine fits with `method = "CSS-ML"`, the default of
+#' `forecast::Arima()`. The `arima` engine of [arima_reg()] uses `"ML"`; to match it, use
+#' `arima_args = list(method = "ML")`.
+#'
 #' __auto_arima_xgboost (default engine)__
 #'
 #' Model 1: Auto ARIMA (`forecast::auto.arima`):
@@ -410,6 +425,8 @@ translate.arima_boost <- function(x, engine = x$engine, ...) {
 #' training iterations without improvement before stopping. If `validation` is
 #' used, performance is base on the validation set; otherwise the training set
 #' is used.
+#' @param arima_args A named list of other arguments for `forecast::auto.arima()`.
+#'  They take precedence over the arguments above of the same name.
 #' @param ... Other options to pass to `xgb.train`.
 #' @param ... Additional arguments passed to `xgboost::xgb.train`
 #'
@@ -443,6 +460,7 @@ auto_arima_xgboost_fit_impl <- function(x, y, period = "auto",
                                         allowmean = TRUE,
                                         lambda = NULL,
                                         biasadj = FALSE,
+                                        arima_args = list(),
                                         # stats::arima
                                         # SSinit = c("Gardner1980", "Rossignol2011"),
                                         # optim.method = "BFGS",
@@ -483,6 +501,17 @@ auto_arima_xgboost_fit_impl <- function(x, y, period = "auto",
     # FIT
     outcome <- stats::ts(outcome, frequency = period)
 
+    # Options for auto.arima(): those it already gets below replace the
+    # engine's values, the others are added to the call
+    arima_args <- check_arima_args(
+        arima_args,
+        reserved = c("y", "x", "xreg", "max.p", "max.d", "max.q", "max.P", "max.D", "max.Q"),
+        fn       = "forecast::auto.arima"
+    )
+    named_args <- intersect(names(arima_args), auto_arima_call_args)
+    for (nm in named_args) assign(nm, arima_args[[nm]])
+    arima_args <- arima_args[setdiff(names(arima_args), named_args)]
+
     # Default matches forecast::auto.arima(), evaluated on the outcome series
     # (not the predictor data frame `x`)
     if (is.null(approximation)) {
@@ -490,7 +519,7 @@ auto_arima_xgboost_fit_impl <- function(x, y, period = "auto",
     }
 
     # auto.arima
-    fit_arima   <- forecast::auto.arima(outcome,
+    fit_arima   <- rlang::inject(forecast::auto.arima(outcome,
                                         max.p = max.p, max.d = max.d, max.q = max.q,
                                         max.P = max.P, max.D = max.D, max.Q = max.Q,
                                         max.order = max.order, d = d, D = D,
@@ -504,8 +533,9 @@ auto_arima_xgboost_fit_impl <- function(x, y, period = "auto",
                                         test = test, test.args = test.args,
                                         seasonal.test = seasonal.test, seasonal.test.args = seasonal.test.args,
                                         allowdrift = allowdrift, allowmean = allowmean,
-                                        lambda = lambda, biasadj = biasadj
-                                        )
+                                        lambda = lambda, biasadj = biasadj,
+                                        !!!arima_args
+                                        ))
 
     # auto.arima() stores its call with `y = outcome`, the name of the local
     # series. Drop it, so a stored call that is evaluated again never reads
@@ -594,6 +624,51 @@ print.auto_arima_xgboost_fit_impl <- function(x, ...) {
 }
 
 
+# ARIMA OPTIONS ----
+
+# The arguments of forecast::auto.arima() that auto_arima_xgboost_fit_impl()
+# names in its call
+auto_arima_call_args <- c(
+    "max.order", "d", "D", "start.p", "start.q", "start.P", "start.Q",
+    "stationary", "seasonal", "ic", "stepwise", "nmodels", "trace", "approximation",
+    "method", "truncate", "test", "test.args", "seasonal.test", "seasonal.test.args",
+    "allowdrift", "allowmean", "lambda", "biasadj"
+)
+
+# The `arima_args` engine argument: a named list of arguments for `fn`,
+# without the ones the engine sets itself (`reserved`)
+check_arima_args <- function(arima_args, reserved, fn, call = rlang::caller_env()) {
+
+    if (is.null(arima_args)) return(list())
+
+    nms <- names(arima_args)
+    named <- is.list(arima_args) &&
+        (length(arima_args) == 0 || (!is.null(nms) && all(!is.na(nms) & nzchar(nms))))
+    if (!named) {
+        cli::cli_abort(
+            "{.arg arima_args} must be a named list of arguments for {.fn {fn}}.",
+            call = call
+        )
+    }
+
+    bad <- intersect(nms, reserved)
+    if (length(bad) > 0) {
+        cli::cli_abort(
+            c(
+                "{.arg arima_args} cannot set {.arg {bad}}.",
+                i = paste(
+                    "The engine passes the series, the regressors go to XGBoost, and the",
+                    "model specification sets the orders."
+                )
+            ),
+            call = call
+        )
+    }
+
+    arima_args
+}
+
+
 # FIT BRIDGE - STANDARD ARIMA ----
 
 #' Bridge ARIMA-XGBoost Modeling function
@@ -627,6 +702,8 @@ print.auto_arima_xgboost_fit_impl <- function(x, ...) {
 #' training iterations without improvement before stopping. If `validation` is
 #' used, performance is base on the validation set; otherwise the training set
 #' is used.
+#' @param arima_args A named list of other arguments for `forecast::Arima()`.
+#'  They take precedence over the arguments above of the same name.
 #' @param ... Additional arguments passed to `xgboost::xgb.train`
 #'
 #' @keywords internal
@@ -642,6 +719,7 @@ arima_xgboost_fit_impl <- function(x, y, period = "auto",
                                    biasadj = FALSE,
                                    method = c("CSS-ML", "ML", "CSS"),
                                    model = NULL,
+                                   arima_args = list(),
 
                                    # xgboost params
                                    # xgboost params
@@ -684,7 +762,7 @@ arima_xgboost_fit_impl <- function(x, y, period = "auto",
         method <- match.arg(method)
     }
 
-    arima_args <- list(
+    engine_args <- list(
         order = c(p, d, q),
         seasonal = c(P, D, Q),
         include.mean = include.mean,
@@ -696,14 +774,22 @@ arima_xgboost_fit_impl <- function(x, y, period = "auto",
     )
 
     if (!is.null(include.constant)) {
-        arima_args$include.constant <- include.constant
+        engine_args$include.constant <- include.constant
     }
+
+    # Options for Arima() replace the engine's values of the same name
+    user_args <- check_arima_args(
+        arima_args,
+        reserved = c("y", "x", "xreg", "order", "seasonal"),
+        fn       = "forecast::Arima"
+    )
+    engine_args[names(user_args)] <- user_args
 
     # Call Arima by name with the series as the symbol `outcome`. Arima()
     # stores its call and the deparsed series name: do.call() with the
     # function and the series would store the function itself in the call
     # and every observation in the series name, which print() shows.
-    fit_arima <- eval(rlang::call2("Arima", quote(outcome), !!!arima_args, .ns = "forecast"))
+    fit_arima <- eval(rlang::call2("Arima", quote(outcome), !!!engine_args, .ns = "forecast"))
 
     # The stored call then refers to the local `outcome`. Put the training
     # series (fit_arima$x, before any Box-Cox transform) in its place, so
