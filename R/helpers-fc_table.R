@@ -168,7 +168,7 @@ add_fc_model <- function(object, model, location = "bottom") {
 #' @examples
 #' \donttest{
 #' m750_models %>%
-#'     drop_fc_model(.model_id = c(2,3))
+#'     drop_fc_model(.model_id = 2)
 #' }
 #'
 #' @export
@@ -297,7 +297,7 @@ update_fc_model.fc_tbl <- function(object, .model_id, .new_model) {
 #' @examples
 #'
 #' m750_models %>%
-#'     update_model_description(2, "PROPHET - No Regressors")
+#'     update_model_description(2, "GLMNET - Elastic Net")
 #'
 #' @export
 update_model_description <- function(object, .model_id, .new_model_desc) {
