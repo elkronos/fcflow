@@ -19,7 +19,8 @@ Add a Model into a Model Table
 }
 \examples{
 \donttest{
-library(tidymodels)
+library(parsnip)
+library(rsample)
 
 model_fit_ets <- exp_smoothing() \%>\%
     set_engine("ets") \%>\%

@@ -37,7 +37,10 @@ fcflow integrates Conformal Prediction Intervals as part of its time series fore
 Load libraries to complete this short tutorial.
 
 ```{r}
-library(tidymodels)
+library(parsnip)
+library(recipes)
+library(rsample)
+library(workflows)
 library(fcflow)
 library(timetk)
 library(dplyr)

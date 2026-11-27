@@ -48,7 +48,9 @@ Load the following libraries.
 library(sparklyr)
 library(fcflow)
 library(timetk)
-library(tidymodels)
+library(parsnip)
+library(recipes)
+library(workflows)
 library(dplyr)
 ```
 

@@ -51,7 +51,10 @@ Load libraries to complete this short tutorial.
 
 ```{r}
 library(xgboost)
-library(tidymodels)
+library(parsnip)
+library(recipes)
+library(rsample)
+library(workflows)
 library(fcflow)
 library(dplyr)
 library(lubridate)

@@ -65,7 +65,9 @@
 #' after calibration, until [fc_calibrate()] is run again.
 #'
 #' @examples
-#' library(tidymodels)
+#' library(parsnip)
+#' library(rsample)
+#' library(yardstick)
 #' library(dplyr)
 #' library(lubridate)
 #' library(timetk)

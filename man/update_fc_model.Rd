@@ -29,7 +29,8 @@ the model over the calibration window or with \code{h}. Until you calibrate agai
 }
 \examples{
 \donttest{
-library(tidymodels)
+library(parsnip)
+library(rsample)
 
 model_fit_ets <- exp_smoothing() \%>\%
     set_engine("ets") \%>\%

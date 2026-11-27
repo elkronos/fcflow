@@ -119,7 +119,7 @@ dates and triggers the warning.
 
 \donttest{
 # Libraries & Setup ----
-library(tidymodels)
+library(parsnip)
 library(dplyr)
 library(tidyr)
 library(timetk)

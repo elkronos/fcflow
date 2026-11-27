@@ -56,7 +56,7 @@ Load the following libraries.
 
 ```{r}
 library(fcflow)
-library(tidymodels)
+library(parsnip)
 library(dplyr)
 library(tidyr)
 library(lubridate)

@@ -54,7 +54,9 @@ Load the following libraries.
 ```{r}
 # Machine Learning
 library(fcflow)
-library(tidymodels)
+library(parsnip)
+library(recipes)
+library(rsample)
 library(workflowsets)
 
 # Core

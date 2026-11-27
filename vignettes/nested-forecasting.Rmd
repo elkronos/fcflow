@@ -58,7 +58,9 @@ We'll go through a short tutorial on __Nested Forecasting.__ The first thing to 
 
 ```{r}
 library(fcflow)
-library(tidymodels)
+library(parsnip)
+library(recipes)
+library(workflows)
 library(dplyr)
 library(timetk)
 ```

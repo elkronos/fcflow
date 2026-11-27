@@ -16,9 +16,6 @@ Drop a Model from a Model Table
 }
 \examples{
 \donttest{
-library(tidymodels)
-
-
 m750_models \%>\%
     drop_fc_model(.model_id = c(2,3))
 }

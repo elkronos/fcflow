@@ -110,7 +110,7 @@
 #'
 #' \donttest{
 #' # Libraries & Setup ----
-#' library(tidymodels)
+#' library(parsnip)
 #' library(dplyr)
 #' library(tidyr)
 #' library(timetk)

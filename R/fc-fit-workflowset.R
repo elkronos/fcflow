@@ -15,7 +15,8 @@
 #' [control_fit_workflowset()]
 #'
 #' @examples
-#' library(tidymodels)
+#' library(parsnip)
+#' library(recipes)
 #' library(workflowsets)
 #' library(dplyr)
 #' library(lubridate)
@@ -265,7 +266,8 @@ fc_fit_workflowset_parallel <- function(object, data, control, ...) {
 #'
 #' @examples
 #'
-#' library(tidymodels)
+#' library(dials)
+#' library(parsnip)
 #'
 #' # Parameters that get optimized
 #' grid_tbl <- grid_regular(

@@ -34,7 +34,8 @@ To re-calibrate, simply run \code{\link[=fc_calibrate]{fc_calibrate()}} on the n
 combined Model Table.
 }
 \examples{
-library(tidymodels)
+library(parsnip)
+library(rsample)
 library(timetk)
 library(dplyr)
 library(lubridate)

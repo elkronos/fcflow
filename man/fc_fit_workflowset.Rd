@@ -24,7 +24,8 @@ This is a wrapper for \code{fit()} that takes a
 time series either sequentially or in parallel.
 }
 \examples{
-library(tidymodels)
+library(parsnip)
+library(recipes)
 library(workflowsets)
 library(dplyr)
 library(lubridate)

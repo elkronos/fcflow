@@ -82,7 +82,9 @@ error message. So does a model replaced with \code{\link[=update_fc_model]{updat
 after calibration, until \code{\link[=fc_calibrate]{fc_calibrate()}} is run again.
 }
 \examples{
-library(tidymodels)
+library(parsnip)
+library(rsample)
+library(yardstick)
 library(dplyr)
 library(lubridate)
 library(timetk)

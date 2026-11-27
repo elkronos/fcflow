@@ -47,7 +47,6 @@ Imports:
     cli (>= 3.4.0),
     withr
 Suggests:
-    tidymodels,
     gt,
     reactable,
     sparklyr,

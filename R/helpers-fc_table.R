@@ -36,7 +36,8 @@
 #' - [pluck_fc_model()]: Extracts a model from a Model Table
 #'
 #' @examples
-#' library(tidymodels)
+#' library(parsnip)
+#' library(rsample)
 #' library(timetk)
 #' library(dplyr)
 #' library(lubridate)
@@ -120,7 +121,8 @@ combine_fc_tables <- function(...) {
 #'
 #' @examples
 #' \donttest{
-#' library(tidymodels)
+#' library(parsnip)
+#' library(rsample)
 #'
 #' model_fit_ets <- exp_smoothing() %>%
 #'     set_engine("ets") %>%
@@ -165,9 +167,6 @@ add_fc_model <- function(object, model, location = "bottom") {
 #'
 #' @examples
 #' \donttest{
-#' library(tidymodels)
-#'
-#'
 #' m750_models %>%
 #'     drop_fc_model(.model_id = c(2,3))
 #' }
@@ -220,7 +219,8 @@ drop_fc_model <- function(object, .model_id) {
 #'
 #' @examples
 #' \donttest{
-#' library(tidymodels)
+#' library(parsnip)
+#' library(rsample)
 #'
 #' model_fit_ets <- exp_smoothing() %>%
 #'     set_engine("ets") %>%

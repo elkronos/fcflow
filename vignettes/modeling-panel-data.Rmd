@@ -63,7 +63,10 @@ We'll cover a short tutorial on global forecasting. The first thing to do is to 
 
 
 ```{r}
-library(tidymodels)
+library(parsnip)
+library(recipes)
+library(rsample)
+library(workflows)
 library(fcflow)
 library(timetk)
 library(dplyr)
