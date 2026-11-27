@@ -122,3 +122,71 @@ test_that("drop_fc_model() names the Model Table class when given other data", {
     )
 
 })
+
+
+# CALIBRATED TABLES ----
+
+test_that("table helpers on a calibrated table keep or remove the calibration as documented", {
+
+    m750   <- timetk::m4_monthly %>% dplyr::filter(id == "M750")
+    splits <- rsample::initial_time_split(m750, prop = 0.8)
+    train  <- rsample::training(splits)
+    test   <- rsample::testing(splits)
+
+    lm_fit <- function(formula) {
+        parsnip::linear_reg() %>% parsnip::set_engine("lm") %>% fit(formula, data = train)
+    }
+    fit_trend  <- lm_fit(value ~ as.numeric(date))
+    fit_month  <- lm_fit(value ~ as.numeric(date) + factor(format(date, "%m")))
+    fit_spline <- lm_fit(value ~ splines::ns(as.numeric(date), df = 3))
+
+    calib_tbl <- fc_table(fit_trend, fit_month) %>% fc_calibrate(new_data = test)
+    acc_tbl   <- fc_accuracy(calib_tbl)
+    fcast_tbl <- fc_forecast(calib_tbl, new_data = test, actual_data = m750)
+
+    # drop_fc_model() keeps the ids and the calibration of the other models
+    dropped <- drop_fc_model(calib_tbl, .model_id = 1)
+    expect_s3_class(dropped, "fc_tbl")
+    expect_equal(dropped$.model_id, 2L)
+    expect_identical(dropped$.calibration_data, calib_tbl$.calibration_data[2])
+    expect_equal(fc_accuracy(dropped), acc_tbl[2, ])
+    expect_equal(
+        fc_forecast(dropped, new_data = test, actual_data = m750),
+        dplyr::filter(fcast_tbl, is.na(.model_id) | .model_id == 2),
+        ignore_attr = TRUE
+    )
+
+    # update_model_description() and pluck_fc_model() leave the calibration
+    renamed <- update_model_description(calib_tbl, 2, "LM - MONTH")
+    expect_equal(renamed$.model_desc, c(calib_tbl$.model_desc[1], "LM - MONTH"))
+    expect_identical(renamed$.calibration_data, calib_tbl$.calibration_data)
+    expect_identical(pluck_fc_model(calib_tbl, 2), fit_month)
+
+    # add_fc_model() and combine_fc_tables() remove the calibration, number
+    # the models again and need fc_calibrate() before accuracy
+    expect_message(
+        added <- add_fc_model(calib_tbl, fit_spline),
+        "Calibration data is being removed"
+    )
+    expect_named(added, c(".model_id", ".model", ".model_desc"))
+    expect_equal(added$.model_id, 1:3)
+    expect_error(fc_accuracy(added), "must be calibrated")
+
+    expect_message(
+        added_top <- add_fc_model(calib_tbl, fit_spline, location = "top"),
+        "Calibration data is being removed"
+    )
+    expect_identical(added_top$.model[[1]], fit_spline)
+    expect_equal(added_top$.model_id, 1:3)
+
+    expect_message(
+        combined <- combine_fc_tables(calib_tbl, fc_table(fit_spline)),
+        "Calibration data is being removed"
+    )
+    expect_equal(combined, added)
+
+    # Calibrating again gives the first two models their former accuracy
+    acc_added <- fc_accuracy(fc_calibrate(added, new_data = test))
+    expect_equal(acc_added[1:2, ], acc_tbl)
+    expect_equal(nrow(acc_added), 3)
+})

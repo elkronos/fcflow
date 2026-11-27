@@ -195,3 +195,62 @@ test_that("accuracy table, GT - Workflow Interface", {
 
 })
 
+
+
+# METRIC VALUES ----
+
+test_that("fc_accuracy() gives the yardstick metrics of each model's calibration data", {
+
+    train <- rsample::training(splits)
+    test  <- rsample::testing(splits)
+
+    model_tbl <- fc_table(
+        parsnip::linear_reg() %>%
+            parsnip::set_engine("lm") %>%
+            fit(value ~ as.numeric(date), data = train),
+        parsnip::linear_reg() %>%
+            parsnip::set_engine("lm") %>%
+            fit(value ~ as.numeric(date) + factor(format(date, "%m")), data = train)
+    )
+    calib_tbl <- fc_calibrate(model_tbl, new_data = test)
+    acc_tbl   <- fc_accuracy(calib_tbl)
+
+    expect_equal(acc_tbl$.model_id, 1:2)
+    for (i in 1:2) {
+        cal <- calib_tbl$.calibration_data[[i]]
+        expect_equal(acc_tbl$mae[i],   yardstick::mae_vec(cal$.actual, cal$.prediction))
+        expect_equal(acc_tbl$mape[i],  yardstick::mape_vec(cal$.actual, cal$.prediction))
+        expect_equal(acc_tbl$mase[i],  yardstick::mase_vec(cal$.actual, cal$.prediction))
+        expect_equal(acc_tbl$smape[i], yardstick::smape_vec(cal$.actual, cal$.prediction))
+        expect_equal(acc_tbl$rmse[i],  yardstick::rmse_vec(cal$.actual, cal$.prediction))
+        expect_equal(acc_tbl$rsq[i],   yardstick::rsq_vec(cal$.actual, cal$.prediction))
+        expect_equal(acc_tbl$mae[i],   mean(abs(test$value - cal$.prediction)))
+    }
+    # The month model fits the seasonal series better
+    expect_lt(acc_tbl$mae[2], acc_tbl$mae[1])
+
+    # By series: the metrics of each series' rows
+    panel <- dplyr::bind_rows(
+        dplyr::mutate(m750, id = "a"),
+        dplyr::mutate(m750, id = "b", value = 2 * value)
+    )
+    panel_train <- dplyr::filter(panel, date <  as.Date("2012-01-01"))
+    panel_test  <- dplyr::filter(panel, date >= as.Date("2012-01-01"))
+
+    panel_tbl <- fc_table(
+        parsnip::linear_reg() %>%
+            parsnip::set_engine("lm") %>%
+            fit(value ~ as.numeric(date) + id, data = panel_train)
+    )
+    calib_panel <- fc_calibrate(panel_tbl, new_data = panel_test, id = "id")
+    acc_id      <- fc_accuracy(calib_panel, acc_by_id = TRUE)
+
+    expect_equal(acc_id$id, c("a", "b"))
+    cal <- calib_panel$.calibration_data[[1]]
+    for (k in c("a", "b")) {
+        rows <- cal$id == k
+        expect_equal(acc_id$mae[acc_id$id == k], yardstick::mae_vec(cal$.actual[rows], cal$.prediction[rows]))
+        expect_equal(acc_id$rmse[acc_id$id == k], yardstick::rmse_vec(cal$.actual[rows], cal$.prediction[rows]))
+        expect_equal(acc_id$mase[acc_id$id == k], yardstick::mase_vec(cal$.actual[rows], cal$.prediction[rows]))
+    }
+})
