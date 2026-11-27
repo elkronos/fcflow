@@ -136,6 +136,9 @@ extended_forecast_accuracy_metric_set <- function(...) {
 #'
 #' @return A tibble with columns `.metric`, `.estimator`, and `.estimate`, pivoted wider
 #'   by metric and grouped by any grouping variables in the input data.
+#'   For grouped data, a metric that cannot be computed for some groups (for
+#'   example `mase()` of a group with one row) is `NA` for those groups, and the
+#'   attribute `"metric_errors"` lists the group, the metric and the error.
 #'
 #' @examples
 #' library(dplyr)
@@ -163,21 +166,86 @@ summarize_accuracy_metrics <- function(data, truth, estimate, metric_set) {
     estimate_expr <- rlang::enquo(estimate)
     metric_summarizer_fun <- metric_set
     group_nms <- dplyr::group_vars(data_tbl)
-    metrics_tbl <- data_tbl %>%
-        metric_summarizer_fun(!!truth_expr, !!estimate_expr)
+
+    metric_errors <- NULL
+    if (length(group_nms) == 0) {
+        metrics_tbl <- data_tbl %>%
+            metric_summarizer_fun(!!truth_expr, !!estimate_expr)
+    } else {
+        # By id, a metric that fails for one series (mase() of a series with
+        # one row) would make every metric of every series NA. Then the series
+        # are computed one by one, and the failed metrics are NA.
+        metrics_tbl <- tryCatch(
+            data_tbl %>% metric_summarizer_fun(!!truth_expr, !!estimate_expr),
+            error = function(e) {
+                by_group <- metrics_by_group(data_tbl, truth_expr, estimate_expr, metric_summarizer_fun)
+                # Nothing could be computed: the error of the whole set
+                if (by_group$n_ok == 0) stop(e)
+                metric_errors <<- by_group$errors
+                by_group$metrics
+            }
+        )
+    }
 
     ret <- pivot_metrics_wider(metrics_tbl, group_nms)
-    if (!is.null(ret)) return(ret)
+    if (is.null(ret)) {
+        ret <- metrics_tbl %>%
+            dplyr::select(-dplyr::any_of(".estimator")) %>%
+            dplyr::group_by(!!!rlang::syms(group_nms)) %>%
+            dplyr::mutate(.metric = make.unique(.metric, sep = "_")) %>%
+            dplyr::ungroup() %>%
+            tidyr::pivot_wider(
+                names_from = .metric,
+                values_from = .estimate
+            )
+    }
 
-    metrics_tbl %>%
-        dplyr::select(-dplyr::any_of(".estimator")) %>%
-        dplyr::group_by(!!!rlang::syms(group_nms)) %>%
-        dplyr::mutate(.metric = make.unique(.metric, sep = "_")) %>%
-        dplyr::ungroup() %>%
-        tidyr::pivot_wider(
-            names_from = .metric,
-            values_from = .estimate
+    attr(ret, "metric_errors") <- metric_errors
+    ret
+}
+
+# The metrics of grouped data, one group at a time. A group whose metric set
+# fails gets one metric at a time, and a metric that fails is NA. Returns the
+# metrics in the shape of the metric set's output (group columns, .metric,
+# .estimator, .estimate), the errors (group, metric, message) and the number
+# of metrics computed.
+metrics_by_group <- function(data, truth_expr, estimate_expr, metric_set) {
+
+    keys       <- dplyr::group_keys(data)
+    parts      <- dplyr::group_split(data)
+    metric_fns <- attr(metric_set, "metrics")
+
+    errors <- list()
+    n_ok   <- 0L
+    rows   <- vector("list", length(parts))
+
+    for (i in seq_along(parts)) {
+        res <- tryCatch(
+            metric_set(parts[[i]], !!truth_expr, !!estimate_expr),
+            error = function(e) NULL
         )
+        n_failed <- 0L
+        if (is.null(res)) {
+            res <- dplyr::bind_rows(lapply(names(metric_fns), function(m) {
+                tryCatch(
+                    metric_fns[[m]](parts[[i]], truth = !!truth_expr, estimate = !!estimate_expr),
+                    error = function(e) {
+                        n_failed <<- n_failed + 1L
+                        errors[[length(errors) + 1]] <<- list(
+                            group   = keys[i, , drop = FALSE],
+                            metric  = m,
+                            message = conditionMessage(e)
+                        )
+                        tibble::tibble(.metric = m, .estimator = "standard", .estimate = NA_real_)
+                    }
+                )
+            }))
+        }
+        n_ok <- n_ok + nrow(res) - n_failed
+        rows[[i]] <- dplyr::bind_cols(keys[rep(i, nrow(res)), , drop = FALSE], res)
+    }
+
+    list(metrics = dplyr::bind_rows(rows), errors = errors, n_ok = n_ok)
 }
 
 # One row per group with one column per metric, for the usual yardstick

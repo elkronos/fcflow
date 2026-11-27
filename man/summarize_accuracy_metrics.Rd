@@ -18,6 +18,9 @@ summarize_accuracy_metrics(data, truth, estimate, metric_set)
 \value{
 A tibble with columns \code{.metric}, \code{.estimator}, and \code{.estimate}, pivoted wider
 by metric and grouped by any grouping variables in the input data.
+For grouped data, a metric that cannot be computed for some groups (for
+example \code{mase()} of a group with one row) is \code{NA} for those groups, and the
+attribute \code{"metric_errors"} lists the group, the metric and the error.
 }
 \description{
 This is an internal function used by \code{fc_accuracy()}.

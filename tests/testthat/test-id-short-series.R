@@ -3,7 +3,8 @@
 # A grouped model (naive, seasonal naive or window with an `id`) has no
 # history for an id that was not in its training data, or whose training rows
 # were all missing. Its predictions for that id are NA, and the other ids keep
-# theirs.
+# theirs. Accuracy by id gives every id its own row, and a metric that cannot be
+# computed for one id is NA for that id only.
 
 iss_series <- function(id, level, n = 30, seed = 1) {
     set.seed(seed)
@@ -112,4 +113,64 @@ test_that("unknown ids in the forecast data give NA rows instead of a failed mod
         fcast_ref,
         ignore_attr = TRUE
     )
+})
+
+test_that("accuracy by id keeps every id when a metric fails for one of them", {
+
+    sp  <- iss_split(iss_panel)
+    tbl <- iss_table(sp$train)
+
+    one_row <- tibble::tibble(id = "d", date = max(sp$test$date), value = 250)
+    test    <- dplyr::bind_rows(sp$test, one_row)
+    cal     <- suppressWarnings(fc_calibrate(tbl, new_data = test, id = "id"))
+    cal_ref <- fc_calibrate(tbl, new_data = sp$test, id = "id")
+
+    warnings <- character()
+    acc <- withCallingHandlers(
+        fc_accuracy(cal, acc_by_id = TRUE),
+        warning = function(w) {
+            warnings <<- c(warnings, conditionMessage(w))
+            invokeRestart("muffleWarning")
+        }
+    )
+    acc_ref <- suppressWarnings(fc_accuracy(cal_ref, acc_by_id = TRUE))
+
+    # No fallback to global accuracy
+    expect_false(any(grepl("was not detected", warnings)))
+    expect_true(any(grepl("Model 1, id d: `mase()`", warnings, fixed = TRUE)))
+
+    expect_equal(nrow(acc), 8)
+    expect_equal(sort(unique(acc$id)), c("a", "b", "c", "d"))
+    expect_equal(acc[acc$id != "d", ], acc_ref, ignore_attr = TRUE)
+
+    # The one-row id: mase cannot be computed, the errors can
+    lm_d <- acc[acc$.model_id == 1 & acc$id == "d", ]
+    expect_true(is.na(lm_d$mase))
+    expect_false(is.na(lm_d$mae))
+    expect_equal(lm_d$mae, abs(250 - cal$.calibration_data[[1]]$.prediction[cal$.calibration_data[[1]]$id == "d"]))
+
+    # The window model has no prediction for it
+    window_d <- acc[acc$.model_id == 2 & acc$id == "d", ]
+    expect_true(is.na(window_d$mae))
+})
+
+test_that("accuracy by id does not report a missing id column for a failed model", {
+
+    sp  <- iss_split(iss_panel)
+    tbl <- iss_table(sp$train)
+    cal <- fc_calibrate(tbl, new_data = sp$test, id = "id")
+    cal$.calibration_data[[2]] <- NA
+    cal$.type[2] <- NA
+
+    warnings <- character()
+    acc <- withCallingHandlers(
+        fc_accuracy(cal, acc_by_id = TRUE),
+        warning = function(w) {
+            warnings <<- c(warnings, conditionMessage(w))
+            invokeRestart("muffleWarning")
+        }
+    )
+    expect_false(any(grepl("was not detected", warnings)))
+    expect_true(any(grepl("Model 2: it has no calibration data", warnings, fixed = TRUE)))
+    expect_equal(unique(acc$id[acc$.model_id == 1]), c("a", "b", "c"))
 })
