@@ -161,7 +161,7 @@ test_that("control functions reject NA and vectors and name the caller", {
 
 # NESTED SELECT BEST ----
 
-test_that("modeltime_nested_select_best assigns each id its own best model", {
+test_that("fc_nested_select_best assigns each id its own best model", {
 
     make_tbl <- function(id) {
         tbl <- tibble::tibble(
@@ -171,13 +171,13 @@ test_that("modeltime_nested_select_best assigns each id its own best model", {
             .type             = "Test",
             .calibration_data = list(paste0("c1_", id), paste0("c2_", id))
         )
-        class(tbl) <- c("mdl_time_tbl", class(tbl))
+        class(tbl) <- c("fc_tbl", class(tbl))
         tbl
     }
 
     # "A" has no usable metric and sorts first
     ids <- c("A", "B", "C")
-    obj <- tibble::tibble(id = ids, .modeltime_tables = lapply(ids, make_tbl))
+    obj <- tibble::tibble(id = ids, .model_tables = lapply(ids, make_tbl))
     attr(obj, "id") <- "id"
     attr(obj, "accuracy_tbl") <- tibble::tibble(
         id          = rep(ids, each = 2),
@@ -186,22 +186,22 @@ test_that("modeltime_nested_select_best assigns each id its own best model", {
         .type       = "Test",
         rmse        = c(NA, NA, 2, 1, 1, 3)
     )
-    class(obj) <- c("nested_mdl_time", class(obj))
+    class(obj) <- c("fc_nested_tbl", class(obj))
 
     expect_warning(
-        best <- modeltime_nested_select_best(obj, metric = "rmse", filter_test_forecasts = FALSE),
+        best <- fc_nested_select_best(obj, metric = "rmse", filter_test_forecasts = FALSE),
         "did not have a best local model"
     )
 
-    tbl_b <- best$.modeltime_tables[[2]]
-    tbl_c <- best$.modeltime_tables[[3]]
+    tbl_b <- best$.model_tables[[2]]
+    tbl_c <- best$.model_tables[[3]]
 
     expect_equal(tbl_b$.model_id, 2L)
     expect_equal(tbl_b$.model[[1]], "m2_B")
     expect_equal(tbl_b$.calibration_data[[1]], "c2_B")
     expect_equal(tbl_c$.model_id, 1L)
     expect_equal(tbl_c$.model[[1]], "m1_C")
-    expect_true(all(is.na(best$.modeltime_tables[[1]]$.model_id)))
+    expect_true(all(is.na(best$.model_tables[[1]]$.model_id)))
 
 })
 
@@ -210,9 +210,9 @@ test_that("modeltime_nested_select_best assigns each id its own best model", {
 
 # Intervals for the forecast values in `fcst` from one calibration set
 ci_one_set <- function(fcst, calib, conf_interval, conf_method) {
-    modeltime:::conformal_interval_cols(
+    fcflow:::conformal_interval_cols(
         value         = fcst$.value,
-        residuals     = list(modeltime:::finite_residuals(calib$.residuals)),
+        residuals     = list(fcflow:::finite_residuals(calib$.residuals)),
         set           = rep(1L, nrow(fcst)),
         conf_interval = conf_interval,
         conf_method   = conf_method
@@ -253,7 +253,7 @@ test_that("conformal_split uses the ceiling(level * (n + 1)) rank", {
     expect_equal(ci_small$.conf_hi, 12)
 
     expect_warning(
-        modeltime:::warn_conf_interval_residuals(
+        fcflow:::warn_conf_interval_residuals(
             list(calib_small), "model 1", conf_interval = 0.95, conf_method = "conformal_split"
         ),
         "at least 19"
@@ -261,12 +261,12 @@ test_that("conformal_split uses the ceiling(level * (n + 1)) rank", {
 
     # Levels outside (0, 1) skip the sample size check instead of looping forever
     expect_silent(
-        modeltime:::warn_conf_interval_residuals(
+        fcflow:::warn_conf_interval_residuals(
             list(calib_small), "model 1", conf_interval = 1, conf_method = "conformal_split"
         )
     )
     expect_silent(
-        modeltime:::warn_conf_interval_residuals(
+        fcflow:::warn_conf_interval_residuals(
             list(calib_small), "model 1", conf_interval = NA_real_, conf_method = "conformal_split"
         )
     )
@@ -276,7 +276,7 @@ test_that("conformal_split uses the ceiling(level * (n + 1)) rank", {
 test_that("conformal interval warnings describe one or zero residuals correctly", {
 
     expect_warning(
-        modeltime:::warn_conf_interval_residuals(
+        fcflow:::warn_conf_interval_residuals(
             list(tibble::tibble(.residuals = c(3, NA, NA))), "model 1",
             conf_interval = 0.95, conf_method = "conformal_default"
         ),
@@ -284,7 +284,7 @@ test_that("conformal interval warnings describe one or zero residuals correctly"
     )
 
     expect_warning(
-        modeltime:::warn_conf_interval_residuals(
+        fcflow:::warn_conf_interval_residuals(
             list(tibble::tibble(.residuals = c(NA_real_, NA_real_))), "model 1",
             conf_interval = 0.95, conf_method = "conformal_default"
         ),
@@ -298,7 +298,7 @@ test_that("conformal interval warnings report dropped residuals", {
     calib <- tibble::tibble(.residuals = c(1:10, NA, Inf))
 
     expect_warning(
-        modeltime:::warn_conf_interval_residuals(
+        fcflow:::warn_conf_interval_residuals(
             list(calib), "model 2", conf_interval = 0.8, conf_method = "conformal_default"
         ),
         "Dropped 2"
@@ -309,7 +309,7 @@ test_that("conformal interval warnings report dropped residuals", {
 
 # RESIDUAL TESTS ----
 
-test_that("modeltime_residuals_test returns NA instead of failing", {
+test_that("fc_residuals_test returns NA instead of failing", {
 
     set.seed(1)
     resid_tbl <- tibble::tibble(
@@ -321,10 +321,10 @@ test_that("modeltime_residuals_test returns NA instead of failing", {
         .prediction = c(stats::rnorm(6000), NA),
         .residuals  = c(stats::rnorm(6000), NA)
     )
-    class(resid_tbl) <- c("mdl_time_residuals", class(resid_tbl))
+    class(resid_tbl) <- c("fc_residuals_tbl", class(resid_tbl))
 
     expect_message(
-        res <- modeltime_residuals_test(resid_tbl),
+        res <- fc_residuals_test(resid_tbl),
         "shapiro_wilk is NA"
     )
 
@@ -527,7 +527,7 @@ test_that("in-sample calibration uses data-scale residuals for multiplicative ET
         parsnip::set_engine("ets") %>%
         parsnip::fit(value ~ date, data = train_tbl)
 
-    calib_tbl <- suppressMessages(modeltime_calibrate(model_fit, new_data = train_tbl))
+    calib_tbl <- suppressMessages(fc_calibrate(model_fit, new_data = train_tbl))
     cal       <- calib_tbl$.calibration_data[[1]]
 
     expect_equal(calib_tbl$.type, "Fitted")
@@ -559,9 +559,9 @@ test_that("naive, snaive and window models have in-sample fitted values", {
             parsnip::fit(value ~ date, data = train_tbl)
     )
 
-    cal_naive  <- suppressMessages(modeltime_calibrate(fit_naive, train_tbl))$.calibration_data[[1]]
-    cal_snaive <- suppressMessages(modeltime_calibrate(fit_snaive, train_tbl))$.calibration_data[[1]]
-    cal_window <- suppressMessages(modeltime_calibrate(fit_window, train_tbl))$.calibration_data[[1]]
+    cal_naive  <- suppressMessages(fc_calibrate(fit_naive, train_tbl))$.calibration_data[[1]]
+    cal_snaive <- suppressMessages(fc_calibrate(fit_snaive, train_tbl))$.calibration_data[[1]]
+    cal_window <- suppressMessages(fc_calibrate(fit_window, train_tbl))$.calibration_data[[1]]
 
     expect_equal(cal_naive$.prediction[-1], train_tbl$value[-n])
     expect_true(is.na(cal_naive$.prediction[1]))
@@ -576,7 +576,7 @@ test_that("naive, snaive and window models have in-sample fitted values", {
 
 test_that("grouped naive fitted values follow each series in date order", {
 
-    fitted <- modeltime:::baseline_lag_fitted(
+    fitted <- fcflow:::baseline_lag_fitted(
         value = c(1, 10, 2, 20, 3, 30),
         idx   = as.Date("2020-01-01") + c(0, 0, 1, 1, 2, 2),
         id    = c("a", "b", "a", "b", "a", "b"),
@@ -606,7 +606,7 @@ test_that("calibrating a fitted model with id gives per-series intervals", {
         parsnip::fit(value ~ as.numeric(date) + id, data = train_tbl)
 
     # id is forwarded from the model_fit method to the table method
-    calib_tbl <- suppressMessages(modeltime_calibrate(model_fit, new_data = test_tbl, id = "id"))
+    calib_tbl <- suppressMessages(fc_calibrate(model_fit, new_data = test_tbl, id = "id"))
     expect_true("id" %in% names(calib_tbl$.calibration_data[[1]]))
 
     # ... and from the workflow method
@@ -614,10 +614,10 @@ test_that("calibrating a fitted model with id gives per-series intervals", {
         workflows::add_formula(value ~ as.numeric(date) + id) %>%
         workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm")) %>%
         parsnip::fit(train_tbl)
-    calib_wflw_tbl <- suppressMessages(modeltime_calibrate(wflw_fit, new_data = test_tbl, id = "id"))
+    calib_wflw_tbl <- suppressMessages(fc_calibrate(wflw_fit, new_data = test_tbl, id = "id"))
     expect_true("id" %in% names(calib_wflw_tbl$.calibration_data[[1]]))
 
-    fcast_tbl <- modeltime_forecast(calib_tbl, new_data = test_tbl, conf_by_id = TRUE)
+    fcast_tbl <- fc_forecast(calib_tbl, new_data = test_tbl, conf_by_id = TRUE)
     expect_true("id" %in% names(fcast_tbl))
 
     width_tbl <- fcast_tbl %>%
@@ -627,14 +627,14 @@ test_that("calibrating a fitted model with id gives per-series intervals", {
     expect_false(isTRUE(all.equal(width_tbl$width[1], width_tbl$width[2])))
 
     # Forecasting the calibration data (new_data = NULL) keeps the id
-    fcast_null_tbl <- suppressMessages(modeltime_forecast(calib_tbl, conf_by_id = TRUE))
+    fcast_null_tbl <- suppressMessages(fc_forecast(calib_tbl, conf_by_id = TRUE))
     expect_true("id" %in% names(fcast_null_tbl))
     expect_false(anyNA(fcast_null_tbl$.conf_lo))
 
     # Without an id in the calibration data, fall back to global intervals
-    calib_global_tbl <- suppressMessages(modeltime_calibrate(model_fit, new_data = test_tbl))
+    calib_global_tbl <- suppressMessages(fc_calibrate(model_fit, new_data = test_tbl))
     expect_warning(
-        fcast_global_tbl <- modeltime_forecast(
+        fcast_global_tbl <- fc_forecast(
             calib_global_tbl, new_data = test_tbl,
             conf_by_id = TRUE, conf_method = "conformal_split"
         ),
@@ -654,12 +654,12 @@ test_that("conf_by_id falls back to global intervals when forecast rows have no 
         parsnip::fit(value ~ as.numeric(date), data = rsample::training(splits))
 
     calib_tbl <- suppressMessages(
-        modeltime_calibrate(model_fit, new_data = rsample::testing(splits), id = "id")
+        fc_calibrate(model_fit, new_data = rsample::testing(splits), id = "id")
     )
 
     # With h, the forecast rows have no id; the actual rows from actual_data do
     warnings <- testthat::capture_warnings(
-        fcast_tbl <- modeltime_forecast(calib_tbl, h = 6, actual_data = m750, conf_by_id = TRUE)
+        fcast_tbl <- fc_forecast(calib_tbl, h = 6, actual_data = m750, conf_by_id = TRUE)
     )
 
     expect_length(warnings, 1)
@@ -690,7 +690,7 @@ test_that("in-sample calibration of grouped naive models matches rows by id and 
         dplyr::filter(date >= as.Date("2010-01-01")) %>%
         dplyr::arrange(date, id)
 
-    calib_tbl <- suppressMessages(modeltime_calibrate(model_fit, new_data = calib_rows, id = "id"))
+    calib_tbl <- suppressMessages(fc_calibrate(model_fit, new_data = calib_rows, id = "id"))
     cal       <- calib_tbl$.calibration_data[[1]]
 
     expected <- panel_tbl %>%
@@ -722,12 +722,12 @@ test_that("the window_reg mean fast path matches the general loop", {
 
     for (v in list(v_full, v_na, v_inf)) {
         for (w in c(Inf, 1, 5, 24)) {
-            fast <- modeltime:::baseline_window_fitted(v[sh], idx[sh], id[sh], window = w, fun = mean)
-            slow <- modeltime:::baseline_window_fitted(v[sh], idx[sh], id[sh], window = w, fun = mean_wrapper)
+            fast <- fcflow:::baseline_window_fitted(v[sh], idx[sh], id[sh], window = w, fun = mean)
+            slow <- fcflow:::baseline_window_fitted(v[sh], idx[sh], id[sh], window = w, fun = mean_wrapper)
             expect_equal(fast, slow)
 
-            fast_rm <- modeltime:::baseline_window_fitted(v[sh], idx[sh], id[sh], window = w, fun = mean, na.rm = TRUE)
-            slow_rm <- modeltime:::baseline_window_fitted(v[sh], idx[sh], id[sh], window = w, fun = mean_wrapper, na.rm = TRUE)
+            fast_rm <- fcflow:::baseline_window_fitted(v[sh], idx[sh], id[sh], window = w, fun = mean, na.rm = TRUE)
+            slow_rm <- fcflow:::baseline_window_fitted(v[sh], idx[sh], id[sh], window = w, fun = mean_wrapper, na.rm = TRUE)
             expect_equal(fast_rm, slow_rm)
         }
     }
@@ -758,7 +758,7 @@ test_that("in-sample calibration of grouped models handles unmatched, ragged and
     model_fit_old <- fit_naive(panel_tbl)
     model_fit_old$fit$extras$id_values <- NULL
     expect_warning(
-        calib_old <- suppressMessages(modeltime_calibrate(model_fit_old, new_data = calib_rows, id = "id")),
+        calib_old <- suppressMessages(fc_calibrate(model_fit_old, new_data = calib_rows, id = "id")),
         "could not be matched"
     )
     expect_true(all(is.na(calib_old$.calibration_data[[1]]$.prediction)))
@@ -766,7 +766,7 @@ test_that("in-sample calibration of grouped models handles unmatched, ragged and
     # Ragged panel: rows outside their own series' training data are predicted
     ragged_tbl <- panel_tbl %>% dplyr::filter(!(id == "M750" & date >= as.Date("2010-01-01")))
     hold_tbl   <- panel_tbl %>% dplyr::filter(id == "M750", date >= as.Date("2010-01-01"))
-    calib_ragged <- suppressMessages(modeltime_calibrate(fit_naive(ragged_tbl), new_data = hold_tbl, id = "id"))
+    calib_ragged <- suppressMessages(fc_calibrate(fit_naive(ragged_tbl), new_data = hold_tbl, id = "id"))
     cal_ragged   <- calib_ragged$.calibration_data[[1]]
     last_m750    <- ragged_tbl %>% dplyr::filter(id == "M750") %>% dplyr::slice_tail(n = 1) %>% dplyr::pull(value)
 
@@ -776,7 +776,7 @@ test_that("in-sample calibration of grouped models handles unmatched, ragged and
 
     # A duplicated training row does not break calibration
     dup_tbl   <- dplyr::bind_rows(panel_tbl, panel_tbl[1, ])
-    calib_dup <- suppressMessages(modeltime_calibrate(fit_naive(dup_tbl), new_data = dup_tbl, id = "id"))
+    calib_dup <- suppressMessages(fc_calibrate(fit_naive(dup_tbl), new_data = dup_tbl, id = "id"))
     expect_equal(nrow(calib_dup$.calibration_data[[1]]), nrow(dup_tbl))
 
     # Series with no shared dates are still matched by id
@@ -789,7 +789,7 @@ test_that("in-sample calibration of grouped models handles unmatched, ragged and
         dplyr::filter(date >= as.Date("2004-07-01"), date <= as.Date("2005-06-01")) %>%
         dplyr::slice_sample(prop = 1)
     calib_disjoint <- suppressMessages(
-        modeltime_calibrate(fit_naive(disjoint_tbl), new_data = disjoint_rows, id = "id")
+        fc_calibrate(fit_naive(disjoint_tbl), new_data = disjoint_rows, id = "id")
     )
     cal_disjoint <- calib_disjoint$.calibration_data[[1]]
     expect_equal(cal_disjoint$id, disjoint_rows$id)
@@ -825,7 +825,7 @@ test_that("grouped baseline calibration decides in-sample rows per series", {
     calib_rows <- store_tbl %>%
         dplyr::filter(date >= as.Date("2010-01-01")) %>%
         dplyr::arrange(date, store)
-    calib_tbl <- suppressMessages(modeltime_calibrate(wflw_fit, new_data = calib_rows, id = "store"))
+    calib_tbl <- suppressMessages(fc_calibrate(wflw_fit, new_data = calib_rows, id = "store"))
     expected  <- dplyr::left_join(calib_rows, prev_tbl, by = c("id", "date"))
 
     expect_equal(calib_tbl$.type, "Fitted")
@@ -837,7 +837,7 @@ test_that("grouped baseline calibration decides in-sample rows per series", {
         parsnip::set_engine("naive") %>%
         parsnip::fit(value ~ date + id, data = gap_tbl)
     gap_rows  <- gap_tbl %>% dplyr::filter(date >= as.Date("2010-06-01"))
-    calib_gap <- suppressMessages(modeltime_calibrate(gap_fit, new_data = gap_rows, id = "id"))
+    calib_gap <- suppressMessages(fc_calibrate(gap_fit, new_data = gap_rows, id = "id"))
     expected_gap <- dplyr::left_join(gap_rows, prev_tbl, by = c("id", "date"))
 
     expect_equal(calib_gap$.type, "Fitted")
@@ -853,7 +853,7 @@ test_that("grouped baseline calibration decides in-sample rows per series", {
 
     mixed_rows <- panel_tbl %>% dplyr::filter(date >= as.Date("2010-01-01"))
     expect_warning(
-        calib_mixed <- suppressMessages(modeltime_calibrate(old_fit, new_data = mixed_rows, id = "id")),
+        calib_mixed <- suppressMessages(fc_calibrate(old_fit, new_data = mixed_rows, id = "id")),
         "could not be matched"
     )
     cal_mixed <- calib_mixed$.calibration_data[[1]]
@@ -896,7 +896,7 @@ test_that("grouped baseline calibration handles outcome steps, NA ids, fit_xy an
         parsnip::fit(store_tbl)
 
     calib_rows <- store_tbl %>% dplyr::filter(date >= as.Date("2010-01-01"))
-    calib_tbl  <- suppressMessages(modeltime_calibrate(wflw_fit, new_data = calib_rows, id = "store"))
+    calib_tbl  <- suppressMessages(fc_calibrate(wflw_fit, new_data = calib_rows, id = "store"))
     cal <- calib_tbl$.calibration_data[[1]] %>% dplyr::rename(.index = date)
 
     expect_equal(calib_tbl$.type, "Fitted")
@@ -910,7 +910,7 @@ test_that("grouped baseline calibration handles outcome steps, NA ids, fit_xy an
         workflows::add_model(naive_reg(id = "id") %>% parsnip::set_engine("naive")) %>%
         parsnip::fit(na_tbl)
     calib_na <- suppressMessages(
-        modeltime_calibrate(na_fit, new_data = dplyr::filter(na_tbl, date >= as.Date("2010-01-01")), id = "id")
+        fc_calibrate(na_fit, new_data = dplyr::filter(na_tbl, date >= as.Date("2010-01-01")), id = "id")
     )
     expect_equal(calib_na$.type, "Fitted")
     expect_false(anyNA(calib_na$.calibration_data[[1]]$.prediction))
@@ -920,7 +920,7 @@ test_that("grouped baseline calibration handles outcome steps, NA ids, fit_xy an
         parsnip::set_engine("naive") %>%
         parsnip::fit_xy(x = panel_tbl[, c("date", "id")], y = panel_tbl$value)
     calib_xy <- suppressMessages(
-        modeltime_calibrate(xy_fit, new_data = dplyr::filter(panel_tbl, date >= as.Date("2010-01-01")), id = "id")
+        fc_calibrate(xy_fit, new_data = dplyr::filter(panel_tbl, date >= as.Date("2010-01-01")), id = "id")
     )
     expect_equal(calib_xy$.type, "Fitted")
 
@@ -931,7 +931,7 @@ test_that("grouped baseline calibration handles outcome steps, NA ids, fit_xy an
         parsnip::set_engine("snaive") %>%
         parsnip::fit(value ~ date + id, data = train_tbl)
     mixed_rows <- panel_tbl %>% dplyr::filter(date >= as.Date("2010-01-01"))
-    calib_snaive <- suppressMessages(modeltime_calibrate(snaive_fit, new_data = mixed_rows, id = "id"))
+    calib_snaive <- suppressMessages(fc_calibrate(snaive_fit, new_data = mixed_rows, id = "id"))
     cal_snaive   <- calib_snaive$.calibration_data[[1]]
 
     expected <- mixed_rows %>%
@@ -962,7 +962,7 @@ test_that("panel models without saved ids are predicted when ids are requested",
     # Same dates in the same order, ids reversed within each date
     calib_rows <- dplyr::arrange(panel_tbl, date, dplyr::desc(id))
 
-    calib_tbl <- suppressMessages(modeltime_calibrate(model_fit, new_data = calib_rows, id = "id"))
+    calib_tbl <- suppressMessages(fc_calibrate(model_fit, new_data = calib_rows, id = "id"))
     cal       <- calib_tbl$.calibration_data[[1]]
 
     expect_equal(calib_tbl$.type, "Test")
@@ -973,22 +973,22 @@ test_that("panel models without saved ids are predicted when ids are requested",
 })
 
 
-test_that("modeltime_forecast rejects conf_interval outside (0, 1)", {
+test_that("fc_forecast rejects conf_interval outside (0, 1)", {
 
     skip_on_cran()
 
     calib_tbl <- parsnip::linear_reg() %>%
         parsnip::set_engine("lm") %>%
         parsnip::fit(value ~ as.numeric(date), data = rsample::training(splits)) %>%
-        modeltime_table() %>%
-        modeltime_calibrate(rsample::testing(splits))
+        fc_table() %>%
+        fc_calibrate(rsample::testing(splits))
 
     expect_error(
-        modeltime_forecast(calib_tbl, new_data = rsample::testing(splits), conf_interval = 95),
+        fc_forecast(calib_tbl, new_data = rsample::testing(splits), conf_interval = 95),
         "proportion"
     )
     expect_error(
-        modeltime_forecast(calib_tbl, new_data = rsample::testing(splits), conf_interval = NA),
+        fc_forecast(calib_tbl, new_data = rsample::testing(splits), conf_interval = NA),
         "proportion"
     )
 
@@ -997,7 +997,7 @@ test_that("modeltime_forecast rejects conf_interval outside (0, 1)", {
 
 # FAILED MODELS ----
 
-test_that("modeltime_forecast reports failed models and keeps the actual data", {
+test_that("fc_forecast reports failed models and keeps the actual data", {
 
     skip_on_cran()
 
@@ -1015,8 +1015,8 @@ test_that("modeltime_forecast reports failed models and keeps the actual data", 
         parsnip::fit(value ~ as.numeric(date), data = train_tbl)
 
     expect_warning(
-        fcast_tbl <- modeltime_table(fit_bad, fit_good) %>%
-            modeltime_forecast(new_data = test_tbl, actual_data = test_tbl),
+        fcast_tbl <- fc_table(fit_bad, fit_good) %>%
+            fc_forecast(new_data = test_tbl, actual_data = test_tbl),
         "Model 1"
     )
 
@@ -1025,7 +1025,7 @@ test_that("modeltime_forecast reports failed models and keeps the actual data", 
     expect_equal(attr(fcast_tbl, "error_tbl")$.model_id, 1L)
 
     expect_error(
-        modeltime_table(fit_bad) %>% modeltime_forecast(new_data = test_tbl),
+        fc_table(fit_bad) %>% fc_forecast(new_data = test_tbl),
         "All models failed"
     )
 
@@ -1048,8 +1048,8 @@ test_that("workflow forecasts use the stored mold, including formula workflows",
         workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm")) %>%
         parsnip::fit(train_tbl)
 
-    fcast_tbl <- modeltime_table(wflw_fit) %>%
-        modeltime_forecast(new_data = test_tbl)
+    fcast_tbl <- fc_table(wflw_fit) %>%
+        fc_forecast(new_data = test_tbl)
 
     expect_equal(fcast_tbl$.value, unname(predict(wflw_fit, test_tbl)$.pred))
 
@@ -1068,8 +1068,8 @@ test_that("workflow forecasts use the stored mold, including formula workflows",
         workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm")) %>%
         parsnip::fit(dplyr::filter(train_tbl, date >= as.Date("2005-01-01")))
 
-    fcast_rec_tbl <- modeltime_table(wflw_rec_fit) %>%
-        modeltime_forecast(new_data = test_tbl)
+    fcast_rec_tbl <- fc_table(wflw_rec_fit) %>%
+        fc_forecast(new_data = test_tbl)
 
     expect_equal(fcast_rec_tbl$.value, unname(predict(wflw_rec_fit, test_tbl)$.pred))
 
@@ -1079,8 +1079,8 @@ test_that("workflow forecasts use the stored mold, including formula workflows",
         workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm")) %>%
         parsnip::fit(train_tbl)
 
-    fcast_var_tbl <- modeltime_table(wflw_var_fit) %>%
-        modeltime_forecast(new_data = test_tbl)
+    fcast_var_tbl <- fc_table(wflw_var_fit) %>%
+        fc_forecast(new_data = test_tbl)
 
     expect_equal(fcast_var_tbl$.value, unname(predict(wflw_var_fit, test_tbl)$.pred))
 

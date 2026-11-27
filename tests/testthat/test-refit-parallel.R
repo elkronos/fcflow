@@ -33,13 +33,13 @@ test_that("refit works in parallel", {
         fit(data_set)
 
 
-    model_tbl <- modeltime_table(
+    model_tbl <- fc_table(
         wflw_fit_prophet,
         wflw_fit_svm
     )
 
     refit_tbl <- model_tbl %>%
-        modeltime_refit(
+        fc_refit(
             data = m4_monthly_jumbled,
             control = control_refit(
                 verbose   = TRUE,

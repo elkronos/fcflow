@@ -50,7 +50,7 @@ test_that("Tuning, arima_boost", {
     parallel_start(2, .method = "future")
 
     # Tune
-    # This fails if no previous versions of modeltime exist.
+    # This fails if no previous versions of fcflow exist.
     tune_results_boosted <- workflows::workflow() %>%
         workflows::add_recipe(recipe_spec) %>%
         workflows::add_model(model_spec) %>%

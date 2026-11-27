@@ -111,7 +111,7 @@
 #' - `use_constant` - Ignored, with a warning, while orders are selected,
 #'  because `smooth::auto.adam()` chooses the constant itself. Set the
 #'  orders or `select_order = FALSE` to use it.
-#' - `xreg` - This is supplied via the parsnip / modeltime `fit()` interface
+#' - `xreg` - This is supplied via the parsnip / fcflow `fit()` interface
 #'  (so don't provide this manually). See Fit Details (below).
 #'
 #' The default fit uses one distribution because `smooth::auto.adam()`
@@ -135,7 +135,7 @@
 #' Other options and argument can be set using `set_engine()`.
 #'
 #' Parameter Notes:
-#' - `xreg` - This is supplied via the parsnip / modeltime `fit()` interface
+#' - `xreg` - This is supplied via the parsnip / fcflow `fit()` interface
 #'  (so don't provide this manually). See Fit Details (below).
 #'
 #'
@@ -366,7 +366,7 @@ translate.adam_reg <- function(x, engine = x$engine, ...) {
 
 # FIT - ADAM -----
 
-#' Low-Level ADAM function for translating modeltime to forecast
+#' Low-Level ADAM function for translating fcflow to forecast
 #'
 #' @param x A data.frame of predictors
 #' @param y A vector with outcome
@@ -495,7 +495,7 @@ adam_fit_impl <- function(x, y, period = "auto", p = 0, d = 0, q = 0, P = 0, D =
 
 
     # RETURN
-    new_modeltime_bridge(
+    new_fc_bridge(
         class = "Adam_fit_impl",
 
         # Models
@@ -573,7 +573,7 @@ Adam_predict_impl <- function(object, new_data, ...) {
 
 # FIT - AUTO ADAM -----
 
-#' Low-Level ADAM function for translating modeltime to forecast
+#' Low-Level ADAM function for translating fcflow to forecast
 #'
 #' @param x A data.frame of predictors
 #' @param y A vector with outcome
@@ -736,7 +736,7 @@ auto_adam_fit_impl <- function(
     fit_adam <- rlang::eval_tidy(fit_call)
 
     # RETURN
-    new_modeltime_bridge(
+    new_fc_bridge(
         class = "Auto_adam_fit_impl",
 
         # Models

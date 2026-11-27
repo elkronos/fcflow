@@ -1,17 +1,15 @@
-Package: modeltime
-Title: The Tidymodels Extension for Time Series Modeling
-Version: 1.3.5
+Package: fcflow
+Title: Time Series Forecasting Workflows with 'tidymodels'
+Version: 0.1.0.9000
 Authors@R: 
     person("elkronos", email = "130187349+elkronos@users.noreply.github.com", role = c("aut", "cre", "cph"))
-Description: 
-    The time series forecasting framework for use with the 'tidymodels' ecosystem. 
-    Models include ARIMA, Exponential Smoothing, and additional time series models
-    from the 'forecast' and 'prophet' packages. Refer to "Forecasting Principles & Practice, Second edition" 
-    (<https://otexts.com/fpp2/>).
-    Refer to "Prophet: forecasting at scale" 
-    (<https://research.facebook.com/blog/2017/02/prophet-forecasting-at-scale/>.).
-URL: https://github.com/elkronos/forecast,
-    https://elkronos.github.io/forecast/
+Description: Fits classical time series models, such as ARIMA, exponential
+    smoothing, TBATS and 'prophet', next to any 'parsnip' regression model,
+    and handles them in one table: calibrate on a test set, compare accuracy,
+    refit on all the data and forecast with prediction intervals. Also covers
+    panel data, nested forecasting of many series, recursive forecasts and
+    parallel processing.
+URL: https://github.com/elkronos/forecast
 BugReports: https://github.com/elkronos/forecast/issues
 License: MIT + file LICENSE
 Encoding: UTF-8

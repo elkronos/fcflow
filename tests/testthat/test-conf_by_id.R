@@ -30,7 +30,7 @@ test_that("Confidence and Accuracy by ID", {
         fit(rsample::training(splits))
 
 
-    model_tbl <- modeltime_table(
+    model_tbl <- fc_table(
         wflw_xgb,
         wflw_xgb
     )
@@ -41,7 +41,7 @@ test_that("Confidence and Accuracy by ID", {
     test_data <- rsample::testing(splits) %>% dplyr::arrange(ID, date)
 
     calib_tbl <- model_tbl %>%
-        modeltime_calibrate(new_data = test_data, id = "ID")
+        fc_calibrate(new_data = test_data, id = "ID")
 
     df <- calib_tbl$.calibration_data[[1]]
 
@@ -59,7 +59,7 @@ test_that("Confidence and Accuracy by ID", {
     # The warning is throttled, so show it even if an earlier call showed it.
     rlang::local_options(rlib_warning_verbosity = "verbose")
     expect_warning(
-        df_1 <- calib_tbl %>% modeltime_accuracy(acc_by_id = FALSE),
+        df_1 <- calib_tbl %>% fc_accuracy(acc_by_id = FALSE),
         "pools them"
     )
 
@@ -68,7 +68,7 @@ test_that("Confidence and Accuracy by ID", {
 
     expect_equal(df_1_nrow, 2)
 
-    df_2 <- calib_tbl %>% modeltime_accuracy(acc_by_id = TRUE)
+    df_2 <- calib_tbl %>% fc_accuracy(acc_by_id = TRUE)
 
     df_2_ncol <- ncol(df_2)
     df_2_nrow <- nrow(df_2)
@@ -80,7 +80,7 @@ test_that("Confidence and Accuracy by ID", {
     # FORECAST CONF INTERVAL BY ID ----
 
     forecast_tbl <- calib_tbl %>%
-        modeltime_forecast(
+        fc_forecast(
             new_data    = rsample::testing(splits),
             actual_data = NULL,
             conf_by_id  = TRUE

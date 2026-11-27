@@ -43,11 +43,11 @@ test_that("Workflowsets Tests", {
         ),
         cross   = TRUE
     ) %>%
-        mutate(.model_id = dplyr::row_number()) # Generate ID for linking to the fitted modeltime tabe
+        mutate(.model_id = dplyr::row_number()) # Generate ID for linking to the fitted fcflow tabe
 
 
 
-    model_tbl <- wfsets %>% modeltime_fit_workflowset(
+    model_tbl <- wfsets %>% fc_fit_workflowset(
         data_set,
         control = control_fit_workflowset(allow_par = FALSE)
     )
@@ -130,8 +130,8 @@ test_that("Workflowsets Tests", {
 
 
     # "Parallel - workflowset is correct order" ----
-    # Note: this call fails if no previous versions of modeltime exist.
-    model_par_tbl <- wfsets %>% modeltime_fit_workflowset(
+    # Note: this call fails if no previous versions of fcflow exist.
+    model_par_tbl <- wfsets %>% fc_fit_workflowset(
         data_set,
         control = control_fit_workflowset(allow_par = TRUE, cores = 2)
     )

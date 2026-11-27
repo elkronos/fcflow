@@ -89,7 +89,7 @@
 #' @details
 #'
 #' ``` {r eval = FALSE}
-#' m750_models <- modeltime_table(
+#' m750_models <- fc_table(
 #'     wflw_fit_arima,
 #'     wflw_fit_prophet,
 #'     wflw_fit_glmnet

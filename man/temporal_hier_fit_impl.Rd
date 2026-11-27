@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-temporal_hierarchy.R
 \name{temporal_hier_fit_impl}
 \alias{temporal_hier_fit_impl}
-\title{Low-Level Temporaral Hierarchical function for translating modeltime to forecast}
+\title{Low-Level Temporaral Hierarchical function for translating fcflow to forecast}
 \usage{
 temporal_hier_fit_impl(
   x,
@@ -28,6 +28,6 @@ of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time v
 \item{...}{Additional arguments passed to \code{forecast::ets}}
 }
 \description{
-Low-Level Temporaral Hierarchical function for translating modeltime to forecast
+Low-Level Temporaral Hierarchical function for translating fcflow to forecast
 }
 \keyword{internal}

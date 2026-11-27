@@ -1,14 +1,14 @@
-#' Succinct summary of Modeltime Tables
+#' Succinct summary of Model Tables
 #'
 #' `type_sum` controls how objects are shown when inside tibble
 #'  columns.
-#' @param x	A `mdl_time_tbl` object to summarise.
+#' @param x	A `fc_tbl` object to summarise.
 #' @return A character value.
 #' @importFrom tibble type_sum
 #' @keywords internal
 #' @export
-type_sum.mdl_time_tbl <- function(x) {
-    stringr::str_glue("model_time")
+type_sum.fc_tbl <- function(x) {
+    stringr::str_glue("fc_tbl")
 }
 
 #' @importFrom tibble type_sum

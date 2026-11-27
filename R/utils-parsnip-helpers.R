@@ -43,7 +43,7 @@ pull_parsnip_preprocessor.model_fit <- function(object) {
 
 find_parsnip_formula_form <- function(object) {
 
-    if (is_modeltime_model(object)){
+    if (is_fc_model(object)){
         object <- object$fit$models$model_1
     } else {
         object <- object$fit

@@ -54,13 +54,13 @@
 #'
 #' @section Engine Details:
 #'
-#' The standardized parameter names in `modeltime` can be mapped to their original
+#' The standardized parameter names in `fcflow` can be mapped to their original
 #' names in each engine:
 #'
 #' ```{r echo = FALSE}
 #' # parsnip::convert_args("arima_reg")
 #' tibble::tribble(
-#'     ~ "modeltime", ~ "forecast::auto.arima", ~ "forecast::Arima",
+#'     ~ "fcflow", ~ "forecast::auto.arima", ~ "forecast::Arima",
 #'     "seasonal_period", "ts(frequency)", "ts(frequency)",
 #'     "non_seasonal_ar, non_seasonal_differences, non_seasonal_ma", "max.p(5), max.d(2), max.q(5)", "order = c(p(0), d(0), q(0))",
 #'     "seasonal_ar, seasonal_differences, seasonal_ma", "max.P(2), max.D(1), max.Q(2)", "seasonal = c(P(0), D(0), Q(0))"
@@ -85,7 +85,7 @@
 #' Parameter Notes:
 #' - All values of nonseasonal pdq and seasonal PDQ are maximums.
 #'  The `forecast::auto.arima()` model will select a value using these as an upper limit.
-#' - `xreg` - This is supplied via the parsnip / modeltime `fit()` interface
+#' - `xreg` - This is supplied via the parsnip / fcflow `fit()` interface
 #'  (so don't provide this manually). See Fit Details (below).
 #'
 #' __arima__
@@ -102,7 +102,7 @@
 #' Other options and argument can be set using `set_engine()`.
 #'
 #' Parameter Notes:
-#' - `xreg` - This is supplied via the parsnip / modeltime `fit()` interface
+#' - `xreg` - This is supplied via the parsnip / fcflow `fit()` interface
 #'  (so don't provide this manually). See Fit Details (below).
 #' - `method` - The default is set to "ML" (Maximum Likelihood).
 #'  This method is more robust at the expense of speed and possible
@@ -311,7 +311,7 @@ translate.arima_reg <- function(x, engine = x$engine, ...) {
 
 # FIT - Arima -----
 
-#' Low-Level ARIMA function for translating modeltime to forecast
+#' Low-Level ARIMA function for translating fcflow to forecast
 #'
 #' @param x A dataframe of xreg (exogenous regressors)
 #' @param y A numeric vector of values to fit
@@ -360,7 +360,7 @@ Arima_fit_impl <- function(x, y, period = "auto",
     }
 
     # RETURN
-    new_modeltime_bridge(
+    new_fc_bridge(
         class = "Arima_fit_impl",
 
         # Models
@@ -396,7 +396,7 @@ print.Arima_fit_impl <- function(x, ...) {
 
 # FIT - Auto Arima -----
 
-#' Low-Level ARIMA function for translating modeltime to forecast
+#' Low-Level ARIMA function for translating fcflow to forecast
 #'
 #' @param x A dataframe of xreg (exogenous regressors)
 #' @param y A numeric vector of values to fit
@@ -452,7 +452,7 @@ auto_arima_fit_impl <- function(x, y, period = "auto",
     }
 
     # RETURN
-    new_modeltime_bridge(
+    new_fc_bridge(
         class = "auto_arima_fit_impl",
 
         # Models

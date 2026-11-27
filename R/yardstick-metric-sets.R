@@ -3,7 +3,7 @@
 #'
 #' This is a wrapper for `metric_set()` with several common forecast / regression
 #' accuracy metrics included. These are the default time series accuracy
-#' metrics used with [modeltime_accuracy()].
+#' metrics used with [fc_accuracy()].
 #'
 #' @param ... Add additional `yardstick` metrics
 #'
@@ -12,7 +12,7 @@
 #' # Default Forecast Accuracy Metric Set
 #'
 #' The primary purpose is to use the default accuracy metrics to calculate the following
-#' forecast accuracy metrics using [modeltime_accuracy()]:
+#' forecast accuracy metrics using [fc_accuracy()]:
 #'
 #' - MAE - Mean absolute error, `mae()`
 #' - MAPE - Mean absolute percentage error, `mape()`
@@ -27,7 +27,7 @@
 #'
 #' `mase()` is [yardstick::mase()] with its defaults, `m = 1` and no `mae_train`.
 #' It divides the mean absolute error by the mean absolute lag-1 change of the
-#' actual values in the data it is given. In [modeltime_accuracy()] that is the
+#' actual values in the data it is given. In [fc_accuracy()] that is the
 #' calibration (test) data, so the scale is a non-seasonal naive forecast inside
 #' the test window. This is not the definition of Hyndman and Koehler (2006),
 #' which scales by the in-sample (seasonal) naive error of the training data.
@@ -43,7 +43,7 @@
 #'
 #' When the calibration data holds several time series and they are pooled,
 #' the lag-1 changes run from one series into the next. Use
-#' `modeltime_accuracy(acc_by_id = TRUE)` to get one MASE per series.
+#' `fc_accuracy(acc_by_id = TRUE)` to get one MASE per series.
 #'
 #' # Extended Forecast Accuracy Metric Set
 #'
@@ -127,7 +127,7 @@ extended_forecast_accuracy_metric_set <- function(...) {
 # SUMMARIZE ACCURACY ----
 #' Summarize Accuracy Metrics
 #'
-#' This is an internal function used by `modeltime_accuracy()`.
+#' This is an internal function used by `fc_accuracy()`.
 #'
 #' @param data A `data.frame` containing the truth and estimate columns.
 #' @param truth The column identifier for the true results (numeric).

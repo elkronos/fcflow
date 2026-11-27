@@ -17,7 +17,7 @@ make_prophet_boost <- function() {
     parsnip::set_model_engine("prophet_boost", mode = "regression", eng = "prophet_xgboost")
     parsnip::set_dependency("prophet_boost", eng = "prophet_xgboost", pkg = "prophet")
     parsnip::set_dependency("prophet_boost", eng = "prophet_xgboost", pkg = "xgboost")
-    parsnip::set_dependency("prophet_boost", eng = "prophet_xgboost", pkg = "modeltime")
+    parsnip::set_dependency("prophet_boost", eng = "prophet_xgboost", pkg = "fcflow")
 
     # * Args - Prophet ----
     parsnip::set_model_arg(
@@ -25,7 +25,7 @@ make_prophet_boost <- function() {
         eng          = "prophet_xgboost",
         parsnip      = "growth",
         original     = "growth",
-        func         = list(pkg = "modeltime", fun = "growth"),
+        func         = list(pkg = "fcflow", fun = "growth"),
         has_submodel = FALSE
     )
 
@@ -34,7 +34,7 @@ make_prophet_boost <- function() {
         eng          = "prophet_xgboost",
         parsnip      = "changepoint_num",
         original     = "n.changepoints",
-        func         = list(pkg = "modeltime", fun = "changepoint_num"),
+        func         = list(pkg = "fcflow", fun = "changepoint_num"),
         has_submodel = FALSE
     )
 
@@ -43,7 +43,7 @@ make_prophet_boost <- function() {
         eng          = "prophet_xgboost",
         parsnip      = "changepoint_range",
         original     = "changepoint.range",
-        func         = list(pkg = "modeltime", fun = "changepoint_range"),
+        func         = list(pkg = "fcflow", fun = "changepoint_range"),
         has_submodel = FALSE
     )
 
@@ -52,7 +52,7 @@ make_prophet_boost <- function() {
         eng          = "prophet_xgboost",
         parsnip      = "seasonality_yearly",
         original     = "yearly.seasonality",
-        func         = list(pkg = "modeltime", fun = "seasonality_yearly"),
+        func         = list(pkg = "fcflow", fun = "seasonality_yearly"),
         has_submodel = FALSE
     )
 
@@ -61,7 +61,7 @@ make_prophet_boost <- function() {
         eng          = "prophet_xgboost",
         parsnip      = "seasonality_weekly",
         original     = "weekly.seasonality",
-        func         = list(pkg = "modeltime", fun = "seasonality_weekly"),
+        func         = list(pkg = "fcflow", fun = "seasonality_weekly"),
         has_submodel = FALSE
     )
 
@@ -70,7 +70,7 @@ make_prophet_boost <- function() {
         eng          = "prophet_xgboost",
         parsnip      = "seasonality_daily",
         original     = "daily.seasonality",
-        func         = list(pkg = "modeltime", fun = "seasonality_daily"),
+        func         = list(pkg = "fcflow", fun = "seasonality_daily"),
         has_submodel = FALSE
     )
 
@@ -79,7 +79,7 @@ make_prophet_boost <- function() {
         eng          = "prophet_xgboost",
         parsnip      = "season",
         original     = "seasonality.mode",
-        func         = list(pkg = "modeltime", fun = "season"),
+        func         = list(pkg = "fcflow", fun = "season"),
         has_submodel = FALSE
     )
 
@@ -88,7 +88,7 @@ make_prophet_boost <- function() {
         eng          = "prophet_xgboost",
         parsnip      = "prior_scale_changepoints",
         original     = "changepoint.prior.scale",
-        func         = list(pkg = "modeltime", fun = "prior_scale_changepoints"),
+        func         = list(pkg = "fcflow", fun = "prior_scale_changepoints"),
         has_submodel = FALSE
     )
 
@@ -97,7 +97,7 @@ make_prophet_boost <- function() {
         eng          = "prophet_xgboost",
         parsnip      = "prior_scale_seasonality",
         original     = "seasonality.prior.scale",
-        func         = list(pkg = "modeltime", fun = "prior_scale_seasonality"),
+        func         = list(pkg = "fcflow", fun = "prior_scale_seasonality"),
         has_submodel = FALSE
     )
 
@@ -106,7 +106,7 @@ make_prophet_boost <- function() {
         eng          = "prophet_xgboost",
         parsnip      = "prior_scale_holidays",
         original     = "holidays.prior.scale",
-        func         = list(pkg = "modeltime", fun = "prior_scale_holidays"),
+        func         = list(pkg = "fcflow", fun = "prior_scale_holidays"),
         has_submodel = FALSE
     )
 
@@ -115,7 +115,7 @@ make_prophet_boost <- function() {
         eng          = "prophet_xgboost",
         parsnip      = "logistic_cap",
         original     = "logistic_cap",
-        func         = list(pkg = "modeltime", fun = "logistic_cap"),
+        func         = list(pkg = "fcflow", fun = "logistic_cap"),
         has_submodel = FALSE
     )
 
@@ -124,7 +124,7 @@ make_prophet_boost <- function() {
         eng          = "prophet_xgboost",
         parsnip      = "logistic_floor",
         original     = "logistic_floor",
-        func         = list(pkg = "modeltime", fun = "logistic_floor"),
+        func         = list(pkg = "fcflow", fun = "logistic_floor"),
         has_submodel = FALSE
     )
 
@@ -216,7 +216,7 @@ make_prophet_boost <- function() {
         value         = list(
             interface = "data.frame",
             protect   = c("x", "y"),
-            func      = c(fun = "prophet_xgboost_fit_impl"),
+            func      = c(pkg = "fcflow", fun = "prophet_xgboost_fit_impl"),
             defaults  = list(uncertainty.samples = 0,
                              objective = "reg:squarederror",
                              nthread = 1,

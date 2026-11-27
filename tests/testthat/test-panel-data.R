@@ -50,14 +50,14 @@ test_that("Panel Data - Forecast Jumbled", {
 
     # Panel Data - Forecast Jumbled
 
-    model_tbl <- modeltime_table(
+    model_tbl <- fc_table(
         wflw_fit_prophet,
         wflw_fit_svm
     )
 
     # Calibration
     calibration_tbl <- model_tbl %>%
-        modeltime_calibrate(data_set)
+        fc_calibrate(data_set)
 
     expect_equal(calibration_tbl$.type, c("Fitted", "Test"))
     expect_true(all(c(".type", ".calibration_data") %in% names(calibration_tbl)))
@@ -69,7 +69,7 @@ test_that("Panel Data - Forecast Jumbled", {
     rlang::local_options(rlib_warning_verbosity = "verbose")
     expect_warning(
         accuracy_tbl <- calibration_tbl %>%
-            modeltime_accuracy(),
+            fc_accuracy(),
         "pools them"
     )
 
@@ -78,14 +78,14 @@ test_that("Panel Data - Forecast Jumbled", {
 
     # * Forecast ----
     forecast_tbl <- calibration_tbl %>%
-        modeltime_forecast(
+        fc_forecast(
             new_data       = data_set,
             actual_data    = data_set,
             keep_data      = TRUE,
             arrange_index  = FALSE
         )
 
-    # forecast_tbl %>% group_by(id) %>% plot_modeltime_forecast()
+    # forecast_tbl %>% group_by(id) %>% plot_fc_forecast()
 
     # * Test Actual ----
     actual_tbl <- forecast_tbl %>%
@@ -106,21 +106,21 @@ test_that("Panel Data - Forecast Jumbled", {
 
     # Using h with overlapping actual data
     expect_error({
-        modeltime_table(
+        fc_table(
             wflw_fit_prophet,
             wflw_fit_svm
         ) %>%
-            modeltime_forecast(h = "2 years", actual_data = data_set)
+            fc_forecast(h = "2 years", actual_data = data_set)
     })
 
     # Using h with overlapping actual data
     expect_error({
-        modeltime_table(
+        fc_table(
             wflw_fit_prophet,
             wflw_fit_svm
         ) %>%
-            modeltime_calibrate(data_set, quiet = FALSE) %>%
-            modeltime_forecast(h = "2 years")
+            fc_calibrate(data_set, quiet = FALSE) %>%
+            fc_forecast(h = "2 years")
     })
 
 })

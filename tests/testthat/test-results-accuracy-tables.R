@@ -1,5 +1,5 @@
 # FORECAST PLOTS -----
-context("TEST MODELTIME ACCURACY & TABLES")
+context("TEST FCFLOW ACCURACY & TABLES")
 
 # SETUP ----
 
@@ -10,7 +10,7 @@ splits <- rsample::initial_time_split(m750, prop = 0.8)
 
 # ACCURACY ----
 
-test_that("Test Modeltime Accuracy", {
+test_that("Test fcflow Accuracy", {
 
     skip_on_cran()
 
@@ -32,25 +32,25 @@ test_that("Test Modeltime Accuracy", {
             rsample::training(splits))
 
     # Model Table
-    model_tbl <- modeltime_table(
+    model_tbl <- fc_table(
         model_fit_arima,
         model_fit_prophet,
         model_fit_lm
     )
 
     calibration_tbl <- model_tbl %>%
-        modeltime_calibrate(rsample::testing(splits))
+        fc_calibrate(rsample::testing(splits))
 
-    # Test Modeltime Accuracy
+    # Test fcflow Accuracy
 
 
-    acc_tbl_1 <- calibration_tbl %>% modeltime_accuracy()
+    acc_tbl_1 <- calibration_tbl %>% fc_accuracy()
 
-    acc_tbl_2 <- model_tbl %>% modeltime_accuracy(rsample::testing(splits))
+    acc_tbl_2 <- model_tbl %>% fc_accuracy(rsample::testing(splits))
 
-    acc_tbl_3 <- calibration_tbl %>% modeltime_accuracy(rsample::training(splits))
+    acc_tbl_3 <- calibration_tbl %>% fc_accuracy(rsample::training(splits))
 
-    acc_tbl_4 <- model_tbl %>% modeltime_accuracy(rsample::training(splits))
+    acc_tbl_4 <- model_tbl %>% fc_accuracy(rsample::training(splits))
 
     # Structure
     nms_expected <- c(".model_id", ".model_desc", ".type",
@@ -73,7 +73,7 @@ test_that("Test Modeltime Accuracy", {
     # Metric set
     met_set <- yardstick::metric_set(yardstick::mae, yardstick::rmse)
 
-    acc_tbl_5 <- calibration_tbl %>% modeltime_accuracy(metric_set = met_set)
+    acc_tbl_5 <- calibration_tbl %>% fc_accuracy(metric_set = met_set)
 
     nms_expected <- c(".model_id", ".model_desc", ".type",
                       "mae", "rmse")
@@ -83,7 +83,7 @@ test_that("Test Modeltime Accuracy", {
     # Errors
     expect_error({
         # Missing new_data or calibration data
-        model_tbl %>% modeltime_accuracy()
+        model_tbl %>% fc_accuracy()
     })
 
 
@@ -95,7 +95,7 @@ test_that("Test Modeltime Accuracy", {
     )
 
     acc_tbl_6 <- calibration_tbl %>%
-        modeltime_accuracy(
+        fc_accuracy(
             metric_set = my_metric_set
         )
 
@@ -109,15 +109,15 @@ test_that("Test Modeltime Accuracy", {
     # TABLES ----
 
     accuracy_tbl <- calibration_tbl %>%
-        modeltime_accuracy()
+        fc_accuracy()
 
     # * Reactable table ----
     react <- accuracy_tbl %>%
-        table_modeltime_accuracy()
+        table_fc_accuracy()
 
     # * GT table ----
     gt_tab <- accuracy_tbl %>%
-        table_modeltime_accuracy(.interactive = FALSE)
+        table_fc_accuracy(.interactive = FALSE)
 
 
 
@@ -169,16 +169,16 @@ test_that("accuracy table, GT - Workflow Interface", {
         fit(rsample::training(splits))
 
     accuracy_tbl <- wflw_fit %>%
-        modeltime_calibrate(rsample::testing(splits)) %>%
-        modeltime_accuracy()
+        fc_calibrate(rsample::testing(splits)) %>%
+        fc_accuracy()
 
     # * Reactable table ----
     react <- accuracy_tbl %>%
-        table_modeltime_accuracy()
+        table_fc_accuracy()
 
     # * GT table ----
     gt_tab <- accuracy_tbl %>%
-        table_modeltime_accuracy(.interactive = FALSE)
+        table_fc_accuracy(.interactive = FALSE)
 
     # accuracy table, GT - Workflow Interface
 

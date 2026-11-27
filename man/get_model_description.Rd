@@ -2,7 +2,7 @@
 % Please edit documentation in R/dev-model_descriptions.R
 \name{get_model_description}
 \alias{get_model_description}
-\title{Get model descriptions for parsnip, workflows & modeltime objects}
+\title{Get model descriptions for parsnip, workflows & fcflow objects}
 \usage{
 get_model_description(object, indicate_training = FALSE, upper_case = TRUE)
 }
@@ -14,7 +14,7 @@ get_model_description(object, indicate_training = FALSE, upper_case = TRUE)
 \item{upper_case}{Whether to return upper or lower case model descriptions}
 }
 \description{
-Get model descriptions for parsnip, workflows & modeltime objects
+Get model descriptions for parsnip, workflows & fcflow objects
 }
 \examples{
 library(dplyr)

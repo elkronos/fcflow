@@ -37,13 +37,13 @@
 #'
 #' @section Engine Details:
 #'
-#' The standardized parameter names in `modeltime` can be mapped to their original
+#' The standardized parameter names in `fcflow` can be mapped to their original
 #' names in each engine:
 #'
 #' ```{r echo = FALSE}
 #' # parsnip::convert_args("nnetar_reg")
 #' tibble::tribble(
-#'     ~ "modeltime", ~ "forecast::nnetar",
+#'     ~ "fcflow", ~ "forecast::nnetar",
 #'     "seasonal_period", "ts(frequency)",
 #'     "non_seasonal_ar", "p (1)",
 #'     "seasonal_ar", "P (1)",
@@ -66,7 +66,7 @@
 #' ```
 #'
 #' Parameter Notes:
-#' - `xreg` - This is supplied via the parsnip / modeltime `fit()` interface
+#' - `xreg` - This is supplied via the parsnip / fcflow `fit()` interface
 #'  (so don't provide this manually). See Fit Details (below).
 #' - `size` - Is set to 10 by default. This differs from the `forecast` implementation
 #' - `p` and `P` - Are set to 1 by default.
@@ -261,7 +261,7 @@ translate.nnetar_reg <- function(x, engine = x$engine, ...) {
 
 # FIT - NNETAR -----
 
-#' Low-Level NNETAR function for translating modeltime to forecast
+#' Low-Level NNETAR function for translating fcflow to forecast
 #'
 #' @inheritParams forecast::nnetar
 #' @param x A dataframe of xreg (exogenous regressors)
@@ -308,7 +308,7 @@ nnetar_fit_impl <- function(x, y, period = "auto",
                                    ...)
 
     # RETURN
-    new_modeltime_bridge(
+    new_fc_bridge(
         class = "nnetar_fit_impl",
 
         # Models

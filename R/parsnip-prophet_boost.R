@@ -69,14 +69,14 @@
 #'
 #' @section Engine Details:
 #'
-#' The standardized parameter names in `modeltime` can be mapped to their original
+#' The standardized parameter names in `fcflow` can be mapped to their original
 #' names in each engine:
 #'
 #' Model 1: PROPHET:
 #'
 #' ```{r echo = FALSE}
 #' tibble::tribble(
-#'     ~ "modeltime", ~ "prophet",
+#'     ~ "fcflow", ~ "prophet",
 #'     "growth", "growth ('linear')",
 #'     "changepoint_num", "n.changepoints (25)",
 #'     "changepoint_range", "changepoints.range (0.8)",
@@ -97,7 +97,7 @@
 #' ```{r echo = FALSE}
 #' # parsnip::convert_args("arima_boost")
 #' tibble::tribble(
-#'     ~ "modeltime", ~ "xgboost::xgb.train",
+#'     ~ "fcflow", ~ "xgboost::xgb.train",
 #'     "tree_depth", "max_depth (6)",
 #'     "trees", "nrounds (15)",
 #'     "learn_rate", "eta (0.3)",
@@ -122,7 +122,7 @@
 #' ```
 #'
 #' Parameter Notes:
-#' - `df`: This is supplied via the parsnip / modeltime `fit()` interface
+#' - `df`: This is supplied via the parsnip / fcflow `fit()` interface
 #'  (so don't provide this manually). See Fit Details (below).
 #' - `holidays`: A data.frame of holidays can be supplied via `set_engine()`
 #' - `stan_args`: A named list of arguments passed to Stan through
@@ -130,7 +130,7 @@
 #'  `set_engine("prophet_xgboost", stan_args = list(seed = 123))`. Other
 #'  `set_engine()` arguments go to XGBoost.
 #' - `uncertainty.samples`: The default is set to 0 because the prophet
-#'  uncertainty intervals are not used as part of the Modeltime Workflow.
+#'  uncertainty intervals are not used as part of the fcflow workflow.
 #'  You can override this setting if you plan to use prophet's uncertainty tools.
 #'
 #' Logistic Growth and Saturation Levels:
@@ -150,7 +150,7 @@
 #'
 #' Parameter Notes:
 #' - XGBoost uses a `params = list()` to capture.
-#'  Parsnip / Modeltime automatically sends any args provided as `...` inside of `set_engine()` to
+#'  Parsnip / fcflow automatically sends any args provided as `...` inside of `set_engine()` to
 #'  the `params = list(...)`.
 #'
 #' @section Fit Details:
@@ -404,7 +404,7 @@ translate.prophet_boost <- function(x, engine = x$engine, ...) {
 
 # FIT - prophet -----
 
-#' Low-Level PROPHET function for translating modeltime to Boosted PROPHET
+#' Low-Level PROPHET function for translating fcflow to Boosted PROPHET
 #'
 #' @inheritParams prophet::prophet
 #' @inheritParams prophet_boost
@@ -579,7 +579,7 @@ prophet_xgboost_fit_impl <- function(x, y,
         xgboost_fitted    <- rep(0, length(prophet_residuals))
     }
 
-    # RETURN A NEW MODELTIME BRIDGE
+    # RETURN A NEW FCFLOW BRIDGE
 
     # Class - Add a class for the model
     class <- "prophet_xgboost_fit_impl"
@@ -613,7 +613,7 @@ prophet_xgboost_fit_impl <- function(x, y,
                    ifelse(is.null(fit_xgboost), "", " w/ XGBoost Errors"))
 
     # Create new model
-    new_modeltime_bridge(
+    new_fc_bridge(
         class  = class,
         models = models,
         data   = data,

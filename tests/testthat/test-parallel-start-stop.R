@@ -9,13 +9,13 @@ test_that("parallel_start()/parallel_stop() clean up clusters", {
 
     parallel_start(2, .method = "parallel")
     expect_true(foreach::getDoParWorkers() >= 2)
-    expect_true(isTRUE(modeltime:::.modeltime_parallel$created))
-    expect_false(is.null(modeltime:::.modeltime_parallel$cluster))
+    expect_true(isTRUE(fcflow:::.fc_parallel$created))
+    expect_false(is.null(fcflow:::.fc_parallel$cluster))
 
     parallel_stop()
     expect_equal(foreach::getDoParWorkers(), 1)
-    expect_false(isTRUE(modeltime:::.modeltime_parallel$created))
-    expect_true(is.null(modeltime:::.modeltime_parallel$cluster))
+    expect_false(isTRUE(fcflow:::.fc_parallel$created))
+    expect_true(is.null(fcflow:::.fc_parallel$cluster))
 
     # idempotent
     expect_silent(parallel_stop())

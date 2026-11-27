@@ -69,9 +69,9 @@ in lieu of recreating the object from scratch.
 \section{Engine Details}{
 
 
-The standardized parameter names in \code{modeltime} can be mapped to their original
+The standardized parameter names in \code{fcflow} can be mapped to their original
 names in each engine:\tabular{ll}{
-   modeltime \tab forecast::nnetar \cr
+   fcflow \tab forecast::nnetar \cr
    seasonal_period \tab ts(frequency) \cr
    non_seasonal_ar \tab p (1) \cr
    seasonal_ar \tab P (1) \cr
@@ -96,7 +96,7 @@ Function Parameters:
 
 Parameter Notes:
 \itemize{
-\item \code{xreg} - This is supplied via the parsnip / modeltime \code{fit()} interface
+\item \code{xreg} - This is supplied via the parsnip / fcflow \code{fit()} interface
 (so don't provide this manually). See Fit Details (below).
 \item \code{size} - Is set to 10 by default. This differs from the \code{forecast} implementation
 \item \code{p} and \code{P} - Are set to 1 by default.

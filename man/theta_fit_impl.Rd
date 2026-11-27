@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-exp_smoothing.R
 \name{theta_fit_impl}
 \alias{theta_fit_impl}
-\title{Low-Level Exponential Smoothing function for translating modeltime to forecast}
+\title{Low-Level Exponential Smoothing function for translating fcflow to forecast}
 \usage{
 theta_fit_impl(x, y, period = "auto", ...)
 }
@@ -19,6 +19,6 @@ a seasonality test on the series is significant.}
 \item{...}{Additional arguments passed to \code{forecast::thetaf}}
 }
 \description{
-Low-Level Exponential Smoothing function for translating modeltime to forecast
+Low-Level Exponential Smoothing function for translating fcflow to forecast
 }
 \keyword{internal}

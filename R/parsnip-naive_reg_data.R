@@ -15,7 +15,7 @@ make_naive_reg <- function() {
 
     # * Model ----
     parsnip::set_model_engine("naive_reg", mode = "regression", eng = "naive")
-    parsnip::set_dependency("naive_reg", eng = "naive", pkg = "modeltime")
+    parsnip::set_dependency("naive_reg", eng = "naive", pkg = "fcflow")
 
     # * Args ----
     parsnip::set_model_arg(
@@ -23,7 +23,7 @@ make_naive_reg <- function() {
         eng          = "naive",
         parsnip      = "id",
         original     = "id",
-        func         = list(pkg = "modeltime", fun = "id"),
+        func         = list(pkg = "fcflow", fun = "id"),
         has_submodel = FALSE
     )
 
@@ -32,7 +32,7 @@ make_naive_reg <- function() {
         eng          = "naive",
         parsnip      = "seasonal_period",
         original     = "seasonal_period",
-        func         = list(pkg = "modeltime", fun = "seasonal_period"),
+        func         = list(pkg = "fcflow", fun = "seasonal_period"),
         has_submodel = FALSE
     )
 
@@ -57,7 +57,7 @@ make_naive_reg <- function() {
         value         = list(
             interface = "data.frame",
             protect   = c("x", "y"),
-            func      = c(fun = "naive_fit_impl"),
+            func      = c(pkg = "fcflow", fun = "naive_fit_impl"),
             defaults  = list()
         )
     )
@@ -84,7 +84,7 @@ make_naive_reg <- function() {
 
     # * Model ----
     parsnip::set_model_engine("naive_reg", mode = "regression", eng = "snaive")
-    parsnip::set_dependency("naive_reg", eng = "snaive", pkg = "modeltime")
+    parsnip::set_dependency("naive_reg", eng = "snaive", pkg = "fcflow")
 
     # * Args ----
     parsnip::set_model_arg(
@@ -92,7 +92,7 @@ make_naive_reg <- function() {
         eng          = "snaive",
         parsnip      = "id",
         original     = "id",
-        func         = list(pkg = "modeltime", fun = "id"),
+        func         = list(pkg = "fcflow", fun = "id"),
         has_submodel = FALSE
     )
 
@@ -101,7 +101,7 @@ make_naive_reg <- function() {
         eng          = "snaive",
         parsnip      = "seasonal_period",
         original     = "seasonal_period",
-        func         = list(pkg = "modeltime", fun = "seasonal_period"),
+        func         = list(pkg = "fcflow", fun = "seasonal_period"),
         has_submodel = FALSE
     )
 
@@ -126,7 +126,7 @@ make_naive_reg <- function() {
         value         = list(
             interface = "data.frame",
             protect   = c("x", "y"),
-            func      = c(fun = "snaive_fit_impl"),
+            func      = c(pkg = "fcflow", fun = "snaive_fit_impl"),
             defaults  = list()
         )
     )

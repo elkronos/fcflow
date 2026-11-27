@@ -42,13 +42,13 @@
 #'
 #' @section Engine Details:
 #'
-#' The standardized parameter names in `modeltime` can be mapped to their original
+#' The standardized parameter names in `fcflow` can be mapped to their original
 #' names in each engine:
 #'
 #' ```{r echo = FALSE}
 #' # parsnip::convert_args("exp_smoothing")
 #'tibble::tribble(
-#'    ~ "modeltime", ~ "forecast::ets", ~ "forecast::croston()", ~ "forecast::thetaf()", ~ "smooth::es()",
+#'    ~ "fcflow", ~ "forecast::ets", ~ "forecast::croston()", ~ "forecast::thetaf()", ~ "smooth::es()",
 #'    "seasonal_period()", "ts(frequency)", "NA", "ts(frequency)", "ts(frequency)",
 #'    "error(), trend(), season()", "model ('ZZZ')", "NA", "NA", "model('ZZZ')",
 #'    "damping()", "damped (NULL)", "NA", "NA", "phi",
@@ -140,7 +140,7 @@
 #' `model`, `persistence` and `phi` replace the values built from the main arguments.
 #'
 #' Parameter Notes:
-#' - `xreg` - This is supplied via the parsnip / modeltime `fit()` interface
+#' - `xreg` - This is supplied via the parsnip / fcflow `fit()` interface
 #'  (so don't provide this manually). See Fit Details (below).
 #'
 #' @section Fit Details:
@@ -396,7 +396,7 @@ translate.exp_smoothing <- function(x, engine = x$engine, ...) {
 
 # ETS -----
 
-#' Low-Level Exponential Smoothing function for translating modeltime to forecast
+#' Low-Level Exponential Smoothing function for translating fcflow to forecast
 #'
 #' @inheritParams exp_smoothing
 #' @inheritParams forecast::ets
@@ -483,7 +483,7 @@ ets_fit_impl <- function(x, y, period = "auto",
                              alpha = alpha, beta = beta, gamma = gamma, ...)
 
     # RETURN
-    new_modeltime_bridge(
+    new_fc_bridge(
         class = "ets_fit_impl",
 
         # Models
@@ -550,7 +550,7 @@ ets_predict_impl <- function(object, new_data, ...) {
 
 # SMOOTH -----
 
-#' Low-Level Exponential Smoothing function for translating modeltime to forecast
+#' Low-Level Exponential Smoothing function for translating fcflow to forecast
 #'
 #' @inheritParams exp_smoothing
 #' @inheritParams forecast::ets
@@ -677,7 +677,7 @@ smooth_fit_impl <- function(x, y, period = "auto",
     fit_ets <- rlang::eval_tidy(fit_call)
 
     # RETURN
-    new_modeltime_bridge(
+    new_fc_bridge(
         class = "smooth_fit_impl",
 
         # Models
@@ -754,7 +754,7 @@ smooth_predict_impl <- function(object, new_data, ...) {
 
 # CROSTON ----
 
-#' Low-Level Exponential Smoothing function for translating modeltime to forecast
+#' Low-Level Exponential Smoothing function for translating fcflow to forecast
 #'
 #' @inheritParams exp_smoothing
 #' @inheritParams forecast::croston
@@ -774,11 +774,11 @@ croston_fit_impl <- function(x, y, alpha = 0.1, ...){
     fit_croston <- forecast::croston(y = outcome, h = length(outcome), alpha = alpha, ...)
 
     # 2. Predictors - Handle Dates
-    index_tbl <- modeltime::parse_index_from_data(predictors)
+    index_tbl <- fcflow::parse_index_from_data(predictors)
     idx_col   <- names(index_tbl)
     idx       <- timetk::tk_index(index_tbl)
 
-    modeltime::new_modeltime_bridge(
+    fcflow::new_fc_bridge(
 
         class  = "croston_fit_impl",
 
@@ -847,7 +847,7 @@ croston_predict_impl <- function(object, new_data, ...) {
 
 # THETA ----
 
-#' Low-Level Exponential Smoothing function for translating modeltime to forecast
+#' Low-Level Exponential Smoothing function for translating fcflow to forecast
 #'
 #' @param x A dataframe of xreg (exogenous regressors)
 #' @param y A numeric vector of values to fit
@@ -867,8 +867,8 @@ theta_fit_impl <- function(x, y, period = "auto", ...){
     predictors <- x # Comes in as a data.frame (dates and possible xregs)
 
     # 1. Index and period
-    index_tbl <- modeltime::parse_index_from_data(predictors)
-    period    <- modeltime::parse_period_from_index(index_tbl, period)
+    index_tbl <- fcflow::parse_index_from_data(predictors)
+    period    <- fcflow::parse_period_from_index(index_tbl, period)
     idx_col   <- names(index_tbl)
     idx       <- timetk::tk_index(index_tbl)
 
@@ -876,7 +876,7 @@ theta_fit_impl <- function(x, y, period = "auto", ...){
 
     fit_theta <- forecast::thetaf(y = outcome, h = length(outcome), ...)
 
-    modeltime::new_modeltime_bridge(
+    fcflow::new_fc_bridge(
 
         class  = "theta_fit_impl",
 

@@ -27,13 +27,13 @@ test_that("NAIVE - Single Time Series (No ID)", {
         parsnip::set_engine("naive") %>%
         fit(value ~ date, data = rsample::training(splits))
 
-    calibration_tbl <- modeltime_table(
+    calibration_tbl <- fc_table(
         model_fit
     ) %>%
-        modeltime_calibrate(rsample::testing(splits))
+        fc_calibrate(rsample::testing(splits))
 
     forecast_tbl <- calibration_tbl %>%
-        modeltime_forecast(
+        fc_forecast(
             new_data    = rsample::testing(splits),
             actual_data = m750
         )
@@ -43,8 +43,8 @@ test_that("NAIVE - Single Time Series (No ID)", {
         dplyr::pull(.value)
 
     future_forecast_tbl <- calibration_tbl %>%
-        modeltime_refit(m750) %>%
-        modeltime_forecast(
+        fc_refit(m750) %>%
+        fc_forecast(
             h = nrow(rsample::testing(splits)),
             actual_data = m750
         )
@@ -73,10 +73,10 @@ test_that("NAIVE - Multiple Time Series (Panel uses ID)", {
         fit(value ~ date + id, data = data_prepared_tbl)
 
 
-    future_forecast_panel_tbl <- modeltime_table(
+    future_forecast_panel_tbl <- fc_table(
         model_fit_panel
     ) %>%
-        modeltime_forecast(
+        fc_forecast(
             new_data    = future_tbl,
             actual_data = data_prepared_tbl,
             keep_data   = TRUE
@@ -111,11 +111,11 @@ test_that("NAIVE - Check New Factors", {
     #     fit(value ~ date + id, data = data_prepared_tbl)
 
     expect_warning({
-        future_forecast_panel_tbl <- modeltime_table(
+        future_forecast_panel_tbl <- fc_table(
             # model_fit_panel,
             wflw_fit_panel
         ) %>%
-            modeltime_forecast(
+            fc_forecast(
                 new_data    = dplyr::bind_rows(
                     future_tbl,
                     future_tbl %>%
@@ -156,13 +156,13 @@ test_that("SNAIVE - Single Time Series (No ID)", {
         parsnip::set_engine("snaive") %>%
         fit(value ~ date, data = rsample::training(splits))
 
-    calibration_tbl <- modeltime_table(
+    calibration_tbl <- fc_table(
         model_fit
     ) %>%
-        modeltime_calibrate(rsample::testing(splits))
+        fc_calibrate(rsample::testing(splits))
 
     forecast_tbl <- calibration_tbl %>%
-        modeltime_forecast(
+        fc_forecast(
             new_data    = rsample::testing(splits),
             actual_data = m750
         )
@@ -176,8 +176,8 @@ test_that("SNAIVE - Single Time Series (No ID)", {
         dplyr::pull(value)
 
     future_forecast_tbl <- calibration_tbl %>%
-        modeltime_refit(m750) %>%
-        modeltime_forecast(
+        fc_refit(m750) %>%
+        fc_forecast(
             h = nrow(rsample::testing(splits)),
             actual_data = m750
         )
@@ -209,10 +209,10 @@ test_that("SNAIVE - Multiple Time Series (Panel ID)", {
         parsnip::set_engine("snaive") %>%
         fit(value ~ date + id, data = data_prepared_tbl)
 
-    future_forecast_panel_tbl <- modeltime_table(
+    future_forecast_panel_tbl <- fc_table(
         model_fit_panel
     ) %>%
-        modeltime_forecast(
+        fc_forecast(
             new_data    = future_tbl,
             actual_data = data_prepared_tbl,
             keep_data   = TRUE
@@ -252,11 +252,11 @@ test_that("SNAIVE - Check New Factors", {
     #     fit(value ~ date + id, data = data_prepared_tbl)
 
     expect_warning({
-        future_forecast_panel_tbl <- modeltime_table(
+        future_forecast_panel_tbl <- fc_table(
             # model_fit_panel,
             wflw_fit_panel
         ) %>%
-            modeltime_forecast(
+            fc_forecast(
                 new_data    = dplyr::bind_rows(
                     future_tbl,
                     future_tbl %>%
@@ -310,15 +310,15 @@ test_that("WINDOW - Single Time Series (No ID)", {
                    na.rm = TRUE) %>%
         fit(value ~ date, data = rsample::training(splits))
 
-    calibration_tbl <- modeltime_table(
+    calibration_tbl <- fc_table(
         model_fit_1,
         model_fit_2,
         model_fit_3
     ) %>%
-        modeltime_calibrate(rsample::testing(splits))
+        fc_calibrate(rsample::testing(splits))
 
     forecast_tbl <- calibration_tbl %>%
-        modeltime_forecast(
+        fc_forecast(
             new_data    = rsample::testing(splits),
             actual_data = m750
         )
@@ -332,8 +332,8 @@ test_that("WINDOW - Single Time Series (No ID)", {
         dplyr::pull(value)
 
     future_forecast_tbl <- calibration_tbl %>%
-        modeltime_refit(m750) %>%
-        modeltime_forecast(
+        fc_refit(m750) %>%
+        fc_forecast(
             h = nrow(rsample::testing(splits)),
             actual_data = m750,
             keep_data = TRUE
@@ -370,10 +370,10 @@ test_that("WINDOW - Multiple Time Series (Panel ID)", {
         parsnip::set_engine("window_function", window_function = mean) %>%
         fit(value ~ date + id, data = data_prepared_tbl)
 
-    future_forecast_panel_tbl <- modeltime_table(
+    future_forecast_panel_tbl <- fc_table(
         model_fit_panel
     ) %>%
-        modeltime_forecast(
+        fc_forecast(
             new_data    = future_tbl,
             actual_data = data_prepared_tbl,
             keep_data   = TRUE
@@ -414,11 +414,11 @@ test_that("SNAIVE - Check New Factors", {
     #     fit(value ~ date + id, data = data_prepared_tbl)
 
     expect_warning({
-        future_forecast_panel_tbl <- modeltime_table(
+        future_forecast_panel_tbl <- fc_table(
             # model_fit_panel,
             wflw_fit_panel
         ) %>%
-            modeltime_forecast(
+            fc_forecast(
                 new_data    = dplyr::bind_rows(
                     future_tbl,
                     future_tbl %>%

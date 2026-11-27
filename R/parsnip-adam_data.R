@@ -19,7 +19,7 @@ make_adam_reg <- function(){
     # * Model ----
     parsnip::set_model_engine(model, mode = "regression", eng = engine)
     parsnip::set_dependency(model, engine, "smooth")
-    parsnip::set_dependency(model, engine, "modeltime")
+    parsnip::set_dependency(model, engine, "fcflow")
 
     # * Args ----
     parsnip::set_model_arg(
@@ -27,7 +27,7 @@ make_adam_reg <- function(){
         eng          = engine,
         parsnip      = "ets_model",
         original     = "model",
-        func         = list(pkg = "modeltime", fun = "ets_model"),
+        func         = list(pkg = "fcflow", fun = "ets_model"),
         has_submodel = FALSE
     )
 
@@ -36,7 +36,7 @@ make_adam_reg <- function(){
         eng          = engine,
         parsnip      = "non_seasonal_ar",
         original     = "p",
-        func         = list(pkg = "modeltime", fun = "non_seasonal_ar"),
+        func         = list(pkg = "fcflow", fun = "non_seasonal_ar"),
         has_submodel = FALSE
     )
 
@@ -45,7 +45,7 @@ make_adam_reg <- function(){
         eng          = engine,
         parsnip      = "non_seasonal_differences",
         original     = "d",
-        func         = list(pkg = "modeltime", fun = "non_seasonal_differences"),
+        func         = list(pkg = "fcflow", fun = "non_seasonal_differences"),
         has_submodel = FALSE
     )
 
@@ -54,7 +54,7 @@ make_adam_reg <- function(){
         eng          = engine,
         parsnip      = "non_seasonal_ma",
         original     = "q",
-        func         = list(pkg = "modeltime", fun = "non_seasonal_ma"),
+        func         = list(pkg = "fcflow", fun = "non_seasonal_ma"),
         has_submodel = FALSE
     )
 
@@ -63,7 +63,7 @@ make_adam_reg <- function(){
         eng          = engine,
         parsnip      = "seasonal_ar",
         original     = "P",
-        func         = list(pkg = "modeltime", fun = "seasonal_ar"),
+        func         = list(pkg = "fcflow", fun = "seasonal_ar"),
         has_submodel = FALSE
     )
 
@@ -72,7 +72,7 @@ make_adam_reg <- function(){
         eng          = engine,
         parsnip      = "seasonal_differences",
         original     = "D",
-        func         = list(pkg = "modeltime", fun = "seasonal_differences"),
+        func         = list(pkg = "fcflow", fun = "seasonal_differences"),
         has_submodel = FALSE
     )
 
@@ -81,7 +81,7 @@ make_adam_reg <- function(){
         eng          = engine,
         parsnip      = "seasonal_ma",
         original     = "Q",
-        func         = list(pkg = "modeltime", fun = "seasonal_ma"),
+        func         = list(pkg = "fcflow", fun = "seasonal_ma"),
         has_submodel = FALSE
     )
 
@@ -90,7 +90,7 @@ make_adam_reg <- function(){
         eng          = engine,
         parsnip      = "use_constant",
         original     = "constant",
-        func         = list(pkg = "modeltime", fun = "use_constant"),
+        func         = list(pkg = "fcflow", fun = "use_constant"),
         has_submodel = FALSE
     )
 
@@ -99,7 +99,7 @@ make_adam_reg <- function(){
         eng          = engine,
         parsnip      = "regressors_treatment",
         original     = "regressors",
-        func         = list(pkg = "modeltime", fun = "regressors_treatment"),
+        func         = list(pkg = "fcflow", fun = "regressors_treatment"),
         has_submodel = FALSE
     )
 
@@ -108,7 +108,7 @@ make_adam_reg <- function(){
         eng          = engine,
         parsnip      = "outliers_treatment",
         original     = "outliers",
-        func         = list(pkg = "modeltime", fun = "outliers_treatment"),
+        func         = list(pkg = "fcflow", fun = "outliers_treatment"),
         has_submodel = FALSE
     )
 
@@ -117,7 +117,7 @@ make_adam_reg <- function(){
         eng          = engine,
         parsnip      = "outliers_ci",
         original     = "level",
-        func         = list(pkg = "modeltime", fun = "outliers_ci"),
+        func         = list(pkg = "fcflow", fun = "outliers_ci"),
         has_submodel = FALSE
     )
 
@@ -126,7 +126,7 @@ make_adam_reg <- function(){
         eng          = engine,
         parsnip      = "probability_model",
         original     = "occurrence",
-        func         = list(pkg = "modeltime", fun = "probability_model"),
+        func         = list(pkg = "fcflow", fun = "probability_model"),
         has_submodel = FALSE
     )
 
@@ -135,7 +135,7 @@ make_adam_reg <- function(){
         eng          = engine,
         parsnip      = "distribution",
         original     = "distribution",
-        func         = list(pkg = "modeltime", fun = "distribution"),
+        func         = list(pkg = "fcflow", fun = "distribution"),
         has_submodel = FALSE
     )
 
@@ -144,7 +144,7 @@ make_adam_reg <- function(){
         eng          = engine,
         parsnip      = "loss",
         original     = "loss",
-        func         = list(pkg = "modeltime", fun = "loss"),
+        func         = list(pkg = "fcflow", fun = "loss"),
         has_submodel = FALSE
     )
 
@@ -153,7 +153,7 @@ make_adam_reg <- function(){
         eng          = engine,
         parsnip      = "information_criteria",
         original     = "ic",
-        func         = list(pkg = "modeltime", fun = "information_criteria"),
+        func         = list(pkg = "fcflow", fun = "information_criteria"),
         has_submodel = FALSE
     )
 
@@ -162,7 +162,7 @@ make_adam_reg <- function(){
         eng          = engine,
         parsnip      = "seasonal_period",
         original     = "period",
-        func         = list(pkg = "modeltime", fun = "seasonal_period"),
+        func         = list(pkg = "fcflow", fun = "seasonal_period"),
         has_submodel = FALSE
     )
 
@@ -171,7 +171,7 @@ make_adam_reg <- function(){
         eng          = engine,
         parsnip      = "select_order",
         original     = "select_order",
-        func         = list(pkg = "modeltime", fun = "select_order"),
+        func         = list(pkg = "fcflow", fun = "select_order"),
         has_submodel = FALSE
     )
 
@@ -196,7 +196,7 @@ make_adam_reg <- function(){
         value         = list(
             interface = "data.frame",
             protect   = c("x", "y"),
-            func      = c(fun = "adam_fit_impl"),
+            func      = c(pkg = "fcflow", fun = "adam_fit_impl"),
             defaults  = list()
         )
     )
@@ -228,7 +228,7 @@ make_adam_reg <- function(){
     # * Model ----
     parsnip::set_model_engine(model, mode = "regression", eng = engine_auto)
     parsnip::set_dependency(model, engine_auto, "smooth")
-    parsnip::set_dependency(model, engine_auto, "modeltime")
+    parsnip::set_dependency(model, engine_auto, "fcflow")
 
     # * Args ----
     parsnip::set_model_arg(
@@ -236,7 +236,7 @@ make_adam_reg <- function(){
         eng          = engine_auto,
         parsnip      = "ets_model",
         original     = "model",
-        func         = list(pkg = "modeltime", fun = "ets_model"),
+        func         = list(pkg = "fcflow", fun = "ets_model"),
         has_submodel = FALSE
     )
 
@@ -245,7 +245,7 @@ make_adam_reg <- function(){
         eng          = engine_auto,
         parsnip      = "non_seasonal_ar",
         original     = "p",
-        func         = list(pkg = "modeltime", fun = "non_seasonal_ar"),
+        func         = list(pkg = "fcflow", fun = "non_seasonal_ar"),
         has_submodel = FALSE
     )
 
@@ -254,7 +254,7 @@ make_adam_reg <- function(){
         eng          = engine_auto,
         parsnip      = "non_seasonal_differences",
         original     = "d",
-        func         = list(pkg = "modeltime", fun = "non_seasonal_differences"),
+        func         = list(pkg = "fcflow", fun = "non_seasonal_differences"),
         has_submodel = FALSE
     )
 
@@ -263,7 +263,7 @@ make_adam_reg <- function(){
         eng          = engine_auto,
         parsnip      = "non_seasonal_ma",
         original     = "q",
-        func         = list(pkg = "modeltime", fun = "non_seasonal_ma"),
+        func         = list(pkg = "fcflow", fun = "non_seasonal_ma"),
         has_submodel = FALSE
     )
 
@@ -272,7 +272,7 @@ make_adam_reg <- function(){
         eng          = engine_auto,
         parsnip      = "seasonal_ar",
         original     = "P",
-        func         = list(pkg = "modeltime", fun = "seasonal_ar"),
+        func         = list(pkg = "fcflow", fun = "seasonal_ar"),
         has_submodel = FALSE
     )
 
@@ -281,7 +281,7 @@ make_adam_reg <- function(){
         eng          = engine_auto,
         parsnip      = "seasonal_differences",
         original     = "D",
-        func         = list(pkg = "modeltime", fun = "seasonal_differences"),
+        func         = list(pkg = "fcflow", fun = "seasonal_differences"),
         has_submodel = FALSE
     )
 
@@ -290,7 +290,7 @@ make_adam_reg <- function(){
         eng          = engine_auto,
         parsnip      = "seasonal_ma",
         original     = "Q",
-        func         = list(pkg = "modeltime", fun = "seasonal_ma"),
+        func         = list(pkg = "fcflow", fun = "seasonal_ma"),
         has_submodel = FALSE
     )
 
@@ -299,7 +299,7 @@ make_adam_reg <- function(){
         eng          = engine_auto,
         parsnip      = "use_constant",
         original     = "constant",
-        func         = list(pkg = "modeltime", fun = "use_constant"),
+        func         = list(pkg = "fcflow", fun = "use_constant"),
         has_submodel = FALSE
     )
 
@@ -308,7 +308,7 @@ make_adam_reg <- function(){
         eng          = engine_auto,
         parsnip      = "regressors_treatment",
         original     = "regressors",
-        func         = list(pkg = "modeltime", fun = "regressors_treatment"),
+        func         = list(pkg = "fcflow", fun = "regressors_treatment"),
         has_submodel = FALSE
     )
 
@@ -317,7 +317,7 @@ make_adam_reg <- function(){
         eng          = engine_auto,
         parsnip      = "outliers_treatment",
         original     = "outliers",
-        func         = list(pkg = "modeltime", fun = "outliers_treatment"),
+        func         = list(pkg = "fcflow", fun = "outliers_treatment"),
         has_submodel = FALSE
     )
 
@@ -326,7 +326,7 @@ make_adam_reg <- function(){
         eng          = engine_auto,
         parsnip      = "outliers_ci",
         original     = "level",
-        func         = list(pkg = "modeltime", fun = "outliers_ci"),
+        func         = list(pkg = "fcflow", fun = "outliers_ci"),
         has_submodel = FALSE
     )
 
@@ -335,7 +335,7 @@ make_adam_reg <- function(){
         eng          = engine_auto,
         parsnip      = "probability_model",
         original     = "occurrence",
-        func         = list(pkg = "modeltime", fun = "probability_model"),
+        func         = list(pkg = "fcflow", fun = "probability_model"),
         has_submodel = FALSE
     )
 
@@ -344,7 +344,7 @@ make_adam_reg <- function(){
         eng          = engine_auto,
         parsnip      = "distribution",
         original     = "distribution",
-        func         = list(pkg = "modeltime", fun = "distribution"),
+        func         = list(pkg = "fcflow", fun = "distribution"),
         has_submodel = FALSE
     )
 
@@ -353,7 +353,7 @@ make_adam_reg <- function(){
         eng          = engine_auto,
         parsnip      = "loss",
         original     = "loss",
-        func         = list(pkg = "modeltime", fun = "loss"),
+        func         = list(pkg = "fcflow", fun = "loss"),
         has_submodel = FALSE
     )
 
@@ -362,7 +362,7 @@ make_adam_reg <- function(){
         eng          = engine_auto,
         parsnip      = "information_criteria",
         original     = "ic",
-        func         = list(pkg = "modeltime", fun = "information_criteria"),
+        func         = list(pkg = "fcflow", fun = "information_criteria"),
         has_submodel = FALSE
     )
 
@@ -371,7 +371,7 @@ make_adam_reg <- function(){
         eng          = engine_auto,
         parsnip      = "seasonal_period",
         original     = "period",
-        func         = list(pkg = "modeltime", fun = "seasonal_period"),
+        func         = list(pkg = "fcflow", fun = "seasonal_period"),
         has_submodel = FALSE
     )
 
@@ -380,7 +380,7 @@ make_adam_reg <- function(){
         eng          = engine_auto,
         parsnip      = "select_order",
         original     = "select_order",
-        func         = list(pkg = "modeltime", fun = "select_order"),
+        func         = list(pkg = "fcflow", fun = "select_order"),
         has_submodel = FALSE
     )
 
@@ -405,7 +405,7 @@ make_adam_reg <- function(){
         value         = list(
             interface = "data.frame",
             protect   = c("x", "y"),
-            func      = c(fun = "auto_adam_fit_impl"),
+            func      = c(pkg = "fcflow", fun = "auto_adam_fit_impl"),
             defaults  = list()
         )
     )

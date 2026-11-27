@@ -1,7 +1,7 @@
 
 # GENERAL MODEL DESCRIPTIONS -----
 
-#' Get model descriptions for parsnip, workflows & modeltime objects
+#' Get model descriptions for parsnip, workflows & fcflow objects
 #'
 #'
 #' @param object Parsnip or workflow objects
@@ -102,7 +102,7 @@ get_model_description.workflow <- function(object, indicate_training = FALSE, up
 
     x <- object
 
-    # Fitted Modeltime - Try to grab model description
+    # Fitted fcflow - Try to grab model description
     desc <- tryCatch({
         x$fit$fit$fit$desc
     }, error = function(e) {

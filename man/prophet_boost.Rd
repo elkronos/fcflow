@@ -159,11 +159,11 @@ in lieu of recreating the object from scratch.
 \section{Engine Details}{
 
 
-The standardized parameter names in \code{modeltime} can be mapped to their original
+The standardized parameter names in \code{fcflow} can be mapped to their original
 names in each engine:
 
 Model 1: PROPHET:\tabular{ll}{
-   modeltime \tab prophet \cr
+   fcflow \tab prophet \cr
    growth \tab growth ('linear') \cr
    changepoint_num \tab n.changepoints (25) \cr
    changepoint_range \tab changepoints.range (0.8) \cr
@@ -180,7 +180,7 @@ Model 1: PROPHET:\tabular{ll}{
 
 
 Model 2: XGBoost:\tabular{ll}{
-   modeltime \tab xgboost::xgb.train \cr
+   fcflow \tab xgboost::xgb.train \cr
    tree_depth \tab max_depth (6) \cr
    trees \tab nrounds (15) \cr
    learn_rate \tab eta (0.3) \cr
@@ -208,7 +208,7 @@ Model 1: PROPHET (\code{prophet::prophet}):
 
 Parameter Notes:
 \itemize{
-\item \code{df}: This is supplied via the parsnip / modeltime \code{fit()} interface
+\item \code{df}: This is supplied via the parsnip / fcflow \code{fit()} interface
 (so don't provide this manually). See Fit Details (below).
 \item \code{holidays}: A data.frame of holidays can be supplied via \code{set_engine()}
 \item \code{stan_args}: A named list of arguments passed to Stan through
@@ -216,7 +216,7 @@ Parameter Notes:
 \code{set_engine("prophet_xgboost", stan_args = list(seed = 123))}. Other
 \code{set_engine()} arguments go to XGBoost.
 \item \code{uncertainty.samples}: The default is set to 0 because the prophet
-uncertainty intervals are not used as part of the Modeltime Workflow.
+uncertainty intervals are not used as part of the fcflow workflow.
 You can override this setting if you plan to use prophet's uncertainty tools.
 }
 
@@ -245,7 +245,7 @@ Model 2: XGBoost (\code{xgboost::xgb.train}):
 Parameter Notes:
 \itemize{
 \item XGBoost uses a \code{params = list()} to capture.
-Parsnip / Modeltime automatically sends any args provided as \code{...} inside of \code{set_engine()} to
+Parsnip / fcflow automatically sends any args provided as \code{...} inside of \code{set_engine()} to
 the \code{params = list(...)}.
 }
 }

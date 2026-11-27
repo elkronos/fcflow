@@ -1,6 +1,6 @@
 #' Developer Tools for parsing date and date-time information
 #'
-#' These functions are designed to assist developers in extending the `modeltime`
+#' These functions are designed to assist developers in extending the `fcflow`
 #' package.
 #'
 #' @param data A data frame

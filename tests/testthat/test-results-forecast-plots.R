@@ -1,5 +1,5 @@
 # FORECAST PLOTS -----
-context("TEST MODELTIME PLOTS")
+context("TEST FCFLOW PLOTS")
 
 # SETUP ----
 
@@ -9,7 +9,7 @@ splits <- rsample::initial_time_split(m750, prop = 0.8)
 
 
 
-test_that("modeltime plotting", {
+test_that("fcflow plotting", {
 
     skip_on_cran()
 
@@ -26,8 +26,8 @@ test_that("modeltime plotting", {
 
     # * Forecast ----
     forecast_tbl <- model_fit %>%
-        modeltime_calibrate(new_data = rsample::testing(splits)) %>%
-        modeltime_forecast(
+        fc_calibrate(new_data = rsample::testing(splits)) %>%
+        fc_forecast(
             actual_data = m750,
             conf_interval = 0.95)
 
@@ -36,24 +36,24 @@ test_that("modeltime plotting", {
     # * ggplot2 visualization ----
     g <- forecast_tbl %>%
         dplyr::mutate(dplyr::across(.value:.conf_hi, exp)) %>%
-        plot_modeltime_forecast(.interactive = FALSE)
+        plot_fc_forecast(.interactive = FALSE)
 
     # * plotly visualization ----
     suppressWarnings({
         # Needed until plotly is resolved: https://github.com/ropensci/plotly/issues/1783
         p <- forecast_tbl %>%
             dplyr::mutate(dplyr::across(.value:.conf_hi, exp)) %>%
-            plot_modeltime_forecast(.interactive = TRUE)
+            plot_fc_forecast(.interactive = TRUE)
     })
 
-    # "modeltime plot, Test Static ggplot
+    # "fcflow plot, Test Static ggplot
 
     # Structure
     expect_s3_class(g, "ggplot")
     expect_s3_class(g$layers[[1]]$geom, "GeomRibbon")
 
 
-    # modeltime plot, Test Interactive plotly
+    # fcflow plot, Test Interactive plotly
 
     # Structure
     expect_s3_class(p, "plotly")
@@ -63,12 +63,12 @@ test_that("modeltime plotting", {
 
     g <- forecast_tbl %>%
         dplyr::mutate(dplyr::across(.value:.conf_hi, exp)) %>%
-        plot_modeltime_forecast(.interactive = FALSE, .conf_interval_show = FALSE)
+        plot_fc_forecast(.interactive = FALSE, .conf_interval_show = FALSE)
 
 
     p <- forecast_tbl %>%
         dplyr::mutate(dplyr::across(.value:.conf_hi, exp)) %>%
-        plot_modeltime_forecast(.interactive = TRUE, .conf_interval_show = FALSE)
+        plot_fc_forecast(.interactive = TRUE, .conf_interval_show = FALSE)
 
     # Structure
     expect_s3_class(g, "ggplot")
@@ -82,7 +82,7 @@ test_that("modeltime plotting", {
 
 # WORKFLOW INTERFACE ----
 
-test_that("modeltime plot - workflow, Test Static ggplot", {
+test_that("fcflow plot - workflow, Test Static ggplot", {
 
     skip_on_cran()
 
@@ -105,18 +105,18 @@ test_that("modeltime plot - workflow, Test Static ggplot", {
         fit(rsample::training(splits))
 
     forecast_tbl <- wflw_fit %>%
-        modeltime_calibrate(rsample::testing(splits)) %>%
-        modeltime_forecast(actual_data = m750, conf_interval = 0.8)
+        fc_calibrate(rsample::testing(splits)) %>%
+        fc_forecast(actual_data = m750, conf_interval = 0.8)
 
     # * ggplot2 visualization ----
     g <- forecast_tbl %>%
         dplyr::mutate(dplyr::across(.value:.conf_hi, exp)) %>%
-        plot_modeltime_forecast(.conf_interval_show = TRUE, .interactive = FALSE)
+        plot_fc_forecast(.conf_interval_show = TRUE, .interactive = FALSE)
 
     # * plotly visualization ----
     p <- forecast_tbl %>%
         dplyr::mutate(dplyr::across(.value:.conf_hi, exp)) %>%
-        plot_modeltime_forecast(.conf_interval_show = TRUE, .interactive = TRUE)
+        plot_fc_forecast(.conf_interval_show = TRUE, .interactive = TRUE)
 
 
     # Structure

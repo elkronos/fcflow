@@ -1,6 +1,6 @@
 #' Developer Tools for preparing XREGS (Regressors)
 #'
-#' These functions are designed to assist developers in extending the `modeltime`
+#' These functions are designed to assist developers in extending the `fcflow`
 #' package. `create_xregs_recipe()` makes it simple to automate conversion
 #' of raw un-encoded features to machine-learning ready features.
 #'
@@ -331,7 +331,7 @@ inform_no_xregs <- function() {
     rlang::inform(
         "Every external regressor is constant in the training data, so the model is fit without regressors.",
         .frequency    = "regularly",
-        .frequency_id = "modeltime_no_xregs"
+        .frequency_id = "fcflow_no_xregs"
     )
 }
 

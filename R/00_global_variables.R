@@ -10,7 +10,7 @@ utils::globalVariables(
       ".model_table", ".model_table_clean", ".residuals", ".is_null", ".",
       ".final_values", ".idx_values", ".pred_values", ".row_id", "..row_id", "rowid..",
       "id", ".id", "this_model", "wflow_id", "rowid", "value.x", "value.y",
-      "..rowid", ".actual_data", "n", ".modeltime_tables", ".error_desc",
+      "..rowid", ".actual_data", "n", ".model_tables", ".error_desc",
       "x", "d", "f", "i", "seed", ".forecast", ".pred_res", "n_finite",
       "model_env")
 )

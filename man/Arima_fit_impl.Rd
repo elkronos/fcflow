@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-arima_reg.R
 \name{Arima_fit_impl}
 \alias{Arima_fit_impl}
-\title{Low-Level ARIMA function for translating modeltime to forecast}
+\title{Low-Level ARIMA function for translating fcflow to forecast}
 \usage{
 Arima_fit_impl(
   x,
@@ -40,6 +40,6 @@ of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time v
 \item{...}{Additional arguments passed to \code{forecast::Arima}}
 }
 \description{
-Low-Level ARIMA function for translating modeltime to forecast
+Low-Level ARIMA function for translating fcflow to forecast
 }
 \keyword{internal}

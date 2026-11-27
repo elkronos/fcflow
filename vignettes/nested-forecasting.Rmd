@@ -34,13 +34,13 @@ We've incorporated a new approach called ___"nested forecasting"___ to help perf
 
 ## Nested Forecasting
 
-The core idea of __nested forecasting__ is to convert a dataset containing __many time series groups__ into a nested data set, then fit __many models__ to each of the nested datasets. The result is an iterative forecasting process that generates Nested Modeltime Tables with all of the forecast attributes needed to make decisions. 
+The core idea of __nested forecasting__ is to convert a dataset containing __many time series groups__ into a nested data set, then fit __many models__ to each of the nested datasets. The result is an iterative forecasting process that generates Nested Model Tables with all of the forecast attributes needed to make decisions. 
 
 
 
 ## Important Concepts: Logging & Attributes
 
-A new feature to nested forecasting workflow is __logged attributes__, which is very useful in complex workflows where loops (iteration) is performed. In a _Nested Modeltime Table_, we push as many operations as possible into the fitting and refitting stages, logging important aspects including:
+A new feature to nested forecasting workflow is __logged attributes__, which is very useful in complex workflows where loops (iteration) is performed. In a _Nested Model Table_, we push as many operations as possible into the fitting and refitting stages, logging important aspects including:
 
 - __Test Accuracy:__ `extract_nested_test_accuracy()`
 - __Test Forecast:__ `extract_nested_test_forecast()`
@@ -48,7 +48,7 @@ A new feature to nested forecasting workflow is __logged attributes__, which is 
 - __Best Models:__ `extract_nested_best_model_report()`
 - __Future Forecasts:__ `extract_nested_future_forecast()`
 
-While this deviates from the traditional Modeltime Workflow, we find that __logging vastly speeds up experimentation and information retrieval__ especially when the number of time series increases. 
+While this deviates from the traditional fcflow workflow, we find that __logging vastly speeds up experimentation and information retrieval__ especially when the number of time series increases. 
 
 
 
@@ -57,7 +57,7 @@ While this deviates from the traditional Modeltime Workflow, we find that __logg
 We'll go through a short tutorial on __Nested Forecasting.__ The first thing to do is to load the following libraries:
 
 ```{r}
-library(modeltime)
+library(fcflow)
 library(tidymodels)
 library(dplyr)
 library(timetk)
@@ -101,9 +101,9 @@ There are two key components that we need to prepare for:
 
 1. __Nested Data Structure:__ Most critical to ensure your data is prepared (covered next)
 
-2. __Nested Modeltime Workflow:__ This stage is where we create many models, fit the models to the data, and generate forecasts at scale
+2. __Nested Forecasting Workflow:__ This stage is where we create many models, fit the models to the data, and generate forecasts at scale
 
-You combine nested data and tidymodels workflows with `modeltime_nested_fit()`.
+You combine nested data and tidymodels workflows with `fc_nested_fit()`.
 
 ## Data Preparation
 
@@ -146,18 +146,18 @@ nested_data_tbl <- data_tbl %>%
 nested_data_tbl
 ```
 
-This creates a nested tibble with ".actual_data", ".future_data", and ".splits". Each column will help in the nested modeltime workflow. 
+This creates a nested tibble with ".actual_data", ".future_data", and ".splits". Each column will help in the nested forecasting workflow. 
 
-## Nested Modeltime Workflow
+## Nested Forecasting Workflow
 
 
-Next, we move into the __Nested Modeltime Workflow__ now that nested data has been created. The Nested Modeltime Workflow includes 3 core functions:
+Next, we move into the __nested forecasting workflow__ now that nested data has been created. The nested forecasting workflow includes 3 core functions:
 
-1. __Modeling Fitting:__ This is the training stage where we fit to _training data_. The _test forecast_ is generated from this step. See `modeltime_nested_fit()`.
+1. __Modeling Fitting:__ This is the training stage where we fit to _training data_. The _test forecast_ is generated from this step. See `fc_nested_fit()`.
 
-2. __Model Evaluation and Selection:__ This is where we review model performance and select the best model by minimizing or maximizing an error metric. See `modeltime_nested_select_best()`.
+2. __Model Evaluation and Selection:__ This is where we review model performance and select the best model by minimizing or maximizing an error metric. See `fc_nested_select_best()`.
 
-3. __Model Refitting:__ This is the final fitting stage where we fit to _actual data_. The _future forecast_ is generated from this step. See `modeltime_nested_refit()`.
+3. __Model Refitting:__ This is the final fitting stage where we fit to _actual data_. The _future forecast_ is generated from this step. See `fc_nested_refit()`.
 
 ### Step 1: Create Tidymodels Workflows
 
@@ -196,12 +196,12 @@ wflw_xgb <- workflow() %>%
 ```
 
 
-### Step 2: Nested Modeltime Tables
+### Step 2: Nested Model Tables
 
-With a couple of modeling workflows in hand, we are now ready to test them on each of the time series. We start by using the `modeltime_nested_fit()` function, which iteratively fits each model to each of the nested time series train/test ".splits" column. 
+With a couple of modeling workflows in hand, we are now ready to test them on each of the time series. We start by using the `fc_nested_fit()` function, which iteratively fits each model to each of the nested time series train/test ".splits" column. 
 
 ```{r, message=TRUE}
-nested_modeltime_tbl <- modeltime_nested_fit(
+nested_fc_table <- fc_nested_fit(
   # Nested data 
   nested_data = nested_data_tbl,
   
@@ -210,23 +210,23 @@ nested_modeltime_tbl <- modeltime_nested_fit(
   wflw_xgb
 )
 
-nested_modeltime_tbl
+nested_fc_table
 ```
 
-This adds a new column with `.modeltime_tables` for each of the data sets and has created several __logged attributes__ that are part of the "Nested Modeltime Table". We also can see that the models were trained on ".splits" and none of the models had any errors. 
+This adds a new column with `.model_tables` for each of the data sets and has created several __logged attributes__ that are part of the "Nested Model Table". We also can see that the models were trained on ".splits" and none of the models had any errors. 
 
 ### Step 3: Logged Attributes
 
-During the forecasting, the iterative modeltime fitting process logs important information that enable us to evaluate the models. These logged attributes are accessible with "extract" functions. 
+During the forecasting, the iterative fcflow fitting process logs important information that enable us to evaluate the models. These logged attributes are accessible with "extract" functions. 
 
 #### Extract Nested Test Accuracy
 
 Using the `extract_nested_test_accuracy()`, we can get the accuracy measures by time series and model. This allows us to see which model performs best on which time series. 
 
 ```{r}
-nested_modeltime_tbl %>% 
+nested_fc_table %>% 
   extract_nested_test_accuracy() %>%
-  table_modeltime_accuracy(.interactive = F)
+  table_fc_accuracy(.interactive = F)
 ```
 
 #### Extract Nested Test Forecast
@@ -234,10 +234,10 @@ nested_modeltime_tbl %>%
 Next, we can visualize the test forecast with `extract_nested_test_forecast()`.
 
 ```{r}
-nested_modeltime_tbl %>% 
+nested_fc_table %>% 
   extract_nested_test_forecast() %>%
   group_by(id) %>%
-  plot_modeltime_forecast(
+  plot_fc_forecast(
     .facet_ncol  = 2,
     .interactive = FALSE
   )
@@ -248,7 +248,7 @@ nested_modeltime_tbl %>%
 If any of the models have errors, then we can investigate the error logs with `extract_nested_error_report()`. Fortunately, we don't have any errors, but if we did we could investigate further. 
 
 ```{r}
-nested_modeltime_tbl %>% 
+nested_fc_table %>% 
   extract_nested_error_report()
 ```
 
@@ -257,8 +257,8 @@ nested_modeltime_tbl %>%
 Using the accuracy data, we can pick a metric and select the best model based on that metric. The available metrics are in the `default_forecast_accuracy_metric_set()`. Make sure to select `minimize` based on the metric. The `filter_test_forecasts` parameter tells the function to filter the logged test forecasts to just the best. 
 
 ```{r}
-best_nested_modeltime_tbl <- nested_modeltime_tbl %>%
-    modeltime_nested_select_best(
+best_nested_fc_tbl <- nested_fc_table %>%
+    fc_nested_select_best(
       metric                = "rmse", 
       minimize              = TRUE, 
       filter_test_forecasts = TRUE
@@ -272,7 +272,7 @@ This identifies which models should be used for the final forecast. With the mod
 The best model selections can be accessed with `extract_nested_best_model_report()`.
 
 ```{r}
-best_nested_modeltime_tbl %>%
+best_nested_fc_tbl %>%
   extract_nested_best_model_report()
 ```
 
@@ -282,10 +282,10 @@ best_nested_modeltime_tbl %>%
 Once we've selected the best models, we can easily visualize the best forecasts by time series. Note that the nested test forecast logs have been modified to isolate the best models. 
 
 ```{r}
-best_nested_modeltime_tbl %>%
+best_nested_fc_tbl %>%
   extract_nested_test_forecast() %>%
   group_by(id) %>%
-  plot_modeltime_forecast(
+  plot_fc_forecast(
     .facet_ncol  = 2,
     .interactive = FALSE
   )
@@ -300,21 +300,21 @@ With the best models in hand, we can make our future forecasts by refitting the 
 
 - If best models have not been selected, then all models will be refit.
 
-We've selected our best models, and will move forward with refitting and future forecast logging using the `modeltime_nested_refit()` function. 
+We've selected our best models, and will move forward with refitting and future forecast logging using the `fc_nested_refit()` function. 
 
 ```{r, message=TRUE}
-nested_modeltime_refit_tbl <- best_nested_modeltime_tbl %>%
-    modeltime_nested_refit(
+nested_fc_refit_tbl <- best_nested_fc_tbl %>%
+    fc_nested_refit(
         control = control_nested_refit(verbose = TRUE)
     )
 ```
 
 Note that we used `control_nested_refit(verbose = TRUE)` to display the modeling results as each model is refit. This is not necessary, but can be useful to follow the nested model fitting process. 
 
-We can see that the nested modeltime table appears the same, but has now been trained on `.actual_data`.  
+We can see that the nested model table appears the same, but has now been trained on `.actual_data`.  
 
 ```{r, message = TRUE}
-nested_modeltime_refit_tbl
+nested_fc_refit_tbl
 ```
 
 #### Extract Nested Future Forecast
@@ -322,10 +322,10 @@ nested_modeltime_refit_tbl
 After the refitting process completes, we can now access the future forecast, which is logged.
 
 ```{r}
-nested_modeltime_refit_tbl %>%
+nested_fc_refit_tbl %>%
   extract_nested_future_forecast() %>%
   group_by(id) %>%
-  plot_modeltime_forecast(
+  plot_fc_forecast(
     .interactive = FALSE,
     .facet_ncol  = 2
   )

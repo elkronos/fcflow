@@ -32,8 +32,8 @@ test_that("exp_smoothing: ets, Test Model Fit Object", {
 
     # Predictions
     predictions_tbl <- model_fit %>%
-        modeltime_calibrate(rsample::testing(splits)) %>%
-        modeltime_forecast(new_data = rsample::testing(splits))
+        fc_calibrate(rsample::testing(splits)) %>%
+        fc_forecast(new_data = rsample::testing(splits))
 
     expect_s3_class(model_fit$fit, "ets_fit_impl")
 
@@ -106,8 +106,8 @@ test_that("exp_smoothing: Arima (workflow), Test Model Fit Object", {
 
     # Forecast
     predictions_tbl <- wflw_fit %>%
-        modeltime_calibrate(rsample::testing(splits)) %>%
-        modeltime_forecast(new_data = rsample::testing(splits),
+        fc_calibrate(rsample::testing(splits)) %>%
+        fc_forecast(new_data = rsample::testing(splits),
                            actual_data = rsample::training(splits)) %>%
         dplyr::mutate(dplyr::across(.value, exp))
 
@@ -182,8 +182,8 @@ test_that("exp_smoothing: CROSTON", {
 
     # Forecast
     predictions_tbl <- wflw_fit %>%
-        modeltime_calibrate(rsample::testing(splits)) %>%
-        modeltime_forecast(new_data = rsample::testing(splits),
+        fc_calibrate(rsample::testing(splits)) %>%
+        fc_forecast(new_data = rsample::testing(splits),
                            actual_data = rsample::training(splits)) %>%
         dplyr::mutate(dplyr::across(.value, exp))
 
@@ -255,8 +255,8 @@ test_that("exp_smoothing: Theta", {
 
     # Forecast
     predictions_tbl <- wflw_fit %>%
-        modeltime_calibrate(rsample::testing(splits)) %>%
-        modeltime_forecast(new_data = rsample::testing(splits),
+        fc_calibrate(rsample::testing(splits)) %>%
+        fc_forecast(new_data = rsample::testing(splits),
                            actual_data = rsample::training(splits)) %>%
         dplyr::mutate(dplyr::across(.value, exp))
 
@@ -322,8 +322,8 @@ test_that("exp_smoothing: smooth", {
 
     # Predictions
     predictions_tbl <- model_fit %>%
-        modeltime_calibrate(rsample::testing(splits)) %>%
-        modeltime_forecast(new_data = rsample::testing(splits))
+        fc_calibrate(rsample::testing(splits)) %>%
+        fc_forecast(new_data = rsample::testing(splits))
 
     #
 
@@ -403,8 +403,8 @@ test_that("exp_smoothing: Arima (workflow), Test Model Fit Object", {
     # Forecast
     suppressWarnings({
         predictions_tbl <- wflw_fit %>%
-            modeltime_calibrate(rsample::testing(splits)) %>%
-            modeltime_forecast(new_data = rsample::testing(splits),
+            fc_calibrate(rsample::testing(splits)) %>%
+            fc_forecast(new_data = rsample::testing(splits),
                                actual_data = rsample::training(splits)) %>%
             dplyr::mutate(dplyr::across(c(.value, .conf_lo, .conf_hi), exp))
     })

@@ -138,11 +138,11 @@ in lieu of recreating the object from scratch.
 \section{Engine Details}{
 
 
-The standardized parameter names in \code{modeltime} can be mapped to their original
+The standardized parameter names in \code{fcflow} can be mapped to their original
 names in each engine:
 
 Model 1: ARIMA:\tabular{lll}{
-   modeltime \tab forecast::auto.arima \tab forecast::Arima \cr
+   fcflow \tab forecast::auto.arima \tab forecast::Arima \cr
    seasonal_period \tab ts(frequency) \tab ts(frequency) \cr
    non_seasonal_ar, non_seasonal_differences, non_seasonal_ma \tab max.p(5), max.d(2), max.q(5) \tab order = c(p(0), d(0), q(0)) \cr
    seasonal_ar, seasonal_differences, seasonal_ma \tab max.P(2), max.D(1), max.Q(2) \tab seasonal = c(P(0), D(0), Q(0)) \cr
@@ -150,7 +150,7 @@ Model 1: ARIMA:\tabular{lll}{
 
 
 Model 2: XGBoost:\tabular{ll}{
-   modeltime \tab xgboost::xgb.train \cr
+   fcflow \tab xgboost::xgb.train \cr
    tree_depth \tab max_depth (6) \cr
    trees \tab nrounds (15) \cr
    learn_rate \tab eta (0.3) \cr
@@ -197,7 +197,7 @@ Model 2: XGBoost (\code{xgboost::xgb.train}):
 Parameter Notes:
 \itemize{
 \item XGBoost uses a \code{params = list()} to capture.
-Parsnip / Modeltime automatically sends any args provided as \code{...} inside of \code{set_engine()} to
+Parsnip / fcflow automatically sends any args provided as \code{...} inside of \code{set_engine()} to
 the \code{params = list(...)}.
 }
 }

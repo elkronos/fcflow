@@ -29,8 +29,8 @@ test_that("adam_reg: Auto ADAM, (No xregs), Test Model Fit Object", {
 
     # Predictions
     predictions_tbl <- model_fit %>%
-        modeltime_calibrate(rsample::testing(splits), quiet = FALSE) %>%
-        modeltime_forecast(new_data = rsample::testing(splits)) %>%
+        fc_calibrate(rsample::testing(splits), quiet = FALSE) %>%
+        fc_forecast(new_data = rsample::testing(splits)) %>%
         dplyr::filter(.key == "prediction")
 
     expect_s3_class(model_fit$fit, "Auto_adam_fit_impl")
@@ -89,8 +89,8 @@ test_that("adam_reg: Auto ADAM, (XREGS)", {
 
     # Predictions
     predictions_tbl <- model_fit %>%
-        modeltime_calibrate(rsample::testing(splits)) %>%
-        modeltime_forecast(new_data = rsample::testing(splits)) %>%
+        fc_calibrate(rsample::testing(splits)) %>%
+        fc_forecast(new_data = rsample::testing(splits)) %>%
         dplyr::filter(.key == "prediction")
 
     expect_s3_class(model_fit$fit, "Auto_adam_fit_impl")
@@ -154,8 +154,8 @@ test_that("adam_reg: Auto ADAM (workflow), Test Model Fit Object", {
 
     # Forecast (DO NOT filter yet; we need all rows for structure checks)
     predictions_tbl <- wflw_fit %>%
-        modeltime_calibrate(rsample::testing(splits)) %>%
-        modeltime_forecast(
+        fc_calibrate(rsample::testing(splits)) %>%
+        fc_forecast(
             new_data    = rsample::testing(splits),
             actual_data = rsample::training(splits)
         ) %>%

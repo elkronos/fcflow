@@ -42,8 +42,8 @@ test_that("seasonal_reg - tbats: parsnip", {
 
     # Predictions
     predictions_tbl <- model_fit %>%
-        modeltime_calibrate(rsample::testing(splits)) %>%
-        modeltime_forecast(new_data = rsample::testing(splits))
+        fc_calibrate(rsample::testing(splits)) %>%
+        fc_forecast(new_data = rsample::testing(splits))
 
     # TEST
 
@@ -109,8 +109,8 @@ test_that("seasonal_reg: workflow", {
 
     # Forecast
     predictions_tbl <- wflw_fit %>%
-        modeltime_calibrate(rsample::testing(splits)) %>%
-        modeltime_forecast(new_data = rsample::testing(splits), actual_data = rsample::training(splits)) %>%
+        fc_calibrate(rsample::testing(splits)) %>%
+        fc_forecast(new_data = rsample::testing(splits), actual_data = rsample::training(splits)) %>%
         dplyr::mutate(dplyr::across(.value, exp))
 
     # TEST

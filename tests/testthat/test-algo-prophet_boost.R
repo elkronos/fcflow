@@ -88,8 +88,8 @@ test_that("prophet_boost: No Xregs", {
 
     # Predictions
     predictions_tbl <- model_fit %>%
-        modeltime_calibrate(rsample::testing(splits)) %>%
-        modeltime_forecast(new_data = rsample::testing(splits))
+        fc_calibrate(rsample::testing(splits)) %>%
+        fc_forecast(new_data = rsample::testing(splits))
 
     # Structure
     expect_identical(nrow(rsample::testing(splits)), nrow(predictions_tbl))
@@ -182,8 +182,8 @@ test_that("prophet_boost: prophet, XREGS", {
 
     # Predictions
     predictions_tbl <- model_fit %>%
-        modeltime_calibrate(rsample::testing(splits)) %>%
-        modeltime_forecast(new_data = rsample::testing(splits))
+        fc_calibrate(rsample::testing(splits)) %>%
+        fc_forecast(new_data = rsample::testing(splits))
 
     # Structure
     expect_identical(nrow(rsample::testing(splits)), nrow(predictions_tbl))
@@ -291,8 +291,8 @@ test_that("prophet_boost: prophet_xgboost (workflow)", {
 
     # Forecast
     predictions_tbl <- wflw_fit %>%
-        modeltime_calibrate(rsample::testing(splits)) %>%
-        modeltime_forecast(new_data = rsample::testing(splits), actual_data = rsample::training(splits)) %>%
+        fc_calibrate(rsample::testing(splits)) %>%
+        fc_forecast(new_data = rsample::testing(splits), actual_data = rsample::training(splits)) %>%
         dplyr::mutate(dplyr::across(.value, exp))
 
     full_data <- dplyr::bind_rows(rsample::training(splits), rsample::testing(splits))
@@ -365,10 +365,10 @@ test_that("prophet_reg: prophet, Logistic Growth", {
 
 
     # ** PREDICTIONS ----
-    forecast_prophet_logisitic <- modeltime_table(
+    forecast_prophet_logisitic <- fc_table(
         model_fit
     ) %>%
-        modeltime_forecast(
+        fc_forecast(
             h = 12 * 10,
             actual_data = m750
         ) %>%

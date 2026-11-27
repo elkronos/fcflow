@@ -33,7 +33,7 @@ variance) returns \code{NULL} with a message. The message is shown at most
 once every 8 hours in a session.
 }
 \description{
-These functions are designed to assist developers in extending the \code{modeltime}
+These functions are designed to assist developers in extending the \code{fcflow}
 package. \code{create_xregs_recipe()} makes it simple to automate conversion
 of raw un-encoded features to machine-learning ready features.
 }

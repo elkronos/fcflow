@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-exp_smoothing.R
 \name{smooth_fit_impl}
 \alias{smooth_fit_impl}
-\title{Low-Level Exponential Smoothing function for translating modeltime to forecast}
+\title{Low-Level Exponential Smoothing function for translating fcflow to forecast}
 \usage{
 smooth_fit_impl(
   x,
@@ -44,6 +44,6 @@ If the error is multiplicative, the data must be non-negative.}
 \item{...}{Additional arguments passed to \code{smooth::es}}
 }
 \description{
-Low-Level Exponential Smoothing function for translating modeltime to forecast
+Low-Level Exponential Smoothing function for translating fcflow to forecast
 }
 \keyword{internal}

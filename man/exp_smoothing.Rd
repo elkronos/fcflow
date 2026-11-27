@@ -67,9 +67,9 @@ Models can be created using the following \emph{engines}:
 \section{Engine Details}{
 
 
-The standardized parameter names in \code{modeltime} can be mapped to their original
+The standardized parameter names in \code{fcflow} can be mapped to their original
 names in each engine:\tabular{lllll}{
-   modeltime \tab forecast::ets \tab forecast::croston() \tab forecast::thetaf() \tab smooth::es() \cr
+   fcflow \tab forecast::ets \tab forecast::croston() \tab forecast::thetaf() \tab smooth::es() \cr
    seasonal_period() \tab ts(frequency) \tab NA \tab ts(frequency) \tab ts(frequency) \cr
    error(), trend(), season() \tab model ('ZZZ') \tab NA \tab NA \tab model('ZZZ') \cr
    damping() \tab damped (NULL) \tab NA \tab NA \tab phi \cr
@@ -189,7 +189,7 @@ Other options and argument can be set using \code{set_engine()}. Engine argument
 
 Parameter Notes:
 \itemize{
-\item \code{xreg} - This is supplied via the parsnip / modeltime \code{fit()} interface
+\item \code{xreg} - This is supplied via the parsnip / fcflow \code{fit()} interface
 (so don't provide this manually). See Fit Details (below).
 }
 }

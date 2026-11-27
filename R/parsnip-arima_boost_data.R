@@ -17,7 +17,7 @@ make_arima_boost <- function() {
     parsnip::set_model_engine("arima_boost", mode = "regression", eng = "auto_arima_xgboost")
     parsnip::set_dependency("arima_boost", "auto_arima_xgboost", "forecast")
     parsnip::set_dependency("arima_boost", "auto_arima_xgboost", "xgboost")
-    parsnip::set_dependency("arima_boost", "auto_arima_xgboost", "modeltime")
+    parsnip::set_dependency("arima_boost", "auto_arima_xgboost", "fcflow")
 
     # * Args - ARIMA ----
     parsnip::set_model_arg(
@@ -25,7 +25,7 @@ make_arima_boost <- function() {
         eng          = "auto_arima_xgboost",
         parsnip      = "seasonal_period",
         original     = "period",
-        func         = list(pkg = "modeltime", fun = "seasonal_period"),
+        func         = list(pkg = "fcflow", fun = "seasonal_period"),
         has_submodel = FALSE
     )
     parsnip::set_model_arg(
@@ -33,7 +33,7 @@ make_arima_boost <- function() {
         eng          = "auto_arima_xgboost",
         parsnip      = "non_seasonal_ar",
         original     = "max.p",
-        func         = list(pkg = "modeltime", fun = "non_seasonal_ar"),
+        func         = list(pkg = "fcflow", fun = "non_seasonal_ar"),
         has_submodel = FALSE
     )
     parsnip::set_model_arg(
@@ -41,7 +41,7 @@ make_arima_boost <- function() {
         eng          = "auto_arima_xgboost",
         parsnip      = "non_seasonal_differences",
         original     = "max.d",
-        func         = list(pkg = "modeltime", fun = "non_seasonal_differences"),
+        func         = list(pkg = "fcflow", fun = "non_seasonal_differences"),
         has_submodel = FALSE
     )
     parsnip::set_model_arg(
@@ -49,7 +49,7 @@ make_arima_boost <- function() {
         eng          = "auto_arima_xgboost",
         parsnip      = "non_seasonal_ma",
         original     = "max.q",
-        func         = list(pkg = "modeltime", fun = "non_seasonal_ma"),
+        func         = list(pkg = "fcflow", fun = "non_seasonal_ma"),
         has_submodel = FALSE
     )
     parsnip::set_model_arg(
@@ -57,7 +57,7 @@ make_arima_boost <- function() {
         eng          = "auto_arima_xgboost",
         parsnip      = "seasonal_ar",
         original     = "max.P",
-        func         = list(pkg = "modeltime", fun = "seasonal_ar"),
+        func         = list(pkg = "fcflow", fun = "seasonal_ar"),
         has_submodel = FALSE
     )
     parsnip::set_model_arg(
@@ -65,7 +65,7 @@ make_arima_boost <- function() {
         eng          = "auto_arima_xgboost",
         parsnip      = "seasonal_differences",
         original     = "max.D",
-        func         = list(pkg = "modeltime", fun = "seasonal_differences"),
+        func         = list(pkg = "fcflow", fun = "seasonal_differences"),
         has_submodel = FALSE
     )
     parsnip::set_model_arg(
@@ -73,7 +73,7 @@ make_arima_boost <- function() {
         eng          = "auto_arima_xgboost",
         parsnip      = "seasonal_ma",
         original     = "max.Q",
-        func         = list(pkg = "modeltime", fun = "seasonal_ma"),
+        func         = list(pkg = "fcflow", fun = "seasonal_ma"),
         has_submodel = FALSE
     )
 
@@ -164,7 +164,7 @@ make_arima_boost <- function() {
         value         = list(
             interface = "data.frame",
             protect   = c("x", "y"),
-            func      = c(fun = "auto_arima_xgboost_fit_impl"),
+            func      = c(pkg = "fcflow", fun = "auto_arima_xgboost_fit_impl"),
             defaults  = list(objective = "reg:squarederror", nthread = 1, verbose = 0)
         )
     )
@@ -195,7 +195,7 @@ make_arima_boost <- function() {
     parsnip::set_model_engine("arima_boost", mode = "regression", eng = "arima_xgboost")
     parsnip::set_dependency("arima_boost", "arima_xgboost", "forecast")
     parsnip::set_dependency("arima_boost", "arima_xgboost", "xgboost")
-    parsnip::set_dependency("arima_boost", "arima_xgboost", "modeltime")
+    parsnip::set_dependency("arima_boost", "arima_xgboost", "fcflow")
 
     # * Args - ARIMA ----
     parsnip::set_model_arg(
@@ -203,7 +203,7 @@ make_arima_boost <- function() {
         eng          = "arima_xgboost",
         parsnip      = "seasonal_period",
         original     = "period",
-        func         = list(pkg = "modeltime", fun = "seasonal_period"),
+        func         = list(pkg = "fcflow", fun = "seasonal_period"),
         has_submodel = FALSE
     )
     parsnip::set_model_arg(
@@ -211,7 +211,7 @@ make_arima_boost <- function() {
         eng          = "arima_xgboost",
         parsnip      = "non_seasonal_ar",
         original     = "p",
-        func         = list(pkg = "modeltime", fun = "non_seasonal_ar"),
+        func         = list(pkg = "fcflow", fun = "non_seasonal_ar"),
         has_submodel = FALSE
     )
     parsnip::set_model_arg(
@@ -219,7 +219,7 @@ make_arima_boost <- function() {
         eng          = "arima_xgboost",
         parsnip      = "non_seasonal_differences",
         original     = "d",
-        func         = list(pkg = "modeltime", fun = "non_seasonal_differences"),
+        func         = list(pkg = "fcflow", fun = "non_seasonal_differences"),
         has_submodel = FALSE
     )
     parsnip::set_model_arg(
@@ -227,7 +227,7 @@ make_arima_boost <- function() {
         eng          = "arima_xgboost",
         parsnip      = "non_seasonal_ma",
         original     = "q",
-        func         = list(pkg = "modeltime", fun = "non_seasonal_ma"),
+        func         = list(pkg = "fcflow", fun = "non_seasonal_ma"),
         has_submodel = FALSE
     )
     parsnip::set_model_arg(
@@ -235,7 +235,7 @@ make_arima_boost <- function() {
         eng          = "arima_xgboost",
         parsnip      = "seasonal_ar",
         original     = "P",
-        func         = list(pkg = "modeltime", fun = "seasonal_ar"),
+        func         = list(pkg = "fcflow", fun = "seasonal_ar"),
         has_submodel = FALSE
     )
     parsnip::set_model_arg(
@@ -243,7 +243,7 @@ make_arima_boost <- function() {
         eng          = "arima_xgboost",
         parsnip      = "seasonal_differences",
         original     = "D",
-        func         = list(pkg = "modeltime", fun = "seasonal_differences"),
+        func         = list(pkg = "fcflow", fun = "seasonal_differences"),
         has_submodel = FALSE
     )
     parsnip::set_model_arg(
@@ -251,7 +251,7 @@ make_arima_boost <- function() {
         eng          = "arima_xgboost",
         parsnip      = "seasonal_ma",
         original     = "Q",
-        func         = list(pkg = "modeltime", fun = "seasonal_ma"),
+        func         = list(pkg = "fcflow", fun = "seasonal_ma"),
         has_submodel = FALSE
     )
 
@@ -343,7 +343,7 @@ make_arima_boost <- function() {
         value         = list(
             interface = "data.frame",
             protect   = c("x", "y"),
-            func      = c(fun = "arima_xgboost_fit_impl"),
+            func      = c(pkg = "fcflow", fun = "arima_xgboost_fit_impl"),
             defaults  = list(objective = "reg:squarederror", nthread = 1, verbose = 0)
         )
     )
