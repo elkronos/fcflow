@@ -2,7 +2,7 @@
 
 Breaking changes:
 
-- fcflow starts from modeltime 1.3.5 by Business Science (MIT license). The package has a new name, and so do the functions, classes, columns, help topics and vignettes that were named after it. Names that did not include the package name, such as `control_refit()`, `parallel_start()`, `recursive()` and `update_model_description()`, keep theirs. The old and new names:
+- fcflow starts from modeltime 1.3.5 by Business Science (MIT license). The package has a new name, and so do the functions, classes, columns, help topics and vignettes that were named after it. Names that did not include the package name, such as `control_refit()`, `parallel_start()`, `recursive()` and `update_model_description()`, keep theirs. The modeltime 1.3.5 section below also lists changes made in this repository before the rename; upstream 1.3.5 itself only fixed the `arima_boost()` example. The old and new names:
   <!-- rename:off -->
   | modeltime 1.3.5 | fcflow |
   |---|---|
@@ -53,7 +53,7 @@ Breaking changes:
   | vignette `modeltime-spark` | vignette `spark-backend` |
   <!-- rename:on -->
 - Objects saved with modeltime, such as a model table or a fitted model written with `saveRDS()`, do not work with fcflow. Their classes and the package recorded in their model specifications carry the old names, and predicting from them tries to load modeltime. Fit the models again with fcflow. <!-- rename:keep -->
-- fcflow and upstream modeltime cannot be loaded in one R session. Both register the same parsnip models, so loading the second one fails. Restart R to switch between them.
+- fcflow and upstream modeltime cannot be loaded in one R session. Both register the same parsnip models, so loading the second one fails. The failed load still replaces the first package's methods for the models both define (predict, print, translate and update), so after any error that names the other package, including one from predicting with an object saved by modeltime, restart R before you continue.
 - Messages, errors and print headers no longer name the package. For example, a failed calibration says "All models failed calibration", and a model table prints under "# Model Table".
 
 Speed and memory:

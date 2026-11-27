@@ -26,8 +26,9 @@ remotes::install_github("elkronos/forecast")
 
 The package installs and loads under the name `fcflow`. It cannot be
 loaded in the same R session as upstream modeltime, because both
-register the same models. See [NEWS.md](NEWS.md) for the changes and the
-table of renamed functions.
+register the same models. After any error that names the other package,
+restart R. See [NEWS.md](NEWS.md) for the changes and the table of
+renamed functions.
 
 ## Models
 
