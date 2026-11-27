@@ -114,7 +114,6 @@
 #' library(dplyr)
 #' library(tidyr)
 #' library(timetk)
-#' library(slider)
 #'
 #' # ---- SINGLE TIME SERIES (NON-PANEL) -----
 #'
@@ -137,8 +136,8 @@
 #'         # Lags
 #'         tk_augment_lags(value, .lags = 1:12) %>%
 #'         # Rolling Features
-#'         mutate(rolling_mean_12 = lag(slide_dbl(
-#'             value, .f = mean, .before = 12, .complete = FALSE
+#'         mutate(rolling_mean_12 = lag(slidify_vec(
+#'             value, .f = mean, .period = 13, .align = "right", .partial = TRUE
 #'         ), 1))
 #' }
 #'

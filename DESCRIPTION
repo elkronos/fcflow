@@ -50,8 +50,6 @@ Suggests:
     tidymodels,
     gt,
     reactable,
-    rstan,
-    slider, 
     sparklyr,
     workflowsets,
     rsample,
@@ -71,8 +69,6 @@ Suggests:
     trelliscopejs,
     knitr,
     rmarkdown (>= 2.9),
-    webshot,
-    qpdf,
     TSrepr,
     future,
     doFuture
