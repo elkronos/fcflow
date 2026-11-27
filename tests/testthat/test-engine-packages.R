@@ -158,3 +158,27 @@ test_that("arima_boost needs xgboost only for regressors", {
     )
     expect_identical(log$asked, "xgboost")
 })
+
+# OTHER SUGGESTED PACKAGES ----
+
+test_that("plot_fc_forecast() asks for trelliscopejs before plotting with it", {
+    skip_if(rlang::is_installed("trelliscopejs"), "trelliscopejs is installed")
+
+    forecast_tbl <- tibble::tibble(
+        .model_id   = NA_integer_,
+        .model_desc = "ACTUAL",
+        .key        = factor("actual", levels = c("actual", "prediction")),
+        .index      = engine_data$date,
+        .value      = engine_data$value
+    )
+
+    expect_error(
+        plot_fc_forecast(forecast_tbl, .trelliscope = TRUE, .interactive = FALSE,
+                         .conf_interval_show = FALSE),
+        class = "rlib_error_package_not_found"
+    )
+    expect_s3_class(
+        plot_fc_forecast(forecast_tbl, .interactive = FALSE, .conf_interval_show = FALSE),
+        "ggplot"
+    )
+})

@@ -87,6 +87,11 @@ plot_fc_forecast <- function(
                      "Try using 'fc_forecast()' to return a data frame in the appropriate structure."))
     }
 
+    # trelliscopejs is a suggested package
+    if (isTRUE(.trelliscope)) {
+        rlang::check_installed("trelliscopejs", reason = "to plot with `.trelliscope = TRUE`.")
+    }
+
     if (.conf_interval_show) {
         if (!all(c(".conf_lo", ".conf_hi") %in% names(.data))) {
             .conf_interval_show <- FALSE
