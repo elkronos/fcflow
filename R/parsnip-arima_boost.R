@@ -618,8 +618,7 @@ print.auto_arima_xgboost_fit_impl <- function(x, ...) {
     print(x$models$model_1)
     cat("\n---\n")
     cat("Model 2: XGBoost Errors\n\n")
-    # to work for all xgboost versions
-    print(x$models$model_2$call %||% attr(x$models$model_2, "call"))
+    print_xgboost_call(x$models$model_2)
     invisible(x)
 }
 
@@ -666,6 +665,21 @@ check_arima_args <- function(arima_args, reserved, fn, call = rlang::caller_env(
     }
 
     arima_args
+}
+
+
+# The call of the XGBoost model of a boosted fit, or "None" when the fit had
+# no regressors and so no XGBoost model
+print_xgboost_call <- function(model) {
+    if (is.null(model)) {
+        cat("None (no external regressors)\n")
+        return(invisible(NULL))
+    }
+    # xgboost before 2.0 keeps the call in the booster list, later versions
+    # in an attribute
+    xgb_call <- if (is.list(model)) model[["call", exact = TRUE]] else NULL
+    print(xgb_call %||% attr(model, "call"))
+    invisible(NULL)
 }
 
 
@@ -874,8 +888,7 @@ print.arima_xgboost_fit_impl <- function(x, ...) {
     print(x$models$model_1)
     cat("\n---\n")
     cat("Model 2: XGBoost Errors\n\n")
-    # to work for all xgboost versions
-    print(x$models$model_2$call %||% attr(x$models$model_2, "call"))
+    print_xgboost_call(x$models$model_2)
     invisible(x)
 }
 

@@ -661,8 +661,7 @@ print.prophet_xgboost_fit_impl <- function(x, ...) {
     print(msg_1)
     cat("\n---\n")
     cat("Model 2: XGBoost Errors\n\n")
-    # to work for all xgboost versions
-    print(x$models$model_2$call %||% attr(x$models$model_2, "call"))
+    print_xgboost_call(x$models$model_2)
     invisible(x)
 
     invisible(x)
