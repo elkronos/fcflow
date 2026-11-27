@@ -6,7 +6,13 @@ test_that("Tuning, arima_boost", {
     skip_if_quick()
     skip_on_cran()
     skip_if_not_installed("xgboost")
-    testthat::skip_if_not_installed("future")
+    skip_if_not_installed("future")
+    skip_if_not_installed("tune")
+
+    # Stop the backend even when tuning fails
+    parallel_stop()
+    withr::defer(parallel_stop())
+    before <- backend_state()
 
     m750 <- timetk::m4_monthly %>% dplyr::filter(id == "M750")
 
@@ -65,7 +71,10 @@ test_that("Tuning, arima_boost", {
         )
 
     parallel_stop()
+    expect_identical(backend_state(), before)
 
+    # No resample failed
+    expect_equal(nrow(tune::collect_notes(tune_results_boosted)), 0)
 
     # structure
     expect_equal(ncol(tune_results_boosted), 4)

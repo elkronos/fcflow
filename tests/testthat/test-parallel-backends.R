@@ -1,16 +1,6 @@
 # Parallel backends: setup, teardown, attached packages and worker settings
 
-# HELPERS ----
-
-backend_state <- function() {
-    list(
-        dopar   = foreach::getDoParName(),
-        workers = foreach::getDoParWorkers(),
-        plan    = class(future::plan()),
-        n_plan  = future::nbrOfWorkers()
-    )
-}
-
+# backend_state() is in helper-parallel-nested.R
 
 # P1-1: INTERNAL BACKEND IS TORN DOWN ----
 
