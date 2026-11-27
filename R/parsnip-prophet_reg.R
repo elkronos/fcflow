@@ -363,6 +363,8 @@ prophet_fit_impl <- function(x, y,
                              logistic_floor = NULL,
                              ...) {
 
+    check_engine_pkg("prophet")
+
     # X & Y
     # Expect outcomes  = vector
     # Expect predictor = data.frame
@@ -565,6 +567,9 @@ predict.prophet_fit_impl <- function(object, new_data, ...) {
 #' @keywords internal
 #' @export
 prophet_predict_impl <- function(object, new_data, ...) {
+
+    # Also loads prophet, whose predict() method a model read with readRDS() needs
+    check_engine_pkg("prophet")
 
     # PREPARE INPUTS
     model           <- object$models$model_1

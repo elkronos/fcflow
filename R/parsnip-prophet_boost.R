@@ -469,6 +469,8 @@ prophet_xgboost_fit_impl <- function(x, y,
                                      early_stop = NULL,
                                      ...) {
 
+    check_engine_pkg("prophet")
+
     # X & Y
     # Expect outcomes  = vector
     # Expect predictor = data.frame
@@ -511,6 +513,12 @@ prophet_xgboost_fit_impl <- function(x, y,
     xreg_recipe <- create_xreg_recipe(predictor, prepare = TRUE)
     xreg_tbl    <- juice_xreg_recipe(xreg_recipe, format = "tbl")
     xreg_recipe <- drop_recipe_training_data(xreg_recipe)
+
+    # XGBoost models the residuals on the regressors: check for it before
+    # spending time on the prophet fit
+    if (!is.null(xreg_tbl)) {
+        check_engine_pkg("xgboost")
+    }
 
     # FIT
 
@@ -684,6 +692,9 @@ predict.prophet_xgboost_fit_impl <- function(object, new_data, ...) {
 #' @keywords internal
 #' @export
 prophet_xgboost_predict_impl <- function(object, new_data, ...) {
+
+    # Also loads prophet, whose predict() method a model read with readRDS() needs
+    check_engine_pkg("prophet")
 
     # PREPARE INPUTS
     prophet_model   <- object$models$model_1
