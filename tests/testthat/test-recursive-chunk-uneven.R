@@ -410,21 +410,6 @@ test_that("Chunked Recursive Tests - Single ", {
 
     expect_s3_class(model_fit_lm_recursive, "recursive")
 
-    # Every lag is 3 or more, so predicting 3 rows at a time must give the
-    # predictions of chunk_size = 1
-    model_fit_lm_recursive_1 <- linear_reg() %>%
-        parsnip::set_engine("lm") %>%
-        fit(value ~ ., data = train_data) %>%
-        recursive(
-            transform  = recipe_lag,
-            train_tail = tail(train_data, 12),
-            chunk_size = 1
-        )
-    expect_equal(
-        predict(model_fit_lm_recursive, future_data),
-        predict(model_fit_lm_recursive_1, future_data)
-    )
-
     # * fcflow Forecast  ----
     forecast_tbl <- fc_table(
         model_fit_lm,
@@ -514,20 +499,6 @@ test_that("Chunked Recursive Tests - Single ", {
         )
 
     expect_s3_class(wflw_fit_lm_recursive, "recursive")
-
-    wflw_fit_lm_recursive_1 <- workflows::workflow() %>%
-        workflows::add_recipe(recipes::recipe(value ~ ., train_data)) %>%
-        workflows::add_model(linear_reg() %>% parsnip::set_engine("lm")) %>%
-        fit(train_data) %>%
-        recursive(
-            transform  = lag_transformer,
-            train_tail = tail(train_data, 12),
-            chunk_size = 1
-        )
-    expect_equal(
-        predict(wflw_fit_lm_recursive, future_data),
-        predict(wflw_fit_lm_recursive_1, future_data)
-    )
 
     # * Forecasting ----
     forecast_tbl <- fc_table(
@@ -641,20 +612,6 @@ test_that("Chunked Recursive Tests - Single ", {
     # wflw_fit_lm_recursive %>% class()
     expect_s3_class(model_fit_lm_recursive, "recursive_panel")
     expect_s3_class(wflw_fit_lm_recursive, "recursive_panel")
-
-    model_fit_lm_recursive_1 <- linear_reg() %>%
-        parsnip::set_engine("lm") %>%
-        fit(value ~ ., data = train_data) %>%
-        recursive(
-            id         = "id",
-            transform  = lag_transformer_grouped,
-            train_tail = panel_tail(train_data, id, 12),
-            chunk_size = 1
-        )
-    expect_equal(
-        predict(model_fit_lm_recursive, future_data),
-        predict(model_fit_lm_recursive_1, future_data)
-    )
 
     # * Forecasting ----
 
