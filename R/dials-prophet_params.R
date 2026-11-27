@@ -25,7 +25,7 @@
 #'     - _Changepoints:_ `prior_scale_changepoints`
 #'     - _Seasonality:_ `prior_scale_seasonality`
 #'     - _Holidays:_ `prior_scale_holidays`
-#'     - The `log10_trans()` converts priors to a scale from 0.001 to 100,
+#'     - The `transform_log10()` converts priors to a scale from 0.001 to 100,
 #'       which effectively weights lower values more heavily than larger values.
 #'
 #'
@@ -147,8 +147,8 @@ seasonality_daily <- function(values = c(TRUE, FALSE)) {
 
 #' @export
 #' @rdname prophet_params
-#' @importFrom scales log10_trans
-prior_scale_changepoints <- function(range = c(-3, 2), trans = log10_trans()) {
+#' @importFrom scales transform_log10
+prior_scale_changepoints <- function(range = c(-3, 2), trans = transform_log10()) {
     dials::new_quant_param(
         type      = "double",
         range     = range,
@@ -161,8 +161,8 @@ prior_scale_changepoints <- function(range = c(-3, 2), trans = log10_trans()) {
 
 #' @export
 #' @rdname prophet_params
-#' @importFrom scales log10_trans
-prior_scale_seasonality <- function(range = c(-3, 2), trans = log10_trans()) {
+#' @importFrom scales transform_log10
+prior_scale_seasonality <- function(range = c(-3, 2), trans = transform_log10()) {
     dials::new_quant_param(
         type      = "double",
         range     = range,
@@ -175,8 +175,8 @@ prior_scale_seasonality <- function(range = c(-3, 2), trans = log10_trans()) {
 
 #' @export
 #' @rdname prophet_params
-#' @importFrom scales log10_trans
-prior_scale_holidays <- function(range = c(-3, 2), trans = log10_trans()) {
+#' @importFrom scales transform_log10
+prior_scale_holidays <- function(range = c(-3, 2), trans = transform_log10()) {
     dials::new_quant_param(
         type      = "double",
         range     = range,

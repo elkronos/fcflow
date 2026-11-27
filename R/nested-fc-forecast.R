@@ -151,7 +151,7 @@ fc_nested_forecast_sequential <- function(object, h, include_actual, conf_interv
     id_text <- attr(object, "id")
 
     object <- object %>%
-        dplyr::select(dplyr::one_of(id_text), ".actual_data", ".future_data", ".splits", ".model_tables")
+        dplyr::select(dplyr::all_of(id_text), ".actual_data", ".future_data", ".splits", ".model_tables")
 
     n_ids   <- nrow(object)
 
@@ -218,7 +218,7 @@ fc_nested_forecast_parallel <- function(object, h, include_actual, conf_interval
     id_text <- attr(object, "id")
 
     object <- object %>%
-        dplyr::select(dplyr::one_of(id_text), ".actual_data", ".future_data", ".splits", ".model_tables")
+        dplyr::select(dplyr::all_of(id_text), ".actual_data", ".future_data", ".splits", ".model_tables")
 
     # Avoid shipping data to workers when it will be discarded
     actual_list <- if (include_actual) object$.actual_data else vector("list", nrow(object))

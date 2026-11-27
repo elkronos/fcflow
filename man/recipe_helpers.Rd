@@ -28,7 +28,8 @@ message (shown at most once every 8 hours in a session), and
 \code{bake_xreg_recipe()} returns data with no columns.
 }
 \description{
-Wrappers for using \code{recipes::bake} and \code{recipes::juice} to process data
+Wrappers for using \code{recipes::bake()} to process new data or, with
+\code{juice_xreg_recipe()}, the training data (\code{new_data = NULL}),
 returning data in either \verb{data frame} or \code{matrix} format (Common formats needed
 for machine learning algorithms).
 }

@@ -570,9 +570,11 @@ test_that("P2-8: create_xreg_recipe() steps keep no environment with the data", 
     predictors <- m750_x_p2 %>% dplyr::select(-value)
 
     # Selectors resolve when the unprepped recipe is prepped later
+    # Steps keep their quosures in `terms`, step_mutate() in `inputs`
     spec <- create_xreg_recipe(predictors, prepare = FALSE)
+    expect_true(any(purrr::map_lgl(spec$steps, ~ inherits(.x, "step_mutate"))))
     for (step in spec$steps) {
-        for (q in step$terms) expect_identical(rlang::quo_get_env(q), baseenv())
+        for (q in c(step$terms, step$inputs)) expect_identical(rlang::quo_get_env(q), baseenv())
     }
     expect_false(holds_rows(spec$steps, nrow(predictors)))
 

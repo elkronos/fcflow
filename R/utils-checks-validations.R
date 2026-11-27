@@ -73,14 +73,14 @@ check_non_bad_class_data <- function(data, bad_classes = c("character")) {
 
     # Bad Class Check
     ret_1 <- data %>%
-        purrr::map_dfr(~ inherits(., bad_classes)) %>%
-        tidyr::gather(key = "key", value = "bad_class", dplyr::everything()) %>%
+        purrr::map(~ tibble::tibble(bad_class = inherits(., bad_classes))) %>%
+        purrr::list_rbind(names_to = "key") %>%
         dplyr::mutate(fail_check = ifelse(bad_class == 1, TRUE, FALSE))
 
     # Class Description
     ret_2 <- data %>%
-        purrr::map_dfr(~ class(.) %>% stringr::str_c(collapse = ", ")) %>%
-        tidyr::gather(key = "key", value = "class_desc", dplyr::everything())
+        purrr::map(~ tibble::tibble(class_desc = class(.) %>% stringr::str_c(collapse = ", "))) %>%
+        purrr::list_rbind(names_to = "key")
 
     return(dplyr::left_join(ret_1, ret_2, by = "key"))
 
@@ -89,8 +89,8 @@ check_non_bad_class_data <- function(data, bad_classes = c("character")) {
 check_non_unique_contrasts <- function(data) {
 
     ret <- data %>%
-        purrr::map_dfr(~ length(unique(.))) %>%
-        tidyr::gather(key = "key", value = "unique_count", dplyr::everything()) %>%
+        purrr::map(~ tibble::tibble(unique_count = length(unique(.)))) %>%
+        purrr::list_rbind(names_to = "key") %>%
         dplyr::mutate(fail_check = ifelse(unique_count == 1, TRUE, FALSE))
 
     ret
@@ -99,14 +99,10 @@ check_non_unique_contrasts <- function(data) {
 
 check_unused_factor_levels <- function(data) {
     ret_factor_count <- data %>%
-        purrr::map_dfr(.f = function(x) {
-            if (is.factor(x)) {
-                length(levels(x))
-            } else {
-                0
-            }
+        purrr::map(.f = function(x) {
+            tibble::tibble(factor_count = if (is.factor(x)) length(levels(x)) else 0)
         }) %>%
-        tidyr::gather(key = "key", value = "factor_count", dplyr::everything())
+        purrr::list_rbind(names_to = "key")
 
     ret_unique_count <- check_non_unique_contrasts(data) %>%
         dplyr::select(-fail_check)
