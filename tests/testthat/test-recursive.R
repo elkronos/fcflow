@@ -269,11 +269,10 @@ test_that("Recursive Tests ", {
   # forecast_tbl %>% group_by(id) %>% plot_fc_forecast()
   preds_1 <- forecast_tbl %>% dplyr::filter(.model_id == 1) %>% dplyr::pull(.value)
   preds_2 <- forecast_tbl %>% dplyr::filter(.model_id == 2) %>% dplyr::pull(.value)
-  expect_equal(
-    length(future_data$value),
-    length(preds_1),
-    length(preds_2)
-  )
+  expect_length(preds_1, nrow(future_data))
+  expect_length(preds_2, nrow(future_data))
+  expect_false(anyNA(preds_1))
+  expect_false(anyNA(preds_2))
 
   expect_equal(preds_1, preds_2)
 
@@ -316,11 +315,10 @@ test_that("Recursive Tests ", {
   preds_1 <- forecast_refit_tbl %>% dplyr::filter(.model_id == 1) %>% dplyr::pull(.value)
   preds_2 <- forecast_refit_tbl %>% dplyr::filter(.model_id == 2) %>% dplyr::pull(.value)
 
-  expect_equal(
-    length(future_tbl$value),
-    length(preds_1),
-    length(preds_2)
-  )
+  expect_length(preds_1, nrow(future_tbl))
+  expect_length(preds_2, nrow(future_tbl))
+  expect_false(anyNA(preds_1))
+  expect_false(anyNA(preds_2))
 
   expect_equal(preds_1, preds_2)
 
