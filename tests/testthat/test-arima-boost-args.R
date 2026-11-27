@@ -1,4 +1,4 @@
-# ARIMA options in arima_boost()
+# ARIMA options in arima_boost() and regressors in seasonal_reg(stlm_arima)
 #
 # The arima_args engine argument of the arima_boost() engines takes
 # arguments for forecast::Arima() or forecast::auto.arima(). Before, such
@@ -87,4 +87,35 @@ test_that("P3-7: arima_args must be a named list without the arguments the engin
     expect_error(aba_fit("auto_arima_xgboost", arima_args = list(max.p = 1)), "max.p")
     expect_error(aba_fit("arima_xgboost", arima_args = list("ML")), "named list")
     expect_error(aba_fit("arima_xgboost", arima_args = "ML"), "named list")
+})
+
+test_that("P4-23: stlm_arima predictions pass the regressors as newxreg", {
+
+    data <- aba_data %>% dplyr::mutate(x1 = as.numeric(sin(seq_len(dplyr::n()))))
+    train <- data[1:60, ]
+    test  <- data[61:72, ]
+
+    fit <- seasonal_reg(seasonal_period_1 = 12) %>%
+        parsnip::set_engine("stlm_arima") %>%
+        parsnip::fit(value ~ date + x1, data = train)
+
+    # Names of the arguments of the first forecast() call: the one on the
+    # stlm model (forecast.stlm() calls forecast() again on its ARIMA model)
+    arg_names <- NULL
+    forecast_orig <- forecast::forecast
+    testthat::local_mocked_bindings(
+        forecast = function(object, ...) {
+            if (is.null(arg_names)) arg_names <<- names(list(...))
+            forecast_orig(object, ...)
+        },
+        .package = "forecast"
+    )
+
+    preds <- predict(fit, test)$.pred
+
+    expect_true("newxreg" %in% arg_names)
+    expect_false("xreg" %in% arg_names)
+
+    ref <- forecast_orig(fit$fit$models$model_1, h = 12, newxreg = as.matrix(test["x1"]))
+    expect_equal(preds, as.numeric(ref$mean))
 })
