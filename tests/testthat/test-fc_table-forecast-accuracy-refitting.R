@@ -146,7 +146,6 @@ test_that("Models for Mega Test", {
 
     skip_if_quick()
     skip_on_cran()
-    skip_if_not_installed("xgboost")
 
     # * Auto ARIMA (Parsnip) ----
     model_fit_no_boost <- arima_reg() %>%
@@ -165,21 +164,6 @@ test_that("Models for Mega Test", {
                 recipes::step_log(value)
         ) %>%
         fit(rsample::training(splits))
-
-    # * ARIMA Boosted (Parsnip) ----
-
-    model_fit_boosted <- arima_boost(
-        non_seasonal_ar = 0,
-        non_seasonal_differences = 1,
-        non_seasonal_ma = 1,
-        seasonal_ar = 1,
-        seasonal_differences = 1,
-        seasonal_ma = 1
-    ) %>%
-        parsnip::set_engine(engine = "arima_xgboost") %>%
-        fit(log(value) ~ date + as.numeric(date) + lubridate::month(date, label = TRUE),
-            data = rsample::training(splits))
-
 
     # * ETS (Parsnip) ----
 
@@ -237,13 +221,13 @@ test_that("Models for Mega Test", {
 
 
 
-    # Models of the fcflow engines, then the parsnip models whose engine
-    # package is installed. A missing engine package leaves its models out
-    # instead of skipping the whole test.
+    # Models whose engines need only hard dependencies, then the models whose
+    # engine package is installed (earth, kernlab, randomForest, xgboost). A
+    # missing engine package leaves its models out instead of skipping the
+    # whole test.
     models <- list(
         arima_parsnip   = model_fit_no_boost,
         arima_workflow  = wflw_fit_arima,
-        boosted_parsnip = model_fit_boosted,
         ets_parsnip     = model_fit_ets,
         ets_workflow    = wflw_fit_ets,
         lm_parsnip      = model_fit_lm,
@@ -365,31 +349,42 @@ test_that("Models for Mega Test", {
             fit(rsample::training(splits))
     }
 
-    # * XGBoost (parsnip) ----
+    if (rlang::is_installed("xgboost")) {
+        # * ARIMA Boosted (Parsnip) ----
+        models$boosted_parsnip <- arima_boost(
+            non_seasonal_ar = 0,
+            non_seasonal_differences = 1,
+            non_seasonal_ma = 1,
+            seasonal_ar = 1,
+            seasonal_differences = 1,
+            seasonal_ma = 1
+        ) %>%
+            parsnip::set_engine(engine = "arima_xgboost") %>%
+            fit(log(value) ~ date + as.numeric(date) + lubridate::month(date, label = TRUE),
+                data = rsample::training(splits))
 
-    models$xgb_parsnip <- parsnip::boost_tree(mode = "regression") %>%
-        parsnip::set_engine("xgboost", objective = "reg:squarederror") %>%
-        fit(log(value) ~ as.numeric(date) + lubridate::month(date, label = TRUE),
-            data = rsample::training(splits))
+        # * XGBoost (parsnip) ----
+        models$xgb_parsnip <- parsnip::boost_tree(mode = "regression") %>%
+            parsnip::set_engine("xgboost", objective = "reg:squarederror") %>%
+            fit(log(value) ~ as.numeric(date) + lubridate::month(date, label = TRUE),
+                data = rsample::training(splits))
 
+        # * XGBoost (workflow) ----
+        model_spec <- parsnip::boost_tree("regression") %>%
+            parsnip::set_engine("xgboost", objective = "reg:squarederror")
 
+        recipe_spec <- recipes::recipe(value ~ date, data = rsample::training(splits)) %>%
+            recipes::step_date(date, features = "month") %>%
+            recipes::step_mutate(date_num = as.numeric(date)) %>%
+            recipes::step_rm(date) %>%
+            recipes::step_dummy(recipes::all_nominal()) %>%
+            recipes::step_log(value)
 
-    # * XGBoost (workflow) ----
-
-    model_spec <- parsnip::boost_tree("regression") %>%
-        parsnip::set_engine("xgboost", objective = "reg:squarederror")
-
-    recipe_spec <- recipes::recipe(value ~ date, data = rsample::training(splits)) %>%
-        recipes::step_date(date, features = "month") %>%
-        recipes::step_mutate(date_num = as.numeric(date)) %>%
-        recipes::step_rm(date) %>%
-        recipes::step_dummy(recipes::all_nominal()) %>%
-        recipes::step_log(value)
-
-    models$xgb_workflow <- workflows::workflow() %>%
-        workflows::add_recipe(recipe_spec) %>%
-        workflows::add_model(model_spec) %>%
-        fit(rsample::training(splits))
+        models$xgb_workflow <- workflows::workflow() %>%
+            workflows::add_recipe(recipe_spec) %>%
+            workflows::add_model(model_spec) %>%
+            fit(rsample::training(splits))
+    }
 
 
     # MODEL TABLE ----
