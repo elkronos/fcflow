@@ -24,6 +24,7 @@ This is a wrapper for \code{fit()} that takes a
 time series either sequentially or in parallel.
 }
 \examples{
+\dontshow{if (rlang::is_installed("workflowsets")) withAutoprint(\{ # examplesIf}
 library(parsnip)
 library(recipes)
 library(workflowsets)
@@ -57,7 +58,7 @@ wfsets <- workflowsets::workflow_set(
 # - Returns a Model Table with fitted workflowsets
 
 wfsets \%>\% fc_fit_workflowset(data_set)
-
+\dontshow{\}) # examplesIf}
 }
 \seealso{
 \code{\link[=control_fit_workflowset]{control_fit_workflowset()}}

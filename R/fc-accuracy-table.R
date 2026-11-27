@@ -59,7 +59,7 @@
 #'
 #'
 #'
-#' @examples
+#' @examplesIf rlang::is_installed("reactable")
 #' library(dplyr)
 #' library(lubridate)
 #' library(timetk)

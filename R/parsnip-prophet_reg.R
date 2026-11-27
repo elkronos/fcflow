@@ -180,7 +180,7 @@
 #'
 #' @seealso `fit.model_spec()`, `set_engine()`
 #'
-#' @examples
+#' @examplesIf rlang::is_installed("prophet")
 #' library(dplyr)
 #' library(parsnip)
 #' library(rsample)

@@ -225,6 +225,7 @@ Note that date or date-time class values are excluded from \code{xreg}.
 }
 
 \examples{
+\dontshow{if (rlang::is_installed("prophet")) withAutoprint(\{ # examplesIf}
 library(dplyr)
 library(parsnip)
 library(rsample)
@@ -248,7 +249,7 @@ model_fit <- model_spec \%>\%
     fit(log(value) ~ date, data = training(splits))
 model_fit
 
-
+\dontshow{\}) # examplesIf}
 }
 \seealso{
 \code{fit.model_spec()}, \code{set_engine()}

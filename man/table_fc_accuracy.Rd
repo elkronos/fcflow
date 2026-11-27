@@ -83,6 +83,7 @@ Table customization is implemented using a piping workflow (\verb{\%>\%}).
 For more information, refer to the \href{https://gt.rstudio.com/index.html}{GT Documentation}.
 }
 \examples{
+\dontshow{if (rlang::is_installed("reactable")) withAutoprint(\{ # examplesIf}
 library(dplyr)
 library(lubridate)
 library(timetk)
@@ -116,5 +117,5 @@ models_tbl \%>\%
     fc_accuracy() \%>\%
     table_fc_accuracy()
 
-
+\dontshow{\}) # examplesIf}
 }

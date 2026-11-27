@@ -197,7 +197,7 @@
 #'
 #' @seealso `fit.model_spec()`, `set_engine()`
 #'
-#' @examples
+#' @examplesIf rlang::is_installed("xgboost")
 #' \donttest{
 #' library(dplyr)
 #' library(lubridate)

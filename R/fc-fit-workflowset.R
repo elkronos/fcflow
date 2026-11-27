@@ -14,7 +14,7 @@
 #' @seealso
 #' [control_fit_workflowset()]
 #'
-#' @examples
+#' @examplesIf rlang::is_installed("workflowsets")
 #' library(parsnip)
 #' library(recipes)
 #' library(workflowsets)
