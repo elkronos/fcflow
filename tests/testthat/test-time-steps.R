@@ -106,3 +106,74 @@ test_that("time_horizon_index() gives NA for missing dates, references and serie
 
     expect_identical(time_horizon_index(train[0], step, ref = train[1]), integer())
 })
+
+
+# INTERMITTENCY STATISTICS ----
+
+test_that("intermittency_stats() follows Croston's intervals on one series", {
+    y <- c(0, 0, 3, 0, 5, 0, 0, 0, 4, 0)
+    s <- intermittency_stats(y)
+
+    expect_named(s, c("n_obs", "n_demand", "zero_share", "adi", "cv2"))
+    expect_identical(s$n_obs, 10L)
+    expect_identical(s$n_demand, 3L)
+    expect_equal(s$zero_share, 0.7)
+    # Demands at positions 3, 5 and 9: intervals 3, 2 and 4
+    expect_equal(s$adi, mean(diff(c(0, which(y != 0)))))
+    expect_equal(s$adi, 3)
+    # Sizes 3, 5 and 4: mean 4, sample variance 1
+    expect_equal(s$cv2, stats::var(c(3, 5, 4)) / 4^2)
+})
+
+test_that("intermittency_stats() handles missing values and series without demand", {
+    s <- intermittency_stats(
+        value = c(NA, 2, 0, NA, 0, 0, 0, 7, NA, NA, 1, 1),
+        group = c("a", "a", "a", "a", "b", "b", "b", "c", "d", "d", NA, NA)
+    )
+    expect_identical(s$group, c("a", "b", "c", "d", NA))
+    expect_identical(s$n_obs, c(2L, 3L, 1L, 0L, 2L))
+    expect_identical(s$n_demand, c(1L, 0L, 1L, 0L, 2L))
+    expect_equal(s$zero_share, c(0.5, 1, 0, NA, 0))
+    # Missing values are dropped before the positions are counted
+    expect_equal(s$adi, c(1, NA, 1, NA, 1))
+    expect_equal(s$cv2, c(NA, NA, NA, NA, 0))
+})
+
+test_that("intermittency_stats() orders each series by its dates", {
+    set.seed(42)
+    n_id  <- 30
+    n     <- 40
+    dates <- seq(as.Date("2022-01-01"), by = "week", length.out = n)
+    data  <- tibble::tibble(
+        id    = rep(sprintf("S%02d", seq_len(n_id)), each = n),
+        date  = rep(dates, n_id),
+        value = stats::rpois(n_id * n, 0.4) * stats::rpois(n_id * n, 5)
+    )
+    shuffled <- data[sample(nrow(data)), ]
+    s <- intermittency_stats(shuffled$value, group = shuffled$id, idx = shuffled$date)
+    s <- s[order(s$group), ]
+
+    expected <- lapply(split(data$value, data$id), function(y) {
+        nz <- y[y != 0]
+        c(zero_share = mean(y == 0),
+          adi = if (length(nz)) mean(diff(c(0, which(y != 0)))) else NA,
+          cv2 = if (length(nz) > 1) stats::var(nz) / mean(nz)^2 else NA)
+    })
+    expected <- do.call(rbind, expected)
+    expect_identical(s$group, rownames(expected))
+    expect_equal(s$zero_share, unname(expected[, "zero_share"]))
+    expect_equal(s$adi, unname(expected[, "adi"]))
+    expect_equal(s$cv2, unname(expected[, "cv2"]))
+})
+
+test_that("intermittency_stats() is vectorized over many series", {
+    skip_on_cran()
+    set.seed(7)
+    n_id  <- 10000
+    n     <- 100
+    value <- stats::rpois(n_id * n, 0.3)
+    id    <- rep(seq_len(n_id), each = n)
+    elapsed <- system.time(s <- intermittency_stats(value, group = id))[["elapsed"]]
+    expect_identical(nrow(s), as.integer(n_id))
+    expect_lt(elapsed, 2)
+})

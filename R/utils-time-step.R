@@ -216,3 +216,82 @@ time_horizon_index <- function(idx, step, ref = NULL, group = NULL, fit = is.nul
     }
     out
 }
+
+
+# INTERMITTENCY ----
+
+#' Intermittency statistics per series
+#'
+#' Statistics of intermittent demand (Syntetos and Boylan, 2005) for one
+#' series or for each series of a panel, computed for all series at once.
+#' Missing values are dropped first. Any value other than zero counts as a
+#' demand. The intervals between demands follow Croston (1972): the first
+#' interval runs from the start of the series to the first demand, so the
+#' average inter-demand interval (ADI) is the position of the last demand
+#' divided by the number of demands, and zeros after the last demand do not
+#' count.
+#'
+#' @param value A numeric vector.
+#' @param group Series of each element of `value`, or `NULL` for one series.
+#'   `NA` ids form one series.
+#' @param idx Optional dates (or any sortable values) that order the rows of
+#'   each series. `NULL` keeps the order of `value`.
+#'
+#' @return A tibble with one row per series, in order of first appearance in
+#'   `group` (with a `group` column holding the ids when `group` is given):
+#'   `n_obs` (non-missing values), `n_demand` (values other than zero),
+#'   `zero_share` (share of zeros among the non-missing values), `adi` (average
+#'   inter-demand interval, `NA` without demand) and `cv2` (squared
+#'   coefficient of variation of the demand sizes: sample variance over the
+#'   squared mean, `NA` with fewer than two demands).
+#' @noRd
+intermittency_stats <- function(value, group = NULL, idx = NULL) {
+    value   <- as.numeric(value)
+    grouped <- !is.null(group)
+    if (!grouped) {
+        group <- rep(1L, length(value))
+    }
+    keys <- unique(group)
+    k    <- length(keys)
+    g    <- match(group, keys)  # NA ids form one series
+
+    # Rows of each series together, in date order within a series
+    ord <- if (is.null(idx)) order(g) else order(g, idx)
+    v   <- value[ord]
+    g   <- g[ord]
+    ok  <- !is.na(v)
+    v   <- v[ok]
+    g   <- g[ok]
+
+    n_obs  <- tabulate(g, nbins = k)
+    pos    <- sequence(n_obs)  # position within the series
+    demand <- v != 0
+    n_dem  <- tabulate(g[demand], nbins = k)
+
+    # Position of the last demand of each series (later rows overwrite)
+    last_dem <- rep(0, k)
+    last_dem[g[demand]] <- pos[demand]
+
+    # Mean and sample variance of the demand sizes
+    size_sum  <- rep(0, k)
+    size_sum[sort(unique(g[demand]))] <- rowsum(v[demand], g[demand], reorder = TRUE)[, 1]
+    size_mean <- size_sum / n_dem
+    dev2      <- rep(0, k)
+    if (any(demand)) {
+        dev2[sort(unique(g[demand]))] <- rowsum(
+            (v[demand] - size_mean[g[demand]])^2, g[demand], reorder = TRUE
+        )[, 1]
+    }
+
+    out <- tibble::tibble(
+        n_obs      = n_obs,
+        n_demand   = n_dem,
+        zero_share = ifelse(n_obs > 0, (n_obs - n_dem) / n_obs, NA_real_),
+        adi        = ifelse(n_dem > 0, last_dem / n_dem, NA_real_),
+        cv2        = ifelse(n_dem > 1, (dev2 / (n_dem - 1)) / size_mean^2, NA_real_)
+    )
+    if (grouped) {
+        out <- tibble::add_column(out, group = keys, .before = 1)
+    }
+    out
+}
