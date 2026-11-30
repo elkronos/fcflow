@@ -154,6 +154,33 @@ test_that("accuracy by id keeps every id when a metric fails for one of them", {
     expect_true(is.na(window_d$mae))
 })
 
+test_that("accuracy by id names a metric that fails for one id by the name it reports", {
+
+    sp  <- iss_split(iss_panel)
+    tbl <- iss_table(sp$train)
+
+    one_row <- tibble::tibble(id = "d", date = max(sp$test$date), value = 250)
+    test    <- dplyr::bind_rows(sp$test, one_row)
+    cal     <- suppressWarnings(fc_calibrate(tbl, new_data = test, id = "id"))
+    cal_ref <- fc_calibrate(tbl, new_data = sp$test, id = "id")
+
+    # The metric set calls the metric `my_mase`; its results say `mase2`
+    my_mase <- yardstick::metric_tweak("mase2", yardstick::mase, m = 2)
+    metrics <- yardstick::metric_set(yardstick::mae, my_mase)
+
+    acc     <- suppressWarnings(fc_accuracy(cal, metric_set = metrics, acc_by_id = TRUE))
+    acc_ref <- fc_accuracy(cal_ref, metric_set = metrics, acc_by_id = TRUE)
+
+    expect_identical(names(acc), names(acc_ref))
+    expect_true("mase2" %in% names(acc))
+    expect_false("my_mase" %in% names(acc))
+    expect_equal(acc[acc$id != "d", ], acc_ref, ignore_attr = TRUE)
+
+    lm_d <- acc[acc$.model_id == 1 & acc$id == "d", ]
+    expect_true(is.na(lm_d$mase2))
+    expect_false(is.na(lm_d$mae))
+})
+
 test_that("accuracy by id does not report a missing id column for a failed model", {
 
     sp  <- iss_split(iss_panel)

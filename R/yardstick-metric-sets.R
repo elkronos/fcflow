@@ -209,11 +209,21 @@ summarize_accuracy_metrics <- function(data, truth, estimate, metric_set) {
 # metrics in the shape of the metric set's output (group columns, .metric,
 # .estimator, .estimate), the errors (group, metric, message) and the number
 # of metrics computed.
+#
+# A failed metric's row takes the .metric that the same metric reports in
+# another group. That can differ from its name in the metric set: a metric
+# made with yardstick::metric_tweak("mase2", mase) is `my_mase` in
+# metric_set(my_mase) and reports `mase2`. The name in the metric set is used
+# only when the metric failed in every group.
 metrics_by_group <- function(data, truth_expr, estimate_expr, metric_set) {
 
     keys       <- dplyr::group_keys(data)
     parts      <- dplyr::group_split(data)
     metric_fns <- attr(metric_set, "metrics")
+    fn_names   <- names(metric_fns)
+
+    # The .metric of each metric, from a group where it was computed
+    reported <- rep(NA_character_, length(metric_fns))
 
     errors <- list()
     n_ok   <- 0L
@@ -226,26 +236,46 @@ metrics_by_group <- function(data, truth_expr, estimate_expr, metric_set) {
         )
         n_failed <- 0L
         if (is.null(res)) {
-            res <- dplyr::bind_rows(lapply(names(metric_fns), function(m) {
+            res <- dplyr::bind_rows(lapply(seq_along(metric_fns), function(j) {
                 tryCatch(
-                    metric_fns[[m]](parts[[i]], truth = !!truth_expr, estimate = !!estimate_expr),
+                    {
+                        res_j <- metric_fns[[j]](parts[[i]], truth = !!truth_expr, estimate = !!estimate_expr)
+                        if (nrow(res_j) == 1 && is.na(reported[j])) reported[j] <<- res_j$.metric
+                        res_j
+                    },
                     error = function(e) {
                         n_failed <<- n_failed + 1L
                         errors[[length(errors) + 1]] <<- list(
                             group   = keys[i, , drop = FALSE],
-                            metric  = m,
+                            metric  = fn_names[j],
                             message = conditionMessage(e)
                         )
-                        tibble::tibble(.metric = m, .estimator = "standard", .estimate = NA_real_)
+                        tibble::tibble(
+                            .metric = fn_names[j], .estimator = "standard", .estimate = NA_real_,
+                            .failed_metric = j
+                        )
                     }
                 )
             }))
+        } else if (nrow(res) == length(metric_fns)) {
+            # One row per metric, in the order of the metric set
+            fill <- is.na(reported)
+            reported[fill] <- res$.metric[fill]
         }
         n_ok <- n_ok + nrow(res) - n_failed
         rows[[i]] <- dplyr::bind_cols(keys[rep(i, nrow(res)), , drop = FALSE], res)
     }
 
-    list(metrics = dplyr::bind_rows(rows), errors = errors, n_ok = n_ok)
+    metrics <- dplyr::bind_rows(rows)
+    if (".failed_metric" %in% names(metrics)) {
+        j    <- metrics$.failed_metric
+        name <- reported[j]
+        swap <- !is.na(j) & !is.na(name)
+        metrics$.metric[swap] <- name[swap]
+        metrics$.failed_metric <- NULL
+    }
+
+    list(metrics = metrics, errors = errors, n_ok = n_ok)
 }
 
 # One row per group with one column per metric, for the usual yardstick
