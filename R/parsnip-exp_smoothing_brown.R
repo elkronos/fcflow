@@ -80,8 +80,10 @@ brown_fit_impl <- function(x, y, period = "auto", alpha = NULL,
     idx_col   <- names(index_tbl)
     idx       <- timetk::tk_index(index_tbl)
 
-    # OUTCOME
+    # OUTCOME AND DATES
     y <- as.numeric(y)
+    brown_check_outcome(y, call = call)
+    brown_check_periods(idx, period, call = call)
 
     # FIT
     # External regressors are not used: the model sees the outcome only.
@@ -316,6 +318,64 @@ brown_check_count <- function(value, arg, min, call = rlang::caller_env()) {
         )
     }
     as.integer(value)
+}
+
+brown_check_outcome <- function(y, call = rlang::caller_env()) {
+    n <- length(y)
+    if (n == 0) {
+        cli::cli_abort("The {.val brown} engine needs at least one observation.", class = "fc_brown_data", call = call)
+    }
+    n_na <- sum(is.na(y))
+    if (n_na > 0) {
+        cli::cli_abort(
+            c(
+                "The {.val brown} engine needs an outcome without missing values, but {n_na} of {n} value{?s} {?is/are} missing.",
+                i = "Impute them before fitting, for example with {.fn timetk::ts_impute_vec}."
+            ),
+            class = c("fc_brown_missing_values", "fc_brown_data"),
+            call  = call
+        )
+    }
+    invisible(NULL)
+}
+
+# Brown's method assumes one observation per period. Count the periods that
+# the dates skip with the shared time step. Calendars that are regular in rows
+# but not in calendar time (business days, 6-day weeks, intraday sessions,
+# semi-monthly and dekadal data) follow row order, so their gaps are not
+# missing periods (and missing rows cannot be told apart there).
+brown_check_periods <- function(idx, period = "auto", call = rlang::caller_env()) {
+    dates <- sort(unique(idx[!is.na(idx)]))
+    if (length(dates) < 3 || !inherits(dates, c("Date", "POSIXct"))) {
+        return(invisible(NULL))
+    }
+    if (!is.numeric(period)) {
+        period <- tryCatch(
+            timetk::tk_get_frequency(dates, period = period, message = FALSE),
+            error = function(e) NULL
+        )
+    }
+    step <- baseline_time_step(dates, period = period)
+    if (identical(step$unit, "rows")) {
+        return(invisible(NULL))
+    }
+    pos  <- time_horizon_index(dates, step)
+    jump <- diff(pos)
+    n_missing <- sum(jump[jump > 1] - 1)
+    if (n_missing > 0) {
+        after <- dates[which(jump > 1)[1]]
+        cli::cli_abort(
+            c(
+                "The {.val brown} engine needs one observation per period, but the dates skip {n_missing} period{?s}.",
+                x = "{n_missing} missing period{?s}, the first after {.val {format(after)}}.",
+                i = "The formula interface of {.fn fit} drops rows with missing values, which also leaves gaps.",
+                i = "Fill the gaps and impute their values first, for example with {.fn timetk::pad_by_time} and {.fn timetk::ts_impute_vec}."
+            ),
+            class = c("fc_brown_missing_periods", "fc_brown_data"),
+            call  = call
+        )
+    }
+    invisible(NULL)
 }
 
 # Arguments of exp_smoothing() that contradict Brown's model: a season,
