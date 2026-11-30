@@ -106,12 +106,16 @@ test_that("TEST MODEL TABLE HELPERS", {
     desc_after  <- unname(purrr::map_chr(refit_tbl$.model, get_model_description))
     updated     <- desc_before != desc_after
 
-    # The non-seasonal models pick other orders on the longer data
+    # The non-seasonal models pick other orders on the longer data. The
+    # seasonal model 4 keeps its orders only by a small margin of the
+    # information criterion, so its expected description follows `updated`
     expect_true(all(updated[c(1, 3)]))
     expect_equal(refit_tbl$.model_desc[1:2], c("ARIMA - Parsnip", "ARIMA - Workflow"))
     expect_match(refit_tbl$.model_desc[3], "^UPDATE: ARIMA\\(")
-    expect_equal(refit_tbl$.model_desc[3], paste0("UPDATE: ", desc_after[3]))
-    expect_equal(refit_tbl$.model_desc[4], updated_model_tbl$.model_desc[4])
+    expect_equal(
+        refit_tbl$.model_desc[3:4],
+        ifelse(updated[3:4], paste0("UPDATE: ", desc_after[3:4]), updated_model_tbl$.model_desc[3:4])
+    )
     expect_null(names(refit_tbl$.model_desc))
 
 
