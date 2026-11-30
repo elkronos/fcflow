@@ -184,9 +184,9 @@ fc_residuals_test.tbl_df <- function(object,
     # Handle New Data ----
     if (calibrates) {
 
-        data <- rlang::inject(
+        data <- rlang::eval_tidy(rlang::quo(
             fc_calibrate(data, new_data = new_data, !!!calibrate_args)
-        ) %>%
+        )) %>%
             fc_residuals()
     }
 

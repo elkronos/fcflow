@@ -405,3 +405,41 @@ test_that("fc_forecast() warns about .date_var given as a bare column name", {
     expect_equal(sum(got$.key == "actual"), nrow(od_data))
     expect_equal(sum(got$.key == "prediction"), 3)
 })
+
+test_that("fc_accuracy(), fc_residuals() and fc_residuals_test() keep fc_calibrate()'s error for a bare id", {
+
+    # fc_calibrate() evaluates `id` itself and explains an unquoted column
+    # name. The functions that pass `id` on must not evaluate it first.
+    tbl     <- fc_table(fdots_fit_lm())
+    test_id <- dplyr::mutate(fdots_test, id = "a")
+
+    expect_error(
+        fc_accuracy(tbl, new_data = test_id, id = id_col_not_defined),
+        "quoted character string"
+    )
+    expect_error(
+        fc_residuals(tbl, new_data = test_id, id = id_col_not_defined),
+        "quoted character string"
+    )
+    expect_error(
+        fc_residuals_test(tbl, new_data = test_id, id = id_col_not_defined),
+        "quoted character string"
+    )
+
+    # The error comes from fc_calibrate() and keeps the evaluation error as
+    # its parent
+    err <- tryCatch(
+        fc_accuracy(tbl, new_data = test_id, id = id_col_not_defined),
+        error = function(e) e
+    )
+    expect_s3_class(err, "rlang_error")
+    expect_match(conditionMessage(err$parent), "id_col_not_defined")
+
+    # `id` held in a variable of the calling function still reaches
+    # fc_calibrate()
+    accuracy_by <- function(col) fc_accuracy(tbl, new_data = test_id, acc_by_id = TRUE, id = col)
+    expect_equal(
+        accuracy_by("id"),
+        fc_accuracy(tbl, new_data = test_id, acc_by_id = TRUE, id = "id")
+    )
+})

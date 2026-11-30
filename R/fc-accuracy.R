@@ -149,9 +149,9 @@ fc_accuracy.fc_tbl <- function(object, new_data = NULL,
 
     # Handle New Data ----
     if (!is.null(new_data)) {
-        data <- rlang::inject(
+        data <- rlang::eval_tidy(rlang::quo(
             fc_calibrate(data, new_data = new_data, quiet = quiet, !!!calibrate_args)
-        )
+        ))
     }
 
     # Calibration made before fc_refit(): say so (once per session)
