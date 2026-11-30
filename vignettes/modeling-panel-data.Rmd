@@ -108,7 +108,17 @@ data_tbl %>%
   )
 ```
 
-We can clearly see that there are 7 time series groups with different weekly sales patterns. 
+We can clearly see that there are 7 time series groups with different weekly sales patterns.
+
+## Checking the Data
+
+Before modeling, `fc_check_data()` reports the data problems of each series: missing and duplicated dates, missing periods, irregular steps, missing or constant values and short series. Given future rows in `new_data`, it also checks that they start right after the history and carry the regressors. It only reports and changes nothing.
+
+```{r}
+fc_check_data(data_tbl, date, id, value)
+```
+
+The 7 weekly series are regular and complete, so the panel is ready for a global model.
 
 ## Train/Test Splitting
 
