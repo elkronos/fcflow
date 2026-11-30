@@ -199,7 +199,10 @@ jobs:
 
   # Suggested packages are not installed, so engine packages such as prophet
   # and xgboost are missing. check-r-package sets _R_CHECK_FORCE_SUGGESTS_
-  # to false, so R CMD check runs without them.
+  # to false, so R CMD check runs without them. The package cache is off, as
+  # in r-lib's check-no-suggests example: the other jobs on this OS and R
+  # version cache a library with every suggested package, and the cache
+  # action restores the newest of those when this job's key misses.
   check-hard-deps:
     name: hard dependencies only
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.set != 'pr')
@@ -217,7 +220,29 @@ jobs:
           dependencies: '"hard"'
           extra-packages: any::rcmdcheck, any::testthat, any::knitr, any::rmarkdown
           needs: check
-          cache: always
+          cache: false
+
+      # A suggested package that is installed, but that no hard dependency or
+      # check tool needs, would let its tests run instead of skip
+      - name: Check that suggested packages are not installed
+        shell: Rscript {0}
+        run: |
+          d <- read.dcf("DESCRIPTION")
+          pkgs <- function(field) {
+            x <- if (field %in% colnames(d)) strsplit(d[, field], ",")[[1]] else character()
+            setdiff(trimws(sub("[(].*", "", x)), c("", "R"))
+          }
+          db <- installed.packages()
+          tools_pkgs <- c("rcmdcheck", "testthat", "knitr", "rmarkdown")
+          hard <- c(pkgs("Depends"), pkgs("Imports"), pkgs("LinkingTo"), tools_pkgs)
+          needed <- c(hard, unlist(tools::package_dependencies(hard, db = db, recursive = TRUE)))
+          # Base and recommended packages come with R
+          optional <- rownames(db)[is.na(db[, "Priority"])]
+          found <- setdiff(intersect(pkgs("Suggests"), optional), needed)
+          if (length(found) > 0) {
+            stop("Suggested packages are installed: ", paste(found, collapse = ", "), call. = FALSE)
+          }
+          cat("No suggested package is installed beyond the hard dependencies.\n")
 
       - uses: r-lib/actions/check-r-package@v2
         with:
