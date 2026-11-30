@@ -7,8 +7,14 @@ flat_data <- timetk::m4_monthly %>%
 
 flat_future <- timetk::future_frame(flat_data, .date_var = date, .length_out = 12)
 
-test_that("growth() includes flat growth", {
-    expect_identical(growth()$values, c("linear", "logistic", "flat"))
+test_that("growth() tunes linear and logistic growth, and flat when it is added", {
+    # The default values, and so existing tuning grids, stay the same
+    expect_identical(growth()$values, c("linear", "logistic"))
+    expect_equal(nrow(dials::grid_regular(growth())), 2)
+
+    with_flat <- growth(values = c("linear", "logistic", "flat"))
+    expect_identical(with_flat$values, c("linear", "logistic", "flat"))
+    expect_identical(dials::grid_regular(with_flat)$growth, c("linear", "logistic", "flat"))
 })
 
 test_that("flat growth asks for prophet 1.0 or later before fitting", {
