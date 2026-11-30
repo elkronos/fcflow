@@ -134,11 +134,14 @@ extended_forecast_accuracy_metric_set <- function(...) {
 #' @param estimate The column identifier for the predicted results (numeric).
 #' @param metric_set A `yardstick::metric_set` object specifying the metrics to compute.
 #'
-#' @return A tibble with columns `.metric`, `.estimator`, and `.estimate`, pivoted wider
-#'   by metric and grouped by any grouping variables in the input data.
-#'   For grouped data, a metric that cannot be computed for some groups (for
-#'   example `mase()` of a group with one row) is `NA` for those groups, and the
-#'   attribute `"metric_errors"` lists the group, the metric and the error.
+#' @return An ungrouped tibble with one column per metric, named by the
+#'   metric's `.metric` value and holding its `.estimate`. Grouped data give one
+#'   row per group, with the group columns first; other data give one row. A
+#'   metric name that occurs twice gets a suffix, such as `mae_1`. When the
+#'   metric set fails, for example for `mase()` of a group with one row, the
+#'   function stops with that error. `fc_accuracy(acc_by_id = TRUE)` instead
+#'   computes such series one at a time and returns `NA`, with a warning, for
+#'   the metrics that fail.
 #'
 #' @examples
 #' library(dplyr)
@@ -161,20 +164,33 @@ extended_forecast_accuracy_metric_set <- function(...) {
 #'
 #' @export
 summarize_accuracy_metrics <- function(data, truth, estimate, metric_set) {
+    summarize_metrics(
+        data          = data,
+        truth_expr    = rlang::enquo(truth),
+        estimate_expr = rlang::enquo(estimate),
+        metric_set    = metric_set
+    )
+}
+
+# The work of summarize_accuracy_metrics(). `per_group_fallback = TRUE` is for
+# fc_accuracy() only (through calc_accuracy_2()). With it, grouped data whose
+# metric set fails are computed one group at a time: by id, a metric that
+# fails for one series (mase() of a series with one row) would otherwise make
+# every metric of every series NA. A metric that fails for a group is NA
+# there, and the attribute "metric_errors" lists the group, the metric and
+# the error, for fc_accuracy() to warn about. Without it, the error of the
+# metric set stops the call.
+summarize_metrics <- function(data, truth_expr, estimate_expr, metric_set,
+                              per_group_fallback = FALSE) {
     data_tbl <- data
-    truth_expr <- rlang::enquo(truth)
-    estimate_expr <- rlang::enquo(estimate)
     metric_summarizer_fun <- metric_set
     group_nms <- dplyr::group_vars(data_tbl)
 
     metric_errors <- NULL
-    if (length(group_nms) == 0) {
+    if (length(group_nms) == 0 || !per_group_fallback) {
         metrics_tbl <- data_tbl %>%
             metric_summarizer_fun(!!truth_expr, !!estimate_expr)
     } else {
-        # By id, a metric that fails for one series (mase() of a series with
-        # one row) would make every metric of every series NA. Then the series
-        # are computed one by one, and the failed metrics are NA.
         metrics_tbl <- tryCatch(
             data_tbl %>% metric_summarizer_fun(!!truth_expr, !!estimate_expr),
             error = function(e) {
@@ -280,7 +296,7 @@ metrics_by_group <- function(data, truth_expr, estimate_expr, metric_set) {
 
 # One row per group with one column per metric, for the usual yardstick
 # output (the group columns, `.metric`, `.estimator` and `.estimate`, one row
-# per group and metric). This is what summarize_accuracy_metrics() gets from
+# per group and metric). This is what summarize_metrics() gets from
 # dropping `.estimator`, making repeated metric names unique within a group
 # and tidyr::pivot_wider(), built with the vctrs calls of pivot_wider(): rows
 # and columns in order of first appearance, NA for a missing pair. NULL for

@@ -278,7 +278,7 @@ warn_accuracy_failures <- function(data, acc_results, acc_failed, metric_set,
 }
 
 # Warns about metrics that could not be computed for some ids (see
-# summarize_accuracy_metrics()). The other ids keep their metrics.
+# summarize_metrics()). The other ids keep their metrics.
 warn_accuracy_metric_errors <- function(model_ids, metric_errors) {
 
     bullets <- character()

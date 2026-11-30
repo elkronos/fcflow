@@ -24,17 +24,19 @@ calc_accuracy_2 <- function(train_data = NULL, test_data = NULL, metric_set, by_
 
     if (!is.null(test_data)) {
 
-        test_metrics_tbl <- test_data %>%
-            summarize_accuracy_metrics(
-                truth      = .actual,
-                estimate   = .prediction,
-                metric_set = metrics
-            )
+        # By id, a metric that fails for some ids is NA for those ids only
+        test_metrics_tbl <- summarize_metrics(
+            data               = test_data,
+            truth_expr         = rlang::quo(.actual),
+            estimate_expr      = rlang::quo(.prediction),
+            metric_set         = metrics,
+            per_group_fallback = TRUE
+        )
         metric_errors    <- attr(test_metrics_tbl, "metric_errors")
         test_metrics_tbl <- dplyr::ungroup(test_metrics_tbl)
         metrics_tbl <- dplyr::bind_rows(train_metrics_tbl, test_metrics_tbl)
 
-        # Metrics that failed for some ids (see summarize_accuracy_metrics())
+        # Metrics that failed for some ids (see summarize_metrics())
         attr(metrics_tbl, "metric_errors") <- metric_errors
     }
 

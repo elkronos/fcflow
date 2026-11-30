@@ -16,11 +16,14 @@ summarize_accuracy_metrics(data, truth, estimate, metric_set)
 \item{metric_set}{A \code{yardstick::metric_set} object specifying the metrics to compute.}
 }
 \value{
-A tibble with columns \code{.metric}, \code{.estimator}, and \code{.estimate}, pivoted wider
-by metric and grouped by any grouping variables in the input data.
-For grouped data, a metric that cannot be computed for some groups (for
-example \code{mase()} of a group with one row) is \code{NA} for those groups, and the
-attribute \code{"metric_errors"} lists the group, the metric and the error.
+An ungrouped tibble with one column per metric, named by the
+metric's \code{.metric} value and holding its \code{.estimate}. Grouped data give one
+row per group, with the group columns first; other data give one row. A
+metric name that occurs twice gets a suffix, such as \code{mae_1}. When the
+metric set fails, for example for \code{mase()} of a group with one row, the
+function stops with that error. \code{fc_accuracy(acc_by_id = TRUE)} instead
+computes such series one at a time and returns \code{NA}, with a warning, for
+the metrics that fail.
 }
 \description{
 This is an internal function used by \code{fc_accuracy()}.

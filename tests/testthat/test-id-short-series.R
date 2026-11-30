@@ -264,8 +264,9 @@ test_that("accuracy by id keeps every id when a metric fails for one of them", {
     )
     acc_ref <- suppressWarnings(fc_accuracy(cal_ref, acc_by_id = TRUE))
 
-    # No fallback to global accuracy
+    # No fallback to global accuracy, and one warning names the failed metric
     expect_false(any(grepl("was not detected", warnings)))
+    expect_equal(sum(grepl("Some metrics could not be calculated", warnings, fixed = TRUE)), 1)
     expect_true(any(grepl("Model 1, id d: `mase()`", warnings, fixed = TRUE)))
 
     expect_equal(nrow(acc), 8)
