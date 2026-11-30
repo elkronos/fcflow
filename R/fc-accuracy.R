@@ -65,7 +65,9 @@
 #' after calibration, until [fc_calibrate()] is run again.
 #'
 #' @examples
-#' library(tidymodels)
+#' library(parsnip)
+#' library(rsample)
+#' library(yardstick)
 #' library(dplyr)
 #' library(lubridate)
 #' library(timetk)
@@ -79,16 +81,16 @@
 #'
 #' # --- MODELS ---
 #'
-#' # Model 1: prophet ----
-#' model_fit_prophet <- prophet_reg() %>%
-#'     set_engine(engine = "prophet") %>%
+#' # Model 1: auto_arima ----
+#' model_fit_arima <- arima_reg() %>%
+#'     set_engine(engine = "auto_arima") %>%
 #'     fit(value ~ date, data = training(splits))
 #'
 #'
 #' # ---- MODEL TABLE ----
 #'
 #' models_tbl <- fc_table(
-#'     model_fit_prophet
+#'     model_fit_arima
 #' )
 #'
 #' # ---- ACCURACY ----

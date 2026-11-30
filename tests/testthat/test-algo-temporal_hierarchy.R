@@ -6,6 +6,7 @@ test_that("thief", {
 
     skip_if_quick()
     skip_on_cran()
+    skip_if_not_installed("thief")
 
     # temporal_hierarchy: thief, Test Model Fit Object ----
 

@@ -82,7 +82,9 @@ error message. So does a model replaced with \code{\link[=update_fc_model]{updat
 after calibration, until \code{\link[=fc_calibrate]{fc_calibrate()}} is run again.
 }
 \examples{
-library(tidymodels)
+library(parsnip)
+library(rsample)
+library(yardstick)
 library(dplyr)
 library(lubridate)
 library(timetk)
@@ -96,16 +98,16 @@ splits <- initial_time_split(m750, prop = 0.8)
 
 # --- MODELS ---
 
-# Model 1: prophet ----
-model_fit_prophet <- prophet_reg() \%>\%
-    set_engine(engine = "prophet") \%>\%
+# Model 1: auto_arima ----
+model_fit_arima <- arima_reg() \%>\%
+    set_engine(engine = "auto_arima") \%>\%
     fit(value ~ date, data = training(splits))
 
 
 # ---- MODEL TABLE ----
 
 models_tbl <- fc_table(
-    model_fit_prophet
+    model_fit_arima
 )
 
 # ---- ACCURACY ----

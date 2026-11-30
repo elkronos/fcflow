@@ -14,8 +14,9 @@
 #' @seealso
 #' [control_fit_workflowset()]
 #'
-#' @examples
-#' library(tidymodels)
+#' @examplesIf rlang::is_installed("workflowsets")
+#' library(parsnip)
+#' library(recipes)
 #' library(workflowsets)
 #' library(dplyr)
 #' library(lubridate)
@@ -32,7 +33,7 @@
 #'
 #' mod1 <- linear_reg() %>% set_engine("lm")
 #'
-#' mod2 <- prophet_reg() %>% set_engine("prophet")
+#' mod2 <- exp_smoothing() %>% set_engine("ets")
 #'
 #' wfsets <- workflowsets::workflow_set(
 #'     preproc = list(rec1 = rec1),
@@ -265,7 +266,8 @@ fc_fit_workflowset_parallel <- function(object, data, control, ...) {
 #'
 #' @examples
 #'
-#' library(tidymodels)
+#' library(dials)
+#' library(parsnip)
 #'
 #' # Parameters that get optimized
 #' grid_tbl <- grid_regular(

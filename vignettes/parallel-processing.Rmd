@@ -48,13 +48,21 @@ Let's go through a common __Hyperparameter Tuning__ workflow that shows off the 
 
 ## Libraries 
 
+The models in this tutorial use `boost_tree()` with the xgboost engine, and the workflow set needs workflowsets. Installing fcflow leaves out both packages, so install them if you do not have them:
+
+``` r
+install.packages(c("xgboost", "workflowsets"))
+```
+
 Load the following libraries.
 
 
 ```{r}
 # Machine Learning
 library(fcflow)
-library(tidymodels)
+library(parsnip)
+library(recipes)
+library(rsample)
 library(workflowsets)
 
 # Core

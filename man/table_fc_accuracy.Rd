@@ -83,6 +83,7 @@ Table customization is implemented using a piping workflow (\verb{\%>\%}).
 For more information, refer to the \href{https://gt.rstudio.com/index.html}{GT Documentation}.
 }
 \examples{
+\dontshow{if (rlang::is_installed("reactable")) withAutoprint(\{ # examplesIf}
 library(dplyr)
 library(lubridate)
 library(timetk)
@@ -97,16 +98,16 @@ splits <- initial_time_split(m750, prop = 0.9)
 
 # --- MODELS ---
 
-# Model 1: prophet ----
-model_fit_prophet <- prophet_reg() \%>\%
-    set_engine(engine = "prophet") \%>\%
+# Model 1: auto_arima ----
+model_fit_arima <- arima_reg() \%>\%
+    set_engine(engine = "auto_arima") \%>\%
     fit(value ~ date, data = training(splits))
 
 
 # ---- MODEL TABLE ----
 
 models_tbl <- fc_table(
-    model_fit_prophet
+    model_fit_arima
 )
 
 # ---- ACCURACY ----
@@ -116,5 +117,5 @@ models_tbl \%>\%
     fc_accuracy() \%>\%
     table_fc_accuracy()
 
-
+\dontshow{\}) # examplesIf}
 }

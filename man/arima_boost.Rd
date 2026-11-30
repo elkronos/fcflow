@@ -259,6 +259,7 @@ Note that date or date-time class values are excluded from \code{xreg}.
 }
 
 \examples{
+\dontshow{if (rlang::is_installed("xgboost")) withAutoprint(\{ # examplesIf}
 \donttest{
 library(dplyr)
 library(lubridate)
@@ -301,7 +302,7 @@ model_fit_boosted <- model_spec \%>\%
 model_fit_boosted
 }
 
-
+\dontshow{\}) # examplesIf}
 }
 \seealso{
 \code{fit.model_spec()}, \code{set_engine()}

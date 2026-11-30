@@ -15,7 +15,7 @@
 \alias{prior_scale_holidays}
 \title{Tuning Parameters for Prophet Models}
 \usage{
-growth(values = c("linear", "logistic"))
+growth(values = c("linear", "logistic", "flat"))
 
 logistic_cap(range = c(dials::unknown(), dials::unknown()), trans = NULL)
 
@@ -55,7 +55,8 @@ Tuning Parameters for Prophet Models
 \details{
 The main parameters for Prophet models are:
 \itemize{
-\item \code{growth}: The form of the trend: "linear", or "logistic".
+\item \code{growth}: The form of the trend: "linear", "logistic" or "flat".
+"flat" needs prophet 1.0 or later.
 \item \code{logistic_cap}, \code{logistic_floor}: The saturating maximum and minimum of a
 "logistic" growth trend. They are on the scale of the outcome, so their
 range is unknown. Set it before tuning, for example with

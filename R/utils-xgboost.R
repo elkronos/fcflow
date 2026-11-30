@@ -25,6 +25,9 @@ xgboost_impl <- function(x, y,
                          validation = 0, early_stop = NULL, objective = NULL, counts = TRUE,
                          event_level = c("first", "second"), ...) {
 
+    check_engine_pkg("xgboost")
+    check_xgboost_parsnip()
+
     if (!is.null(colsample_bytree)) {
         if (colsample_bytree == 1) {
             if (counts) {
@@ -81,6 +84,11 @@ xgboost_impl <- function(x, y,
 #' @keywords internal
 #' @export
 xgboost_predict <- function(object, newdata, ...) {
+
+    # Loading xgboost registers its predict() method. parsnip's predict() loads
+    # it too (load_libs()), so this matters for direct calls of this function
+    check_engine_pkg("xgboost")
+
     if (!inherits(newdata, "xgb.DMatrix")) {
         newdata <- as.matrix(newdata)
         newdata <- xgboost::xgb.DMatrix(data = newdata, missing = NA)

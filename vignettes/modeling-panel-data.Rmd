@@ -59,11 +59,20 @@ The downside is that an global approach can be less accurate. To improve accurac
 
 # Getting Started
 
+The global model in this tutorial uses `boost_tree()` with the xgboost engine, which needs the xgboost package. Installing fcflow leaves it out, so install it if you do not have it:
+
+``` r
+install.packages("xgboost")
+```
+
 We'll cover a short tutorial on global forecasting. The first thing to do is to load the following libraries:
 
 
 ```{r}
-library(tidymodels)
+library(parsnip)
+library(recipes)
+library(rsample)
+library(workflows)
 library(fcflow)
 library(timetk)
 library(dplyr)

@@ -19,3 +19,4 @@ vignettes/temp
 vignettes/logs
 ^CRAN-SUBMISSION$
 ^temp$
+^data-raw$

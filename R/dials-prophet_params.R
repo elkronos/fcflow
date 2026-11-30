@@ -6,7 +6,8 @@
 #' @details
 #' The main parameters for Prophet models are:
 #'
-#' - `growth`: The form of the trend: "linear", or "logistic".
+#' - `growth`: The form of the trend: "linear", "logistic" or "flat".
+#'   "flat" needs prophet 1.0 or later.
 #' - `logistic_cap`, `logistic_floor`: The saturating maximum and minimum of a
 #'   "logistic" growth trend. They are on the scale of the outcome, so their
 #'   range is unknown. Set it before tuning, for example with
@@ -47,7 +48,7 @@
 
 #' @export
 #' @rdname prophet_params
-growth <- function(values = c("linear", "logistic")) {
+growth <- function(values = c("linear", "logistic", "flat")) {
     dials::new_qual_param(
         type     = c("character"),
         values   = values,
