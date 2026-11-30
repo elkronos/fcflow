@@ -326,14 +326,22 @@ brown_check_outcome <- function(y, call = rlang::caller_env()) {
     if (n == 0) {
         cli::cli_abort("The {.val brown} engine needs at least one observation.", class = "fc_brown_data", call = call)
     }
-    n_na <- sum(is.na(y))
+    n_na  <- sum(is.na(y))
+    n_inf <- sum(is.infinite(y))
     if (n_na > 0) {
         cli::cli_abort(
             c(
-                "The {.val brown} engine needs an outcome without missing values, but {n_na} of {n} value{?s} {?is/are} missing.",
+                "The {.val brown} engine needs an outcome without missing values, but {n_na} of {n} value{?s} {cli::qty(n_na)}{?is/are} missing.",
                 i = "Impute them before fitting, for example with {.fn timetk::ts_impute_vec}."
             ),
             class = c("fc_brown_missing_values", "fc_brown_data"),
+            call  = call
+        )
+    }
+    if (n_inf > 0) {
+        cli::cli_abort(
+            "The {.val brown} engine needs finite outcome values, but {n_inf} of {n} value{?s} {cli::qty(n_inf)}{?is/are} infinite.",
+            class = "fc_brown_data",
             call  = call
         )
     }

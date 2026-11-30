@@ -39,11 +39,17 @@ test_that("brown aborts on a missing outcome through fit_xy(), a recipe workflow
     spec <- exp_smoothing() %>% parsnip::set_engine("brown")
 
     expect_error(brown_in_fit(spec, data, "fit_xy"), class = "fc_brown_missing_values")
-    expect_error(brown_in_fit(spec, data, "fit_xy"), "2 of 36")
+    expect_error(brown_in_fit(spec, data, "fit_xy"), "2\\s+of\\s+36")
     expect_error(brown_in_fit(spec, data, "recipe_workflow"), class = "fc_brown_missing_values")
 
     # The formula interface drops the rows first, which leaves missing periods
     expect_error(brown_in_fit(spec, data, "fit"), class = "fc_brown_missing_periods")
+
+    # Infinite values abort too
+    data <- brown_in_data()
+    data$value[5] <- Inf
+    expect_error(brown_in_fit(spec, data, "fit_xy"), class = "fc_brown_data")
+    expect_error(brown_in_fit(spec, data, "fit"), "1\\s+of\\s+36")
 })
 
 test_that("brown aborts on missing periods in the date index", {
@@ -52,7 +58,7 @@ test_that("brown aborts on missing periods in the date index", {
 
     monthly <- brown_in_data(36)
     expect_error(fit(spec, value ~ date, data = monthly[-c(5, 6), ]), class = "fc_brown_missing_periods")
-    expect_error(fit(spec, value ~ date, data = monthly[-c(5, 6), ]), "2 missing")
+    expect_error(fit(spec, value ~ date, data = monthly[-c(5, 6), ]), "2\\s+missing")
     expect_error(
         parsnip::fit_xy(spec, x = monthly[-12, "date"], y = monthly$value[-12]),
         class = "fc_brown_missing_periods"

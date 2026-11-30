@@ -319,7 +319,7 @@ test_that("brown aborts on a fixed alpha outside (0, 1) instead of clamping it",
     for (a in list(0, 1, -0.2, 1.5, NA_real_, c(0.2, 0.4))) {
         expect_error(brown_fit_data(data, alpha = a), class = "fc_brown_args", info = deparse(a))
     }
-    expect_error(brown_fit_data(data, alpha = 0), "strictly between 0 and 1")
+    expect_error(brown_fit_data(data, alpha = 0), "strictly\\s+between\\s+0\\s+and\\s+1")
 })
 
 
