@@ -107,7 +107,7 @@ test_that("adam_reg: Adam, (No xregs), Test Model Fit Object", {
 })
 
 # ---- WORKFLOWS ----
-test_that("adam_reg: Auto ADAM (workflow), Test Model Fit Object", {
+test_that("adam_reg: Adam (workflow), Test Model Fit Object", {
     skip_on_cran()
     testthat::skip_if_not_installed("smooth")
 

@@ -6,7 +6,7 @@
 # Data
 m750 <- timetk::m4_monthly %>% dplyr::filter(id == "M750")
 
-# Split Data 80/20
+# Split Data 90/10
 splits <- rsample::initial_time_split(m750, prop = 0.9)
 
 # Model Spec
@@ -76,7 +76,7 @@ test_that("exp_smoothing: ets, Test Model Fit Object", {
 
 
 # TESTS
-test_that("exp_smoothing: Arima (workflow), Test Model Fit Object", {
+test_that("exp_smoothing: ets (workflow), Test Model Fit Object", {
 
     skip_on_cran()
 
@@ -367,7 +367,7 @@ test_that("exp_smoothing: smooth", {
 # * WORKFLOWS XREGS ----
 
 # TESTS
-test_that("exp_smoothing: Arima (workflow), Test Model Fit Object", {
+test_that("exp_smoothing: smooth_es (workflow), Test Model Fit Object", {
 
     skip_on_cran()
 

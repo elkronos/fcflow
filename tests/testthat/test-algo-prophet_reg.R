@@ -109,7 +109,7 @@ test_that("prophet_reg: prophet, (XREGS), Test Model Fit Object", {
 
     # Model Fit
     model_fit <- model_spec %>%
-        fit(log(value) ~ date + as.numeric(date) + factor(lubridate::month(date, label = TRUE), ordered = F),
+        fit(log(value) ~ date + as.numeric(date) + factor(lubridate::month(date, label = TRUE), ordered = FALSE),
             data = rsample::training(splits))
 
     # Structure

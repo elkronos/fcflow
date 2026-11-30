@@ -81,7 +81,8 @@ create_xreg_recipe.data.frame <- function(data, prepare = TRUE,
 
 #' Developer Tools for processing XREGS (Regressors)
 #'
-#' Wrappers for using `recipes::bake` and `recipes::juice` to process data
+#' Wrappers for using `recipes::bake()` to process new data or, with
+#' `juice_xreg_recipe()`, the training data (`new_data = NULL`),
 #' returning data in either `data frame` or `matrix` format (Common formats needed
 #' for machine learning algorithms).
 #'
@@ -132,7 +133,7 @@ juice_xreg_recipe <- function(recipe, format = c("tbl", "matrix")) {
     if (!is.null(xreg_recipe)) {
 
         xreg_juiced <- tryCatch({
-            xreg_juiced <- xreg_recipe %>% recipes::juice()
+            xreg_juiced <- recipes::bake(xreg_recipe, new_data = NULL)
         }, error = function(e) {
             warning(
                 call. = FALSE,
@@ -236,9 +237,8 @@ prepare_xreg_recipe_from_predictors <- function(data, prepare = TRUE,
 
             if (length(names_ordered) > 0) {
                 recipe_spec <- recipe_spec %>%
-                    recipes::step_mutate_at(
-                        !!xreg_selector(dplyr::all_of(!!names_ordered)),
-                        fn = factor_unordered
+                    recipes::step_mutate(
+                        !!xreg_selector(dplyr::across(dplyr::all_of(!!names_ordered), !!factor_unordered))
                     )
             }
 
@@ -282,7 +282,7 @@ prepare_xreg_recipe_from_predictors <- function(data, prepare = TRUE,
 
         # Every regressor removed (for example all constant in the training
         # window): return NULL so the engines fit without xreg
-        if (prepare && !is.null(recipe_spec) && ncol(recipes::juice(recipe_spec)) == 0) {
+        if (prepare && !is.null(recipe_spec) && ncol(recipes::bake(recipe_spec, new_data = NULL)) == 0) {
             inform_no_xregs()
             recipe_spec <- NULL
         }
@@ -305,10 +305,15 @@ xreg_selector <- function(expr) {
     rlang::new_quosure(rlang::enexpr(expr), env = baseenv())
 }
 
-# Ordered factors become regular factors before dummy encoding. The lambda
+# Ordered factors become regular factors before dummy encoding. The function
 # is made with the base environment: one written in
-# prepare_xreg_recipe_from_predictors() would keep that frame.
-factor_unordered <- stats::as.formula("~ factor(., ordered = FALSE)", env = baseenv())
+# prepare_xreg_recipe_from_predictors() would keep that frame. It goes into
+# the step_mutate(dplyr::across()) call as a value.
+factor_unordered <- rlang::new_function(
+    rlang::exprs(x = ),
+    quote(factor(x, ordered = FALSE)),
+    env = baseenv()
+)
 
 # A fitted model keeps its xreg recipe only to bake new data. After prep(),
 # the template holds the processed training data, and bake() uses only its

@@ -1,6 +1,7 @@
 test_that("extended_forecast_accuracy_metric_set works", {
 
     skip_on_cran()
+    skip_if_not_installed("TSrepr")
 
     set.seed(1)
     data <- dplyr::tibble(
@@ -13,7 +14,6 @@ test_that("extended_forecast_accuracy_metric_set works", {
     calc_default_metrics <- extended_forecast_accuracy_metric_set(yardstick::mae)
 
     # Apply the metric summarizer to new data
-    skip_if_not_installed("TSrepr")
     ret <- calc_default_metrics(data, y, y_hat)
 
     expect_equal(nrow(ret), 8)

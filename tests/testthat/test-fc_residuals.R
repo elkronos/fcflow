@@ -1,7 +1,8 @@
-test_that("fc_residuals(): Returns correct order", {
+test_that("fc_calibrate() and fc_residuals() keep the row order of the data for every model", {
 
     skip_on_cran()
     skip_if_not_installed("xgboost")
+    skip_if_not_installed("glmnet")
 
     data <- walmart_sales_weekly %>%
         dplyr::select(ID = id, date = Date, value = Weekly_Sales)
@@ -27,7 +28,6 @@ test_that("fc_residuals(): Returns correct order", {
         workflows::add_recipe(rec_obj) %>%
         fit(rsample::training(splits))
 
-    skip_if_not_installed("glmnet")
     wflw_glmnet <- workflows::workflow() %>%
         workflows::add_model(
             linear_reg(penalty = 1) %>%
@@ -43,15 +43,24 @@ test_that("fc_residuals(): Returns correct order", {
     )
 
 
-    i <- 1
-
     # Order is not changed for the training set
     calib_tbl_train <- model_tbl %>%
         fc_calibrate(
             rsample::training(splits)
         )
 
-    expect_equal(rsample::training(splits)$value, calib_tbl_train$.calibration_data[[1]]$.actual)
+    for (i in seq_len(nrow(model_tbl))) {
+        expect_equal(rsample::training(splits)$value, calib_tbl_train$.calibration_data[[i]]$.actual)
+    }
+
+    # fc_residuals() keeps the calibration order of each model
+    resid_tbl_train <- fc_residuals(calib_tbl_train)
+    for (i in seq_len(nrow(model_tbl))) {
+        expect_equal(
+            dplyr::filter(resid_tbl_train, .model_id == i)$.actual,
+            rsample::training(splits)$value
+        )
+    }
 
 
     # Usage of the full data set
@@ -68,6 +77,13 @@ test_that("fc_residuals(): Returns correct order", {
         "fall within the data passed to fc_refit"
     )
 
-    expect_equal(data$value, calib_tbl$.calibration_data[[1]]$.actual)
+    for (i in seq_len(nrow(model_tbl))) {
+        expect_equal(data$value, calib_tbl$.calibration_data[[i]]$.actual)
+    }
+
+    resid_tbl <- suppressMessages(fc_residuals(calib_tbl))
+    for (i in seq_len(nrow(model_tbl))) {
+        expect_equal(dplyr::filter(resid_tbl, .model_id == i)$.actual, data$value)
+    }
 
 })

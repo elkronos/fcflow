@@ -31,11 +31,11 @@ seasonality_weekly(values = c(TRUE, FALSE))
 
 seasonality_daily(values = c(TRUE, FALSE))
 
-prior_scale_changepoints(range = c(-3, 2), trans = log10_trans())
+prior_scale_changepoints(range = c(-3, 2), trans = transform_log10())
 
-prior_scale_seasonality(range = c(-3, 2), trans = log10_trans())
+prior_scale_seasonality(range = c(-3, 2), trans = transform_log10())
 
-prior_scale_holidays(range = c(-3, 2), trans = log10_trans())
+prior_scale_holidays(range = c(-3, 2), trans = transform_log10())
 }
 \arguments{
 \item{values}{A character string of possible values.}
@@ -79,7 +79,7 @@ The larger the value, the more flexible the trend.
 \item \emph{Changepoints:} \code{prior_scale_changepoints}
 \item \emph{Seasonality:} \code{prior_scale_seasonality}
 \item \emph{Holidays:} \code{prior_scale_holidays}
-\item The \code{log10_trans()} converts priors to a scale from 0.001 to 100,
+\item The \code{transform_log10()} converts priors to a scale from 0.001 to 100,
 which effectively weights lower values more heavily than larger values.
 }
 }

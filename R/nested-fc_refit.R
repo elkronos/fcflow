@@ -52,7 +52,7 @@ fc_nested_refit_parallel <- function(object, control) {
     id_text <- attr(object, "id")
 
     object <- object %>%
-        dplyr::select(dplyr::one_of(id_text), ".actual_data", ".future_data", ".splits", ".model_tables")
+        dplyr::select(dplyr::all_of(id_text), ".actual_data", ".future_data", ".splits", ".model_tables")
 
     conf_interval <- attr(object, "conf_interval")
 
@@ -131,7 +131,7 @@ fc_nested_refit_sequential <- function(object, control) {
     id_text <- attr(object, "id")
 
     object <- object %>%
-        dplyr::select(dplyr::one_of(id_text), ".actual_data", ".future_data", ".splits", ".model_tables")
+        dplyr::select(dplyr::all_of(id_text), ".actual_data", ".future_data", ".splits", ".model_tables")
 
     n_ids   <- nrow(object)
 

@@ -14,6 +14,18 @@ lm_table <- function(data) {
 
 m750_p1 <- timetk::m4_monthly %>% dplyr::filter(id == "M750")
 
+# The foreach backend and the future plan, to check that a call leaves them
+# as it found them
+backend_state <- function() {
+    has_future <- rlang::is_installed("future")
+    list(
+        dopar   = foreach::getDoParName(),
+        workers = foreach::getDoParWorkers(),
+        plan    = if (has_future) class(future::plan()) else NA,
+        n_plan  = if (has_future) future::nbrOfWorkers() else NA
+    )
+}
+
 # Run times differ between runs
 drop_time <- function(x) {
     if (!is.null(x)) attr(x, "time_elapsed") <- NULL

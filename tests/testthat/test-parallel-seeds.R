@@ -53,6 +53,40 @@ test_that("P1-20: refit gives the same results sequentially and in parallel", {
     expect_false(isTRUE(all.equal(res_seq$preds[[1]], res_seq$preds[[2]])))
 })
 
+test_that("P4-15: the session seed decides the refit results, sequentially and in parallel", {
+
+    skip_if_quick()
+    skip_on_cran()
+    skip_if_not_installed("randomForest")
+    skip_if_not_installed("future")
+    skip_if_not_installed("doFuture")
+
+    parallel_stop()
+    withr::defer(parallel_stop())
+
+    wflw <- rf_workflow_p1(m750_p1) %>% fit(m750_p1)
+    model_tbl <- fc_table(wflw, wflw)
+
+    refit_preds <- function(seed, cores) {
+        set.seed(seed)
+        refit_tbl <- fc_refit(
+            model_tbl, m750_p1,
+            control = control_refit(allow_par = cores > 1, cores = cores)
+        )
+        purrr::map(refit_tbl$.model, ~ predict(.x, m750_p1)$.pred)
+    }
+
+    # The same seed gives the same models, and another seed other models,
+    # so the seeds of the models come from the session seed
+    seed_1 <- refit_preds(1, cores = 1)
+    expect_identical(refit_preds(1, cores = 1), seed_1)
+    expect_false(isTRUE(all.equal(refit_preds(2, cores = 1), seed_1)))
+
+    # The same holds in parallel, where seed 1 gives the sequential models
+    expect_equal(refit_preds(1, cores = 2), seed_1)
+    expect_false(isTRUE(all.equal(refit_preds(2, cores = 2), seed_1)))
+})
+
 test_that("P1-20: workflowset fits match sequentially and in parallel", {
 
     skip_if_quick()

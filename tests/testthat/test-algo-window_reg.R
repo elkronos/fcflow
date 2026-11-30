@@ -395,7 +395,7 @@ test_that("WINDOW - Multiple Time Series (Panel ID)", {
 
 # * UNSEEN PANEL DATA ----
 
-test_that("SNAIVE - Check New Factors", {
+test_that("WINDOW - Check New Factors (Panel ID)", {
 
     skip_on_cran()
 

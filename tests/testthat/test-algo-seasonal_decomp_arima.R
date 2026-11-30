@@ -13,7 +13,7 @@ test_that("seasonal_reg - arima: parnip", {
 
     # SETUP ----
 
-    # Split Data 80/20
+    # Split Data 90/10
     splits <- rsample::initial_time_split(timetk::taylor_30_min, prop = 0.9)
 
     # Model Spec

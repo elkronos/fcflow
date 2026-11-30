@@ -3,6 +3,11 @@ test_that("Workflowsets Tests", {
     skip_if_quick()
     skip_on_cran()
     skip_if_not_installed("prophet")
+    skip_if_not_installed("workflowsets")
+
+    parallel_stop()
+    withr::defer(parallel_stop())
+    before <- backend_state()
 
     # Sequential - workflowset is correct order ----
 
@@ -43,6 +48,10 @@ test_that("Workflowsets Tests", {
         data_set,
         control = control_fit_workflowset(allow_par = FALSE)
     )
+
+    # A failed fit leaves a NULL model
+    expect_equal(nrow(model_tbl), nrow(wfsets))
+    expect_false(any(purrr::map_lgl(model_tbl$.model, is.null)))
 
     # MODEL 1
     model_id <- 1
@@ -127,6 +136,11 @@ test_that("Workflowsets Tests", {
         data_set,
         control = control_fit_workflowset(allow_par = TRUE, cores = 2)
     )
+
+    expect_equal(nrow(model_par_tbl), nrow(wfsets))
+    expect_false(any(purrr::map_lgl(model_par_tbl$.model, is.null)))
+    expect_equal(model_par_tbl$.model_desc, model_tbl$.model_desc)
+    expect_identical(backend_state(), before)
 
     # Note that environments will differ
     # waldo::compare(
