@@ -562,57 +562,16 @@ predict.snaive_fit_impl <- function(object, new_data, ...) {
 
 # SNAIVE SEASON HELPERS ----
 
-# TRUE when the series `grp` places seasonal positions by row order
-snaive_uses_rows <- function(step, grp) {
-    identical(step$unit, "rows") || (!is.null(step$rows_ids) && isTRUE(grp %in% step$rows_ids))
-}
-
-# Whole time steps from `ref` to `idx`
-baseline_step_offset <- function(idx, ref, step) {
-    if (identical(step$unit, "months")) {
-        a <- as.POSIXlt(idx)
-        b <- as.POSIXlt(ref)
-        delta <- (a$year * 12 + a$mon) - (b$year * 12 + b$mon)
-    } else {
-        delta <- baseline_seconds(idx) - baseline_seconds(ref)
-    }
-    as.integer(round(delta / step$size))
-}
-
-# Seasonal offset of the dates of one series: whole steps after `ref`, its
-# last training date. For a series placed by row order (`rows = TRUE`) the
-# offset follows the order of the dates instead: in the training data
-# (`fit = TRUE`) the last date has offset 0 and earlier dates count back from
-# it, and in new data the first date has offset 1.
-snaive_offset <- function(idx, ref, step, fit = FALSE, rows = identical(step$unit, "rows")) {
-    if (rows) {
-        rank <- dplyr::dense_rank(idx)
-        if (fit) {
-            rank <- rank - dplyr::n_distinct(idx, na.rm = TRUE)
-        }
-        return(rank)
-    }
-    baseline_step_offset(idx, ref, step)
-}
-
 # In-sample SNAIVE fitted values: the value of each row's series `period`
-# seasonal offsets earlier (see snaive_offset()). A missing row does not shift
-# the season: a row whose date one season earlier has no row gets NA. For a
-# series placed by row order this is the value `period` rows earlier.
+# seasonal offsets earlier (see time_horizon_index()). A missing row does not
+# shift the season: a row whose date one season earlier has no row gets NA.
+# For a series placed by row order this is the value `period` rows earlier.
 snaive_lag_fitted <- function(value, idx, group = NULL, period, step) {
     n      <- length(value)
     period <- as.integer(period)
     if (is.null(group)) group <- rep(1L, n)
     grp    <- match(group, unique(group))  # NA ids form one series
-    offset <- rep(NA_integer_, n)
-    for (rows in split(seq_len(n), grp)) {
-        d <- idx[rows]
-        if (all(is.na(d))) next
-        offset[rows] <- snaive_offset(
-            d, max(d, na.rm = TRUE), step, fit = TRUE,
-            rows = snaive_uses_rows(step, group[rows[1]])
-        )
-    }
+    offset <- time_horizon_index(idx, step, group = group)
     key  <- ifelse(is.na(offset), NA_character_, paste(grp, offset))
     prev <- match(paste(grp, offset - period), key)
     prev[is.na(offset)] <- NA_integer_
@@ -647,9 +606,8 @@ snaive_season <- function(data, id, idx_col, period, step) {
     values_tbl <- data %>%
         dplyr::left_join(last_tbl, by = ".grp") %>%
         dplyr::mutate(
-            .offset = snaive_offset(.data[[idx_col]], .data$.last, .env$step, fit = TRUE,
-                                    rows = snaive_uses_rows(.env$step, .data$.grp[1])),
-            .by     = dplyr::all_of(".grp")
+            .offset = time_horizon_index(.data[[idx_col]], .env$step, ref = .data$.last,
+                                         group = .data$.grp, fit = TRUE)
         ) %>%
         dplyr::filter(!is.na(.data$value), !is.na(.data$.offset)) %>%
         dplyr::mutate(.slot = snaive_slot(.data$.offset, .env$period)) %>%
@@ -702,7 +660,7 @@ snaive_season_predict <- function(model, new_data, id, idx_col, period, step, la
     period <- as.integer(period)
 
     if (is.null(id)) {
-        offset <- snaive_offset(new_data[[idx_col]], last_index, step)
+        offset <- time_horizon_index(new_data[[idx_col]], step, ref = last_index)
         return(model$value[snaive_slot(offset, period)])
     }
 
@@ -714,9 +672,8 @@ snaive_season_predict <- function(model, new_data, id, idx_col, period, step, la
         dplyr::select(dplyr::all_of(c(id, idx_col))) %>%
         dplyr::left_join(last_index, by = id) %>%
         dplyr::mutate(
-            .slot = snaive_slot(snaive_offset(.data[[idx_col]], .data$.last, .env$step,
-                                              rows = snaive_uses_rows(.env$step, .data[[id]][1])), .env$period),
-            .by   = dplyr::all_of(id)
+            .slot = snaive_slot(time_horizon_index(.data[[idx_col]], .env$step, ref = .data$.last,
+                                                   group = .data[[id]]), .env$period)
         ) %>%
         dplyr::left_join(lookup_tbl, by = c(id, ".slot")) %>%
         dplyr::pull(.data$value)

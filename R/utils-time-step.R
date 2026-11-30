@@ -125,3 +125,94 @@ snaive_gap_calendar <- function(d, size, period = NULL) {
 baseline_seconds <- function(x) {
     if (inherits(x, "Date")) as.numeric(x) * 86400 else as.numeric(x)
 }
+
+#' Whether a series places positions by row order
+#'
+#' @param step A time step from `baseline_time_step()`.
+#' @param grp The id of one series (any value of the `group` given to
+#'   `baseline_time_step()`).
+#'
+#' @return `TRUE` when the series `grp` places positions by the order of its
+#'   dates (the step is "rows", or `grp` is in `step$rows_ids`), else `FALSE`.
+#' @noRd
+time_step_uses_rows <- function(step, grp) {
+    identical(step$unit, "rows") || (!is.null(step$rows_ids) && isTRUE(grp %in% step$rows_ids))
+}
+
+#' Whole calendar steps between two dates
+#'
+#' Counts calendar months for a step in months and seconds otherwise. It
+#' ignores row order: use `time_horizon_index()` for series placed by rows.
+#'
+#' @param idx,ref Date or POSIXct vectors of the same length, or `ref` of
+#'   length one.
+#' @param step A time step from `baseline_time_step()` with unit "months" or
+#'   "secs".
+#'
+#' @return An integer vector: the number of whole steps from `ref` to `idx`,
+#'   rounded (negative when `idx` is before `ref`), `NA` where a date is
+#'   missing.
+#' @noRd
+baseline_step_offset <- function(idx, ref, step) {
+    if (identical(step$unit, "months")) {
+        a <- as.POSIXlt(idx)
+        b <- as.POSIXlt(ref)
+        delta <- (a$year * 12 + a$mon) - (b$year * 12 + b$mon)
+    } else {
+        delta <- baseline_seconds(idx) - baseline_seconds(ref)
+    }
+    as.integer(round(delta / step$size))
+}
+
+#' Horizon index: time steps after a reference date
+#'
+#' Places dates on the step grid of their series, for seasonal positions,
+#' forecast horizons and drift slopes. A series on a calendar step counts
+#' whole steps from its reference date (see `baseline_step_offset()`), so a
+#' missing row does not shift later positions. A series placed by row order
+#' (business days, 6-day weeks, intraday sessions, semi-monthly and dekadal
+#' data; see `time_step_uses_rows()`) counts its distinct dates in order
+#' instead and ignores `ref`.
+#'
+#' @param idx A Date or POSIXct vector.
+#' @param step A time step from `baseline_time_step()`.
+#' @param ref The reference date (usually the last training date): one value,
+#'   or one per element of `idx`. `NULL` uses the last date of each series in
+#'   `idx`.
+#' @param group Series of each element of `idx`, or `NULL` for one series.
+#'   `NA` ids form one series.
+#' @param fit `TRUE` when `idx` holds the training dates that end at `ref`:
+#'   row order then gives the last date 0 and counts earlier dates back from
+#'   it. `FALSE` when `idx` holds new dates that follow `ref`: row order then
+#'   gives the first date 1. Defaults to `TRUE` when `ref` is `NULL`.
+#'
+#' @return An integer vector as long as `idx`: 1 for the first step after
+#'   `ref`, 0 for `ref` itself, negative values before it, and `NA` for a
+#'   missing date, a missing `ref`, or a series whose dates are all missing.
+#' @noRd
+time_horizon_index <- function(idx, step, ref = NULL, group = NULL, fit = is.null(ref)) {
+    n <- length(idx)
+    if (is.null(group)) {
+        group <- rep(1L, n)
+    }
+    if (!is.null(ref) && length(ref) == 1L) {
+        ref <- rep(ref, n)
+    }
+    grp <- match(group, unique(group))  # NA ids form one series
+    out <- rep(NA_integer_, n)
+    for (rows in split(seq_len(n), grp)) {
+        d <- idx[rows]
+        if (all(is.na(d))) next
+        if (time_step_uses_rows(step, group[rows[1]])) {
+            rank <- dplyr::dense_rank(d)
+            if (fit) {
+                rank <- rank - dplyr::n_distinct(d, na.rm = TRUE)
+            }
+            out[rows] <- rank
+        } else {
+            r <- if (is.null(ref)) max(d, na.rm = TRUE) else ref[rows]
+            out[rows] <- baseline_step_offset(d, r, step)
+        }
+    }
+    out
+}
