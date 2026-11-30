@@ -127,7 +127,9 @@ extended_forecast_accuracy_metric_set <- function(...) {
 # SUMMARIZE ACCURACY ----
 #' Summarize Accuracy Metrics
 #'
-#' This is an internal function used by `fc_accuracy()`.
+#' Summarizes yardstick metrics into one column per metric, one row per group.
+#' `fc_accuracy()` uses the same summary, but falls back to one series at a
+#' time when a metric fails (see Value).
 #'
 #' @param data A `data.frame` containing the truth and estimate columns.
 #' @param truth The column identifier for the true results (numeric).

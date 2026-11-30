@@ -26,7 +26,9 @@ computes such series one at a time and returns \code{NA}, with a warning, for
 the metrics that fail.
 }
 \description{
-This is an internal function used by \code{fc_accuracy()}.
+Summarizes yardstick metrics into one column per metric, one row per group.
+\code{fc_accuracy()} uses the same summary, but falls back to one series at a
+time when a metric fails (see Value).
 }
 \examples{
 library(dplyr)
