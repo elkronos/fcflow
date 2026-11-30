@@ -1,8 +1,12 @@
-# Arguments in ... of fc_forecast() and fc_calibrate()
+# Arguments in ... of fc_forecast(), fc_calibrate() and the functions that
+# calibrate new_data
 #
 # fc_forecast() passes the timetk::future_frame() arguments in ... to the new
 # data that `h` builds and warns about every other argument. fc_calibrate()
-# uses no argument in ... and warns about each one.
+# uses no argument in ... and warns about each one. fc_accuracy(),
+# fc_residuals() and fc_residuals_test() pass `id` (and fc_residuals_test()
+# also `quiet`) to fc_calibrate() when they calibrate new_data, and warn
+# under their own name about every other argument.
 
 fdots_data <- tibble::tibble(
     date  = seq(as.Date("2020-01-01"), by = "month", length.out = 36),
@@ -219,13 +223,13 @@ test_that("Unused arguments in ... warn without being evaluated", {
     )
     expect_equal(got, expected)
 
-    # fc_accuracy() and fc_residuals() pass ... to fc_calibrate(). The naive
+    # fc_accuracy() and fc_residuals() check their own ... The naive
     # forecast is constant, so leave out rsq(), which warns about that.
     metrics  <- yardstick::metric_set(yardstick::mae, yardstick::rmse)
     expected <- fc_accuracy(cal, metric_set = metrics)
     expect_warning(
         got <- fc_accuracy(tbl, new_data = fdots_test, metric_set = metrics, foo = fdots_not_defined),
-        regexp = "foo",
+        regexp = "`fc_accuracy\\(\\)` does not use.*foo",
         class  = "fc_unused_dots"
     )
     expect_equal(got, expected)
@@ -233,7 +237,7 @@ test_that("Unused arguments in ... warn without being evaluated", {
     expected <- fc_residuals(cal)
     expect_warning(
         got <- fc_residuals(tbl, new_data = fdots_test, foo = fdots_not_defined),
-        regexp = "foo",
+        regexp = "`fc_residuals\\(\\)` does not use.*foo",
         class  = "fc_unused_dots"
     )
     expect_equal(got, expected)
@@ -241,6 +245,126 @@ test_that("Unused arguments in ... warn without being evaluated", {
     # Arguments spliced with !!! are still read
     expected <- fc_forecast(cal, h = 3, .skip_values = skip_date)
     expect_no_warning(got <- fc_forecast(cal, h = 3, !!!list(.skip_values = skip_date)))
+    expect_equal(got, expected)
+})
+
+# The warning of a call: its message, or NULL without one
+fdots_warning <- function(expr) {
+    tryCatch({ expr; NULL }, warning = function(w) w)
+}
+
+test_that("fc_accuracy() warns under its own name about arguments in ... it does not use", {
+
+    tbl     <- fc_table(fdots_fit_lm())
+    cal     <- fc_calibrate(tbl, new_data = fdots_test)
+    test_id <- dplyr::mutate(fdots_test, id = "a")
+    metrics <- yardstick::metric_set(yardstick::mae, yardstick::rmse)
+
+    # A misspelled argument on a calibrated table was ignored without a word
+    expected <- fc_accuracy(cal)
+    expect_warning(
+        got <- fc_accuracy(cal, metric_sett = metrics),
+        regexp = "metric_sett",
+        class  = "fc_unused_dots"
+    )
+    expect_equal(got, expected)
+
+    # With new_data the warning names fc_accuracy(), which was called, and
+    # comes once
+    w <- fdots_warning(fc_accuracy(tbl, new_data = fdots_test, metric_sett = metrics))
+    expect_s3_class(w, "fc_unused_dots")
+    expect_match(conditionMessage(w), "^`fc_accuracy\\(\\)` does not use")
+    expect_identical(rlang::call_name(conditionCall(w)), "fc_accuracy")
+    res <- fdots_count(fc_accuracy(tbl, fdots_test, metrics, FALSE, TRUE, foo = 1, 2))
+    expect_equal(res$n, 1L)
+    expect_equal(res$value, fc_accuracy(cal, metric_set = metrics))
+
+    # `id` reaches fc_calibrate() with new_data, and is not used without it
+    expected <- fc_accuracy(
+        fc_calibrate(tbl, new_data = test_id, id = "id"),
+        metric_set = metrics, acc_by_id = TRUE
+    )
+    expect_no_warning(
+        got <- fc_accuracy(tbl, new_data = test_id, metric_set = metrics, acc_by_id = TRUE, id = "id")
+    )
+    expect_equal(got, expected)
+    expect_true("id" %in% names(got))
+
+    expect_warning(
+        got <- fc_accuracy(cal, metric_set = metrics, id = "id"),
+        regexp = "`id`",
+        class  = "fc_unused_dots"
+    )
+    expect_equal(got, fc_accuracy(cal, metric_set = metrics))
+})
+
+test_that("fc_residuals() warns under its own name about arguments in ... it does not use", {
+
+    tbl     <- fc_table(fdots_fit_lm())
+    cal     <- fc_calibrate(tbl, new_data = fdots_test)
+    test_id <- dplyr::mutate(fdots_test, id = "a")
+
+    expected <- fc_residuals(cal)
+    expect_warning(
+        got <- fc_residuals(cal, quiet_mode = TRUE),
+        regexp = "quiet_mode",
+        class  = "fc_unused_dots"
+    )
+    expect_equal(got, expected)
+
+    w <- fdots_warning(fc_residuals(tbl, new_data = fdots_test, foo = 1))
+    expect_s3_class(w, "fc_unused_dots")
+    expect_match(conditionMessage(w), "^`fc_residuals\\(\\)` does not use")
+    expect_identical(rlang::call_name(conditionCall(w)), "fc_residuals")
+    res <- fdots_count(fc_residuals(tbl, fdots_test, TRUE, foo = 1, 2))
+    expect_equal(res$n, 1L)
+    expect_equal(res$value, expected)
+
+    # `id` reaches fc_calibrate() with new_data
+    expect_no_warning(got <- fc_residuals(tbl, new_data = test_id, id = "id"))
+    expect_equal(got, fc_residuals(fc_calibrate(tbl, new_data = test_id, id = "id")))
+    expect_equal(attr(got, "fc_id_cols"), "id")
+
+    expect_warning(
+        got <- fc_residuals(cal, id = "id"),
+        regexp = "`id`",
+        class  = "fc_unused_dots"
+    )
+    expect_equal(got, expected)
+})
+
+test_that("fc_residuals_test() warns under its own name about arguments in ... it does not use", {
+
+    tbl     <- fc_table(fdots_fit_lm())
+    cal     <- fc_calibrate(tbl, new_data = fdots_test)
+    test_id <- dplyr::mutate(fdots_test, id = "a")
+
+    # A Model Table with new_data: `id` and `quiet` reach fc_calibrate()
+    expected <- fc_residuals_test(fc_residuals(fc_calibrate(tbl, new_data = test_id, id = "id")))
+    expect_no_warning(got <- fc_residuals_test(tbl, new_data = test_id, id = "id", quiet = FALSE))
+    expect_equal(got, expected)
+    expect_true("id" %in% names(got))
+
+    expected <- fc_residuals_test(fc_residuals(cal))
+    w <- fdots_warning(fc_residuals_test(tbl, new_data = fdots_test, lags = 2))
+    expect_s3_class(w, "fc_unused_dots")
+    expect_match(conditionMessage(w), "^`fc_residuals_test\\(\\)` does not use")
+    expect_match(conditionMessage(w), "lags", fixed = TRUE)
+    expect_identical(rlang::call_name(conditionCall(w)), "fc_residuals_test")
+    res <- fdots_count(fc_residuals_test(tbl, new_data = fdots_test, lags = 2))
+    expect_equal(res$n, 1L)
+    expect_equal(res$value, expected)
+
+    # Residuals are not calibrated again, so `id` is not used
+    resid <- fc_residuals(cal)
+    expect_warning(
+        expect_message(
+            got <- fc_residuals_test(resid, new_data = fdots_test, id = "id"),
+            "Cannot calibrate"
+        ),
+        regexp = "`id`",
+        class  = "fc_unused_dots"
+    )
     expect_equal(got, expected)
 })
 

@@ -34,7 +34,9 @@ For panel data, \code{acc_by_id = TRUE} is needed for a meaningful MASE (see Det
 \item{quiet}{Hide errors (\code{TRUE}, the default), or display them as they occur?
 Also passed to \code{\link[=fc_calibrate]{fc_calibrate()}} when \code{new_data} is provided.}
 
-\item{...}{If \code{new_data} is provided, these parameters are passed to \code{fc_calibrate()}}
+\item{...}{Passed to \code{\link[=fc_calibrate]{fc_calibrate()}} when \code{new_data} is provided: only
+\code{id}, the series identifier column. Other arguments are ignored with a
+warning, and so is \code{id} without \code{new_data}.}
 }
 \value{
 A tibble with accuracy estimates.

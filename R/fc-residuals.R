@@ -9,8 +9,9 @@
 #'  If provided, overrides any calibration data.
 #' @param quiet Hide errors (`TRUE`, the default), or display them as they occur?
 #'  Passed to [fc_calibrate()] when `new_data` is provided.
-#' @param ... Passed to [fc_calibrate()] when `new_data` is provided,
-#'  for example `id`.
+#' @param ... Passed to [fc_calibrate()] when `new_data` is provided: only
+#'  `id`, the series identifier column. Other arguments are ignored with a
+#'  warning, and so is `id` without `new_data`.
 #'
 #' @return A tibble with residuals. When the table was calibrated with `id`, the
 #'  tibble has the id column, and its name is stored in the attribute
@@ -85,10 +86,17 @@ fc_residuals.fc_tbl <- function(object, new_data = NULL, quiet = TRUE, ...) {
 
     data <- object
 
+    # fc_calibrate() takes `id` from ... when new_data is given; a warning
+    # names the other arguments
+    calibrate_args <- calibrate_dots(
+        rlang::enquos(...), fn = "fc_residuals", calibrates = !is.null(new_data)
+    )
+
     # Handle New Data ----
     if (!is.null(new_data)) {
-        data <- data %>%
-            fc_calibrate(new_data = new_data, quiet = quiet, ...)
+        data <- rlang::inject(
+            fc_calibrate(data, new_data = new_data, quiet = quiet, !!!calibrate_args)
+        )
     }
 
     # Calibration made before fc_refit(): say so (once per session)

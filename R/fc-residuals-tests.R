@@ -17,7 +17,9 @@
 #' @param fitdf Number of degrees of freedom to be subtracted. Default: 0
 #'   (Applies Box-Pierce and Ljung-Box Tests)
 #' @param ... Passed to [fc_calibrate()] when `object` is a Model Table
-#'  and `new_data` is provided, for example `id` or `quiet`.
+#'  and `new_data` is provided: only `id` and `quiet`. Other arguments are
+#'  ignored with a warning, and so are `id` and `quiet` when nothing is
+#'  calibrated.
 #'
 #' @details
 #'
@@ -168,11 +170,23 @@ fc_residuals_test.tbl_df <- function(object,
 
     data <- object
 
-    # Handle New Data ----
-    if (!is.null(new_data) & !is_residuals(object)) {
+    # A Model Table with new_data is calibrated, and fc_calibrate() takes
+    # `id` and `quiet` from ...; a warning names the other arguments
+    calibrates     <- !is.null(new_data) && !is_residuals(object)
+    calibrate_args <- calibrate_dots(
+        rlang::enquos(...),
+        fn         = "fc_residuals_test",
+        calibrates = calibrates,
+        used       = c("id", "quiet"),
+        when       = "With a Model Table and {.arg new_data}"
+    )
 
-        data <- data %>%
-            fc_calibrate(new_data = new_data, ...) %>%
+    # Handle New Data ----
+    if (calibrates) {
+
+        data <- rlang::inject(
+            fc_calibrate(data, new_data = new_data, !!!calibrate_args)
+        ) %>%
             fc_residuals()
     }
 

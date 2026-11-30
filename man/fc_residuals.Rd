@@ -15,8 +15,9 @@ If provided, overrides any calibration data.}
 \item{quiet}{Hide errors (\code{TRUE}, the default), or display them as they occur?
 Passed to \code{\link[=fc_calibrate]{fc_calibrate()}} when \code{new_data} is provided.}
 
-\item{...}{Passed to \code{\link[=fc_calibrate]{fc_calibrate()}} when \code{new_data} is provided,
-for example \code{id}.}
+\item{...}{Passed to \code{\link[=fc_calibrate]{fc_calibrate()}} when \code{new_data} is provided: only
+\code{id}, the series identifier column. Other arguments are ignored with a
+warning, and so is \code{id} without \code{new_data}.}
 }
 \value{
 A tibble with residuals. When the table was calibrated with \code{id}, the

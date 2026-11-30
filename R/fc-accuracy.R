@@ -21,7 +21,9 @@
 #'
 #' @param quiet Hide errors (`TRUE`, the default), or display them as they occur?
 #'  Also passed to [fc_calibrate()] when `new_data` is provided.
-#' @param ... If `new_data` is provided, these parameters are passed to `fc_calibrate()`
+#' @param ... Passed to [fc_calibrate()] when `new_data` is provided: only
+#'  `id`, the series identifier column. Other arguments are ignored with a
+#'  warning, and so is `id` without `new_data`.
 #'
 #'
 #' @return A tibble with accuracy estimates.
@@ -138,10 +140,18 @@ fc_accuracy.fc_tbl <- function(object, new_data = NULL,
 
     metrics <- metric_set
 
+    # fc_calibrate() takes `id` from ... when new_data is given; a warning
+    # names the other arguments. Only their names are read, so an unused
+    # argument that cannot be evaluated gives the warning, not an error.
+    calibrate_args <- calibrate_dots(
+        rlang::enquos(...), fn = "fc_accuracy", calibrates = !is.null(new_data)
+    )
+
     # Handle New Data ----
     if (!is.null(new_data)) {
-        data <- data %>%
-            fc_calibrate(new_data = new_data, quiet = quiet, ...)
+        data <- rlang::inject(
+            fc_calibrate(data, new_data = new_data, quiet = quiet, !!!calibrate_args)
+        )
     }
 
     # Calibration made before fc_refit(): say so (once per session)
@@ -164,8 +174,7 @@ fc_accuracy.fc_tbl <- function(object, new_data = NULL,
             safe_calc_accuracy(
                 test_data  = .data,
                 metric_set = metrics,
-                by_id      = acc_by_id,
-                ...
+                by_id      = acc_by_id
             )
         }
     )

@@ -19,7 +19,9 @@ If provided, overrides any calibration data.}
 (Applies Box-Pierce and Ljung-Box Tests)}
 
 \item{...}{Passed to \code{\link[=fc_calibrate]{fc_calibrate()}} when \code{object} is a Model Table
-and \code{new_data} is provided, for example \code{id} or \code{quiet}.}
+and \code{new_data} is provided: only \code{id} and \code{quiet}. Other arguments are
+ignored with a warning, and so are \code{id} and \code{quiet} when nothing is
+calibrated.}
 }
 \value{
 A tibble with one row per model, or per model and id when the residuals

@@ -159,6 +159,7 @@ New warnings and messages:
 - Model warnings from calibration no longer arrive wrapped in a `dplyr::mutate()` warning.
 - `fc_forecast()` warns about arguments in `...` that it does not use: every argument when `h` is not used, and with `h` every argument other than the `timetk::future_frame()` arguments it passes on. A misspelled argument such as `conf_level` used to be ignored without a word.
 - `fc_calibrate()` warns about any argument in `...`, which it never used. Its help page had said they were passed to `fc_forecast()`.
+- `fc_accuracy()`, `fc_residuals()` and `fc_residuals_test()` warn under their own name about arguments in `...` that they do not use. They pass `id` to `fc_calibrate()`, and `fc_residuals_test()` also `quiet`, only when they calibrate `new_data`. A misspelled argument, such as `metric_sett` in `fc_accuracy()`, used to be ignored without a word.
 
 Parallel processing:
 
