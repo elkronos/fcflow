@@ -19,6 +19,12 @@ fcflow is not on CRAN. It installs from this GitHub repository, which is private
 remotes::install_github("elkronos/forecast")
 ```
 
+This leaves out the suggested packages that some models need. Install prophet for `prophet_reg()` and `prophet_boost()`, which the example below uses, and xgboost for `prophet_boost()` and `arima_boost()`:
+
+``` r
+install.packages(c("prophet", "xgboost"))
+```
+
 The package installs and loads under the name `fcflow`. It cannot be loaded in the same R session as upstream modeltime, because both register the same models. After any error that names the other package, restart R. See [NEWS.md](NEWS.md) for the changes and the table of renamed functions.
 
 ## Models

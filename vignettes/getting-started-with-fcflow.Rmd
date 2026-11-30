@@ -47,10 +47,15 @@ Let's go through a guided tour to kick the tires on `fcflow`.
 
 ## Time Series Forecasting Example
 
+Three of the models use suggested packages, which installing fcflow leaves out: xgboost for `arima_boost()`, prophet for `prophet_reg()` and earth for `mars()`. Install them if you do not have them:
+
+``` r
+install.packages(c("prophet", "xgboost", "earth"))
+```
+
 Load libraries to complete this short tutorial.
 
 ```{r}
-library(xgboost)
 library(parsnip)
 library(recipes)
 library(rsample)
