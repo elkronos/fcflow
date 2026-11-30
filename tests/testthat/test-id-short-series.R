@@ -157,6 +157,54 @@ test_that("a workflow warns about an id it was not trained on", {
     expect_equal(fcast[fcast$id != "d", ], fcast_ref, ignore_attr = TRUE)
 })
 
+test_that("a workflow warns about an id whose training values are all missing", {
+
+    # A recipe keeps the training rows with a missing outcome, which a
+    # formula drops. The id still has no training value.
+    all_na <- dplyr::mutate(iss_series("e", 400, seed = 19), value = NA_real_)
+    sp     <- iss_split(dplyr::bind_rows(iss_panel, all_na))
+    rec    <- recipes::recipe(value ~ date + id, data = sp$train)
+    fit_wflw <- function(spec) {
+        workflows::workflow() %>%
+            workflows::add_model(spec) %>%
+            workflows::add_recipe(rec) %>%
+            parsnip::fit(sp$train)
+    }
+    tbl <- fc_table(
+        fit_wflw(naive_reg(id = "id") %>% parsnip::set_engine("naive")),
+        fit_wflw(
+            window_reg(id = "id", window_size = 3) %>%
+                parsnip::set_engine("window_function", window_function = mean, na.rm = TRUE)
+        )
+    )
+    test_known <- sp$test[sp$test$id != "e", ]
+
+    cal_ref <- fc_calibrate(tbl, new_data = test_known, id = "id")
+    expect_warning(
+        res <- iss_count_unknown(fc_calibrate(tbl, new_data = sp$test, id = "id")),
+        NA
+    )
+    expect_equal(res$n, 2L)
+    cal <- res$value
+    expect_false(any(is.na(cal$.type)))
+    for (k in seq_len(nrow(tbl))) {
+        cal_data <- cal$.calibration_data[[k]]
+        expect_true(all(is.na(cal_data$.prediction[cal_data$id == "e"])), info = k)
+        expect_equal(cal_data[cal_data$id != "e", ], cal_ref$.calibration_data[[k]], info = k)
+    }
+
+    expect_warning(
+        fc_forecast(cal_ref, new_data = sp$test),
+        "no training data for id: e", class = "fc_unknown_id"
+    )
+    fcast_ref <- fc_forecast(cal_ref, new_data = test_known, keep_data = TRUE)
+    res       <- iss_count_unknown(fc_forecast(cal_ref, new_data = sp$test, keep_data = TRUE))
+    expect_equal(res$n, 2L)
+    fcast <- res$value
+    expect_true(all(is.na(fcast$.value[fcast$id == "e"])))
+    expect_equal(fcast[fcast$id != "e", ], fcast_ref, ignore_attr = TRUE)
+})
+
 test_that("a factor id level without training rows gets NA predictions with a warning", {
 
     # The factor levels include an id that has rows only in the test period

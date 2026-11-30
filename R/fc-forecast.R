@@ -2108,12 +2108,19 @@ grouped_model_id <- function(object) {
     if (isTRUE(extras$is_grouped) && is.character(id) && length(id) == 1) id else NULL
 }
 
-# The ids a grouped model has training rows for, as character: the ids that
-# its bridge stored. Fits made before the bridge kept `id_values` have the id
-# column in their stored series, or else the factor levels of the formula.
+# The ids a grouped model has training values for, as character: the ids
+# that its bridge stored, without those whose stored values are all missing.
+# A formula drops the rows with a missing outcome before the bridge sees them,
+# but a workflow's recipe keeps them; the stored data has one row per id
+# value. Fits made before the bridge kept `id_values` have the id column in
+# their stored series, or else the factor levels of the formula.
 grouped_model_known_ids <- function(object, id) {
     bridge <- object$fit
     ids    <- bridge$extras$id_values
+    actual <- if (is.data.frame(bridge$data)) bridge$data$.actual else NULL
+    if (!is.null(ids) && !is.null(actual) && length(actual) == length(ids)) {
+        ids <- ids[!is.na(actual)]
+    }
     if (is.null(ids) && is.data.frame(bridge$models$model_1)) ids <- bridge$models$model_1[[id]]
     if (is.null(ids) && is.list(object$preproc)) ids <- object$preproc$xlevels[[id]]
     if (is.null(ids)) return(NULL)
@@ -2122,12 +2129,12 @@ grouped_model_known_ids <- function(object, id) {
 
 # predict() of a parsnip model, also the parsnip fit of a workflow with the
 # forged predictors. A grouped model has no history for an id that was not in
-# its training data (or, with a formula, whose training rows were all
-# missing), and gave NA for it without a word, or with a formula failed for
-# every id because model.frame() stops on a new factor level. The rows of
-# those ids now get NA predictions, with a warning, and the other ids keep
-# theirs. The check uses the ids of the training rows, not the factor levels,
-# so a level without training rows counts as unknown.
+# its training data (or whose training values were all missing), and gave NA
+# for it without a word, or with a formula failed for every id because
+# model.frame() stops on a new factor level. The rows of those ids now get NA
+# predictions, with a warning, and the other ids keep theirs. The check uses
+# the ids of the training rows with a value, not the factor levels, so a
+# level without training rows counts as unknown.
 #
 # `raw_ids`: for a workflow, the ids of new_data before the recipe, one per
 # row of `new_data`. The recipe turns an id that is not a level of the
