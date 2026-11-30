@@ -5,13 +5,15 @@
 #' @description
 #' `exp_smoothing()` is a way to generate a _specification_ of an Exponential Smoothing model
 #'  before fitting and allows the model to be created using
-#'  different packages. Currently the only package is `forecast`. Several algorithms are implemented:
+#'  different packages: `forecast`, `smooth` and `fcflow` itself. Several algorithms are implemented:
 #'
 #'  - ETS - Automated Exponential Smoothing
 #'  - CROSTON - Croston's forecast is a special case
 #'     of Exponential Smoothing for intermittent demand
 #'  - Theta - A special case of Exponential Smoothing with Drift that
 #'     performed well in the M3 Competition
+#'  - Brown - Brown's double exponential smoothing, a linear trend with a
+#'     single smoothing weight
 #'
 #' @param mode A single character string for the type of model.
 #'  The only possible value for this model is "regression".
@@ -39,6 +41,7 @@
 #'  - "croston" - Connects to [forecast::croston()]
 #'  - "theta" - Connects to [forecast::thetaf()]
 #'  - "smooth_es" - Connects to [smooth::es()]
+#'  - "brown" - Brown's double exponential smoothing, implemented in `fcflow`
 #'
 #' @section Engine Details:
 #'
@@ -48,13 +51,13 @@
 #' ```{r echo = FALSE}
 #' # parsnip::convert_args("exp_smoothing")
 #'tibble::tribble(
-#'    ~ "fcflow", ~ "forecast::ets", ~ "forecast::croston()", ~ "forecast::thetaf()", ~ "smooth::es()",
-#'    "seasonal_period()", "ts(frequency)", "NA", "ts(frequency)", "ts(frequency)",
-#'    "error(), trend(), season()", "model ('ZZZ')", "NA", "NA", "model('ZZZ')",
-#'    "damping()", "damped (NULL)", "NA", "NA", "phi",
-#'    "smooth_level()", "alpha (NULL)", "alpha (0.1)", "NA", "persistence(alpha)",
-#'    "smooth_trend()", "beta (NULL)", "NA", "NA", "persistence(beta)",
-#'    "smooth_seasonal()", "gamma (NULL)", "NA", "NA", "persistence(gamma)"
+#'    ~ "fcflow", ~ "forecast::ets", ~ "forecast::croston()", ~ "forecast::thetaf()", ~ "smooth::es()", ~ "brown",
+#'    "seasonal_period()", "ts(frequency)", "NA", "ts(frequency)", "ts(frequency)", "NA",
+#'    "error(), trend(), season()", "model ('ZZZ')", "NA", "NA", "model('ZZZ')", "NA",
+#'    "damping()", "damped (NULL)", "NA", "NA", "phi", "NA",
+#'    "smooth_level()", "alpha (NULL)", "alpha (0.1)", "NA", "persistence(alpha)", "alpha (NULL)",
+#'    "smooth_trend()", "beta (NULL)", "NA", "NA", "persistence(beta)", "NA",
+#'    "smooth_seasonal()", "gamma (NULL)", "NA", "NA", "persistence(gamma)", "NA"
 #') %>% knitr::kable()
 #' ```
 #'
@@ -143,6 +146,56 @@
 #' - `xreg` - This is supplied via the parsnip / fcflow `fit()` interface
 #'  (so don't provide this manually). See Fit Details (below).
 #'
+#' __brown__
+#'
+#' The engine fits Brown's double exponential smoothing (Brown, 1963) with
+#' `fcflow`'s own code. One weight, alpha, smooths the series twice, and the
+#' two smoothed series give a level and a linear trend; forecasts continue the
+#' last level and slope. It is Holt's linear method with level weight
+#' `alpha * (2 - alpha)` and trend weight `alpha / (2 - alpha)`, so it has one
+#' parameter where ETS(A,A,N) has two, and it has no season. Use it as a simple
+#' baseline, not as a default: on the seasonal monthly M750 series its holdout
+#' error was far above that of the ets engine.
+#'
+#' The main arguments are defined using:
+#' - `smooth_level()`: the weight alpha. When it is not set, alpha is searched:
+#'   the value of the grid 0.001, 0.002, ..., 0.999 with the smallest sum of
+#'   squared `lead`-step-ahead in-sample errors (the smallest such value on
+#'   ties). A series too short for alpha to change any of these errors (fewer
+#'   than `lead + 2` observations, or `lead + 3` when the first two set the
+#'   start) uses 0.5. A number strictly between 0 and 1 fixes alpha, also when
+#'   [fc_refit()] refits the model; other values abort. Tune it with `tune()`
+#'   and the [smooth_level()] parameter, the engine's only tunable argument.
+#' - `seasonal_period()`, `error()`, `trend()`, `season()`, `damping()`,
+#'   `smooth_trend()` and `smooth_seasonal()` are not used. Values that
+#'   contradict the model abort: a seasonal period, "multiplicative"
+#'   components, a trend of "none", a damped trend (a damped `trend` or a
+#'   `damping` other than "none" or 1), and any `smooth_trend` or
+#'   `smooth_seasonal`. Unset values, "auto" and values that describe the model
+#'   (`seasonal_period` 1 or "none", "additive" error and trend, season "none",
+#'   damping "none" or 1) are accepted.
+#'
+#' Engine arguments, set with `set_engine("brown", ...)`:
+#' - `init`: how the level and slope at the first observation are set.
+#'   "regression" (default) uses the least-squares line through the first
+#'   `init_k` observations: its value at the first observation and its slope.
+#'   "first" uses the first observation and the difference of the first two.
+#' - `init_k`: the number of observations of the "regression" start, 10 by
+#'   default.
+#' - `lead`: the horizon, in steps, of the in-sample errors that the search of
+#'   alpha minimises, 1 by default. The fitted values are one step ahead
+#'   whatever `lead` is; the first observation has none (`NA`).
+#'
+#' Parameter Notes:
+#' - `xreg` - This model is not set up to use exogenous regressors. They are
+#'   ignored without a message, as with the ets engine.
+#' - The outcome must not have missing values, and the dates must have one row
+#'   per period: both abort. Rows that the formula interface drops for a
+#'   missing outcome leave missing periods. Calendars that are regular in rows
+#'   but not in calendar time (business days, 6-day weeks, intraday sessions,
+#'   semi-monthly and dekadal data) are not taken for missing periods, but a
+#'   missing row in them cannot be detected.
+#'
 #' @section Fit Details:
 #'
 #' __Date and Date-Time Variable__
@@ -194,6 +247,9 @@
 #'
 #'  Note that date or date-time class values are excluded from `xreg`.
 #'
+#'
+#' @references Brown, R. G. (1963). Smoothing, Forecasting and Prediction of
+#'  Discrete Time Series. Prentice-Hall.
 #'
 #' @seealso `fit.model_spec()`, `set_engine()`
 #'
@@ -272,7 +328,19 @@
 #'
 #'
 #'
-#' #' # ---- SMOOTH ----
+#' # ---- BROWN ----
+#'
+#' # Model Spec - alpha is searched when smooth_level is not set
+#' model_spec <- exp_smoothing() %>%
+#'     set_engine("brown")
+#'
+#' # Fit Spec
+#' model_fit <- model_spec %>%
+#'     fit(value ~ date, data = training(splits))
+#' model_fit
+#'
+#'
+#' # ---- SMOOTH ----
 #' \donttest{
 #' #' # Model Spec
 #' model_spec <- exp_smoothing(
