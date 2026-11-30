@@ -54,6 +54,12 @@ While this deviates from the traditional fcflow workflow, we find that __logging
 
 ## Getting Started
 
+The tutorial fits a `prophet_reg()` model and a `boost_tree()` model with the xgboost engine, which need the prophet and xgboost packages. Installing fcflow leaves them out, so install them if you do not have them:
+
+``` r
+install.packages(c("prophet", "xgboost"))
+```
+
 We'll go through a short tutorial on __Nested Forecasting.__ The first thing to do is to load the following libraries:
 
 ```{r}

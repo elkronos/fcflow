@@ -34,6 +34,12 @@ fcflow integrates Conformal Prediction Intervals as part of its time series fore
 
 ## Time Series Conformal Forecasting Prediction Interval Tutorial
 
+The model in this tutorial uses `boost_tree()` with the xgboost engine, which needs the xgboost package. Installing fcflow leaves it out, so install it if you do not have it:
+
+``` r
+install.packages("xgboost")
+```
+
 Load libraries to complete this short tutorial.
 
 ```{r}

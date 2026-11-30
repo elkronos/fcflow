@@ -40,6 +40,14 @@ This tutorial requires:
 
 - __Spark Installation:__ Can be accomplished via `sparklyr::spark_install()` provided the user has `sparklyr` and Java. 
 
+- __prophet__ and __xgboost__: The models fitted below, `prophet_reg()` and `boost_tree()` with the xgboost engine, need them.
+
+Installing fcflow leaves out sparklyr, prophet and xgboost. Install them if you do not have them:
+
+``` r
+install.packages(c("sparklyr", "prophet", "xgboost"))
+```
+
 # Libraries
 
 Load the following libraries. 

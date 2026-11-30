@@ -52,6 +52,12 @@ A solution that `recursive()` implements is to iteratively fill these missing va
 
 # Libraries
 
+The panel model in this tutorial uses `boost_tree()` with the xgboost engine, which needs the xgboost package. Installing fcflow leaves it out, so install it if you do not have it:
+
+``` r
+install.packages("xgboost")
+```
+
 Load the following libraries.
 
 ```{r}

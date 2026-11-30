@@ -24,12 +24,15 @@ R, and run:
 remotes::install_github("elkronos/forecast")
 ```
 
-This leaves out the suggested packages that some models need. Install
-prophet for `prophet_reg()` and `prophet_boost()`, which the example
-below uses, and xgboost for `prophet_boost()` and `arima_boost()`:
+This leaves out the suggested packages that some models need: prophet
+for `prophet_reg()` and `prophet_boost()`, xgboost for
+`prophet_boost()`, `arima_boost()` and `boost_tree()` with the xgboost
+engine, smooth for `adam_reg()` and the smooth_es engine of
+`exp_smoothing()`, and thief for `temporal_hierarchy()`. The example
+below uses prophet. Install the ones you need, or all of them:
 
 ``` r
-install.packages(c("prophet", "xgboost"))
+install.packages(c("prophet", "xgboost", "smooth", "thief"))
 ```
 
 The package installs and loads under the name `fcflow`. It cannot be
