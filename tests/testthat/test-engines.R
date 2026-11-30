@@ -31,6 +31,7 @@ test_that("arima_boost tunes trees and sample_size", {
 
     skip_on_cran()
     skip_if_not_installed("xgboost")
+    skip_if_not_installed("tune")
 
     resamples <- timetk::time_series_cv(
         m750,
