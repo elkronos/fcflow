@@ -10,6 +10,7 @@ splits <- rsample::initial_time_split(m750, prop = 0.8)
 test_that("smooth_es uses external regressors at predict time", {
 
     skip_on_cran()
+    skip_if_not_installed("smooth")
 
     set.seed(123)
     train_tbl <- rsample::training(splits) %>%

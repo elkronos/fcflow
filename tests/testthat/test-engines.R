@@ -140,6 +140,8 @@ test_that("theta engine models seasonality at the seasonal period", {
 
 test_that("thief keeps engine arguments for horizons beyond the stored forecast", {
 
+    skip_if_not_installed("thief")
+
     train  <- m750[1:120, ]
     future <- timetk::future_frame(train, .date_var = date, .length_out = 30)
 
@@ -306,6 +308,7 @@ test_that("models saved with a 0-column xreg recipe still predict", {
     expect_true(all(is.finite(preds)))
 
     # smooth_es: the same forecast as a fit that stores no recipe
+    skip_if_not_installed("smooth")
     model_fit <- suppressMessages(
         exp_smoothing(error = "additive", trend = "none", season = "additive") %>%
             parsnip::set_engine("smooth_es") %>%
@@ -322,6 +325,8 @@ test_that("models saved with a 0-column xreg recipe still predict", {
 # P1-11: AUTO_ADAM SELECTION ----
 
 test_that("auto_adam selects orders only when none is set and fits one distribution by default", {
+
+    skip_if_not_installed("smooth")
 
     train <- m750[1:72, ]
 
@@ -410,6 +415,8 @@ test_that("auto_adam selects orders only when none is set and fits one distribut
 
 test_that("auto_adam fits the orders the user sets", {
 
+    skip_if_not_installed("smooth")
+
     # The orders are fixed, so the model has the ARIMA terms that were set
     model_fit <- adam_reg(non_seasonal_ar = 1, non_seasonal_ma = 1) %>%
         parsnip::set_engine("auto_adam") %>%
@@ -428,6 +435,8 @@ test_that("auto_adam fits the orders the user sets", {
 
 test_that("smooth_es accepts model and phi engine arguments", {
 
+    skip_if_not_installed("smooth")
+
     model_fit <- exp_smoothing() %>%
         parsnip::set_engine("smooth_es", model = "MAdM") %>%
         parsnip::fit(value ~ date, data = air_train)
@@ -444,6 +453,8 @@ test_that("smooth_es accepts model and phi engine arguments", {
 })
 
 test_that("smooth_es assigns smoothing parameters by name", {
+
+    skip_if_not_installed("smooth")
 
     # beta on a model without trend must not become alpha
     model_fit <- exp_smoothing(error = "additive", trend = "none", season = "none", smooth_trend = 0.1) %>%
@@ -501,6 +512,8 @@ test_that("every fcflow dials function in the registry exists and is exported", 
 })
 
 test_that("outliers_ci, logistic_cap and logistic_floor can be tuned", {
+
+    skip_if_not_installed("tune")
 
     params <- adam_reg(outliers_ci = tune::tune()) %>%
         parsnip::set_engine("auto_adam") %>%

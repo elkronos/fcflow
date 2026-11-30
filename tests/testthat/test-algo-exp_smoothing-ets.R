@@ -309,6 +309,7 @@ test_that("exp_smoothing: Theta", {
 test_that("exp_smoothing: smooth", {
 
     skip_on_cran()
+    skip_if_not_installed("smooth")
 
     #
 
@@ -370,6 +371,7 @@ test_that("exp_smoothing: smooth", {
 test_that("exp_smoothing: Arima (workflow), Test Model Fit Object", {
 
     skip_on_cran()
+    skip_if_not_installed("smooth")
 
     #
 

@@ -108,6 +108,9 @@ test_that("Test fcflow Accuracy", {
 
     # TABLES ----
 
+    skip_if_not_installed("reactable")
+    skip_if_not_installed("gt")
+
     accuracy_tbl <- calibration_tbl %>%
         fc_accuracy()
 
@@ -147,6 +150,8 @@ test_that("Test fcflow Accuracy", {
 test_that("accuracy table, GT - Workflow Interface", {
 
     skip_on_cran()
+    skip_if_not_installed("reactable")
+    skip_if_not_installed("gt")
 
     #
 

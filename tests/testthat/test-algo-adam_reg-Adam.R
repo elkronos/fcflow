@@ -10,6 +10,7 @@ splits <- rsample::initial_time_split(m750, prop = 0.8)
 test_that("adam_reg: Adam, (No xregs), Test Model Fit Object", {
     skip_if_quick()
     skip_on_cran()
+    skip_if_not_installed("smooth")
 
     # Reproducibility across runners
     old_rng <- RNGkind()
