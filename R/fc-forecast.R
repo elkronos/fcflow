@@ -2352,7 +2352,7 @@ positional_bridge_classes <- c(
     "Arima_fit_impl", "auto_arima_fit_impl",
     "arima_xgboost_fit_impl", "auto_arima_xgboost_fit_impl",
     "Adam_fit_impl", "Auto_adam_fit_impl",
-    "ets_fit_impl", "smooth_fit_impl", "croston_fit_impl", "theta_fit_impl",
+    "ets_fit_impl", "smooth_fit_impl", "croston_fit_impl", "theta_fit_impl", "brown_fit_impl",
     "nnetar_fit_impl",
     "tbats_fit_impl", "stlm_ets_fit_impl", "stlm_arima_fit_impl",
     "temporal_hier_fit_impl",

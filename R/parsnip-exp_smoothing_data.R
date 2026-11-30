@@ -381,6 +381,68 @@ make_exp_smoothing <- function() {
         )
     )
 
+    # BROWN ----
+
+    # * Model ----
+    parsnip::set_model_engine("exp_smoothing", mode = "regression", eng = "brown")
+    parsnip::set_dependency("exp_smoothing", "brown", "fcflow")
+
+    # * Args ----
+    # Only smooth_level is registered, so tunable() lists it alone. The other
+    # main arguments are checked by check_args.exp_smoothing().
+    parsnip::set_model_arg(
+        model        = "exp_smoothing",
+        eng          = "brown",
+        parsnip      = "smooth_level",
+        original     = "alpha",
+        func         = list(pkg = "fcflow", fun = "smooth_level"),
+        has_submodel = FALSE
+    )
+
+    # * Encoding ----
+    parsnip::set_encoding(
+        model   = "exp_smoothing",
+        eng     = "brown",
+        mode    = "regression",
+        options = list(
+            predictor_indicators = "none",
+            compute_intercept    = FALSE,
+            remove_intercept     = FALSE,
+            allow_sparse_x       = FALSE
+        )
+    )
+
+    # * Fit ----
+    parsnip::set_fit(
+        model         = "exp_smoothing",
+        eng           = "brown",
+        mode          = "regression",
+        value         = list(
+            interface = "data.frame",
+            protect   = c("x", "y"),
+            func      = c(pkg = "fcflow", fun = "brown_fit_impl"),
+            defaults  = list()
+        )
+    )
+
+    # * Predict ----
+    parsnip::set_pred(
+        model         = "exp_smoothing",
+        eng           = "brown",
+        mode          = "regression",
+        type          = "numeric",
+        value         = list(
+            pre       = NULL,
+            post      = NULL,
+            func      = c(fun = "predict"),
+            args      =
+                list(
+                    object   = rlang::expr(object$fit),
+                    new_data = rlang::expr(new_data)
+                )
+        )
+    )
+
 }
 
 # nocov end

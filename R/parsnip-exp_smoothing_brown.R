@@ -1,0 +1,319 @@
+# BROWN ----
+#
+# Brown's double exponential smoothing (the "brown" engine of exp_smoothing()).
+# One weight alpha smooths the series twice:
+#   S1[t] = alpha * y[t] + (1 - alpha) * S1[t - 1]
+#   S2[t] = alpha * S1[t] + (1 - alpha) * S2[t - 1]
+# and the two smoothed series give the level and slope at t:
+#   level[t] = 2 * S1[t] - S2[t]
+#   slope[t] = alpha / (1 - alpha) * (S1[t] - S2[t])
+# The forecast h steps after t is level[t] + h * slope[t]. This is Holt's
+# linear method with level weight alpha * (2 - alpha) and trend weight
+# alpha / (2 - alpha).
+
+#' Low-Level Brown double exponential smoothing function
+#'
+#' Fits Brown's double exponential smoothing for the "brown" engine of
+#' [exp_smoothing()]: one weight `alpha` smooths the series twice, and the two
+#' smoothed series give a level and a linear trend. Forecasts continue the
+#' last level and slope.
+#'
+#' The state at the first observation is a level and a slope, set by `init`:
+#' - "regression" (default): the least-squares line through the first
+#'   `init_k` observations (all of them when there are fewer); the level is
+#'   the line's value at the first observation and the slope is its slope.
+#' - "first": the level is the first observation and the slope is the
+#'   difference of the first two.
+#'
+#' The smoothing then updates the state with each later observation.
+#'
+#' When `alpha` is `NULL` it is searched: the value of the grid 0.001, 0.002,
+#' ..., 0.999 with the smallest sum of squared `lead`-step-ahead in-sample
+#' errors (the smallest such value on ties). When no scored error depends on
+#' alpha, because the series is too short (fewer than `lead + 2`
+#' observations, or `lead + 3` when the first two observations set the start:
+#' `init = "first"` or a line through two points), alpha is 0.5.
+#'
+#' @param x A data frame of predictors. Only its date or date-time column is
+#'  used; other columns (external regressors) are ignored.
+#' @param y A numeric vector of values to fit, in date order, without missing
+#'  values.
+#' @param period Seasonal period used only to tell calendars whose gaps recur
+#'  in every season (business days, intraday sessions) from missing periods.
+#'  "auto" (default) uses the frequency that [timetk::tk_get_frequency()]
+#'  finds.
+#' @param alpha The smoothing weight, a single number strictly between 0 and 1,
+#'  or `NULL` to search it.
+#' @param init How to set the level and slope at the first observation:
+#'  "regression" or "first" (see Details).
+#' @param init_k The number of first observations the "regression" start uses,
+#'  a whole number of at least 2.
+#' @param lead The forecast horizon, in steps, of the in-sample errors that the
+#'  search of `alpha` minimises, a whole number of at least 1. The stored
+#'  fitted values are one step ahead whatever `lead` is.
+#' @param ... Not used.
+#'
+#' @return A `brown_fit_impl` bridge (see [new_fc_bridge()]). Its model holds
+#'  `alpha`, whether it was fixed, the final level, slope and smoothed series,
+#'  the start settings and state, `lead`, the sum of squared `lead`-step
+#'  in-sample errors (`sse`) and the number of observations. Its data hold the
+#'  one-step fitted values (`NA` for the first observation).
+#'
+#' @references Brown, R. G. (1963). Smoothing, Forecasting and Prediction of
+#'  Discrete Time Series. Prentice-Hall.
+#'
+#' @keywords internal
+#' @export
+brown_fit_impl <- function(x, y, period = "auto", alpha = NULL,
+                           init = c("regression", "first"), init_k = 10L, lead = 1L, ...) {
+
+    call <- rlang::current_env()
+
+    # ARGUMENTS
+    init   <- brown_check_init(init, call = call)
+    alpha  <- brown_check_alpha(alpha, call = call)
+    init_k <- brown_check_count(init_k, "init_k", min = 2L, call = call)
+    lead   <- brown_check_count(lead, "lead", min = 1L, call = call)
+
+    # INDEX
+    index_tbl <- parse_index_from_data(x)
+    idx_col   <- names(index_tbl)
+    idx       <- timetk::tk_index(index_tbl)
+
+    # OUTCOME
+    y <- as.numeric(y)
+
+    # FIT
+    # External regressors are not used: the model sees the outcome only.
+    model  <- brown_fit(y, alpha = alpha, init = init, init_k = init_k, lead = lead)
+    fitted <- model$fitted
+    model$fitted <- NULL
+
+    new_fc_bridge(
+        class  = "brown_fit_impl",
+        models = list(model_1 = model),
+        data   = tibble::tibble(
+            !! idx_col := idx,
+            .actual     = y,
+            .fitted     = fitted,
+            .residuals  = y - fitted
+        ),
+        extras = NULL,
+        desc   = sprintf("BROWN [alpha = %s]", format(round(model$alpha, 3), nsmall = 3))
+    )
+}
+
+#' @export
+print.brown_fit_impl <- function(x, ...) {
+    model <- x$models$model_1
+    start <- if (model$n == 1) {
+        "the only observation, no slope"
+    } else if (model$init == "regression") {
+        sprintf("line through the first %d observations", min(model$init_k, model$n))
+    } else {
+        "first two observations"
+    }
+    cat(x$desc, "\n", sep = "")
+    cat("---\n")
+    cat("alpha: ", format(model$alpha, digits = 6),
+        if (model$alpha_fixed) " (fixed)" else " (searched)", "\n", sep = "")
+    cat("start: ", start, "\n", sep = "")
+    cat("level: ", format(model$level, digits = 6), ", slope: ", format(model$slope, digits = 6), "\n", sep = "")
+    cat("observations: ", model$n, ", SSE of ", model$lead, "-step errors: ",
+        format(model$sse, digits = 6), "\n", sep = "")
+    invisible(x)
+}
+
+#' @export
+predict.brown_fit_impl <- function(object, new_data, ...) {
+    brown_predict_impl(object, new_data, ...)
+}
+
+#' Bridge prediction function for Brown double exponential smoothing models
+#'
+#' Forecasts `nrow(new_data)` steps after the last training observation: the
+#' last level plus the number of steps times the last slope.
+#'
+#' @param object A `brown_fit_impl` bridge, the `fit` element of a fitted
+#'  model.
+#' @param new_data A data frame with one row per forecast step.
+#' @param ... Not used.
+#'
+#' @keywords internal
+#' @export
+brown_predict_impl <- function(object, new_data, ...) {
+    model <- object$models$model_1
+    model$level + model$slope * seq_len(nrow(new_data))
+}
+
+
+# FIT ----
+
+# Grid of the alpha search
+brown_alpha_grid <- seq_len(999) / 1000
+
+# Fit Brown's method to a series without missing values. Returns the model
+# list stored in the bridge, plus the one-step fitted values.
+brown_fit <- function(y, alpha, init, init_k, lead) {
+    n     <- length(y)
+    start <- brown_start(y, init = init, init_k = init_k)
+    fixed <- !is.null(alpha)
+
+    if (!fixed) {
+        # The state at the first observation does not depend on alpha. When the
+        # first two observations set it, neither does the state at the second.
+        two_point <- n >= 2 && (init == "first" || min(init_k, n) == 2L)
+        first_free <- if (two_point) 3L else 2L
+        alpha <- if (n - lead >= first_free) {
+            brown_search_alpha(y, start, lead)
+        } else {
+            0.5
+        }
+    }
+
+    st <- brown_states(y, alpha, start)
+
+    # Sum of squared lead-step in-sample errors (forecast origins 1 to n - lead)
+    origin <- seq_len(max(n - lead, 0L))
+    sse <- if (length(origin) > 0) {
+        sum((y[origin + lead] - (st$level[origin] + lead * st$slope[origin]))^2)
+    } else {
+        NA_real_
+    }
+
+    list(
+        alpha       = alpha,
+        alpha_fixed = fixed,
+        level       = st$level[n],
+        slope       = st$slope[n],
+        s1          = st$s1[n],
+        s2          = st$s2[n],
+        init        = init,
+        init_k      = init_k,
+        init_level  = start[["level"]],
+        init_slope  = start[["slope"]],
+        lead        = lead,
+        sse         = sse,
+        n           = n,
+        fitted      = c(NA_real_, st$level[-n] + st$slope[-n])
+    )
+}
+
+# Level and slope at the first observation
+brown_start <- function(y, init, init_k) {
+    n <- length(y)
+    if (n == 1L) {
+        return(c(level = y[1], slope = 0))
+    }
+    if (init == "first") {
+        return(c(level = y[1], slope = y[2] - y[1]))
+    }
+    # Least-squares line through the first k observations at times 1 to k.
+    # Its value at time 1 (not its intercept at time 0) is the level at the
+    # first observation.
+    k     <- min(init_k, n)
+    t     <- seq_len(k)
+    yk    <- y[t]
+    tbar  <- mean(t)
+    ybar  <- mean(yk)
+    slope <- sum((t - tbar) * (yk - ybar)) / sum((t - tbar)^2)
+    intercept <- ybar - slope * tbar
+    c(level = intercept + slope, slope = slope)
+}
+
+# Smoothed series, level and slope at every observation. The smoothed series
+# at the first observation are set so that they give the start level and slope.
+brown_states <- function(y, alpha, start) {
+    n  <- length(y)
+    w  <- (1 - alpha) / alpha
+    s1 <- numeric(n)
+    s2 <- numeric(n)
+    s1[1] <- start[["level"]] - w * start[["slope"]]
+    s2[1] <- start[["level"]] - 2 * w * start[["slope"]]
+    if (n >= 2) {
+        s1[-1] <- stats::filter(alpha * y[-1], 1 - alpha, method = "recursive", init = s1[1])
+        s2[-1] <- stats::filter(alpha * s1[-1], 1 - alpha, method = "recursive", init = s2[1])
+    }
+    list(
+        level = 2 * s1 - s2,
+        slope = (alpha / (1 - alpha)) * (s1 - s2),
+        s1    = s1,
+        s2    = s2
+    )
+}
+
+# The grid value of alpha with the smallest sum of squared lead-step in-sample
+# errors. Runs the recursion of brown_states() for every grid value at once.
+brown_search_alpha <- function(y, start, lead) {
+    a   <- brown_alpha_grid
+    w   <- (1 - a) / a
+    s1  <- start[["level"]] - w * start[["slope"]]
+    s2  <- start[["level"]] - 2 * w * start[["slope"]]
+    b   <- a / (1 - a)
+    one_minus <- 1 - a
+    sse <- numeric(length(a))
+    for (t in seq_len(length(y) - lead)) {
+        if (t > 1L) {
+            s1 <- a * y[t] + one_minus * s1
+            s2 <- a * s1 + one_minus * s2
+        }
+        e   <- y[t + lead] - ((2 * s1 - s2) + lead * (b * (s1 - s2)))
+        sse <- sse + e * e
+    }
+    a[which.min(sse)]
+}
+
+
+# CHECKS ----
+
+brown_check_init <- function(init, call = rlang::caller_env()) {
+    choices <- c("regression", "first")
+    if (identical(init, choices)) {
+        return("regression")
+    }
+    if (!(is.character(init) && length(init) == 1 && init %in% choices)) {
+        cli::cli_abort(
+            c(
+                "The {.val brown} engine argument {.arg init} must be {.val regression} or {.val first}.",
+                x = "It is {.code {deparse1(init)}}."
+            ),
+            class = "fc_brown_args",
+            call  = call
+        )
+    }
+    init
+}
+
+brown_check_alpha <- function(alpha, call = rlang::caller_env()) {
+    if (is.null(alpha)) {
+        return(NULL)
+    }
+    valid <- is.numeric(alpha) && length(alpha) == 1 && !is.na(alpha) && alpha > 0 && alpha < 1
+    if (!valid) {
+        cli::cli_abort(
+            c(
+                "{.arg smooth_level} (alpha) of the {.val brown} engine must be a single number strictly between 0 and 1, or {.code NULL} to search it.",
+                x = "It is {.code {deparse1(alpha)}}."
+            ),
+            class = "fc_brown_args",
+            call  = call
+        )
+    }
+    as.numeric(alpha)
+}
+
+brown_check_count <- function(value, arg, min, call = rlang::caller_env()) {
+    valid <- is.numeric(value) && length(value) == 1 && !is.na(value) &&
+        value == round(value) && value >= min
+    if (!valid) {
+        cli::cli_abort(
+            c(
+                "The {.val brown} engine argument {.arg {arg}} must be a whole number of at least {min}.",
+                x = "It is {.code {deparse1(value)}}."
+            ),
+            class = "fc_brown_args",
+            call  = call
+        )
+    }
+    as.integer(value)
+}
