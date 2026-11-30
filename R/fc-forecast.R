@@ -42,7 +42,7 @@
 #'  keep the original order of the data.
 #'  Default: `FALSE`.
 #' @param ... Arguments passed to [timetk::future_frame()] when `h` is used:
-#'  `.date_var`, `.inspect_weekdays`, `.inspect_months`, `.skip_values` and
+#'  `.inspect_weekdays`, `.inspect_months`, `.skip_values` and
 #'  `.insert_values`. `fc_forecast()` ignores any other argument, and any
 #'  argument when `h` is not used, with a warning.
 #'
@@ -126,9 +126,10 @@
 #'      calibrated, the "actual_data" will be extended into the future. This is useful
 #'      in situations where you want to go directly from `fc_table()` to `fc_forecast()`
 #'      without calibrating or refitting.
-#'    - __Future frame options__: In both cases, the arguments `.date_var`,
-#'      `.inspect_weekdays`, `.inspect_months`, `.skip_values` and `.insert_values`
-#'      in `...` are passed to `timetk::future_frame()`, for example to skip holidays.
+#'    - __Future frame options__: In both cases, the arguments `.inspect_weekdays`,
+#'      `.inspect_months`, `.skip_values` and `.insert_values` in `...` are passed
+#'      to `timetk::future_frame()`, for example to skip holidays. The date column
+#'      is found from the data.
 #'    - __Xregs__: Cannot be used because future data must include new xregs.
 #'      If xregs are desired, build a future data frame and use `new_data`.
 #'

@@ -2,9 +2,13 @@
 
 # The arguments of timetk::future_frame() that fc_forecast() passes on when
 # `h` builds the new data. fc_forecast() sets .data, .length_out (from `h`)
-# and .bind_data itself.
+# and .bind_data itself. .date_var is left out: future_frame() finds the date
+# column of the calibration data or actual_data itself, and the forecast uses
+# the first date column in any case. fc_forecast() evaluates `...`, so a bare
+# column name such as `.date_var = date` would reach future_frame() as the
+# function base::date.
 future_frame_dot_args <- c(
-    ".date_var", ".inspect_weekdays", ".inspect_months", ".skip_values", ".insert_values"
+    ".inspect_weekdays", ".inspect_months", ".skip_values", ".insert_values"
 )
 
 # Labels of the arguments in `dots` for messages: the name, or the position

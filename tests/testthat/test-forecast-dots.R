@@ -128,6 +128,32 @@ test_that("P3-1: fc_forecast() warns about arguments in ... that it does not use
     expect_equal(res$n, 1L)
 })
 
+test_that("P3-1: fc_forecast() does not use .date_var in ..., also given as a bare name", {
+
+    tbl <- fc_calibrate(fdots_table(), new_data = fdots_test)
+    expected <- fc_forecast(tbl, h = 3)
+
+    # future_frame() finds the date column itself. A bare column name would
+    # be evaluated (`date` is base::date) before it reached future_frame().
+    expect_warning(
+        got <- fc_forecast(tbl, h = 3, .date_var = date),
+        regexp = "\\.date_var",
+        class  = "fc_unused_dots"
+    )
+    expect_equal(got, expected)
+
+    expect_warning(
+        got <- fc_forecast(tbl, h = 3, .date_var = "date"),
+        regexp = "\\.date_var",
+        class  = "fc_unused_dots"
+    )
+    expect_equal(got, expected)
+
+    # The warning does not list it among the future_frame() arguments
+    w <- tryCatch(fc_forecast(tbl, h = 3, .date_var = "date"), warning = function(w) w)
+    expect_false(grepl(".date_var", sub(".*passes", "", conditionMessage(w)), fixed = TRUE))
+})
+
 test_that("P3-1: fc_calibrate() warns about arguments in ... and ignores them", {
 
     tbl <- fdots_table()
