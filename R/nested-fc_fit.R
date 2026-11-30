@@ -394,11 +394,16 @@ nested_fit_id <- function(x, d, id, id_text, model_list, metric_set,
 # of the fitted model (NULL when the fit failed), shortened to letters
 # without the regressors
 nested_model_desc <- function(models, model_names = NULL) {
-    desc <- unname(purrr::map_chr(models, get_model_description))
-    desc <- gsub("[[:punct:][:digit:][:cntrl:]]", "", desc)
-    desc <- gsub(" WITH.*$", "", desc)
+    desc <- short_model_desc(unname(purrr::map_chr(models, get_model_description)))
     if (is.null(model_names)) return(desc)
     dplyr::coalesce(model_names, desc)
+}
+
+# A model description shortened to letters without the regressors, as the
+# nested model tables show it: "ETS(M,AD,M)" becomes "ETSMADM"
+short_model_desc <- function(desc) {
+    desc <- gsub("[[:punct:][:digit:][:cntrl:]]", "", desc)
+    gsub(" WITH.*$", "", desc)
 }
 
 # The names given to the models of a nested fit (NA for none), named by

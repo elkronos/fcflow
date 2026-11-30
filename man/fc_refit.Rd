@@ -47,6 +47,10 @@ A description you chose stays after the refit: a name given in
 \code{\link[=update_model_description]{update_model_description()}}. A description that \code{fc_table()} made from the
 model becomes "UPDATE: " followed by the new description when the refit
 changes it, for example when an automated model picks other orders.
+The model tables of a nested fit describe a model without a name by its
+shortened description, such as "ETSMAA" for "ETS(M,A,A)". The refit
+replaces it with the shortened new description, as \code{\link[=fc_nested_refit]{fc_nested_refit()}}
+does.
 
 \strong{Refit}
 

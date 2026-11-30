@@ -182,6 +182,36 @@ test_that("fc_refit() keeps the workflow ids that fc_fit_workflowset() gives as 
 })
 
 
+test_that("fc_refit() shortens the new description of a nested model table again", {
+
+    # fc_nested_fit() describes a model without a name by its shortened
+    # description, such as "ETSMAA" for "ETS(M,A,A)". A refit that changes
+    # the model gives the shortened new description, as fc_nested_refit()
+    # does. A name that equals the shortened form of the new description
+    # stays as it is.
+    expect_equal(
+        fcflow:::refit_model_desc(
+            desc = c("ETSMAA", "ARIMA"),
+            old  = c("ETS(M,A,A)", "ARIMA(2,1,1) WITH DRIFT"),
+            new  = c("ETS(A,A,A)", "ARIMA(2,1,2) WITH DRIFT")
+        ),
+        c("ETSAAA", "ARIMA")
+    )
+
+    # Unchanged models keep the shortened description; names the user chose
+    # and automatic descriptions follow the rules for other Model Tables
+    expect_equal(
+        fcflow:::refit_model_desc(
+            desc = c("ETSMAA", "my_ets", "ETS(M,A,A)", NA),
+            old  = c("ETS(M,A,A)", "ETS(M,A,A)", "ETS(M,A,A)", "ETS(M,A,A)"),
+            new  = c("ETS(M,A,A)", "ETS(A,A,A)", "ETS(A,A,A)", "ETS(A,A,A)")
+        ),
+        c("ETSMAA", "my_ets", "UPDATE: ETS(A,A,A)", "UPDATE: ETS(A,A,A)")
+    )
+
+})
+
+
 test_that("drop_fc_model() names the Model Table class when given other data", {
 
     expect_error(

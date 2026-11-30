@@ -39,6 +39,10 @@
 #' [update_model_description()]. A description that `fc_table()` made from the
 #' model becomes "UPDATE: " followed by the new description when the refit
 #' changes it, for example when an automated model picks other orders.
+#' The model tables of a nested fit describe a model without a name by its
+#' shortened description, such as "ETSMAA" for "ETS(M,A,A)". The refit
+#' replaces it with the shortened new description, as [fc_nested_refit()]
+#' does.
 #'
 #' __Refit__
 #'
@@ -168,12 +172,17 @@ fc_refit.fc_tbl <- function(object, data, ..., control = control_refit()) {
 # fc_table() or one set with update_model_description(), stays. An automatic
 # description, the one made from the model or the "UPDATE: " form a previous
 # refit gave it, becomes "UPDATE: " and the new description when the refit
-# changed it. The result has no names.
+# changed it. The shortened description that fc_nested_fit() gives a model
+# in a nested model table, such as "ETSMAA" for "ETS(M,A,A)", becomes the
+# shortened new description, as in fc_nested_refit(). The result has no names.
 refit_model_desc <- function(desc, old, new) {
     same      <- function(a, b) !is.na(a) & !is.na(b) & a == b
     automatic <- is.na(desc) | same(desc, old) | same(desc, paste0("UPDATE: ", old))
     changed   <- !is.na(new) & !same(old, new)
-    unname(ifelse(automatic & changed, paste0("UPDATE: ", new), desc))
+    short     <- !automatic & !is.na(new) & same(desc, short_model_desc(old))
+    out        <- ifelse(automatic & changed, paste0("UPDATE: ", new), desc)
+    out[short] <- short_model_desc(new)[short]
+    unname(out)
 }
 
 # REFIT INFO HELPERS ----
