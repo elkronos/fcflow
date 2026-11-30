@@ -111,7 +111,7 @@ fc_nested_forecast.fc_nested_tbl <- function(object, h = NULL, include_actual = 
         id_expr <- rlang::sym(id_text)
 
         object <- object %>%
-            dplyr::filter(!! id_expr %in% id_subset)
+            dplyr::filter(!! id_expr %in% .env$id_subset)
     }
 
     # Parallel or Sequential
@@ -380,6 +380,8 @@ print.fc_nested_forecast_tbl <- function(x, ...) {
     cat("  ")
     cli::cli_text(cli::col_grey("Trained on: {fit_col} | Forecast Errors: [{n_models_with_errors}] | Conf Method: {conf_method} | Conf Interval: {conf_interval}"))
     # cli::cli_rule()
-    class(x) <- class(x)[!(class(x) %in% c("fc_nested_forecast_tbl"))]
-    print(x, ...)
+    y <- x
+    class(y) <- class(y)[!(class(y) %in% c("fc_nested_forecast_tbl"))]
+    print(y, ...)
+    invisible(x)
 }

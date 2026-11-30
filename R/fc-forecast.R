@@ -34,12 +34,17 @@
 #'
 #' @param keep_data Whether or not to keep the `new_data` and `actual_data` as extra columns in the results.
 #'  This can be useful if there is an important feature in the `new_data` and `actual_data` needed
-#'  when forecasting.
+#'  when forecasting. A column with the name of a forecast column (`.model_id`, `.model_desc`,
+#'  `.key`, `.index`, `.value`, `.conf_lo` or `.conf_hi`) is kept with the prefix `data`, for
+#'  example `data.value`, with a warning.
 #'  Default: `FALSE`.
 #' @param arrange_index Whether or not to sort the index in rowwise chronological order (oldest to newest) or to
 #'  keep the original order of the data.
 #'  Default: `FALSE`.
-#' @param ... Not currently used
+#' @param ... Arguments passed to [timetk::future_frame()] when `h` is used:
+#'  `.inspect_weekdays`, `.inspect_months`, `.skip_values` and
+#'  `.insert_values`. `fc_forecast()` ignores any other argument, and any
+#'  argument when `h` is not used, with a warning.
 #'
 #'
 #' @return
@@ -121,6 +126,10 @@
 #'      calibrated, the "actual_data" will be extended into the future. This is useful
 #'      in situations where you want to go directly from `fc_table()` to `fc_forecast()`
 #'      without calibrating or refitting.
+#'    - __Future frame options__: In both cases, the arguments `.inspect_weekdays`,
+#'      `.inspect_months`, `.skip_values` and `.insert_values` in `...` are passed
+#'      to `timetk::future_frame()`, for example to skip holidays. The date column
+#'      is found from the data.
 #'    - __Xregs__: Cannot be used because future data must include new xregs.
 #'      If xregs are desired, build a future data frame and use `new_data`.
 #'
@@ -388,6 +397,11 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
 
     data <- object
 
+    # Arguments in ... for timetk::future_frame() with `h`; a warning names
+    # the others. The names are read without evaluating the arguments, so
+    # only the arguments in use are evaluated.
+    future_frame_args <- lapply(future_frame_dots(rlang::enquos(...), h = h), rlang::eval_tidy)
+
     # Forecasts, actual rows and calibration data are matched on .model_id
     dup_ids <- unique(data$.model_id[duplicated(data$.model_id)])
     if (length(dup_ids) > 0) {
@@ -423,6 +437,9 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
     # keep_data or report LOCAL CONFIDENCE
     if (is.null(conf_interval)) conf_by_id <- FALSE
 
+    # Kept columns named like forecast columns get new names
+    if (keep_data) warn_kept_data_names(new_data, actual_data)
+
     # CREATE FORECAST ----
 
     # Rows are taken with dplyr_row_slice(), which dplyr::slice() calls
@@ -437,7 +454,8 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
             actual_data   = actual_data,
             keep_data     = if (conf_by_id) TRUE else keep_data,
             arrange_index = arrange_index,
-            bind_actual   = TRUE # Rowwise binds the actual data during the forecast
+            bind_actual   = TRUE, # Rowwise binds the actual data during the forecast
+            future_frame_args = future_frame_args
         )
 
     forecast_errors <- attr(ret_1, "forecast_errors")
@@ -460,7 +478,8 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
                 actual_data   = actual_data,
                 keep_data     = if (conf_by_id) TRUE else keep_data,
                 arrange_index = arrange_index,
-                bind_actual   = FALSE # Skips iterative rowwise binding of actual_data
+                bind_actual   = FALSE, # Skips iterative rowwise binding of actual_data
+                future_frame_args = future_frame_args
             )
 
         forecast_errors <- dplyr::bind_rows(forecast_errors, attr(ret_2, "forecast_errors"))
@@ -475,14 +494,15 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
         for (k in ok_rows) {
             ret_k <- data %>%
                 dplyr::ungroup() %>%
-                dplyr::slice(k) %>%
+                dplyr::slice(.env$k) %>%
                 safe_fc_forecast_map(
                     new_data      = new_data,
                     h             = h,
                     actual_data   = actual_data,
                     keep_data     = if (conf_by_id) TRUE else keep_data,
                     arrange_index = arrange_index,
-                    bind_actual   = TRUE
+                    bind_actual   = TRUE,
+                    future_frame_args = future_frame_args
                 )
 
             if (nrow(attr(ret_k, "forecast_errors")) == 0 && ".key" %in% names(ret_k)) {
@@ -574,9 +594,15 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
                         id            = !! id_col
                     )
 
-                # Keep the id column, plus the forecast data when `keep_data = TRUE`
+                # Keep the id column, plus the forecast data when `keep_data = TRUE`:
+                # the columns of new_data and actual_data under the names that
+                # rename_kept_data() and warn_kept_data_names() give them
                 std_cols  <- c(".model_id", ".model_desc", ".key", ".index", ".value", ".conf_lo", ".conf_hi")
-                data_cols <- if (!is.null(new_data)) names(new_data) else setdiff(names(ret), std_cols)
+                data_cols <- if (!is.null(new_data)) {
+                    kept_data_names(kept_data_taken(new_data, actual_data))
+                } else {
+                    setdiff(names(ret), std_cols)
+                }
                 keep_cols <- if (keep_data) unique(c(id_col, data_cols)) else id_col
 
                 if (is_tbl_df_class(ret) && all(std_cols %in% names(ret)) && !anyDuplicated(names(ret))) {
@@ -834,14 +860,17 @@ print.fc_forecast_tbl <- function(x, ...) {
     cat("  ")
     cli::cli_text(cli::col_grey("Conf Method: {conf_method} | Conf Interval: {conf_interval} | Conf By ID: {conf_by_id} ({conf_by_id_desc})"))
     # cli::cli_rule()
-    class(x) <- class(x)[!(class(x) %in% c("fc_forecast_tbl"))]
-    print(x, ...)
+    y <- x
+    class(y) <- class(y)[!(class(y) %in% c("fc_forecast_tbl"))]
+    print(y, ...)
+    invisible(x)
 }
 
 
 # SAFE FORECAST MAPPERS ----
 
-safe_fc_forecast_map <- function(data, new_data = NULL, h = NULL, actual_data = NULL, bind_actual = TRUE, keep_data = FALSE, arrange_index = FALSE, ...) {
+# `future_frame_args`: arguments for timetk::future_frame() when `h` is used
+safe_fc_forecast_map <- function(data, new_data = NULL, h = NULL, actual_data = NULL, bind_actual = TRUE, keep_data = FALSE, arrange_index = FALSE, future_frame_args = list(), ...) {
 
     safe_fc_forecast <- purrr::safely(fc_model_forecast, otherwise = NA, quiet = TRUE)
 
@@ -849,15 +878,16 @@ safe_fc_forecast_map <- function(data, new_data = NULL, h = NULL, actual_data = 
         .x = data$.model,
         .y = data$.calibration_data,
         .f = function(obj, cal) {
-            safe_fc_forecast(
+            rlang::inject(safe_fc_forecast(
                 obj, cal,
                 new_data      = new_data,
                 h             = h,
                 actual_data   = actual_data,
                 bind_actual   = bind_actual,
                 keep_data     = keep_data,
-                arrange_index = arrange_index
-            )
+                arrange_index = arrange_index,
+                !!!future_frame_args
+            ))
         }
     )
 
@@ -866,12 +896,12 @@ safe_fc_forecast_map <- function(data, new_data = NULL, h = NULL, actual_data = 
 
     # Rows of each forecast after the model's columns, without the
     # unnecessary columns (see unnest_model_results()). The verbs keep the
-    # expression of the former code: dplyr evaluates it among the columns of
-    # `data` and shows it in its errors.
+    # expression of the former code, which dplyr shows in its errors. `.env$`
+    # keeps a column of `data` named `results` from taking the local's place.
     ret <- unnest_model_results(data, forecasts, drop = c(".model", ".type", ".calibration_data"))
     if (is.null(ret)) {
         ret <- data %>%
-            dplyr::mutate(.nested.col = purrr::map(results, "result")) %>%
+            dplyr::mutate(.nested.col = purrr::map(.env$results, "result")) %>%
             dplyr::select(-.model, -.type, -.calibration_data) %>%
             tidyr::unnest(cols = .nested.col)
     }
@@ -1352,7 +1382,7 @@ fc_model_forecast.model_fit <- function(object, calibration_data, new_data = NUL
         } else if (detect_net(object) && inherits(object, "recursive_panel")) {
             predictions_tbl <- object %>% predict.recursive_panel(new_data = new_data)
         } else {
-            predictions_tbl <- object %>% stats::predict(new_data = new_data)
+            predictions_tbl <- predict_known_ids(object, new_data)
         }
 
         prediction_rows(predictions_tbl, time_stamp_predictors_tbl)
@@ -1404,7 +1434,7 @@ fc_model_forecast.model_fit <- function(object, calibration_data, new_data = NUL
                 if (!is.null(formula_lhs)) {
                     if (!is_unchanged_outcome(formula_lhs, target_sym, actual_data)) {
                         actual_data <- actual_data %>%
-                            dplyr::mutate(!! target_sym := eval(formula_lhs))
+                            dplyr::mutate(!! target_sym := eval(.env$formula_lhs))
                     }
                 } else {
                     warning(call. = FALSE, paste0("Cannot determine if transformation is required on 'actual_data'"))
@@ -1420,12 +1450,17 @@ fc_model_forecast.model_fit <- function(object, calibration_data, new_data = NUL
                 if (!is.null(formula_lhs)) {
                     if (!is_unchanged_outcome(formula_lhs, target_sym, actual_data)) {
                         actual_data <- actual_data %>%
-                            dplyr::mutate(!! target_sym := eval(formula_lhs))
+                            dplyr::mutate(!! target_sym := eval(.env$formula_lhs))
                     }
                 } else {
                     warning(call. = FALSE, paste0("Cannot determine if transformation is required on 'actual_data'"))
                 }
             }
+
+            # Columns of actual_data named like the prediction columns would
+            # replace the actual values (.pred) or clash with the predictions
+            # (.pred_res): only the outcome, .key and .index are used
+            actual_data <- actual_data[setdiff(names(actual_data), setdiff(c(".pred", ".pred_res"), nm_target))]
 
             # The usual shapes are bound with vctrs (see bind_actual_values())
             vctrs_bind <- is_simple_prediction_rows(data_formatted) &&
@@ -1498,15 +1533,18 @@ fc_model_forecast.model_fit <- function(object, calibration_data, new_data = NUL
     pred_tbl <- NULL
     if (keep_data) {
 
+        # Renamed columns get the same names in the actual and prediction rows
+        kept_taken <- kept_data_taken(new_data_unprocessed, actual_data_unprocessed)
+
         if (!is.null(actual_data) && bind_actual) {
             act_tbl <- ret %>%
                 dplyr::dplyr_row_slice(which(ret$.key == "actual")) %>%
-                dplyr::bind_cols(actual_data_unprocessed)
+                dplyr::bind_cols(rename_kept_data(actual_data_unprocessed, taken = kept_taken))
         }
 
         pred_tbl <- ret %>%
             dplyr::dplyr_row_slice(which(ret$.key == "prediction")) %>%
-            dplyr::bind_cols(new_data_unprocessed)
+            dplyr::bind_cols(rename_kept_data(new_data_unprocessed, taken = kept_taken))
 
         ret <- dplyr::bind_rows(act_tbl, pred_tbl)
 
@@ -1638,7 +1676,7 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
 
         if (!vctrs_bind) {
             actual_data_prepped <- actual_data_forged$outcomes %>%
-                dplyr::bind_cols(actual_data_forged$predictors) %>%
+                dplyr::bind_cols(drop_reserved_predictors(actual_data_forged$predictors)) %>%
                 dplyr::mutate(.key = "actual")
         }
 
@@ -1676,7 +1714,7 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
                 actual_data_prepped <- NULL
             } else {
                 actual_data_prepped <- actual_data_prepped %>%
-                    dplyr::mutate(.index = idx_actual[actual_map])
+                    dplyr::mutate(.index = .env$idx_actual[.env$actual_map])
             }
             actual_data_unprocessed <- actual_data_unprocessed[actual_map, , drop = FALSE]
 
@@ -1698,14 +1736,14 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
             )
 
             actual_data_reconcile_prepped <- actual_data_reconcile_forged$outcomes %>%
-                dplyr::bind_cols(actual_data_reconcile_forged$predictors) %>%
+                dplyr::bind_cols(drop_reserved_predictors(actual_data_reconcile_forged$predictors)) %>%
                 dplyr::mutate(.key = "actual")
 
             if (nrow(actual_data_reconcile_prepped) == nrow(actual_data) ) {
                 # message("Reconciliation successful.")
 
                 actual_data_prepped <- actual_data_reconcile_prepped %>%
-                    dplyr::mutate(.index = idx_actual)
+                    dplyr::mutate(.index = .env$idx_actual)
 
             } else {
                 rlang::warn("Could not reconcile actual data. To reconcile, please remove actual data from fc_forecast() and add manually using bind_rows().")
@@ -1757,6 +1795,9 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
     pred_tbl <- NULL
     if (keep_data) {
 
+        # Renamed columns get the same names in the actual and prediction rows
+        kept_taken <- kept_data_taken(new_data_unprocessed, actual_data_unprocessed)
+
         if (is.null(row_map)) {
             rlang::abort(c(
                 "`keep_data = TRUE` could not match the forecast rows to the rows of `new_data`.",
@@ -1771,13 +1812,13 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
             # Actual rows are left out when they could not be reconciled
             if (nrow(act_rows) == nrow(actual_data_unprocessed)) {
                 act_tbl <- act_rows %>%
-                    dplyr::bind_cols(actual_data_unprocessed)
+                    dplyr::bind_cols(rename_kept_data(actual_data_unprocessed, taken = kept_taken))
             }
         }
 
         pred_tbl <- ret %>%
             dplyr::dplyr_row_slice(which(ret$.key == "prediction")) %>%
-            dplyr::bind_cols(new_data_unprocessed[row_map, , drop = FALSE])
+            dplyr::bind_cols(rename_kept_data(new_data_unprocessed[row_map, , drop = FALSE], taken = kept_taken))
 
         ret <- dplyr::bind_rows(act_tbl, pred_tbl)
 
@@ -1874,12 +1915,14 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
             cli::cli_abort("Problem occurred combining processed data with timestamps. Most likely cause is rows being added, removed or reordered during preprocessing. Try imputing missing values to retain the full number of rows.", call = call)
         }
 
+        # The predictors go next to the predictions, without those named
+        # like the prediction columns
         if (predictors_tbl_df) {
-            time_stamp_predictors_tbl <- new_data_forged$predictors
+            time_stamp_predictors_tbl <- drop_reserved_predictors(new_data_forged$predictors)
             time_stamp_predictors_tbl$.index <- idx[row_map]
         } else {
-            time_stamp_predictors_tbl <- new_data_forged$predictors %>%
-                dplyr::mutate(.index = idx[row_map])
+            time_stamp_predictors_tbl <- drop_reserved_predictors(new_data_forged$predictors) %>%
+                dplyr::mutate(.index = .env$idx[.env$row_map])
         }
     }
 
@@ -1891,6 +1934,14 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
     if (!is.null(id)) {
         df_id = new_data %>% dplyr::select(dplyr::all_of(id))
         if (!is.null(row_map)) df_id <- df_id[row_map, , drop = FALSE]
+    }
+
+    # The ids of a grouped model before the recipe, when the forged rows can
+    # be matched to new_data (see predict_known_ids())
+    grouped_id <- grouped_model_id(object$fit$fit)
+    raw_ids    <- NULL
+    if (!is.null(grouped_id) && !is.null(row_map) && grouped_id %in% names(new_data)) {
+        raw_ids <- new_data[[grouped_id]][row_map]
     }
 
     # Issue - hardhat::forge defaults to outcomes = FALSE, which creates an error at predict.workflow()
@@ -1936,7 +1987,7 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
         check_recursive_continuity(fit$spec$train_tail, new_data_unprocessed, id = fit$spec$id)
         data_formatted <- fit %>% predict.recursive_panel(new_data = df, .check_order = FALSE)
     } else {
-        data_formatted <- fit %>% stats::predict(new_data = df)
+        data_formatted <- predict_known_ids(fit, df, raw_ids = raw_ids)
     }
 
     data_formatted <- prediction_rows(data_formatted, time_stamp_predictors_tbl)
@@ -1952,6 +2003,19 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
 
 
 # FORECAST ROW HELPERS ----
+
+# Forged predictors without the columns named like the prediction columns
+# (.pred, .pred_res) or the row key (.key). The actual and prediction rows of
+# a workflow hold the predictors next to these columns. A predictor named
+# .pred would replace the actual values, and one named .pred_res would clash
+# with the predictions. Only .key, .index and .pred are kept in the end (see
+# finalize_forecast_rows()), so the forecast does not need them.
+drop_reserved_predictors <- function(predictors) {
+    if (!is.data.frame(predictors)) return(predictors)
+    reserved <- intersect(names(predictors), c(".key", ".pred", ".pred_res"))
+    if (length(reserved) == 0) return(predictors)
+    predictors[setdiff(names(predictors), reserved)]
+}
 
 # The prediction rows that fc_model_forecast() makes with
 #   predictions %>%
@@ -2034,6 +2098,138 @@ is_unchanged_outcome <- function(formula_lhs, target_sym, data) {
     identical(formula_lhs, target_sym) && rlang::as_string(target_sym) %in% names(data)
 }
 
+# IDS WITHOUT TRAINING DATA ----
+
+# The id column of a grouped model (naive, seasonal naive or window with an
+# `id`), or NULL
+grouped_model_id <- function(object) {
+    extras <- if (is.list(object$fit)) object$fit$extras else NULL
+    id     <- if (is.list(extras)) extras$id else NULL
+    if (isTRUE(extras$is_grouped) && is.character(id) && length(id) == 1) id else NULL
+}
+
+# The ids a grouped model has training values for, as character: the ids
+# that its bridge stored, without those whose stored values are all missing.
+# A formula drops the rows with a missing outcome before the bridge sees them,
+# but a workflow's recipe keeps them; the stored data has one row per id
+# value. Fits made before the bridge kept `id_values` have the id column in
+# their stored series, or else the factor levels of the formula.
+grouped_model_known_ids <- function(object, id) {
+    bridge <- object$fit
+    ids    <- bridge$extras$id_values
+    actual <- if (is.data.frame(bridge$data)) bridge$data$.actual else NULL
+    if (!is.null(ids) && !is.null(actual) && length(actual) == length(ids)) {
+        ids <- ids[!is.na(actual)]
+    }
+    if (is.null(ids) && is.data.frame(bridge$models$model_1)) ids <- bridge$models$model_1[[id]]
+    if (is.null(ids) && is.list(object$preproc)) ids <- object$preproc$xlevels[[id]]
+    if (is.null(ids)) return(NULL)
+    unique(as.character(ids))
+}
+
+# predict() of a parsnip model, also the parsnip fit of a workflow with the
+# forged predictors. A grouped model has no history for an id that was not in
+# its training data (or whose training values were all missing), and gave NA
+# for it without a word, or with a formula failed for every id because
+# model.frame() stops on a new factor level. The rows of those ids now get NA
+# predictions, with a warning, and the other ids keep theirs. The check uses
+# the ids of the training rows with a value, not the factor levels, so a
+# level without training rows counts as unknown.
+#
+# `raw_ids`: for a workflow, the ids of new_data before the recipe, one per
+# row of `new_data`. The recipe turns an id that is not a level of the
+# training data into NA, so a missing id with a raw value is unknown too. The
+# warning names the ids as new_data has them.
+predict_known_ids <- function(object, new_data, raw_ids = NULL) {
+
+    id    <- grouped_model_id(object)
+    known <- if (!is.null(id)) grouped_model_known_ids(object, id) else NULL
+    if (is.null(known) || !id %in% names(new_data)) {
+        return(stats::predict(object, new_data = new_data))
+    }
+
+    id_values <- new_data[[id]]
+    unknown   <- !is.na(id_values) & !as.character(id_values) %in% known
+    labels    <- as.character(id_values)
+    if (!is.null(raw_ids) && length(raw_ids) == length(id_values)) {
+        unknown <- unknown | (is.na(id_values) & !is.na(raw_ids))
+        labels  <- as.character(raw_ids)
+    }
+    if (!any(unknown)) {
+        return(stats::predict(object, new_data = new_data))
+    }
+
+    model_desc <- tryCatch(get_model_description(object), error = function(e) "A model")
+    new_ids    <- unique(labels[unknown])
+    rlang::warn(paste0(
+        model_desc, " has no training data for id: ", paste(new_ids, collapse = ", "),
+        ". Its predictions for these ids are NA."
+    ), class = "fc_unknown_id")
+
+    preds <- tibble::tibble(.pred = rep(NA_real_, nrow(new_data)))
+    if (!all(unknown)) {
+        preds_known <- stats::predict(object, new_data = new_data[!unknown, , drop = FALSE])
+        preds$.pred[!unknown] <- preds_known$.pred
+    }
+    preds
+}
+
+# KEPT DATA ----
+
+# Columns of a forecast that the columns kept with keep_data = TRUE (or
+# conf_by_id = TRUE) must not repeat. `.nested.col` holds the per-model
+# results while they are combined.
+forecast_col_names <- c(
+    ".model_id", ".model_desc", ".key", ".index", ".value", ".conf_lo", ".conf_hi", ".nested.col"
+)
+
+# The names that columns of new_data or actual_data get in the forecast: the
+# name of a forecast column gets the prefix "data", repeated until the name
+# is new (`.value` becomes `data.value`). A prefix keeps `.conf_lo` and
+# `.conf_hi` from becoming names that start with ".conf_", which the
+# forecast places next to its intervals. `taken` holds the names of both
+# frames (see kept_data_taken()), so a column gets the same new name in
+# new_data and in actual_data, and that name is no column of either frame.
+kept_data_names <- function(nms, taken = nms) {
+    out <- nms
+    for (i in which(nms %in% forecast_col_names)) {
+        new <- paste0("data", nms[i])
+        while (new %in% c(taken, out, forecast_col_names)) new <- paste0("data", new)
+        out[i] <- new
+    }
+    out
+}
+
+# The names of new_data and actual_data, which kept_data_names() avoids
+kept_data_taken <- function(new_data, actual_data) {
+    unique(c(
+        if (is.data.frame(new_data)) names(new_data),
+        if (is.data.frame(actual_data)) names(actual_data)
+    ))
+}
+
+rename_kept_data <- function(data, taken = names(data)) {
+    if (!is.data.frame(data)) return(data)
+    old <- names(data)
+    new <- kept_data_names(old, taken = taken)
+    changed <- old != new
+    if (!any(changed)) return(data)
+    dplyr::rename(data, dplyr::all_of(stats::setNames(old[changed], new[changed])))
+}
+
+warn_kept_data_names <- function(new_data, actual_data) {
+    old <- kept_data_taken(new_data, actual_data)
+    new <- kept_data_names(old)
+    changed <- old != new
+    if (!any(changed)) return(invisible(NULL))
+    bullets <- paste0("`", old[changed], "` as `", new[changed], "`")
+    names(bullets) <- rep("*", length(bullets))
+    rlang::warn(c(
+        "`keep_data = TRUE` keeps these columns of `new_data` or `actual_data` under a new name, because the forecast has columns of the same name:",
+        bullets
+    ), class = "fc_kept_data_renamed")
+}
+
 # actual_data %>%
 #     dplyr::mutate(.key = "actual") %>%
 #     dplyr::mutate(.index = idx)
@@ -2045,7 +2241,7 @@ add_actual_key_index <- function(actual_data, idx) {
         return(
             actual_data %>%
                 dplyr::mutate(.key = "actual") %>%
-                dplyr::mutate(.index = idx)
+                dplyr::mutate(.index = .env$idx)
         )
     }
 

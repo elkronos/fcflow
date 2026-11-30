@@ -481,7 +481,7 @@ auto_arima_fit_impl <- function(x, y, period = "auto",
 
 #' @export
 print.auto_arima_fit_impl <- function(x, ...) {
-    print(x$model$model_1)
+    print(x$models$model_1)
     invisible(x)
 }
 

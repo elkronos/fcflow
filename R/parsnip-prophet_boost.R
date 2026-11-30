@@ -585,8 +585,8 @@ prophet_xgboost_fit_impl <- function(x, y,
     # Data - Start with index tbl and add .actual, .fitted, and .residuals columns
     data <- index_tbl %>%
         dplyr::mutate(
-            .actual    =  y,
-            .fitted    =  prophet_fitted + xgboost_fitted,
+            .actual    =  .env$y,
+            .fitted    =  .env$prophet_fitted + .env$xgboost_fitted,
             .residuals = .actual - .fitted
         )
 
@@ -653,8 +653,7 @@ print.prophet_xgboost_fit_impl <- function(x, ...) {
     print(msg_1)
     cat("\n---\n")
     cat("Model 2: XGBoost Errors\n\n")
-    # to work for all xgboost versions
-    print(x$models$model_2$call %||% attr(x$models$model_2, "call"))
+    print_xgboost_call(x$models$model_2)
     invisible(x)
 
     invisible(x)

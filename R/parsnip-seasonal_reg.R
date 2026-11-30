@@ -682,8 +682,9 @@ stlm_arima_predict_impl <- function(object, new_data, ...) {
     xreg_matrix <- bake_xreg_recipe(xreg_recipe, new_data, format = "matrix")
 
     # PREDICTIONS
+    # forecast.stlm() takes future regressors as `newxreg`
     if (!is.null(xreg_matrix)) {
-        preds_forecast <- forecast::forecast(model, h = h_horizon, xreg = xreg_matrix, ...)
+        preds_forecast <- forecast::forecast(model, h = h_horizon, newxreg = xreg_matrix, ...)
     } else {
         preds_forecast <- forecast::forecast(model, h = h_horizon, ...)
     }

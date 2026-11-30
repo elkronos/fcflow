@@ -10,9 +10,12 @@ fc_table(...)
 as_fc_table(.l)
 }
 \arguments{
-\item{...}{Fitted \code{parsnip} model or \code{workflow} objects}
+\item{...}{Fitted \code{parsnip} model or \code{workflow} objects. The name of an
+argument, such as \code{fc_table(arima = model_fit_arima)}, becomes the description
+of its model.}
 
-\item{.l}{A list containing fitted \code{parsnip} model or \code{workflow} objects}
+\item{.l}{A list containing fitted \code{parsnip} model or \code{workflow} objects.
+The names of the list become the descriptions of the models.}
 }
 \description{
 Designed to perform forecasts at scale using models created with
@@ -25,7 +28,9 @@ in the \code{tidymodels} ecosystem.
 \item Creates a table of models
 \item Validates that all objects are models (parsnip or workflows objects) and
 all models have been fitted (trained)
-\item Provides an ID and Description of the models
+\item Provides an ID and Description of the models. A model with a name in the
+list gets the name as its description (\code{.model_desc}). The other models get
+a description made from the model, such as "ARIMA(0,1,1)".
 }
 
 \code{as_fc_table()}:

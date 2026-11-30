@@ -20,7 +20,8 @@ fc_calibrate(object, new_data, id = NULL, quiet = TRUE, ...)
 
 \item{quiet}{Hide errors (\code{TRUE}, the default), or display them as they occur?}
 
-\item{...}{Additional arguments passed to \code{\link[=fc_forecast]{fc_forecast()}}.}
+\item{...}{Not used. Arguments given here are ignored with a warning.
+Interval settings such as \code{conf_interval} are arguments of \code{\link[=fc_forecast]{fc_forecast()}}.}
 }
 \value{
 A Model Table (\code{fc_tbl}) with nested \code{.calibration_data} added

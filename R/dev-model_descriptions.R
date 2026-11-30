@@ -40,13 +40,22 @@ get_model_description.default <- function(object, indicate_training = FALSE, upp
     cli::cli_abort("No method for class {.obj_type_friendly {object}}. Expecting an object of class 'workflow', 'model_spec', or 'model_fit'.")
 }
 
+# The description that an fcflow bridge stores in `desc`, or NULL. The name
+# is matched exactly: `$` would also return an element such as
+# `description` of another engine's fit object.
+bridge_description <- function(fit) {
+    if (!is.list(fit)) return(NULL)
+    desc <- fit[["desc", exact = TRUE]]
+    if (is.character(desc) && length(desc) == 1) desc else NULL
+}
+
 #' @export
 get_model_description.model_fit <- function(object, indicate_training = FALSE, upper_case = TRUE) {
 
     x <- object
 
     desc <- tryCatch({
-        x$fit$desc
+        bridge_description(x$fit)
     }, error = function(e) {
         NULL
     })
@@ -104,7 +113,7 @@ get_model_description.workflow <- function(object, indicate_training = FALSE, up
 
     # Fitted fcflow - Try to grab model description
     desc <- tryCatch({
-        x$fit$fit$fit$desc
+        bridge_description(x$fit$fit$fit)
     }, error = function(e) {
         NULL
     })

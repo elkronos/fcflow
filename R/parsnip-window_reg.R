@@ -381,7 +381,7 @@ window_function_fit_impl <- function(x, y, id = NULL,
     window_model <-
         dplyr::reframe(
             window_model,
-            dplyr::across(value, .fns = function(.x) window_function(.x, ...)),
+            dplyr::across(value, .fns = function(.x) .env$window_function(.x, ...)),
             )
 
     # return(window_model)
@@ -404,8 +404,8 @@ window_function_fit_impl <- function(x, y, id = NULL,
 
     data <- index_tbl %>%
         dplyr::mutate(
-            .actual    =  y,
-            .fitted    =  fitted_values,
+            .actual    =  .env$y,
+            .fitted    =  .env$fitted_values,
             .residuals = .actual - .fitted
         )
 

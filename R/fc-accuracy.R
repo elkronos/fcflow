@@ -170,13 +170,21 @@ fc_accuracy.fc_tbl <- function(object, new_data = NULL,
         }
     )
 
+    # Metrics that failed for some ids only: their values are NA
+    metric_errors <- purrr::map(acc_results, function(r) attr(r$result, "metric_errors"))
+    acc_results   <- purrr::map(acc_results, function(r) {
+        if (is.data.frame(r$result)) attr(r$result, "metric_errors") <- NULL
+        r
+    })
+    warn_accuracy_metric_errors(data$.model_id, metric_errors)
+
     # The verbs keep the expression of the former code (see
     # safe_fc_forecast_map())
     acc_tbls <- purrr::map(acc_results, "result")
     ret <- unnest_model_results(data, acc_tbls, drop = c(".model", ".calibration_data"))
     if (is.null(ret)) {
         ret <- data %>%
-            dplyr::mutate(.nested.col = purrr::map(acc_results, "result")) %>%
+            dplyr::mutate(.nested.col = purrr::map(.env$acc_results, "result")) %>%
             dplyr::select(-.model, -.calibration_data) %>%
             tidyr::unnest(cols = .nested.col)
     }
@@ -265,6 +273,30 @@ warn_accuracy_failures <- function(data, acc_results, acc_failed, metric_set,
             "fc_accuracy(): Accuracy metrics could not be calculated for model(s) ",
             paste(failed_ids, collapse = ", "), ". Their metrics are NA."
         ),
+        bullets
+    ))
+}
+
+# Warns about metrics that could not be computed for some ids (see
+# summarize_accuracy_metrics()). The other ids keep their metrics.
+warn_accuracy_metric_errors <- function(model_ids, metric_errors) {
+
+    bullets <- character()
+    for (i in seq_along(metric_errors)) {
+        for (err in metric_errors[[i]]) {
+            group <- paste(names(err$group), vapply(err$group, function(x) as.character(x), character(1)), collapse = ", ")
+            msg   <- gsub("\\s+", " ", trimws(gsub("\n! ", "\n", err$message, fixed = TRUE)))
+            bullets <- c(bullets, paste0("Model ", model_ids[i], ", ", group, ": `", err$metric, "()`: ", msg))
+        }
+    }
+    if (length(bullets) == 0) return(invisible(NULL))
+
+    n_more <- length(bullets) - 10
+    if (n_more > 0) bullets <- c(bullets[1:10], paste0("... and ", n_more, " more"))
+    names(bullets) <- rep("*", length(bullets))
+
+    rlang::warn(c(
+        "fc_accuracy(): Some metrics could not be calculated for some series. They are NA:",
         bullets
     ))
 }

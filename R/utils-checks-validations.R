@@ -14,7 +14,7 @@ check_classes <- function(data, col, accept_classes = c("model_fit", "workflow")
             class(obj)[1]
         })) %>%
         dplyr::mutate(fail_check = purrr::map_lgl(!! .col, .f = function(obj) {
-            !inherits(obj, accept_classes)
+            !inherits(obj, .env$accept_classes)
         }))
 
     return(ret_1)
@@ -30,7 +30,7 @@ check_ncols <- function(data, col, accept_ncol = 3) {
         dplyr::mutate(ncol = purrr::map_dbl(!! .col, .f = function(obj) {
             ncol(obj)
         })) %>%
-        dplyr::mutate(fail_check = ifelse(ncol != accept_ncol, TRUE, FALSE))
+        dplyr::mutate(fail_check = ifelse(ncol != .env$accept_ncol, TRUE, FALSE))
 
     return(ret_1)
 

@@ -18,7 +18,9 @@
 #' @inheritParams fc_forecast
 #' @param nested_data Nested time series data
 #' @param ... Tidymodels `workflow` objects that will be fit to the nested time series data.
-#' @param model_list Optionally, a `list()` of Tidymodels `workflow` objects can be provided
+#'  The name of an argument becomes the description of its model.
+#' @param model_list Optionally, a `list()` of Tidymodels `workflow` objects can be provided.
+#'  The names of the list become the descriptions of the models.
 #' @param control Used to control verbosity and parallel processing. See [control_nested_fit()].
 #'
 #' @details
@@ -42,6 +44,12 @@
 #' 1. Using `...` (dots): The workflow objects can be provided as dots.
 #'
 #' 2. Using `model_list` parameter: You can supply one or more workflow objects that are wrapped in a `list()`.
+#'
+#' A model with a name, such as `fc_nested_fit(nested_data, ets = wflw_ets)` or
+#' `model_list = list(ets = wflw_ets)`, has the name as its description (`.model_desc`) in
+#' the Model Tables, accuracy, forecasts and error report. Other models are described by
+#' their fitted model, in capital letters without punctuation or digits, such as "ETSMADM"
+#' for "ETS(M,AD,M)".
 #'
 #' Fitted parsnip models (`model_fit` objects) are also accepted, as are objects of any
 #' other class with its own `fc_model_refit()` method. Extension packages can register
@@ -272,7 +280,8 @@ nested_fit_id <- function(x, d, id, id_text, model_list, metric_set,
     log <- nested_error_log(id_text, id)
 
     model_ids   <- seq_along(model_list)
-    model_descs <- purrr::map_chr(model_list, get_model_description)
+    model_names <- model_list_names(model_list)
+    model_descs <- dplyr::coalesce(model_names, unname(purrr::map_chr(model_list, get_model_description)))
 
     # Fit ----
     if (is.null(x)) {
@@ -287,7 +296,7 @@ nested_fit_id <- function(x, d, id, id_text, model_list, metric_set,
     } else {
 
         safe_fit   <- purrr::safely(fc_model_refit, otherwise = NULL, quiet = TRUE)
-        train_data <- dplyr::slice(d, x$idx_train)
+        train_data <- dplyr::slice(d, .env$x$idx_train)
 
         fitted <- purrr::map(model_ids, function(i) {
 
@@ -314,15 +323,11 @@ nested_fit_id <- function(x, d, id, id_text, model_list, metric_set,
         .model = fitted
     ) %>%
         tibble::rowid_to_column(var = ".model_id") %>%
-        dplyr::mutate(.model_desc = purrr::map_chr(.model, .f = get_model_description)) %>%
-
-        # Simplify Naming
-        dplyr::mutate(.model_desc = gsub("[[:punct:][:digit:][:cntrl:]]", "", .model_desc)) %>%
-        dplyr::mutate(.model_desc = gsub(" WITH.*$", "", .model_desc))
+        dplyr::mutate(.model_desc = nested_model_desc(.model, .env$model_names))
 
     class(ret) <- c("fc_tbl", class(ret))
 
-    test_data <- if (is.null(x)) d[0, , drop = FALSE] else dplyr::slice(d, x$idx_test)
+    test_data <- if (is.null(x)) d[0, , drop = FALSE] else dplyr::slice(d, .env$x$idx_test)
 
     # Calibration and the test forecast predict test_data with the same
     # models: the forecast reuses the predictions of the calibration
@@ -382,6 +387,26 @@ nested_fit_id <- function(x, d, id, id_text, model_list, metric_set,
         acc_tbl      = acc_tbl,
         fcast_tbl    = fcast_tbl
     )
+}
+
+# Descriptions of the models of a nested Model Table: the name a model was
+# given in the model list (`model_names`, NA for none), else the description
+# of the fitted model (NULL when the fit failed), shortened to letters
+# without the regressors
+nested_model_desc <- function(models, model_names = NULL) {
+    desc <- unname(purrr::map_chr(models, get_model_description))
+    desc <- gsub("[[:punct:][:digit:][:cntrl:]]", "", desc)
+    desc <- gsub(" WITH.*$", "", desc)
+    if (is.null(model_names)) return(desc)
+    dplyr::coalesce(model_names, desc)
+}
+
+# The names given to the models of a nested fit (NA for none), named by
+# .model_id. The model list in the "model_list_tbl" attribute keeps them.
+nested_model_names <- function(object) {
+    tbl <- attr(object, "model_list_tbl")
+    if (is.null(tbl)) return(NULL)
+    stats::setNames(model_list_names(tbl$.model), tbl$.model_id)
 }
 
 nested_fit_results <- function(nested_data, id_text, results, model_list, metric_set,
@@ -602,10 +627,10 @@ print.fc_nested_tbl <- function(x, ...) {
     cat("  ")
     cli::cli_text(cli::col_grey("Trained on: {fit_col} | Forecast Errors: [{n_models_with_errors}] | Conf Method: {conf_method} | Conf Interval: {conf_interval}"))
     # cli::cli_rule()
-    class(x) <- class(x)[!(class(x) %in% c("fc_nested_tbl"))]
-    print(x, ...)
-
-
+    y <- x
+    class(y) <- class(y)[!(class(y) %in% c("fc_nested_tbl"))]
+    print(y, ...)
+    invisible(x)
 }
 
 
