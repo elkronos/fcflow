@@ -345,7 +345,7 @@ test_that("brown returns a positional bridge with its state and no extras", {
     expect_equal(model$sse, sum(bridge$data$.residuals^2, na.rm = TRUE))
     expect_equal(model$level, 2 * model$s1 - model$s2)
     expect_equal(model$slope, 0.4 / 0.6 * (model$s1 - model$s2))
-    expect_match(bridge$desc, "BROWN")
+    expect_identical(bridge$desc, "BROWN [0.400]")
 
     expect_true(inherits(bridge, fcflow:::positional_bridge_classes))
     expect_output(print(fit), "alpha")

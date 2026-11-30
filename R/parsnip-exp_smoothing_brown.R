@@ -101,7 +101,8 @@ brown_fit_impl <- function(x, y, period = "auto", alpha = NULL,
             .residuals  = y - fitted
         ),
         extras = NULL,
-        desc   = sprintf("BROWN [alpha = %s]", format(round(model$alpha, 3), nsmall = 3))
+        # The weight in brackets, as SNAIVE and WINDOW FUNC show their period
+        desc   = sprintf("BROWN [%s]", format(round(model$alpha, 3), nsmall = 3))
     )
 }
 
