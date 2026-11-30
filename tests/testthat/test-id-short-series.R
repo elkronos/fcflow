@@ -115,6 +115,87 @@ test_that("unknown ids in the forecast data give NA rows instead of a failed mod
     )
 })
 
+iss_workflow <- function(train) {
+    workflows::workflow() %>%
+        workflows::add_model(naive_reg(id = "id") %>% parsnip::set_engine("naive")) %>%
+        workflows::add_recipe(recipes::recipe(value ~ date + id, data = train)) %>%
+        parsnip::fit(train)
+}
+
+# The value of `expr` and the number of fc_unknown_id warnings it gave
+iss_count_unknown <- function(expr) {
+    n <- 0L
+    value <- withCallingHandlers(expr, fc_unknown_id = function(w) {
+        n <<- n + 1L
+        invokeRestart("muffleWarning")
+    })
+    list(value = value, n = n)
+}
+
+test_that("a workflow warns about an id it was not trained on", {
+
+    sp      <- iss_split(iss_panel)
+    tbl     <- fc_table(iss_workflow(sp$train))
+    one_row <- tibble::tibble(id = "d", date = max(sp$test$date), value = 250)
+    test    <- dplyr::bind_rows(sp$test, one_row)
+
+    cal_ref <- fc_calibrate(tbl, new_data = sp$test, id = "id")
+    expect_warning(
+        cal <- fc_calibrate(tbl, new_data = test, id = "id"),
+        "no training data for id: d", class = "fc_unknown_id"
+    )
+    cal_data <- cal$.calibration_data[[1]]
+    expect_true(is.na(cal_data$.prediction[cal_data$id == "d"]))
+    expect_equal(cal_data[cal_data$id != "d", ], cal_ref$.calibration_data[[1]])
+
+    fcast_ref <- fc_forecast(cal_ref, new_data = sp$test, keep_data = TRUE)
+    expect_warning(
+        fcast <- fc_forecast(cal_ref, new_data = test, keep_data = TRUE),
+        "no training data for id: d", class = "fc_unknown_id"
+    )
+    expect_true(is.na(fcast$.value[fcast$id == "d"]))
+    expect_equal(fcast[fcast$id != "d", ], fcast_ref, ignore_attr = TRUE)
+})
+
+test_that("a factor id level without training rows gets NA predictions with a warning", {
+
+    # The factor levels include an id that has rows only in the test period
+    sp      <- iss_split(iss_panel)
+    one_row <- tibble::tibble(id = "d", date = max(sp$test$date), value = 250)
+    data    <- dplyr::mutate(dplyr::bind_rows(iss_panel, one_row), id = factor(id))
+    train   <- data[data$date <  min(sp$test$date), ]
+    test    <- data[data$date >= min(sp$test$date), ]
+    expect_identical(levels(train$id), c("a", "b", "c", "d"))
+
+    tbl <- fc_table(
+        naive_reg(id = "id") %>%
+            parsnip::set_engine("naive") %>%
+            parsnip::fit(value ~ date + id, data = train),
+        window_reg(id = "id", window_size = 3) %>%
+            parsnip::set_engine("window_function") %>%
+            parsnip::fit(value ~ date + id, data = train),
+        iss_workflow(train)
+    )
+
+    cal_ref <- fc_calibrate(tbl, new_data = test[test$id != "d", ], id = "id")
+    res     <- iss_count_unknown(fc_calibrate(tbl, new_data = test, id = "id"))
+    expect_equal(res$n, 3L)
+    cal <- res$value
+    expect_false(any(is.na(cal$.type)))
+    for (k in seq_len(nrow(tbl))) {
+        cal_data <- cal$.calibration_data[[k]]
+        expect_true(is.na(cal_data$.prediction[cal_data$id == "d"]), info = k)
+        expect_equal(cal_data[cal_data$id != "d", ], cal_ref$.calibration_data[[k]], info = k)
+    }
+
+    fcast_ref <- fc_forecast(cal_ref, new_data = test[test$id != "d", ], keep_data = TRUE)
+    res       <- iss_count_unknown(fc_forecast(cal_ref, new_data = test, keep_data = TRUE))
+    expect_equal(res$n, 3L)
+    fcast <- res$value
+    expect_true(all(is.na(fcast$.value[fcast$id == "d"])))
+    expect_equal(fcast[fcast$id != "d", ], fcast_ref, ignore_attr = TRUE)
+})
+
 test_that("accuracy by id keeps every id when a metric fails for one of them", {
 
     sp  <- iss_split(iss_panel)

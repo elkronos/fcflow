@@ -1931,6 +1931,14 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
         if (!is.null(row_map)) df_id <- df_id[row_map, , drop = FALSE]
     }
 
+    # The ids of a grouped model before the recipe, when the forged rows can
+    # be matched to new_data (see predict_known_ids())
+    grouped_id <- grouped_model_id(object$fit$fit)
+    raw_ids    <- NULL
+    if (!is.null(grouped_id) && !is.null(row_map) && grouped_id %in% names(new_data)) {
+        raw_ids <- new_data[[grouped_id]][row_map]
+    }
+
     # Issue - hardhat::forge defaults to outcomes = FALSE, which creates an error at predict.workflow()
     # Reuse the forge above (same data, blueprint and outcomes = TRUE)
     forged    <- new_data_forged
@@ -1974,7 +1982,7 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
         check_recursive_continuity(fit$spec$train_tail, new_data_unprocessed, id = fit$spec$id)
         data_formatted <- fit %>% predict.recursive_panel(new_data = df, .check_order = FALSE)
     } else {
-        data_formatted <- fit %>% stats::predict(new_data = df)
+        data_formatted <- predict_known_ids(fit, df, raw_ids = raw_ids)
     }
 
     data_formatted <- prediction_rows(data_formatted, time_stamp_predictors_tbl)
@@ -2082,27 +2090,52 @@ grouped_model_id <- function(object) {
     if (isTRUE(extras$is_grouped) && is.character(id) && length(id) == 1) id else NULL
 }
 
-# predict() of a parsnip model. A grouped model has no history for an id that
-# was not in its training data (or whose training rows were all missing), and
-# model.frame() stops on such a new factor level, so the model failed for
-# every id. Its rows now get NA predictions, with a warning, and the other ids
-# keep theirs.
-predict_known_ids <- function(object, new_data) {
+# The ids a grouped model has training rows for, as character: the ids that
+# its bridge stored. Fits made before the bridge kept `id_values` have the id
+# column in their stored series, or else the factor levels of the formula.
+grouped_model_known_ids <- function(object, id) {
+    bridge <- object$fit
+    ids    <- bridge$extras$id_values
+    if (is.null(ids) && is.data.frame(bridge$models$model_1)) ids <- bridge$models$model_1[[id]]
+    if (is.null(ids) && is.list(object$preproc)) ids <- object$preproc$xlevels[[id]]
+    if (is.null(ids)) return(NULL)
+    unique(as.character(ids))
+}
 
-    id     <- grouped_model_id(object)
-    levels <- if (!is.null(id)) object$preproc$xlevels[[id]] else NULL
-    if (is.null(levels) || !id %in% names(new_data)) {
+# predict() of a parsnip model, also the parsnip fit of a workflow with the
+# forged predictors. A grouped model has no history for an id that was not in
+# its training data (or, with a formula, whose training rows were all
+# missing), and gave NA for it without a word, or with a formula failed for
+# every id because model.frame() stops on a new factor level. The rows of
+# those ids now get NA predictions, with a warning, and the other ids keep
+# theirs. The check uses the ids of the training rows, not the factor levels,
+# so a level without training rows counts as unknown.
+#
+# `raw_ids`: for a workflow, the ids of new_data before the recipe, one per
+# row of `new_data`. The recipe turns an id that is not a level of the
+# training data into NA, so a missing id with a raw value is unknown too. The
+# warning names the ids as new_data has them.
+predict_known_ids <- function(object, new_data, raw_ids = NULL) {
+
+    id    <- grouped_model_id(object)
+    known <- if (!is.null(id)) grouped_model_known_ids(object, id) else NULL
+    if (is.null(known) || !id %in% names(new_data)) {
         return(stats::predict(object, new_data = new_data))
     }
 
     id_values <- new_data[[id]]
-    unknown   <- !is.na(id_values) & !as.character(id_values) %in% levels
+    unknown   <- !is.na(id_values) & !as.character(id_values) %in% known
+    labels    <- as.character(id_values)
+    if (!is.null(raw_ids) && length(raw_ids) == length(id_values)) {
+        unknown <- unknown | (is.na(id_values) & !is.na(raw_ids))
+        labels  <- as.character(raw_ids)
+    }
     if (!any(unknown)) {
         return(stats::predict(object, new_data = new_data))
     }
 
     model_desc <- tryCatch(get_model_description(object), error = function(e) "A model")
-    new_ids    <- unique(as.character(id_values[unknown]))
+    new_ids    <- unique(labels[unknown])
     rlang::warn(paste0(
         model_desc, " has no training data for id: ", paste(new_ids, collapse = ", "),
         ". Its predictions for these ids are NA."
@@ -2110,8 +2143,8 @@ predict_known_ids <- function(object, new_data) {
 
     preds <- tibble::tibble(.pred = rep(NA_real_, nrow(new_data)))
     if (!all(unknown)) {
-        known <- stats::predict(object, new_data = new_data[!unknown, , drop = FALSE])
-        preds$.pred[!unknown] <- known$.pred
+        preds_known <- stats::predict(object, new_data = new_data[!unknown, , drop = FALSE])
+        preds$.pred[!unknown] <- preds_known$.pred
     }
     preds
 }
