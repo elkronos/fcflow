@@ -461,21 +461,17 @@ round_trip_p2 <- function(x) {
     readRDS(path)
 }
 
-# smooth 4.5 and later keep a C++ object (adamCpp) in each ADAM fit, and
-# forecast.adam() calls it. Its pointer does not survive saveRDS(), so a
-# reloaded ADAM fit cannot forecast with these smooth versions, on main as
-# well. For such fits, check the part that P2-8 slims: the stored xreg recipe
-# bakes new data the same way after the reload.
+# The reloaded fit predicts as before. smooth 4.5 and later keep a C++ object
+# (adamCpp) in each ADAM fit that saveRDS() does not keep; the predict methods
+# rebuild it (P3-14, test-adam-saved.R). The stored xreg recipe, which P2-8
+# slims, bakes new data the same way after the reload.
 expect_adam_round_trip_p2 <- function(fit, new_data, preds) {
     rds <- round_trip_p2(fit)
-    if (is.null(fit$fit$models$model_1$adamCpp)) {
-        expect_identical(predict(rds, new_data), preds)
-    } else {
-        expect_identical(
-            bake_xreg_recipe(rds$fit$extras$xreg_recipe, new_data, format = "tbl"),
-            bake_xreg_recipe(fit$fit$extras$xreg_recipe, new_data, format = "tbl")
-        )
-    }
+    expect_identical(predict(rds, new_data), preds)
+    expect_identical(
+        bake_xreg_recipe(rds$fit$extras$xreg_recipe, new_data, format = "tbl"),
+        bake_xreg_recipe(fit$fit$extras$xreg_recipe, new_data, format = "tbl")
+    )
 }
 
 test_that("P2-8: fitted models keep the xreg recipe without the training data", {
