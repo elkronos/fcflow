@@ -317,3 +317,48 @@ brown_check_count <- function(value, arg, min, call = rlang::caller_env()) {
     }
     as.integer(value)
 }
+
+# Arguments of exp_smoothing() that contradict Brown's model: a season,
+# multiplicative components, damping or a separate trend weight. Unset values
+# and "auto" pass, and so do the values that describe Brown's model.
+brown_check_spec <- function(object, call = rlang::caller_env()) {
+    args <- lapply(object$args, rlang::eval_tidy)
+
+    is_text <- function(v, ...) is.character(v) && length(v) == 1 && tolower(v) %in% c(...)
+    is_one  <- function(v) is.numeric(v) && length(v) == 1 && isTRUE(v == 1)
+    fits_brown <- list(
+        seasonal_period = function(v) is_text(v, "none") || is_one(v),
+        error           = function(v) is_text(v, "additive"),
+        trend           = function(v) is_text(v, "additive"),
+        season          = function(v) is_text(v, "none"),
+        damping         = function(v) is_text(v, "none") || is_one(v),
+        smooth_trend    = function(v) FALSE,
+        smooth_seasonal = function(v) FALSE
+    )
+
+    bad <- character()
+    for (nm in intersect(names(fits_brown), names(args))) {
+        v <- args[[nm]]
+        # Unset, automatic, or a tuning placeholder that parsnip reports itself
+        if (is.null(v) || is_text(v, "auto") || is.language(v)) next
+        if (!fits_brown[[nm]](v)) {
+            bad <- c(bad, paste0("`", nm, " = ", deparse1(v), "`"))
+        }
+    }
+
+    if (length(bad) > 0) {
+        rlang::abort(
+            c(
+                paste(
+                    "The \"brown\" engine fits Brown's double exponential smoothing: additive errors,",
+                    "a linear trend smoothed with the one weight `smooth_level`, no season and no damping."
+                ),
+                rlang::set_names(paste(bad, "contradicts this model."), rep("x", length(bad))),
+                i = "Leave these arguments unset (or \"auto\"), or use the \"ets\" engine."
+            ),
+            class = "fc_brown_args",
+            call  = call
+        )
+    }
+    invisible(object)
+}

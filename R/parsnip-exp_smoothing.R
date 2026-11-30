@@ -394,6 +394,18 @@ translate.exp_smoothing <- function(x, engine = x$engine, ...) {
 }
 
 
+# Called by parsnip before each fit (fit(), fit_xy(), workflows, tuning and
+# refits). Arguments that parsnip does not pass to an engine are dropped
+# without a message, so the brown engine checks them here.
+#' @exportS3Method parsnip::check_args
+check_args.exp_smoothing <- function(object, call = rlang::caller_env()) {
+    if (identical(object$engine, "brown")) {
+        brown_check_spec(object, call = call)
+    }
+    NextMethod()
+}
+
+
 # ETS -----
 
 #' Low-Level Exponential Smoothing function for translating fcflow to forecast
