@@ -1,0 +1,595 @@
+# fc_check_data(): one report of data problems per series
+#
+# Business days, 6-day weeks, intraday sessions, month ends and fixed days of
+# the month (semi-monthly, dekadal) are calendars, not missing periods. The
+# calendar rules follow the shared time helpers in R/utils-time-step.R.
+
+cd_days <- function(from, n) seq(as.Date(from), by = "day", length.out = n)
+cd_wday <- function(d) as.POSIXlt(d)$wday  # 0 = Sunday
+
+cd_cols <- c(
+    "n_obs", "start", "end", "step", "calendar", "irregular",
+    "n_duplicated_dates", "n_missing_periods", "n_na_date", "n_na_value",
+    "constant", "short", "n_future", "future_overlap", "future_gap",
+    "xregs_missing", "issues"
+)
+
+# Five daily series of 30 days: a is clean, b misses 3 days, c has 2
+# duplicated dates, 2 missing values and a missing date, d is constant and e
+# is short
+cd_panel <- function() {
+    d <- cd_days("2023-01-01", 30)
+    dplyr::bind_rows(
+        tibble::tibble(id = "a", date = d, value = as.numeric(1:30)),
+        tibble::tibble(id = "b", date = d[-c(10, 11, 20)], value = as.numeric(1:27)),
+        tibble::tibble(
+            id    = "c",
+            date  = c(d[1:28], d[5], d[6], NA),
+            value = c(1:26, NA, NA, 1, 2, 3)
+        ),
+        tibble::tibble(id = "d", date = d, value = 5),
+        tibble::tibble(id = "e", date = d[1:5], value = as.numeric(1:5))
+    )
+}
+
+cd_index <- function(kind) {
+    ny <- "America/New_York"
+    switch(kind,
+        business_day = { d <- cd_days("2023-01-02", 140); d[!cd_wday(d) %in% c(0, 6)][1:90] },
+        six_day_week = { d <- cd_days("2023-01-02", 120); d[cd_wday(d) != 0][1:90] },
+        semi_monthly = sort(c(seq(as.Date("2020-01-01"), by = "month", length.out = 24),
+                              seq(as.Date("2020-01-15"), by = "month", length.out = 24))),
+        mid_month_end = sort(c(seq(as.Date("2020-01-15"), by = "month", length.out = 24),
+                               seq(as.Date("2020-02-01"), by = "month", length.out = 24) - 1)),
+        dekadal      = sort(c(seq(as.Date("2019-01-01"), by = "month", length.out = 24),
+                              seq(as.Date("2019-01-11"), by = "month", length.out = 24),
+                              seq(as.Date("2019-01-21"), by = "month", length.out = 24))),
+        month_end    = seq(as.Date("2020-02-01"), by = "month", length.out = 36) - 1,
+        quarterly    = seq(as.Date("2015-01-01"), by = "quarter", length.out = 20),
+        yearly       = seq(as.Date("2000-01-01"), by = "year", length.out = 12),
+        weekly       = seq(as.Date("2021-01-03"), by = "week", length.out = 60),
+        daily        = cd_days("2023-01-01", 90),
+        intraday_sessions = {
+            d <- cd_days("2023-03-06", 21); d <- d[!cd_wday(d) %in% c(0, 6)][1:15]
+            as.POSIXct(paste(rep(format(d), each = 8), sprintf("%02d:00:00", 9:16)), tz = "UTC")
+        },
+        # Half-hour bars from 9:30 to 15:30 in New York, across the clock change of
+        # 12 March 2023
+        intraday_ny = {
+            d <- cd_days("2023-03-01", 24); d <- d[!cd_wday(d) %in% c(0, 6)]
+            bars <- sprintf("%02d:%02d:00", rep(9:15, each = 2), c(0, 30))[-1]
+            as.POSIXct(paste(rep(format(d), each = 13), bars), tz = ny)
+        },
+        daily_ny = as.POSIXct(paste(format(cd_days("2023-02-20", 60)), "00:00:00"), tz = ny),
+        business_day_ny = {
+            d <- cd_days("2023-02-20", 60); d <- d[!cd_wday(d) %in% c(0, 6)]
+            as.POSIXct(paste(format(d), "00:00:00"), tz = ny)
+        },
+        hourly_ny      = seq(as.POSIXct("2023-03-10 00:00:00", tz = ny), by = "hour", length.out = 96),
+        hourly_ny_fall = seq(as.POSIXct("2023-11-03 00:00:00", tz = ny), by = "hour", length.out = 96)
+    )
+}
+
+cd_calendars <- tibble::tribble(
+    ~kind,               ~calendar,         ~step,
+    "business_day",      "weekly closures", "1 day",
+    "six_day_week",      "weekly closures", "1 day",
+    "semi_monthly",      "days of month",   "2 per month",
+    "mid_month_end",     "days of month",   "2 per month",
+    "dekadal",           "days of month",   "3 per month",
+    "month_end",         "regular",         "1 month",
+    "quarterly",         "regular",         "3 months",
+    "yearly",            "regular",         "1 year",
+    "weekly",            "regular",         "1 week",
+    "daily",             "regular",         "1 day",
+    "intraday_sessions", "weekly closures", "1 hour",
+    "intraday_ny",       "weekly closures", "30 minutes",
+    "daily_ny",          "regular",         "1 day",
+    "business_day_ny",   "weekly closures", "1 day",
+    "hourly_ny",         "regular",         "1 hour",
+    "hourly_ny_fall",    "regular",         "1 hour"
+)
+
+cd_series <- function(kind) {
+    idx <- cd_index(kind)
+    tibble::tibble(date = idx, value = seq_along(idx) + 0.5)
+}
+
+
+# ONE SERIES ----
+
+test_that("fc_check_data() reports one clean series without an id", {
+    data <- tibble::tibble(date = cd_days("2023-01-01", 30), value = as.numeric(1:30))
+    x    <- fc_check_data(data, date, .value = value)
+
+    expect_s3_class(x, "fc_data_check")
+    expect_s3_class(x, "tbl_df")
+    expect_identical(names(x), cd_cols)
+    expect_identical(nrow(x), 1L)
+    expect_identical(x$n_obs, 30L)
+    expect_identical(x$start, as.Date("2023-01-01"))
+    expect_identical(x$end, as.Date("2023-01-30"))
+    expect_identical(x$step, "1 day")
+    expect_identical(x$calendar, "regular")
+    expect_identical(x$irregular, FALSE)
+    expect_identical(x$n_duplicated_dates, 0L)
+    expect_identical(x$n_missing_periods, 0L)
+    expect_identical(x$n_na_date, 0L)
+    expect_identical(x$n_na_value, 0L)
+    expect_identical(x$constant, FALSE)
+    expect_identical(x$short, FALSE)
+    expect_identical(x$n_future, NA_integer_)
+    expect_identical(x$future_overlap, NA)
+    expect_identical(x$future_gap, NA)
+    expect_identical(x$xregs_missing, NA_character_)
+    expect_identical(x$issues, "")
+
+    expect_identical(attr(x, "date_var"), "date")
+    expect_null(attr(x, "id_var"))
+    expect_identical(attr(x, "value_var"), "value")
+    expect_identical(attr(x, "xregs"), character())
+    expect_identical(attr(x, "min_n"), 10L)
+    expect_identical(attr(x, "future"), FALSE)
+
+    # Without .value the value checks are NA
+    y <- fc_check_data(data, date)
+    expect_identical(y$n_na_value, NA_integer_)
+    expect_identical(y$constant, NA)
+    expect_identical(y$issues, "")
+    expect_null(attr(y, "value_var"))
+})
+
+test_that("fc_check_data() accepts column names as strings", {
+    data <- cd_panel()
+    expect_identical(
+        fc_check_data(data, "date", "id", "value"),
+        fc_check_data(data, date, id, value)
+    )
+})
+
+
+# PANELS AND IDS ----
+
+test_that("fc_check_data() reports the problems of each series of a panel", {
+    x <- fc_check_data(cd_panel(), date, id, value)
+
+    expect_identical(names(x), c("id", cd_cols))
+    expect_identical(x$id, c("a", "b", "c", "d", "e"))
+    expect_identical(x$n_obs, c(30L, 27L, 31L, 30L, 5L))
+    expect_identical(x$start, rep(as.Date("2023-01-01"), 5))
+    expect_identical(x$end, as.Date(c("2023-01-30", "2023-01-30", "2023-01-28", "2023-01-30", "2023-01-05")))
+    expect_identical(x$step, rep("1 day", 5))
+    expect_identical(x$calendar, rep("regular", 5))
+    expect_identical(x$irregular, rep(FALSE, 5))
+    expect_identical(x$n_duplicated_dates, c(0L, 0L, 2L, 0L, 0L))
+    expect_identical(x$n_missing_periods, c(0L, 3L, 0L, 0L, 0L))
+    expect_identical(x$n_na_date, c(0L, 0L, 1L, 0L, 0L))
+    expect_identical(x$n_na_value, c(0L, 0L, 2L, 0L, 0L))
+    expect_identical(x$constant, c(FALSE, FALSE, FALSE, TRUE, FALSE))
+    expect_identical(x$short, c(FALSE, FALSE, FALSE, FALSE, TRUE))
+    expect_identical(x$issues, c(
+        "", "missing periods", "NA dates, duplicated dates, NA values", "constant", "short"
+    ))
+    expect_identical(attr(x, "id_var"), "id")
+})
+
+test_that("fc_check_data() compares min_n with the dates that have a value", {
+    x <- fc_check_data(cd_panel(), date, id, value, min_n = 27)
+    # c has 28 dates, 26 of them with a value
+    expect_identical(x$short, c(FALSE, FALSE, TRUE, FALSE, TRUE))
+
+    # Without .value every date counts
+    y <- fc_check_data(cd_panel(), date, id, min_n = 28)
+    expect_identical(y$short, c(FALSE, TRUE, FALSE, FALSE, TRUE))
+    expect_identical(attr(y, "min_n"), 28)
+})
+
+test_that("fc_check_data() keeps the type of character, factor and numeric ids", {
+    cd_ids <- function(ids) {
+        tibble::tibble(
+            id    = rep(ids, each = 12),
+            date  = rep(cd_days("2023-01-01", 12), length(ids)),
+            value = as.numeric(seq_len(12 * length(ids)))
+        )
+    }
+
+    # Strings sort in the C locale
+    x <- fc_check_data(cd_ids(c("b", "B", "a")), date, id, value)
+    expect_identical(x$id, c("B", "a", "b"))
+
+    # Factors keep their levels and sort by them; unused levels have no row
+    f <- factor(c("z", "y", "x"), levels = c("w", "z", "y", "x"))
+    x <- fc_check_data(cd_ids(f), date, id, value)
+    expect_identical(x$id, factor(c("z", "y", "x"), levels = c("w", "z", "y", "x")))
+
+    x <- fc_check_data(cd_ids(c(3L, 1L, 2L)), date, id, value)
+    expect_identical(x$id, 1:3)
+
+    x <- fc_check_data(cd_ids(c(2.5, 1)), date, id, value)
+    expect_identical(x$id, c(1, 2.5))
+
+    # A missing id is one series, sorted last
+    x <- fc_check_data(cd_ids(c("b", NA, "a")), date, id, value)
+    expect_identical(x$id, c("a", "b", NA))
+    expect_identical(x$n_obs, rep(12L, 3))
+    expect_identical(x$issues, rep("", 3))
+})
+
+test_that("fc_check_data() uses the grouping column of grouped data as the id", {
+    data <- cd_panel()
+    expect_identical(
+        fc_check_data(dplyr::group_by(data, id), date, .value = value),
+        fc_check_data(data, date, id, value)
+    )
+    expect_error(
+        fc_check_data(dplyr::group_by(dplyr::mutate(data, k = 1), id, k), date),
+        "one grouping column"
+    )
+})
+
+test_that("fc_check_data() reports series without dates, values or enough rows", {
+    data <- tibble::tibble(
+        id    = c("one", rep("allna", 3), rep("nadate", 3)),
+        date  = c(as.Date("2023-01-01"), cd_days("2023-01-01", 3), as.Date(rep(NA, 3))),
+        value = c(1, NA, NA, NA, 1, 2, 3)
+    )
+    x <- fc_check_data(data, date, id, value)
+
+    expect_identical(x$id, c("allna", "nadate", "one"))
+    expect_identical(x$n_obs, c(3L, 3L, 1L))
+    expect_identical(x$start, as.Date(c("2023-01-01", NA, "2023-01-01")))
+    expect_identical(x$end, as.Date(c("2023-01-03", NA, "2023-01-01")))
+    expect_identical(x$step, c("1 day", NA, NA))
+    expect_identical(x$calendar, c("regular", NA, NA))
+    expect_identical(x$irregular, c(FALSE, NA, NA))
+    expect_identical(x$n_missing_periods, c(0L, NA, NA))
+    expect_identical(x$n_na_date, c(0L, 3L, 0L))
+    expect_identical(x$n_na_value, c(3L, 0L, 0L))
+    expect_identical(x$constant, c(NA, FALSE, NA))
+    expect_identical(x$short, c(TRUE, TRUE, TRUE))
+    expect_identical(x$issues, c("NA values, short", "NA dates, short", "short"))
+})
+
+
+# CALENDARS ----
+
+test_that("fc_check_data() does not count calendar gaps as missing periods", {
+    for (i in seq_len(nrow(cd_calendars))) {
+        kind <- cd_calendars$kind[i]
+        x    <- fc_check_data(cd_series(kind), date, .value = value)
+        info <- paste("calendar:", kind)
+        expect_identical(x$calendar, cd_calendars$calendar[i], info = info)
+        expect_identical(x$step, cd_calendars$step[i], info = info)
+        expect_identical(x$n_missing_periods, 0L, info = info)
+        expect_identical(x$n_duplicated_dates, 0L, info = info)
+        expect_identical(x$irregular, FALSE, info = info)
+        expect_identical(x$issues, "", info = info)
+    }
+})
+
+test_that("fc_check_data() counts a missing row on every calendar", {
+    for (i in seq_len(nrow(cd_calendars))) {
+        kind <- cd_calendars$kind[i]
+        data <- cd_series(kind)
+        data <- data[-floor(nrow(data) / 2), ]
+        x    <- fc_check_data(data, date, .value = value)
+        info <- paste("calendar:", kind)
+        expect_identical(x$calendar, cd_calendars$calendar[i], info = info)
+        expect_identical(x$n_missing_periods, 1L, info = info)
+        expect_identical(x$issues, "missing periods", info = info)
+    }
+})
+
+test_that("fc_check_data() checks a panel that mixes calendars", {
+    kinds <- c("business_day", "semi_monthly", "month_end", "daily", "dekadal")
+    data  <- dplyr::bind_rows(lapply(kinds, function(k) dplyr::mutate(cd_series(k), id = k)))
+    x     <- fc_check_data(data, date, id, value)
+    want  <- cd_calendars[match(sort(kinds), cd_calendars$kind), ]
+
+    expect_identical(x$id, sort(kinds))
+    expect_identical(x$calendar, want$calendar)
+    expect_identical(x$step, want$step)
+    expect_identical(x$n_missing_periods, rep(0L, 5))
+    expect_identical(x$issues, rep("", 5))
+
+    # Shuffled rows give the same report
+    set.seed(3)
+    y <- fc_check_data(data[sample(nrow(data)), ], date, id, value)
+    expect_identical(y, x)
+})
+
+test_that("fc_check_data() keeps the time zone of date-times", {
+    x <- fc_check_data(cd_series("intraday_ny"), date)
+    expect_identical(attr(x$start, "tzone"), "America/New_York")
+    expect_identical(x$start, as.POSIXct("2023-03-01 09:30:00", tz = "America/New_York"))
+    expect_identical(x$end, as.POSIXct("2023-03-24 15:30:00", tz = "America/New_York"))
+})
+
+test_that("fc_check_data() counts long gaps and holidays on calendars with closures", {
+    # A two-week shutdown of a business-day series: 10 business days
+    d    <- cd_index("business_day")
+    shut <- d >= as.Date("2023-02-06") & d <= as.Date("2023-02-17")
+    x    <- fc_check_data(tibble::tibble(date = d[!shut]), date)
+    expect_identical(x$calendar, "weekly closures")
+    expect_identical(x$n_missing_periods, 10L)
+
+    # A holiday on a Wednesday of an intraday series: 8 hourly bars
+    d   <- cd_index("intraday_sessions")
+    hol <- as.Date(d) == as.Date("2023-03-15")
+    x   <- fc_check_data(tibble::tibble(date = d[!hol]), date)
+    expect_identical(x$calendar, "weekly closures")
+    expect_identical(x$n_missing_periods, 8L)
+})
+
+test_that("fc_check_data() learns the nights of intraday sessions from two nights", {
+    # Tuesday to Thursday: each night is skipped twice, no weekend
+    d   <- cd_days("2023-03-07", 3)
+    idx <- as.POSIXct(paste(rep(format(d), each = 8), sprintf("%02d:00:00", 9:16)), tz = "UTC")
+    x   <- fc_check_data(tibble::tibble(date = idx), date)
+    expect_identical(x$calendar, "weekly closures")
+    expect_identical(x$n_missing_periods, 0L)
+
+    # A missing bar is still missing
+    x <- fc_check_data(tibble::tibble(date = idx[-12]), date)
+    expect_identical(x$n_missing_periods, 1L)
+
+    # One night is not enough to tell a closure from missing rows
+    x <- fc_check_data(tibble::tibble(date = idx[1:16]), date)
+    expect_identical(x$calendar, "regular")
+    expect_identical(x$n_missing_periods, 16L)
+})
+
+test_that("fc_check_data() agrees with baseline_time_step() on the step of each calendar", {
+    regular <- c("month_end", "quarterly", "yearly", "weekly", "daily", "daily_ny", "hourly_ny")
+    for (kind in regular) {
+        idx  <- cd_index(kind)
+        step <- baseline_time_step(idx)
+        x    <- fc_check_data(tibble::tibble(date = idx), date)
+        expect_identical(x$step, check_data_step_label(step$unit, step$size), info = kind)
+    }
+    # The calendars that the baseline engines place by row order
+    rows <- c("business_day", "six_day_week", "intraday_sessions", "semi_monthly", "mid_month_end", "dekadal")
+    for (kind in rows) {
+        expect_identical(baseline_time_step(cd_index(kind))$unit, "rows", info = kind)
+        x <- fc_check_data(tibble::tibble(date = cd_index(kind)), date)
+        expect_true(x$calendar %in% c("weekly closures", "days of month"), info = kind)
+    }
+})
+
+test_that("fc_check_data() flags irregular steps", {
+    # Spacing with no pattern: no calendar, so missing periods are not counted
+    offs <- cumsum(c(0, 3, 5, 1, 7, 6, 7, 2, 9, 4, 1, 8, 3, 6, 2, 5))
+    x    <- fc_check_data(tibble::tibble(date = as.Date("2023-01-01") + offs), date)
+    expect_identical(x$calendar, NA_character_)
+    expect_identical(x$step, "5 days")
+    expect_identical(x$irregular, TRUE)
+    expect_identical(x$n_missing_periods, NA_integer_)
+    expect_identical(x$issues, "irregular steps")
+
+    # One time stamp off the grid of a daily series
+    d     <- as.POSIXct(paste(format(cd_days("2023-01-01", 30)), "00:00:00"), tz = "UTC")
+    d[15] <- d[15] + 6 * 3600
+    x     <- fc_check_data(tibble::tibble(date = d), date)
+    expect_identical(x$calendar, "regular")
+    expect_identical(x$step, "1 day")
+    expect_identical(x$irregular, TRUE)
+    expect_identical(x$n_missing_periods, 0L)
+    expect_identical(x$issues, "irregular steps")
+})
+
+
+# FUTURE ROWS ----
+
+cd_history <- function() {
+    tibble::tibble(
+        id    = rep(c("a", "b", "c", "d"), each = 30),
+        date  = rep(cd_days("2023-01-01", 30), 4),
+        value = as.numeric(seq_len(120)),
+        x     = 1
+    )
+}
+
+cd_future <- function() {
+    tibble::tibble(
+        id   = c(rep("a", 5), rep("b", 5), rep("c", 5), "z"),
+        date = c(cd_days("2023-01-31", 5), cd_days("2023-01-30", 5), cd_days("2023-02-02", 5),
+                 as.Date("2023-01-31")),
+        x    = c(rep(1, 12), NA, 1, 1, 1)
+    )
+}
+
+test_that("fc_check_data() checks future rows for overlap, gaps and regressors", {
+    x <- fc_check_data(cd_history(), date, id, value, new_data = cd_future())
+
+    expect_identical(x$n_future, c(5L, 5L, 5L, 0L))
+    expect_identical(x$future_overlap, c(FALSE, TRUE, FALSE, FALSE))
+    expect_identical(x$future_gap, c(FALSE, FALSE, TRUE, FALSE))
+    expect_identical(x$xregs_missing, c("", "", "x", ""))
+    expect_identical(x$issues, c(
+        "", "future overlap", "future gap, missing regressors", "no future rows"
+    ))
+    expect_identical(attr(x, "xregs"), "x")
+    expect_identical(attr(x, "future"), TRUE)
+    expect_identical(attr(x, "unknown_ids"), "z")
+
+    # A regressor absent from new_data is missing for every series
+    hist <- dplyr::mutate(cd_history(), x2 = 2)
+    y    <- fc_check_data(hist, date, id, value, new_data = cd_future())
+    expect_identical(y$xregs_missing, c("x2", "x2", "x, x2", "x2"))
+
+    # .xregs selects the regressors to check
+    y <- fc_check_data(hist, date, id, value, new_data = cd_future(), .xregs = x)
+    expect_identical(y$xregs_missing, c("", "", "x", ""))
+
+    # Without .value the regressors are not told apart from the outcome
+    y <- fc_check_data(hist, date, id, new_data = cd_future())
+    expect_identical(y$xregs_missing, rep(NA_character_, 4))
+    expect_identical(y$issues, c("", "future overlap", "future gap", "no future rows"))
+})
+
+test_that("fc_check_data() finds future gaps on the calendar of each series", {
+    cases <- list(
+        list(kind = "business_day", ok = as.Date("2023-05-08"), gap = as.Date("2023-05-09")),
+        list(kind = "semi_monthly", ok = as.Date("2022-01-01"), gap = as.Date("2022-01-15")),
+        list(kind = "month_end",    ok = as.Date("2023-01-31"), gap = as.Date("2023-02-28")),
+        list(kind = "daily",        ok = as.Date("2023-04-01"), gap = as.Date("2023-04-03")),
+        list(kind = "intraday_sessions",
+             ok  = as.POSIXct("2023-03-27 09:00:00", tz = "UTC"),
+             gap = as.POSIXct("2023-03-27 10:00:00", tz = "UTC"))
+    )
+    for (case in cases) {
+        data <- cd_series(case$kind)
+        x <- fc_check_data(data, date, .value = value, new_data = tibble::tibble(date = case$ok))
+        expect_identical(x$future_gap, FALSE, info = case$kind)
+        expect_identical(x$future_overlap, FALSE, info = case$kind)
+        expect_identical(x$issues, "", info = case$kind)
+
+        x <- fc_check_data(data, date, .value = value, new_data = tibble::tibble(date = case$gap))
+        expect_identical(x$future_gap, TRUE, info = case$kind)
+        expect_identical(x$issues, "future gap", info = case$kind)
+    }
+})
+
+
+# NESTED DATA ----
+
+cd_nested <- function() {
+    d <- seq(as.Date("2020-01-01"), by = "month", length.out = 24)
+    tibble::tibble(
+        id    = rep(c("a", "b"), each = 24),
+        date  = rep(d, 2),
+        value = as.numeric(1:48),
+        x     = as.numeric(rep(1:24, 2))
+    ) %>%
+        extend_timeseries(.id_var = id, .date_var = date, .length_future = 6) %>%
+        nest_timeseries(.id_var = id, .length_future = 6)
+}
+
+test_that("fc_check_data() checks nested data from nest_timeseries()", {
+    nested <- cd_nested()
+    x      <- fc_check_data(nested, date, .value = value)
+
+    expect_s3_class(x, "fc_data_check")
+    expect_identical(x$id, c("a", "b"))
+    expect_identical(x$n_obs, c(24L, 24L))
+    expect_identical(x$step, c("1 month", "1 month"))
+    expect_identical(x$n_future, c(6L, 6L))
+    expect_identical(x$future_overlap, c(FALSE, FALSE))
+    expect_identical(x$future_gap, c(FALSE, FALSE))
+    # extend_timeseries() leaves the regressor empty in the future rows
+    expect_identical(x$xregs_missing, c("x", "x"))
+    expect_identical(x$issues, rep("missing regressors", 2))
+
+    # The same report as for the unnested data
+    actual <- tidyr::unnest(nested[, c("id", ".actual_data")], .actual_data)
+    future <- tidyr::unnest(nested[, c("id", ".future_data")], .future_data)
+    expect_identical(fc_check_data(actual, date, id, value, new_data = future), x)
+
+    # Filled regressors, and an id without future rows
+    nested$.future_data <- lapply(nested$.future_data, function(f) dplyr::mutate(f, x = 1))
+    nested$.future_data[2] <- list(NULL)
+    x <- fc_check_data(nested, date, id, value)
+    expect_identical(x$n_future, c(6L, 0L))
+    expect_identical(x$xregs_missing, c("", ""))
+    expect_identical(x$issues, c("", "no future rows"))
+})
+
+test_that("fc_check_data() takes the id and future rows of nested data from the nesting", {
+    nested <- cd_nested()
+    expect_error(
+        fc_check_data(nested, date, .value = value, new_data = cd_future()),
+        "nested"
+    )
+    expect_error(fc_check_data(nested, date, .id_var = value), "nested id")
+})
+
+
+# ERRORS ----
+
+test_that("fc_check_data() stops with clear messages on bad input", {
+    hist <- cd_history()
+
+    expect_error(fc_check_data(1:3, date), "data frame")
+    expect_error(fc_check_data(hist), "\\.date_var")
+    expect_error(fc_check_data(hist[0, ], date), "no rows")
+    expect_error(fc_check_data(hist, value), "Date or POSIXct")
+    expect_error(fc_check_data(hist, date, c(id, x)), "one column")
+    expect_error(fc_check_data(dplyr::mutate(hist, v = "a"), date, id, v), "numeric")
+    expect_error(fc_check_data(hist, date, id, date), "differ")
+    expect_error(fc_check_data(hist, date, id, value, .xregs = c(x, date)), "\\.xregs")
+    expect_error(fc_check_data(dplyr::rename(hist, issues = id), date, issues), "issues")
+
+    for (bad in list(-1, NA, "a", c(1, 2))) {
+        expect_error(fc_check_data(hist, date, id, value, min_n = bad), "min_n")
+    }
+
+    expect_error(fc_check_data(hist, date, id, value, new_data = 1), "new_data")
+    expect_error(
+        fc_check_data(hist, date, id, value, new_data = dplyr::select(cd_future(), -date)),
+        "date"
+    )
+    expect_error(
+        fc_check_data(hist, date, id, value, new_data = dplyr::select(cd_future(), -id)),
+        "id"
+    )
+    future <- dplyr::mutate(cd_future(), date = as.POSIXct(date))
+    expect_error(fc_check_data(hist, date, id, value, new_data = future), "class")
+})
+
+
+# PRINT ----
+
+test_that("print.fc_data_check() summarises the issues and returns the object", {
+    x   <- fc_check_data(cd_panel(), date, id, value, new_data = cd_future())
+    out <- utils::capture.output(res <- withVisible(print(x)))
+
+    expect_false(res$visible)
+    expect_identical(res$value, x)
+    expect_match(out, "Data check", all = FALSE)
+    expect_match(out, "5 series, 123 rows", all = FALSE)
+    expect_match(out, "1 day", all = FALSE)
+    expect_match(out, "missing periods: 1 series \\(b\\)", all = FALSE)
+    expect_match(out, "NA values: 1 series \\(c\\)", all = FALSE)
+    expect_match(out, "no future rows: 2 series \\(d, e\\)", all = FALSE)
+    expect_match(out, "1 id in the future data has no history: z", all = FALSE)
+    expect_match(out, "A tibble: 5", all = FALSE)
+
+    # Many ids are cut short
+    d    <- cd_days("2023-01-01", 20)[-5]
+    many <- tibble::tibble(id = rep(sprintf("s%02d", 1:12), each = 19), date = rep(d, 12))
+    out  <- utils::capture.output(print(fc_check_data(many, date, id)))
+    expect_match(out, "missing periods: 12 series \\(s01, s02, s03, s04, s05, and 7 more\\)", all = FALSE)
+
+    # dplyr verbs keep the class; a table without the report columns prints as a tibble
+    y <- dplyr::filter(x, issues != "")
+    expect_s3_class(y, "fc_data_check")
+    expect_match(utils::capture.output(print(y)), "series without issues|series with issues", all = FALSE)
+    z <- dplyr::select(x, id, n_obs)
+    expect_no_error(out <- utils::capture.output(print(z)))
+    expect_match(out, "A tibble", all = FALSE)
+
+    # A clean series
+    data <- tibble::tibble(date = cd_days("2023-01-01", 30), value = as.numeric(1:30))
+    out  <- utils::capture.output(print(fc_check_data(data, date, .value = value)))
+    expect_match(out, "1 series without issues", all = FALSE)
+})
+
+
+# SPEED ----
+
+test_that("fc_check_data() checks 10,000 series of 100 rows in a few seconds", {
+    skip_on_cran()
+    skip_if_quick()
+
+    n_id <- 10000
+    d    <- cd_days("2020-01-01", 100)
+    data <- tibble::tibble(
+        id    = rep(sprintf("id%05d", seq_len(n_id)), each = 100),
+        date  = rep(d, n_id),
+        value = as.numeric(seq_len(n_id * 100))
+    )
+    elapsed <- system.time(x <- fc_check_data(data, date, id, value))[["elapsed"]]
+    expect_identical(nrow(x), as.integer(n_id))
+    expect_identical(sum(x$n_missing_periods), 0L)
+    expect_lt(elapsed, 20)
+})

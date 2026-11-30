@@ -60,6 +60,9 @@ reference:
   - fc_accuracy
   - fc_refit
   - fc_fit_workflowset
+- subtitle: Data Checks
+  contents:
+  - fc_check_data
 - subtitle: Recursive Forecast Prediction
   contents:
   - recursive
