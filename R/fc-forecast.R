@@ -594,7 +594,11 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
 
                 # Keep the id column, plus the forecast data when `keep_data = TRUE`
                 std_cols  <- c(".model_id", ".model_desc", ".key", ".index", ".value", ".conf_lo", ".conf_hi")
-                data_cols <- if (!is.null(new_data)) kept_data_names(names(new_data)) else setdiff(names(ret), std_cols)
+                data_cols <- if (!is.null(new_data)) {
+                    kept_data_names(names(new_data), taken = kept_data_taken(new_data, actual_data))
+                } else {
+                    setdiff(names(ret), std_cols)
+                }
                 keep_cols <- if (keep_data) unique(c(id_col, data_cols)) else id_col
 
                 if (is_tbl_df_class(ret) && all(std_cols %in% names(ret)) && !anyDuplicated(names(ret))) {
@@ -1525,15 +1529,18 @@ fc_model_forecast.model_fit <- function(object, calibration_data, new_data = NUL
     pred_tbl <- NULL
     if (keep_data) {
 
+        # Renamed columns get the same names in the actual and prediction rows
+        kept_taken <- kept_data_taken(new_data_unprocessed, actual_data_unprocessed)
+
         if (!is.null(actual_data) && bind_actual) {
             act_tbl <- ret %>%
                 dplyr::dplyr_row_slice(which(ret$.key == "actual")) %>%
-                dplyr::bind_cols(rename_kept_data(actual_data_unprocessed))
+                dplyr::bind_cols(rename_kept_data(actual_data_unprocessed, taken = kept_taken))
         }
 
         pred_tbl <- ret %>%
             dplyr::dplyr_row_slice(which(ret$.key == "prediction")) %>%
-            dplyr::bind_cols(rename_kept_data(new_data_unprocessed))
+            dplyr::bind_cols(rename_kept_data(new_data_unprocessed, taken = kept_taken))
 
         ret <- dplyr::bind_rows(act_tbl, pred_tbl)
 
@@ -1784,6 +1791,9 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
     pred_tbl <- NULL
     if (keep_data) {
 
+        # Renamed columns get the same names in the actual and prediction rows
+        kept_taken <- kept_data_taken(new_data_unprocessed, actual_data_unprocessed)
+
         if (is.null(row_map)) {
             rlang::abort(c(
                 "`keep_data = TRUE` could not match the forecast rows to the rows of `new_data`.",
@@ -1798,13 +1808,13 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
             # Actual rows are left out when they could not be reconciled
             if (nrow(act_rows) == nrow(actual_data_unprocessed)) {
                 act_tbl <- act_rows %>%
-                    dplyr::bind_cols(rename_kept_data(actual_data_unprocessed))
+                    dplyr::bind_cols(rename_kept_data(actual_data_unprocessed, taken = kept_taken))
             }
         }
 
         pred_tbl <- ret %>%
             dplyr::dplyr_row_slice(which(ret$.key == "prediction")) %>%
-            dplyr::bind_cols(rename_kept_data(new_data_unprocessed[row_map, , drop = FALSE]))
+            dplyr::bind_cols(rename_kept_data(new_data_unprocessed[row_map, , drop = FALSE], taken = kept_taken))
 
         ret <- dplyr::bind_rows(act_tbl, pred_tbl)
 
@@ -2118,31 +2128,38 @@ forecast_col_names <- c(
 # name of a forecast column gets the prefix "data", repeated until the name
 # is new (`.value` becomes `data.value`). A prefix keeps `.conf_lo` and
 # `.conf_hi` from becoming names that start with ".conf_", which the
-# forecast places next to its intervals.
-kept_data_names <- function(nms) {
+# forecast places next to its intervals. `taken` holds the names of both
+# frames (see kept_data_taken()), so a column gets the same new name in
+# new_data and in actual_data, and that name is no column of either frame.
+kept_data_names <- function(nms, taken = nms) {
     out <- nms
     for (i in which(nms %in% forecast_col_names)) {
         new <- paste0("data", nms[i])
-        while (new %in% c(nms, out, forecast_col_names)) new <- paste0("data", new)
+        while (new %in% c(taken, out, forecast_col_names)) new <- paste0("data", new)
         out[i] <- new
     }
     out
 }
 
-rename_kept_data <- function(data) {
+# The names of new_data and actual_data, which kept_data_names() avoids
+kept_data_taken <- function(new_data, actual_data) {
+    unique(c(
+        if (is.data.frame(new_data)) names(new_data),
+        if (is.data.frame(actual_data)) names(actual_data)
+    ))
+}
+
+rename_kept_data <- function(data, taken = names(data)) {
     if (!is.data.frame(data)) return(data)
     old <- names(data)
-    new <- kept_data_names(old)
+    new <- kept_data_names(old, taken = taken)
     changed <- old != new
     if (!any(changed)) return(data)
     dplyr::rename(data, dplyr::all_of(stats::setNames(old[changed], new[changed])))
 }
 
 warn_kept_data_names <- function(new_data, actual_data) {
-    old <- unique(c(
-        if (is.data.frame(new_data)) names(new_data),
-        if (is.data.frame(actual_data)) names(actual_data)
-    ))
+    old <- kept_data_taken(new_data, actual_data)
     new <- kept_data_names(old)
     changed <- old != new
     if (!any(changed)) return(invisible(NULL))

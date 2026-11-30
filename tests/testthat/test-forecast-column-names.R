@@ -122,6 +122,57 @@ test_that("a column with the new name already in the data gets another prefix", 
     expect_equal(fcast$datadata.value[fcast$.key == "actual"], actual_data$.value)
 })
 
+test_that("a column renamed in new_data and in actual_data gets the same new name in both", {
+
+    # `data.value` is only in new_data, so `.value` cannot become `data.value`
+    # in actual_data either: one forecast column holds one user column
+    wflw <- workflows::workflow() %>%
+        workflows::add_recipe(
+            recipes::recipe(value ~ date, data = fcn_train) %>%
+                recipes::step_mutate(date = as.numeric(date))
+        ) %>%
+        workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm")) %>%
+        parsnip::fit(fcn_train)
+    tables <- list(
+        model_fit = fcn_single_tbl(),
+        workflow  = fc_table(wflw)
+    )
+
+    new_data    <- dplyr::mutate(fcn_test, .value = -1, data.value = -2)
+    actual_data <- dplyr::mutate(fcn_single, .value = -1)
+
+    for (kind in names(tables)) {
+        cal <- fc_calibrate(tables[[kind]], new_data = fcn_test)
+        expect_warning(
+            fcast <- fc_forecast(cal, new_data = new_data, actual_data = actual_data, keep_data = TRUE),
+            "`.value` as `datadata.value`", fixed = TRUE, info = kind
+        )
+        actual <- fcast$.key == "actual"
+        expect_equal(sum(actual), nrow(actual_data), info = kind)
+        expect_true(all(fcast$datadata.value == -1), info = kind)
+        expect_true(all(is.na(fcast$data.value[actual])), info = kind)
+        expect_true(all(fcast$data.value[!actual] == -2), info = kind)
+    }
+
+    # conf_by_id = TRUE keeps the columns of new_data under the same names
+    cal <- fc_calibrate(fcn_panel_tbl(), new_data = fcn_panel_test, id = "id")
+    expect_warning(
+        fcast <- fc_forecast(
+            cal,
+            new_data    = dplyr::mutate(fcn_panel_test, .value = -1, data.value = -2),
+            actual_data = dplyr::mutate(fcn_panel, .value = -1),
+            conf_by_id  = TRUE,
+            keep_data   = TRUE
+        ),
+        "`.value` as `datadata.value`", fixed = TRUE
+    )
+    actual <- fcast$.key == "actual"
+    expect_equal(sum(actual), nrow(fcn_panel))
+    expect_true(all(fcast$datadata.value == -1))
+    expect_true(all(is.na(fcast$data.value[actual])))
+    expect_true(all(fcast$data.value[!actual] == -2))
+})
+
 test_that("user columns named .pred or .pred_res do not change calibration or forecasts", {
 
     tbl      <- fcn_single_tbl()
