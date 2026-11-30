@@ -357,3 +357,214 @@ time_holdout_split <- function(idx, prop = 0.2, group = NULL) {
     }
     out
 }
+
+
+# FUTURE DATES ----
+
+#' Future dates that continue an irregular calendar
+#'
+#' Extends a date index by `h` dates when its calendar is one that
+#' `timetk::future_frame()` cannot continue:
+#' - fixed days of the month, several per month (semi-monthly data on the 1st
+#'   and 15th, dekadal data on the 1st, 11th and 21st, or a day and the month
+#'   end): the dates continue those days. Needs two whole months between the
+#'   first and the last month of the dates, each with the same days.
+#' - a step of less than a week with gaps that recur every week (business
+#'   days, a 6-day week, intraday sessions): the dates continue the step and
+#'   skip each position in the week (weekday and time of day) that the dates
+#'   never use and that gaps of at most a week skip at least twice.
+#'
+#' @param idx A Date or POSIXct vector; the future starts after its last date.
+#' @param h The number of future dates, a whole number.
+#' @param history More dates of the same series (Date or POSIXct like `idx`),
+#'   used only to learn the calendar, for example the actual data next to the
+#'   calibration data of a forecast. `NULL` uses `idx` alone.
+#'
+#' @return A vector of `h` dates of the class (and time zone) of `idx`, or
+#'   `NULL` when the calendar is regular (a calendar step in months, days or
+#'   seconds without recurring gaps), when `h` is not a whole number, or when
+#'   the dates show no pattern; callers then use `timetk::future_frame()`.
+#' @noRd
+time_future_index <- function(idx, h, history = NULL) {
+    is_date <- inherits(idx, "Date")
+    if (!is_date && !inherits(idx, "POSIXct")) {
+        return(NULL)
+    }
+    if (!(is.numeric(h) && length(h) == 1 && is.finite(h) && h >= 1 && h == round(h))) {
+        return(NULL)
+    }
+    idx <- idx[!is.na(idx)]
+    if (length(idx) == 0) {
+        return(NULL)
+    }
+    tz <- if (is_date) "UTC" else (attr(idx, "tzone") %||% "")[1]
+
+    d <- idx
+    if (!is.null(history) && inherits(history, if (is_date) "Date" else "POSIXct")) {
+        if (!is_date) attr(history, "tzone") <- attr(idx, "tzone")
+        d <- c(d, history[!is.na(history)])
+    }
+    s <- sort(unique(baseline_seconds(d)))
+    if (length(s) < 3) {
+        return(NULL)
+    }
+    last  <- max(baseline_seconds(idx))
+    ds    <- diff(s)
+    size  <- stats::median(ds)
+    ratio <- ds / size
+    off_grid <- abs(ratio - round(ratio)) > 0.05
+
+    future <- if (mean(off_grid) > 0.1) {
+        future_days_of_month(s, last, h, tz)
+    } else {
+        future_weekly_gaps(s, last, h, size, tz)
+    }
+    if (is.null(future)) {
+        return(NULL)
+    }
+    if (is_date) {
+        as.Date(round(future / 86400), origin = "1970-01-01")
+    } else {
+        .POSIXct(future, tz = attr(idx, "tzone"))
+    }
+}
+
+#' Wall-clock parts of times given in seconds
+#'
+#' @param s Seconds since 1970-01-01 UTC.
+#' @param tz A time zone ("UTC" for dates).
+#' @return A POSIXlt vector of `s` on the wall clock of `tz`.
+#' @noRd
+time_parts <- function(s, tz) {
+    as.POSIXlt(.POSIXct(s, tz = "UTC"), tz = tz)
+}
+
+#' Days in the month of each date
+#'
+#' @param lt A POSIXlt vector.
+#' @return An integer vector: the number of days in the month of each date.
+#' @noRd
+month_length <- function(lt) {
+    y     <- lt$year + 1900
+    m     <- lt$mon + 1
+    first <- as.Date(sprintf("%04d-%02d-01", y, m))
+    nxt   <- as.Date(sprintf("%04d-%02d-01", y + (m == 12), m %% 12 + 1))
+    as.integer(nxt - first)
+}
+
+#' Future dates on fixed days of the month
+#'
+#' The part of `time_future_index()` for several dates per month.
+#'
+#' @param s Sorted unique dates in seconds.
+#' @param last The last date to extend, in seconds.
+#' @param h Number of future dates.
+#' @param tz Time zone of the wall clock.
+#' @return `h` future dates in seconds, or `NULL` when the dates do not fall
+#'   on the same days of every month.
+#' @noRd
+future_days_of_month <- function(s, last, h, tz) {
+    lt   <- time_parts(s, tz)
+    tod  <- lt$hour * 3600 + lt$min * 60 + lt$sec
+    if (any(tod != tod[1]) || tod[1] != round(tod[1])) {
+        return(NULL)
+    }
+    mkey   <- (lt$year + 1900) * 12 + lt$mon
+    months <- unique(mkey)
+    if (length(months) < 4) {
+        return(NULL)
+    }
+    counts <- tabulate(match(mkey, months))
+    inner  <- seq_along(months)[-c(1, length(months))]
+    m      <- counts[inner[1]]
+    if (m < 2 || any(counts[inner] != m) || any(counts > m)) {
+        return(NULL)
+    }
+
+    # Day of each slot (position within the month): a fixed day, or the month
+    # end (coded 32)
+    slot  <- sequence(counts)
+    rows  <- mkey %in% months[inner]
+    mday  <- lt$mday
+    eom   <- mday == month_length(lt)
+    days  <- vapply(seq_len(m), function(j) {
+        k <- rows & slot == j
+        if (all(mday[k] == mday[k][1])) mday[k][1] else if (all(eom[k])) 32L else NA_integer_
+    }, integer(1))
+    if (anyNA(days) || is.unsorted(days, strictly = TRUE)) {
+        return(NULL)
+    }
+
+    # Slot of the last date
+    last_lt <- time_parts(last, tz)
+    last_eom <- last_lt$mday == month_length(last_lt)
+    j <- which(days == last_lt$mday | (days == 32L & last_eom))[1]
+    if (is.na(j)) {
+        return(NULL)
+    }
+
+    # Walk the slots forward from the last date
+    step   <- j + seq_len(h)
+    month0 <- (last_lt$year + 1900) * 12 + last_lt$mon
+    month  <- month0 + (step - 1) %/% m
+    slot_h <- (step - 1) %% m + 1
+    first  <- as.Date(sprintf("%04d-%02d-01", month %/% 12, month %% 12 + 1))
+    dim    <- month_length(as.POSIXlt(first))
+    day    <- pmin(ifelse(days[slot_h] == 32L, dim, days[slot_h]), dim)
+    date   <- first + (day - 1)
+    if (tz == "UTC") {
+        return(as.numeric(date) * 86400 + tod[1])
+    }
+    clock <- sprintf("%02d:%02d:%02d", tod[1] %/% 3600, tod[1] %% 3600 %/% 60, tod[1] %% 60)
+    as.numeric(as.POSIXct(paste(format(date), clock), tz = tz))
+}
+
+#' Future dates that skip recurring gaps in the week
+#'
+#' The part of `time_future_index()` for a step of less than a week.
+#'
+#' @inheritParams future_days_of_month
+#' @param size The step in seconds.
+#' @return `h` future dates in seconds, or `NULL` when no position in the
+#'   week is closed (the calendar is regular).
+#' @noRd
+future_weekly_gaps <- function(s, last, h, size, tz) {
+    week <- 7 * 86400
+    per_week <- week / size
+    if (size >= week || abs(per_week - round(per_week)) > 1e-8) {
+        return(NULL)
+    }
+    per_week <- round(per_week)
+
+    # Position in the week on the wall clock: weekday and time of day
+    week_pos <- function(x) {
+        lt <- time_parts(x, tz)
+        lt$wday * 86400 + lt$hour * 3600 + lt$min * 60 + round(lt$sec)
+    }
+
+    ds   <- diff(s)
+    jump <- round(ds / size)
+    gap  <- which(jump >= 2 & ds <= week)
+    if (length(gap) == 0) {
+        return(NULL)
+    }
+    skipped  <- rep(s[gap], jump[gap] - 1) + size * sequence(jump[gap] - 1)
+    observed <- unique(week_pos(s))
+    counts   <- table(week_pos(skipped))
+    closed   <- as.numeric(names(counts)[counts >= 2])
+    closed   <- closed[!closed %in% observed]
+    if (length(closed) == 0) {
+        return(NULL)
+    }
+
+    # Each week has an open position (one that the dates use), so batches of
+    # whole weeks always add dates
+    out  <- numeric()
+    from <- 0
+    while (length(out) < h) {
+        cand <- last + size * (from + seq_len(per_week * (h - length(out) + 1)))
+        from <- from + length(cand)
+        out  <- c(out, cand[!week_pos(cand) %in% closed])
+    }
+    out[seq_len(h)]
+}

@@ -159,6 +159,16 @@ without calibrating or refitting.
 \code{.inspect_months}, \code{.skip_values} and \code{.insert_values} in \code{...} are passed
 to \code{timetk::future_frame()}, for example to skip holidays. The date column
 is found from the data.
+\item \strong{Calendars with gaps}: When a whole number \code{h} extends dates on
+fixed days of the month (semi-monthly or dekadal data) or dates with
+gaps that recur every week (business days, a 6-day week, intraday
+sessions), the future dates continue that calendar instead: the same
+days of the month, or the same step without the weekdays and hours
+that the data skip. The calendar is learned from the calibration data
+together with \code{actual_data}, so pass \code{actual_data} when the
+calibration data are short: a weekday or hour counts as closed only
+when the data never use it and skip it at least twice. Arguments in
+\code{...} turn this off and are passed to \code{timetk::future_frame()}.
 \item \strong{Xregs}: Cannot be used because future data must include new xregs.
 If xregs are desired, build a future data frame and use \code{new_data}.
 }

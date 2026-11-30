@@ -130,6 +130,16 @@
 #'      `.inspect_months`, `.skip_values` and `.insert_values` in `...` are passed
 #'      to `timetk::future_frame()`, for example to skip holidays. The date column
 #'      is found from the data.
+#'    - __Calendars with gaps__: When a whole number `h` extends dates on
+#'      fixed days of the month (semi-monthly or dekadal data) or dates with
+#'      gaps that recur every week (business days, a 6-day week, intraday
+#'      sessions), the future dates continue that calendar instead: the same
+#'      days of the month, or the same step without the weekdays and hours
+#'      that the data skip. The calendar is learned from the calibration data
+#'      together with `actual_data`, so pass `actual_data` when the
+#'      calibration data are short: a weekday or hour counts as closed only
+#'      when the data never use it and skip it at least twice. Arguments in
+#'      `...` turn this off and are passed to `timetk::future_frame()`.
 #'    - __Xregs__: Cannot be used because future data must include new xregs.
 #'      If xregs are desired, build a future data frame and use `new_data`.
 #'
@@ -1197,22 +1207,29 @@ conformal_interval_cols <- function(value, residuals, set, conf_interval, conf_m
 # outside such a call
 future_frame_cache <- new.env(parent = emptyenv())
 
-# New data for `h`: `data` extended `h` periods after its date column, with
-# timetk::future_frame() and its date column message suppressed. For an
-# ungrouped data frame, future_frame() reads only the date column, so within
-# fc_forecast() the result is reused for data with the same date
-# column name and values. Other future_frame() arguments skip the reuse.
-future_frame_h <- function(data, h, ...) {
+# New data for `h`: `data` extended `h` periods after its date column. A
+# calendar that timetk::future_frame() cannot continue (fixed days of the
+# month, or recurring gaps such as weekends and nights) is continued with
+# time_future_index(), which also learns the calendar from the dates of
+# `history` (the actual data) when they hold one series. Other data, data
+# grouped with dplyr, and any future_frame() argument in `...` use
+# timetk::future_frame() with its date column message suppressed. For an
+# ungrouped data frame, the result depends only on the date column (and the
+# history dates), so within fc_forecast() it is reused for data with the same
+# date column name and values. Other future_frame() arguments skip the reuse.
+future_frame_h <- function(data, h, history = NULL, ...) {
 
     cache    <- future_frame_cache$entries
-    reusable <- !is.null(cache) && ...length() == 0 && !inherits(data, "grouped_df")
-    date_col <- if (reusable) timetk::tk_get_timeseries_variables(data)[1] else NA_character_
+    calendar <- ...length() == 0 && !inherits(data, "grouped_df")
+    date_col <- if (calendar) timetk::tk_get_timeseries_variables(data)[1] else NA_character_
 
     if (is.na(date_col)) {
         return(suppressMessages(timetk::future_frame(data, .length_out = h, ...)))
     }
 
-    key <- list(date_col, data[[date_col]], h)
+    history_dates <- future_history_dates(history)
+
+    key <- list(date_col, data[[date_col]], h, history_dates)
     for (entry in cache) {
         if (identical(entry$key, key)) return(entry$value)
     }
@@ -1221,14 +1238,35 @@ future_frame_h <- function(data, h, ...) {
     # the warning, as without the reuse. The handler only sets the flag, so
     # the warning still reaches the caller.
     warned <- FALSE
-    value <- withCallingHandlers(
-        suppressMessages(timetk::future_frame(data, .length_out = h)),
-        warning = function(w) warned <<- TRUE
-    )
-    if (!warned) {
+    value <- withCallingHandlers({
+        future <- time_future_index(data[[date_col]], h, history = history_dates)
+        if (is.null(future)) {
+            suppressMessages(timetk::future_frame(data, .length_out = h))
+        } else {
+            tibble::tibble(!!date_col := future)
+        }
+    }, warning = function(w) warned <<- TRUE)
+    if (!is.null(cache) && !warned) {
         future_frame_cache$entries <- c(cache, list(list(key = key, value = value)))
     }
     value
+}
+
+# The dates of `history` (a data frame of one series, such as actual_data)
+# that time_future_index() learns the calendar from, or NULL
+future_history_dates <- function(history) {
+    if (!is.data.frame(history) || inherits(history, "grouped_df")) {
+        return(NULL)
+    }
+    col <- timetk::tk_get_timeseries_variables(history)[1]
+    if (is.na(col)) {
+        return(NULL)
+    }
+    dates <- history[[col]]
+    if (anyDuplicated(dates[!is.na(dates)]) > 0) {
+        return(NULL)
+    }
+    dates
 }
 
 
@@ -1324,7 +1362,7 @@ fc_model_forecast.model_fit <- function(object, calibration_data, new_data = NUL
     if (!is.null(h)) {
         if (is.data.frame(calibration_data)) {
             tryCatch({
-                new_data <- future_frame_h(calibration_data, h, ...)
+                new_data <- future_frame_h(calibration_data, h, history = actual_data, ...)
             }, error = function(e) {
                 rlang::abort("Attempt to extend '.calibration_data' into the future using 'h' has failed.", parent = e)
             })
@@ -1603,7 +1641,7 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
     if (!is.null(h)) {
         if (is.data.frame(calibration_data)) {
             tryCatch({
-                new_data <- future_frame_h(calibration_data, h, ...)
+                new_data <- future_frame_h(calibration_data, h, history = actual_data, ...)
             }, error = function(e) {
                 rlang::abort("Attempt to extend '.calibration_data' into the future using 'h' has failed.", parent = e)
             })

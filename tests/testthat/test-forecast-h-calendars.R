@@ -1,0 +1,210 @@
+# Future dates of fc_forecast() with `h` on irregular calendars
+#
+# timetk::future_frame() repeats one date before the end of semi-monthly and
+# dekadal data and runs business days, 6-day weeks and intraday sessions
+# through weekends and nights. fc_forecast() continues these calendars with
+# time_future_index(), learned from the calibration data and actual_data,
+# and keeps timetk::future_frame() for regular calendars.
+
+hcal_days <- function(from, n) seq(as.Date(from), by = "day", length.out = n)
+hcal_wday <- function(d) as.POSIXlt(d)$wday  # 0 = Sunday
+
+hcal_index <- function(kind) {
+    switch(kind,
+        business_day = { d <- hcal_days("2023-01-02", 140); d[!hcal_wday(d) %in% c(0, 6)][1:90] },
+        six_day_week = { d <- hcal_days("2023-01-02", 120); d[hcal_wday(d) != 0][1:90] },
+        semi_monthly = sort(c(seq(as.Date("2020-01-01"), by = "month", length.out = 24),
+                              seq(as.Date("2020-01-15"), by = "month", length.out = 24))),
+        dekadal      = sort(c(seq(as.Date("2019-01-01"), by = "month", length.out = 24),
+                              seq(as.Date("2019-01-11"), by = "month", length.out = 24),
+                              seq(as.Date("2019-01-21"), by = "month", length.out = 24))),
+        intraday_sessions = {
+            d <- hcal_days("2023-03-06", 21); d <- d[!hcal_wday(d) %in% c(0, 6)][1:15]
+            as.POSIXct(paste(rep(format(d), each = 8), sprintf("%02d:00:00", 9:16)), tz = "UTC")
+        },
+        daily   = hcal_days("2023-01-01", 90),
+        weekly  = seq(as.Date("2021-01-03"), by = "week", length.out = 104),
+        monthly = seq(as.Date("2018-01-01"), by = "month", length.out = 60)
+    )
+}
+
+hcal_data <- function(kind) {
+    idx <- hcal_index(kind)
+    n   <- length(idx)
+    set.seed(10)
+    tibble::tibble(date = idx, value = round(50 + 0.5 * seq_len(n) + stats::rnorm(n), 2))
+}
+
+# Model table of an lm model and a seasonal naive model, calibrated on the
+# last 10 rows and refit on all of them
+hcal_refit <- function(data, k = 10) {
+    n     <- nrow(data)
+    train <- data[seq_len(n - k), ]
+    test  <- data[(n - k + 1):n, ]
+    fit_lm <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        parsnip::fit(value ~ as.numeric(date), data = train)
+    fit_sn <- naive_reg() %>%
+        parsnip::set_engine("snaive") %>%
+        parsnip::fit(value ~ date, data = train)
+    fc_table(fit_lm, fit_sn) %>%
+        fc_calibrate(new_data = test) %>%
+        fc_refit(data = data)
+}
+
+hcal_future <- function(fc) {
+    unique(fc$.index[fc$.key == "prediction"])
+}
+
+hcal_expected <- list(
+    business_day = as.Date(c("2023-05-08", "2023-05-09", "2023-05-10", "2023-05-11", "2023-05-12",
+                             "2023-05-15", "2023-05-16", "2023-05-17", "2023-05-18", "2023-05-19")),
+    six_day_week = as.Date(c("2023-04-17", "2023-04-18", "2023-04-19", "2023-04-20", "2023-04-21",
+                             "2023-04-22", "2023-04-24", "2023-04-25", "2023-04-26", "2023-04-27")),
+    semi_monthly = as.Date(c("2022-01-01", "2022-01-15", "2022-02-01", "2022-02-15", "2022-03-01",
+                             "2022-03-15", "2022-04-01", "2022-04-15", "2022-05-01", "2022-05-15")),
+    dekadal      = as.Date(c("2021-01-01", "2021-01-11", "2021-01-21", "2021-02-01", "2021-02-11",
+                             "2021-02-21", "2021-03-01", "2021-03-11", "2021-03-21", "2021-04-01")),
+    intraday_sessions = as.POSIXct(c(paste("2023-03-27", sprintf("%02d:00:00", 9:16)),
+                                     "2023-03-28 09:00:00", "2023-03-28 10:00:00"), tz = "UTC")
+)
+
+
+# FORECASTS WITH h ----
+
+for (kind in names(hcal_expected)) {
+    test_that(paste("fc_forecast() with h continues a", kind, "calendar"), {
+        data <- hcal_data(kind)
+        tbl  <- hcal_refit(data)
+        expect_no_warning(fc <- fc_forecast(tbl, h = 10, actual_data = data))
+        expect_identical(hcal_future(fc), hcal_expected[[kind]])
+        # Every model forecasts the same dates
+        pred <- fc[fc$.key == "prediction", ]
+        expect_identical(as.vector(table(pred$.model_id)), c(10L, 10L))
+        expect_true(all(!is.na(pred$.value)))
+    })
+}
+
+test_that("fc_forecast() with h keeps the future dates of regular calendars", {
+    for (kind in c("daily", "weekly", "monthly")) {
+        data <- hcal_data(kind)
+        tbl  <- hcal_refit(data)
+        fc   <- fc_forecast(tbl, h = 10, actual_data = data)
+        expected <- suppressMessages(timetk::future_frame(data, .length_out = 10))$date
+        expect_identical(hcal_future(fc), expected, label = kind)
+    }
+})
+
+test_that("semi-monthly dates on the 15th and the month end continue both days", {
+    m    <- seq(as.Date("2020-02-01"), by = "month", length.out = 24)
+    data <- tibble::tibble(date = sort(c(m - 1, m + 14)), value = seq_len(48) + 0.5)
+    tbl  <- hcal_refit(data)
+    fc   <- fc_forecast(tbl, h = 6, actual_data = data)
+    expect_identical(
+        hcal_future(fc),
+        as.Date(c("2022-01-31", "2022-02-15", "2022-02-28", "2022-03-15", "2022-03-31", "2022-04-15"))
+    )
+})
+
+test_that("fc_forecast() with h learns gaps from long calibration data alone", {
+    data <- hcal_data("business_day")
+    n    <- nrow(data)
+    fit  <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        parsnip::fit(value ~ as.numeric(date), data = data[1:60, ])
+    # Six weeks of calibration data hold five weekends
+    tbl <- fc_table(fit) %>% fc_calibrate(new_data = data[61:n, ])
+    fc  <- fc_forecast(tbl, h = 10)
+    expect_identical(hcal_future(fc), hcal_expected$business_day)
+
+    # Two weeks hold one weekend, which is not enough to tell weekends from
+    # a missing day: the dates then come from timetk::future_frame()
+    tbl <- fc_table(fit) %>% fc_calibrate(new_data = data[(n - 9):n, ])
+    fc  <- fc_forecast(tbl, h = 10)
+    expected <- suppressMessages(timetk::future_frame(data[(n - 9):n, ], .length_out = 10))$date
+    expect_identical(hcal_future(fc), expected)
+})
+
+test_that("fc_forecast() with h continues a calendar for workflows and actual_data", {
+    data  <- hcal_data("six_day_week")
+    n     <- nrow(data)
+    train <- data[1:80, ]
+    wflw <- workflows::workflow() %>%
+        workflows::add_recipe(
+            recipes::recipe(value ~ date, data = train) %>%
+                recipes::step_mutate(t = as.numeric(date)) %>%
+                recipes::step_rm(date)
+        ) %>%
+        workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm")) %>%
+        parsnip::fit(train)
+
+    # Calibrated workflow
+    tbl <- fc_table(wflw) %>% fc_calibrate(new_data = data[81:n, ])
+    fc  <- fc_forecast(tbl, h = 10, actual_data = data)
+    expect_identical(hcal_future(fc), hcal_expected$six_day_week)
+
+    # Without calibration, `h` extends actual_data
+    fc <- fc_forecast(fc_table(wflw), h = 10, actual_data = data)
+    expect_identical(hcal_future(fc), hcal_expected$six_day_week)
+})
+
+test_that("future_frame() arguments in ... make the dates with timetk", {
+    data <- hcal_data("business_day")
+    tbl  <- hcal_refit(data)
+    fc   <- fc_forecast(tbl, h = 10, actual_data = data, .inspect_weekdays = FALSE)
+    n    <- nrow(data)
+    expected <- suppressMessages(
+        timetk::future_frame(data[(n - 9):n, ], .length_out = 10, .inspect_weekdays = FALSE)
+    )$date
+    expect_identical(hcal_future(fc), expected)
+})
+
+
+# time_future_index() ----
+
+test_that("time_future_index() keeps the wall clock of intraday sessions across a clock change", {
+    # New York moves its clocks forward on 2023-03-12
+    d     <- hcal_days("2023-02-20", 30)
+    d     <- d[!hcal_wday(d) %in% c(0, 6)][1:15]
+    times <- sprintf("%02d:%02d:00", c(9, rep(10:15, each = 2)), c(30, rep(c(0, 30), 6)))
+    idx   <- as.POSIXct(paste(rep(format(d), each = 13), times), tz = "America/New_York")
+    fut   <- time_future_index(idx, 16)
+
+    expect_s3_class(fut, "POSIXct")
+    expect_identical(attr(fut, "tzone"), "America/New_York")
+    expect_identical(format(fut[1]), "2023-03-13 09:30:00")
+    expect_identical(unique(format(fut, "%Y-%m-%d")), c("2023-03-13", "2023-03-14"))
+    expect_identical(
+        format(fut[1:13], "%H:%M"),
+        sprintf("%02d:%02d", c(9, rep(10:15, each = 2)), c(30, rep(c(0, 30), 6)))
+    )
+})
+
+test_that("time_future_index() leaves regular calendars and other inputs to timetk", {
+    expect_null(time_future_index(hcal_index("daily"), 5))
+    expect_null(time_future_index(hcal_index("weekly"), 5))
+    expect_null(time_future_index(hcal_index("monthly"), 5))
+    # Hourly data around the clock
+    expect_null(time_future_index(as.POSIXct("2023-01-01", tz = "UTC") + 3600 * (0:500), 5))
+    # Daily data with a few missing days
+    expect_null(time_future_index(hcal_index("daily")[-c(10, 40, 41, 70)], 5))
+    # Not a whole number of periods, not dates, too few dates
+    expect_null(time_future_index(hcal_index("business_day"), "2 weeks"))
+    expect_null(time_future_index(hcal_index("business_day"), 2.5))
+    expect_null(time_future_index(as.numeric(hcal_index("business_day")), 5))
+    expect_null(time_future_index(hcal_index("business_day")[1:2], 5))
+})
+
+test_that("time_future_index() learns the calendar from history", {
+    idx  <- hcal_index("business_day")
+    tail <- idx[81:90]
+    expect_null(time_future_index(tail, 10))
+    expect_identical(time_future_index(tail, 10, history = idx), hcal_expected$business_day)
+    # History of another class is not used
+    expect_null(time_future_index(tail, 10, history = as.POSIXct(idx)))
+    # The future starts after the last date of idx, not of history
+    expect_identical(
+        time_future_index(idx[1:85], 3, history = idx),
+        idx[86:88]
+    )
+})
