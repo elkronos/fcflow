@@ -295,3 +295,65 @@ intermittency_stats <- function(value, group = NULL, idx = NULL) {
     }
     out
 }
+
+
+# HOLDOUT SPLIT ----
+
+#' Time-ordered holdout split
+#'
+#' Splits rows into a training part and a later holdout part at one cutoff
+#' date for all series, so no holdout row is older than a training row of any
+#' series. The holdout takes the last `prop` share of the rows by date: with
+#' `k = ceiling(prop * n)` for `n` rows with a date, it starts at the date of
+#' the `k`-th row from the end in date order (or at the second date, when
+#' that row falls on the first date). Rows on the same date always go to the
+#' same part, so the holdout can hold more or fewer than `k` rows. In a ragged
+#' panel a series that ends before the cutoff has no holdout rows and one
+#' that starts on or after it has no training rows; both are listed. Rows
+#' with a missing date are in neither part.
+#'
+#' @param idx Dates of the rows (Date, POSIXct, or any vector that sorts).
+#' @param prop Share of the rows to hold out, strictly between 0 and 1.
+#' @param group Series of each row, or `NULL`. Only used to list the series
+#'   left without training or holdout rows.
+#'
+#' @return A list with `train` and `holdout` (increasing row numbers),
+#'   `cutoff` (the first holdout date, of the class of `idx`), and when
+#'   `group` is given, `no_train` and `no_holdout` (the ids of the series
+#'   with no row in that part, in order of first appearance).
+#' @noRd
+time_holdout_split <- function(idx, prop = 0.2, group = NULL) {
+    valid_prop <- is.numeric(prop) && length(prop) == 1 && !is.na(prop) && prop > 0 && prop < 1
+    if (!valid_prop) {
+        cli::cli_abort("{.arg prop} must be a single number strictly between 0 and 1.")
+    }
+    if (!is.null(group) && length(group) != length(idx)) {
+        cli::cli_abort("{.arg group} must have one value per element of {.arg idx}.")
+    }
+
+    rows <- which(!is.na(idx))
+    n    <- length(rows)
+    if (length(unique(idx[rows])) < 2) {
+        cli::cli_abort("A holdout split needs at least two distinct dates.")
+    }
+
+    k      <- ceiling(prop * n)
+    sorted <- sort(idx[rows])
+    cutoff <- sorted[n - k + 1]
+    if (cutoff == sorted[1]) {
+        # The training part would be empty: hold out from the second date on
+        cutoff <- sorted[sorted > sorted[1]][1]
+    }
+
+    out <- list(
+        train   = rows[idx[rows] < cutoff],
+        holdout = rows[idx[rows] >= cutoff],
+        cutoff  = cutoff
+    )
+    if (!is.null(group)) {
+        ids <- unique(group)
+        out$no_train   <- ids[!ids %in% group[out$train]]
+        out$no_holdout <- ids[!ids %in% group[out$holdout]]
+    }
+    out
+}
