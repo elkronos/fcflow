@@ -128,7 +128,7 @@ test_that("NAIVE - Check New Factors", {
                 ),
                 keep_data   = TRUE
             )
-    }, "Novel levels found in column 'id'")
+    }, "Novel levels? found in column .id.")
 
 
 
@@ -269,7 +269,7 @@ test_that("SNAIVE - Check New Factors", {
                 ),
                 keep_data   = TRUE
             )
-    }, "Novel levels found in column 'id'")
+    }, "Novel levels? found in column .id.")
 
 
     future_forecast_vec <- future_forecast_panel_tbl %>%
@@ -431,7 +431,7 @@ test_that("WINDOW - Check New Factors (Panel ID)", {
                 ),
                 keep_data   = TRUE
             )
-    }, "Novel levels found in column 'id'")
+    }, "Novel levels? found in column .id.")
 
 
     future_forecast_vec <- future_forecast_panel_tbl %>%
