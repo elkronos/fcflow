@@ -398,8 +398,9 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
     data <- object
 
     # Arguments in ... for timetk::future_frame() with `h`; a warning names
-    # the others
-    future_frame_args <- future_frame_dots(rlang::list2(...), h = h)
+    # the others. The names are read without evaluating the arguments, so
+    # only the arguments in use are evaluated.
+    future_frame_args <- lapply(future_frame_dots(rlang::enquos(...), h = h), rlang::eval_tidy)
 
     # Forecasts, actual rows and calibration data are matched on .model_id
     dup_ids <- unique(data$.model_id[duplicated(data$.model_id)])

@@ -183,3 +183,101 @@ test_that("P3-1: fc_calibrate() warns about arguments in ... and ignores them", 
     # No warning without arguments in ...
     expect_no_warning(fc_calibrate(tbl, new_data = fdots_test))
 })
+
+test_that("Unused arguments in ... warn without being evaluated", {
+
+    # A bare name that does not evaluate (here, no such object) only gives the
+    # warning: the call reads the names in ... and evaluates the arguments it
+    # uses only
+    expect_false(exists("fdots_not_defined"))
+
+    tbl <- fdots_table()
+    cal <- fc_calibrate(tbl, new_data = fdots_test)
+
+    expect_warning(
+        got <- fc_calibrate(tbl, fdots_test, foo = fdots_not_defined),
+        regexp = "foo",
+        class  = "fc_unused_dots"
+    )
+    expect_equal(got, cal)
+
+    expected <- fc_forecast(cal, new_data = fdots_test)
+    expect_warning(
+        got <- fc_forecast(cal, new_data = fdots_test, foo = fdots_not_defined),
+        regexp = "foo",
+        class  = "fc_unused_dots"
+    )
+    expect_equal(got, expected)
+
+    # With `h`: the future_frame() argument is used, the other one is not
+    skip_date <- as.Date("2023-02-01")
+    expected <- fc_forecast(cal, h = 3, .skip_values = skip_date)
+    expect_warning(
+        got <- fc_forecast(cal, h = 3, .skip_values = skip_date, id = fdots_not_defined),
+        regexp = "`id`",
+        class  = "fc_unused_dots"
+    )
+    expect_equal(got, expected)
+
+    # fc_accuracy() and fc_residuals() pass ... to fc_calibrate(). The naive
+    # forecast is constant, so leave out rsq(), which warns about that.
+    metrics  <- yardstick::metric_set(yardstick::mae, yardstick::rmse)
+    expected <- fc_accuracy(cal, metric_set = metrics)
+    expect_warning(
+        got <- fc_accuracy(tbl, new_data = fdots_test, metric_set = metrics, foo = fdots_not_defined),
+        regexp = "foo",
+        class  = "fc_unused_dots"
+    )
+    expect_equal(got, expected)
+
+    expected <- fc_residuals(cal)
+    expect_warning(
+        got <- fc_residuals(tbl, new_data = fdots_test, foo = fdots_not_defined),
+        regexp = "foo",
+        class  = "fc_unused_dots"
+    )
+    expect_equal(got, expected)
+
+    # Arguments spliced with !!! are still read
+    expected <- fc_forecast(cal, h = 3, .skip_values = skip_date)
+    expect_no_warning(got <- fc_forecast(cal, h = 3, !!!list(.skip_values = skip_date)))
+    expect_equal(got, expected)
+})
+
+test_that("fc_forecast() warns about .date_var given as a bare column name", {
+
+    # The date column is not named `date`, so the bare name does not
+    # evaluate to base::date
+    od_data  <- dplyr::rename(fdots_data, order_date = date)
+    od_train <- od_data[1:30, ]
+    od_test  <- od_data[31:36, ]
+
+    fit <- naive_reg() %>%
+        parsnip::set_engine("naive") %>%
+        parsnip::fit(value ~ order_date, data = od_train)
+
+    expect_warning(
+        cal <- fc_calibrate(fc_table(fit), od_test, .date_var = order_date),
+        regexp = "\\.date_var",
+        class  = "fc_unused_dots"
+    )
+    expect_equal(cal, fc_calibrate(fc_table(fit), od_test))
+
+    expected <- fc_forecast(cal, h = 3)
+    expect_warning(
+        got <- fc_forecast(cal, h = 3, .date_var = order_date),
+        regexp = "\\.date_var",
+        class  = "fc_unused_dots"
+    )
+    expect_equal(got, expected)
+
+    expected <- fc_forecast(cal, h = 3, actual_data = od_data)
+    expect_warning(
+        got <- fc_forecast(cal, h = 3, actual_data = od_data, .date_var = order_date),
+        regexp = "\\.date_var",
+        class  = "fc_unused_dots"
+    )
+    expect_equal(got, expected)
+    expect_equal(sum(got$.key == "actual"), nrow(od_data))
+    expect_equal(sum(got$.key == "prediction"), 3)
+})

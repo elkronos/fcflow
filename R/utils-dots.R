@@ -4,9 +4,9 @@
 # `h` builds the new data. fc_forecast() sets .data, .length_out (from `h`)
 # and .bind_data itself. .date_var is left out: future_frame() finds the date
 # column of the calibration data or actual_data itself, and the forecast uses
-# the first date column in any case. fc_forecast() evaluates `...`, so a bare
-# column name such as `.date_var = date` would reach future_frame() as the
-# function base::date.
+# the first date column in any case. fc_forecast() evaluates the arguments in
+# `...` that it uses, so a bare column name such as `.date_var = date` would
+# reach future_frame() as the function base::date.
 future_frame_dot_args <- c(
     ".inspect_weekdays", ".inspect_months", ".skip_values", ".insert_values"
 )
@@ -22,7 +22,9 @@ dots_labels <- function(dots) {
 # The arguments in `dots` that `fn` uses (named in `used`). Warns once about
 # all the others. The arguments are checked by name, not with
 # rlang::check_dots_used(), which also flags arguments that an S3 method
-# down the line takes.
+# down the line takes. Pass rlang::enquos(...) as `dots`, so that only the
+# names are read: an unused argument that cannot be evaluated (a bare column
+# name) then gives the warning, not an error.
 use_dots <- function(dots, fn, used = character(), info = NULL, call = rlang::caller_env()) {
     labels <- dots_labels(dots)
     keep   <- labels %in% used

@@ -144,9 +144,11 @@ fc_calibrate <- function(object, new_data, id = NULL,
 
     }
 
-    # Nothing uses the arguments in ...: warn about them. The methods for a
-    # fitted model or workflow do not pass them on, so the warning comes once.
-    use_dots(rlang::list2(...), fn = "fc_calibrate")
+    # Nothing uses the arguments in ...: warn about them. Only their names
+    # are read, so an argument that cannot be evaluated (such as a bare
+    # column name) gives the warning, not an error. The methods for a fitted
+    # model or workflow do not pass them on, so the warning comes once.
+    use_dots(rlang::enquos(...), fn = "fc_calibrate")
 
     UseMethod("fc_calibrate")
 }
