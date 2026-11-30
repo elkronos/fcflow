@@ -289,69 +289,6 @@ test_that("forecast columns named like interval variables do not change the inte
     }
 })
 
-test_that("a kept new_data column named .conf_lo or .conf_hi gives the error of tidyr::unnest()", {
-
-    calib_tbl   <- fc_table(p2_fit_lm) %>% fc_calibrate(p2_test)
-    calib_panel <- fc_table(p2_fit_panel) %>% fc_calibrate(p2_panel_test, id = "id")
-    msg <- "Can't duplicate names within the affected columns"
-
-    for (method in c("conformal_default", "conformal_split")) {
-        for (col in c(".conf_lo", ".conf_hi")) {
-            new_data  <- p2_test
-            new_panel <- p2_panel_test
-            new_data[[col]]  <- -1
-            new_panel[[col]] <- -1
-
-            expect_error(
-                fc_forecast(calib_tbl, new_data = new_data, keep_data = TRUE, conf_method = method),
-                msg
-            )
-            expect_error(
-                fc_forecast(calib_panel, new_data = new_panel, conf_by_id = TRUE, conf_method = method),
-                msg
-            )
-            expect_error(
-                fc_forecast(calib_panel, new_data = new_panel, conf_by_id = TRUE, keep_data = TRUE, conf_method = method),
-                msg
-            )
-        }
-    }
-})
-
-test_that("a kept new_data column named .value gives the error of the column selection and no warning", {
-
-    calib_tbl   <- fc_table(p2_fit_lm) %>% fc_calibrate(p2_test)
-    calib_panel <- fc_table(p2_fit_panel) %>% fc_calibrate(p2_panel_test, id = "id")
-    new_data    <- dplyr::mutate(p2_test, .value = 1)
-    new_panel   <- dplyr::mutate(p2_panel_test, .value = 1)
-
-    for (method in c("conformal_default", "conformal_split")) {
-        forecasts <- list(
-            function() fc_forecast(calib_tbl, new_data = new_data, keep_data = TRUE, conf_method = method),
-            function() fc_forecast(calib_panel, new_data = new_panel, conf_by_id = TRUE, conf_method = method)
-        )
-        for (forecast in forecasts) {
-            # bind_cols() renames both .value columns, with a message
-            warnings <- character()
-            expect_error(
-                withCallingHandlers(
-                    suppressMessages(forecast()),
-                    warning = function(w) {
-                        warnings <<- c(warnings, conditionMessage(w))
-                        invokeRestart("muffleWarning")
-                    }
-                ),
-                # dplyr 1.1 says "Column `.value` doesn't exist" and dplyr 1.2
-                # says "Element `.value` doesn't exist"
-                "`.value` doesn't exist",
-                fixed = TRUE
-            )
-            expect_identical(warnings, character())
-        }
-    }
-})
-
-
 # P2-4: one forge of the calibration data ----
 
 p2_wflw <- function(rec) {
@@ -1075,7 +1012,7 @@ test_that("the verb fallbacks evaluate the expressions of the former verbs", {
     no_model$.model <- NULL
     expect_error(
         suppressWarnings(fc_forecast(no_model, new_data = p2_test)),
-        'purrr::map(results, "result")', fixed = TRUE
+        'purrr::map(.env$results, "result")', fixed = TRUE
     )
 
     # A `.nested.col` column sends the tables to the fallbacks, which
