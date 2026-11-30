@@ -1674,7 +1674,7 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
 
         if (!vctrs_bind) {
             actual_data_prepped <- actual_data_forged$outcomes %>%
-                dplyr::bind_cols(actual_data_forged$predictors) %>%
+                dplyr::bind_cols(drop_reserved_predictors(actual_data_forged$predictors)) %>%
                 dplyr::mutate(.key = "actual")
         }
 
@@ -1734,7 +1734,7 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
             )
 
             actual_data_reconcile_prepped <- actual_data_reconcile_forged$outcomes %>%
-                dplyr::bind_cols(actual_data_reconcile_forged$predictors) %>%
+                dplyr::bind_cols(drop_reserved_predictors(actual_data_reconcile_forged$predictors)) %>%
                 dplyr::mutate(.key = "actual")
 
             if (nrow(actual_data_reconcile_prepped) == nrow(actual_data) ) {
@@ -1913,11 +1913,13 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
             cli::cli_abort("Problem occurred combining processed data with timestamps. Most likely cause is rows being added, removed or reordered during preprocessing. Try imputing missing values to retain the full number of rows.", call = call)
         }
 
+        # The predictors go next to the predictions, without those named
+        # like the prediction columns
         if (predictors_tbl_df) {
-            time_stamp_predictors_tbl <- new_data_forged$predictors
+            time_stamp_predictors_tbl <- drop_reserved_predictors(new_data_forged$predictors)
             time_stamp_predictors_tbl$.index <- idx[row_map]
         } else {
-            time_stamp_predictors_tbl <- new_data_forged$predictors %>%
+            time_stamp_predictors_tbl <- drop_reserved_predictors(new_data_forged$predictors) %>%
                 dplyr::mutate(.index = .env$idx[.env$row_map])
         }
     }
@@ -1999,6 +2001,19 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
 
 
 # FORECAST ROW HELPERS ----
+
+# Forged predictors without the columns named like the prediction columns
+# (.pred, .pred_res) or the row key (.key). The actual and prediction rows of
+# a workflow hold the predictors next to these columns. A predictor named
+# .pred would replace the actual values, and one named .pred_res would clash
+# with the predictions. Only .key, .index and .pred are kept in the end (see
+# finalize_forecast_rows()), so the forecast does not need them.
+drop_reserved_predictors <- function(predictors) {
+    if (!is.data.frame(predictors)) return(predictors)
+    reserved <- intersect(names(predictors), c(".key", ".pred", ".pred_res"))
+    if (length(reserved) == 0) return(predictors)
+    predictors[setdiff(names(predictors), reserved)]
+}
 
 # The prediction rows that fc_model_forecast() makes with
 #   predictions %>%

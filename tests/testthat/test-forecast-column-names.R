@@ -198,3 +198,55 @@ test_that("user columns named .pred or .pred_res do not change calibration or fo
         }
     }
 })
+
+test_that("a recipe predictor named .pred or .pred_res does not change the actual values", {
+
+    # The same predictor under a plain name gives the expected results. The
+    # actual values come from the outcome, and the predictions from the
+    # model, whatever the name of its predictor.
+    fcn_x <- function(data, name) {
+        data[[name]] <- round(10 * cos(seq_len(nrow(data))), 2)
+        data
+    }
+    fcn_wflw <- function(train, date_predictor) {
+        rec <- recipes::recipe(value ~ ., data = train) %>%
+            recipes::step_naomit(recipes::all_predictors(), skip = FALSE)
+        # Without a date predictor, the dates come from new_data
+        if (!date_predictor) rec <- recipes::step_mutate(rec, date = as.numeric(date))
+        workflows::workflow() %>%
+            workflows::add_recipe(rec) %>%
+            workflows::add_model(parsnip::linear_reg() %>% parsnip::set_engine("lm")) %>%
+            parsnip::fit(train)
+    }
+    fcn_results <- function(name, date_predictor) {
+        data <- fcn_x(fcn_single, name)
+        test <- data[31:36, ]
+        # A missing predictor in actual_data: the recipe drops that row, and
+        # the forecast fills it to keep every actual row
+        data_na <- data
+        data_na[[name]][5] <- NA
+        tbl <- fc_table(fcn_wflw(data[1:30, ], date_predictor))
+        cal <- fc_calibrate(tbl, new_data = test)
+        list(
+            calibration = cal$.calibration_data,
+            accuracy    = fc_accuracy(cal),
+            new_data    = fc_forecast(cal, new_data = test),
+            actual_data = fc_forecast(cal, new_data = test, actual_data = data),
+            actual_na   = fc_forecast(tbl, new_data = test, actual_data = data_na)
+        )
+    }
+
+    for (date_predictor in c(TRUE, FALSE)) {
+        expected <- fcn_results("x", date_predictor)
+        actual   <- expected$actual_data$.key == "actual"
+        expect_equal(expected$actual_data$.value[actual], fcn_single$value)
+        expect_equal(expected$actual_na$.value[actual], fcn_single$value)
+        expect_equal(expected$calibration[[1]]$.actual, fcn_test$value)
+
+        for (nm in c(".pred", ".pred_res")) {
+            info <- paste(nm, "date predictor:", date_predictor)
+            got  <- fcn_results(nm, date_predictor)
+            expect_equal(got, expected, info = info)
+        }
+    }
+})
