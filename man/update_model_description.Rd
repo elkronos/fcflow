@@ -20,7 +20,7 @@ Update the model description by model id in a Model Table
 \examples{
 
 m750_models \%>\%
-    update_model_description(2, "PROPHET - No Regressors")
+    update_model_description(2, "GLMNET - Elastic Net")
 
 }
 \seealso{

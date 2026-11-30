@@ -15,8 +15,9 @@ If provided, overrides any calibration data.}
 \item{quiet}{Hide errors (\code{TRUE}, the default), or display them as they occur?
 Passed to \code{\link[=fc_calibrate]{fc_calibrate()}} when \code{new_data} is provided.}
 
-\item{...}{Passed to \code{\link[=fc_calibrate]{fc_calibrate()}} when \code{new_data} is provided,
-for example \code{id}.}
+\item{...}{Passed to \code{\link[=fc_calibrate]{fc_calibrate()}} when \code{new_data} is provided: only
+\code{id}, the series identifier column. Other arguments are ignored with a
+warning, and so is \code{id} without \code{new_data}.}
 }
 \value{
 A tibble with residuals. When the table was calibrated with \code{id}, the
@@ -42,16 +43,16 @@ splits <- initial_time_split(m750, prop = 0.9)
 
 # --- MODELS ---
 
-# Model 1: prophet ----
-model_fit_prophet <- prophet_reg() \%>\%
-    set_engine(engine = "prophet") \%>\%
+# Model 1: auto_arima ----
+model_fit_arima <- arima_reg() \%>\%
+    set_engine(engine = "auto_arima") \%>\%
     fit(value ~ date, data = training(splits))
 
 
 # ---- MODEL TABLE ----
 
 models_tbl <- fc_table(
-    model_fit_prophet
+    model_fit_arima
 )
 
 # ---- RESIDUALS ----

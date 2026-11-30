@@ -1,5 +1,4 @@
 # ---- NNETAR ----
-context("TEST nnetar_reg")
 
 
 # SETUP ----

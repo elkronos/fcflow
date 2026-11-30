@@ -21,6 +21,7 @@ arima_xgboost_fit_impl(
   biasadj = FALSE,
   method = c("CSS-ML", "ML", "CSS"),
   model = NULL,
+  arima_args = list(),
   max_depth = 6,
   nrounds = 15,
   eta = 0.3,
@@ -86,6 +87,9 @@ conditional-sum-of-squares to find starting values, then maximum likelihood.}
 \item{model}{Output from a previous call to \code{Arima}. If model is
 passed, this same model is fitted to \code{y} without re-estimating any
 parameters.}
+
+\item{arima_args}{A named list of other arguments for \code{forecast::Arima()}.
+They take precedence over the arguments above of the same name.}
 
 \item{max_depth}{An integer for the maximum depth of the tree.}
 

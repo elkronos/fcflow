@@ -24,7 +24,8 @@ prophet_reg(
 \item{mode}{A single character string for the type of model.
 The only possible value for this model is "regression".}
 
-\item{growth}{String 'linear' or 'logistic' to specify a linear or logistic trend.}
+\item{growth}{String 'linear', 'logistic' or 'flat' to specify a linear,
+logistic or flat (constant) trend. 'flat' needs prophet 1.0 or later.}
 
 \item{changepoint_num}{Number of potential changepoints to include for modeling trend.}
 
@@ -77,7 +78,7 @@ following \emph{engines}:
 
 The main arguments (tuning parameters) for the model are:
 \itemize{
-\item \code{growth}: String 'linear' or 'logistic' to specify a linear or logistic trend.
+\item \code{growth}: String 'linear', 'logistic' or 'flat' to specify a linear, logistic or flat trend.
 \item \code{changepoint_num}: Number of potential changepoints to include for modeling trend.
 \item \code{changepoint_range}: Range changepoints that adjusts how close to the end
 the last changepoint can be located.
@@ -225,6 +226,7 @@ Note that date or date-time class values are excluded from \code{xreg}.
 }
 
 \examples{
+\dontshow{if (rlang::is_installed("prophet")) withAutoprint(\{ # examplesIf}
 library(dplyr)
 library(parsnip)
 library(rsample)
@@ -248,7 +250,7 @@ model_fit <- model_spec \%>\%
     fit(log(value) ~ date, data = training(splits))
 model_fit
 
-
+\dontshow{\}) # examplesIf}
 }
 \seealso{
 \code{fit.model_spec()}, \code{set_engine()}

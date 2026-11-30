@@ -1,6 +1,3 @@
-context("TEST FORECASTING WITH NO CALIBRATION")
-
-
 # SIMPLE PREDICTION ----
 
 # library(tidymodels)
@@ -14,6 +11,7 @@ context("TEST FORECASTING WITH NO CALIBRATION")
 test_that("No Calibration", {
 
     skip_on_cran()
+    skip_if_not_installed("prophet")
 
     # SETUP ----
     m750 <- timetk::m4_monthly %>%
@@ -101,7 +99,7 @@ test_that("No Calibration", {
             model_fit_lm
         ) %>%
             fc_forecast()
-    })
+    }, "Forecast requires either")
 
     # Error - Only h provided - Needs calibration data or actual data
     expect_error({
@@ -109,7 +107,7 @@ test_that("No Calibration", {
             model_fit_lm
         ) %>%
             fc_forecast(h = "3 years")
-    })
+    }, "Forecasting with 'h' requires one of")
 
 
 })

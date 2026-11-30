@@ -1,11 +1,8 @@
-context("RECURSIVE MODELS")
-
-
-
 # SINGLE / RECIPE / PARSNIP ----
 
 test_that("Recursive Tests ", {
 
+  skip_if_quick()
   skip_on_cran()
 
   FORECAST_HORIZON <- 24
@@ -74,7 +71,10 @@ test_that("Recursive Tests ", {
   # * fcflow Refit ----
 
   retrain_tbl <- m750_lagged %>% slice(1:200)
-  future_tbl  <- m750_lagged %>% slice(201:224)
+  future_tbl  <- recursive_new_data(
+      m750_extended, n_known = 200, n_new = 24,
+      lag_fun = function(d) recipes::bake(recipes::prep(recipe_lag), new_data = d)
+  )
 
   refit_tbl <- fc_table(
     model_fit_lm_recursive
@@ -92,10 +92,8 @@ test_that("Recursive Tests ", {
   # forecast_refit_tbl %>% plot_fc_forecast()
 
   preds <- forecast_refit_tbl %>% dplyr::filter(.model_id == 1) %>% dplyr::pull(.value)
-  expect_equal(
-    length(future_tbl$value),
-    length(preds)
-  )
+  expect_length(preds, nrow(future_tbl))
+  expect_false(anyNA(preds))
 
   expect_lt(max(preds), 10600)
   expect_gt(min(preds), 8800)
@@ -166,7 +164,7 @@ test_that("Recursive Tests ", {
   # * fcflow Refit ----
 
   retrain_tbl <- train_data %>% slice(1:200)
-  future_tbl  <- train_data %>% slice(201:224)
+  future_tbl  <- recursive_new_data(train_data, n_known = 200, n_new = 24, lag_fun = lag_transformer)
 
   # wflw_fit_lm_recursive %>% fc_model_refit(retrain_tbl)
 
@@ -186,10 +184,8 @@ test_that("Recursive Tests ", {
   # forecast_refit_tbl %>% plot_fc_forecast()
 
   preds <- forecast_refit_tbl %>% dplyr::filter(.model_id == 1) %>% dplyr::pull(.value)
-  expect_equal(
-    length(future_tbl$value),
-    length(preds)
-  )
+  expect_length(preds, nrow(future_tbl))
+  expect_false(anyNA(preds))
 
   expect_lt(max(preds), 10600)
   expect_gt(min(preds), 8800)
@@ -269,11 +265,10 @@ test_that("Recursive Tests ", {
   # forecast_tbl %>% group_by(id) %>% plot_fc_forecast()
   preds_1 <- forecast_tbl %>% dplyr::filter(.model_id == 1) %>% dplyr::pull(.value)
   preds_2 <- forecast_tbl %>% dplyr::filter(.model_id == 2) %>% dplyr::pull(.value)
-  expect_equal(
-    length(future_data$value),
-    length(preds_1),
-    length(preds_2)
-  )
+  expect_length(preds_1, nrow(future_data))
+  expect_length(preds_2, nrow(future_data))
+  expect_false(anyNA(preds_1))
+  expect_false(anyNA(preds_2))
 
   expect_equal(preds_1, preds_2)
 
@@ -282,7 +277,10 @@ test_that("Recursive Tests ", {
   # * fcflow Refit ----
 
   retrain_tbl <- train_data %>% group_by(id) %>% dplyr::slice(1:200) %>% ungroup()
-  future_tbl  <- train_data %>% group_by(id) %>% dplyr::slice(201:224) %>% ungroup()
+  future_tbl  <- recursive_new_data(
+      train_data, n_known = 200, n_new = 24,
+      lag_fun = lag_transformer_grouped, id = "id"
+  )
 
   # wflw_fit_lm_recursive %>% fc_model_refit(retrain_tbl)
 
@@ -316,11 +314,10 @@ test_that("Recursive Tests ", {
   preds_1 <- forecast_refit_tbl %>% dplyr::filter(.model_id == 1) %>% dplyr::pull(.value)
   preds_2 <- forecast_refit_tbl %>% dplyr::filter(.model_id == 2) %>% dplyr::pull(.value)
 
-  expect_equal(
-    length(future_tbl$value),
-    length(preds_1),
-    length(preds_2)
-  )
+  expect_length(preds_1, nrow(future_tbl))
+  expect_length(preds_2, nrow(future_tbl))
+  expect_false(anyNA(preds_1))
+  expect_false(anyNA(preds_2))
 
   expect_equal(preds_1, preds_2)
 

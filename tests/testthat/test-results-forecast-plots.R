@@ -1,5 +1,4 @@
 # FORECAST PLOTS -----
-context("TEST FCFLOW PLOTS")
 
 # SETUP ----
 

@@ -1,5 +1,4 @@
 # ---- STANDARD ARIMA ----
-context("TEST prophet_reg: prophet")
 
 
 # SETUP ----
@@ -33,6 +32,7 @@ model_spec <- prophet_reg(
 test_that("prophet_reg: prophet, (NO XREGS), Test Model Fit Object", {
 
     skip_on_cran()
+    skip_if_not_installed("prophet")
 
     # ** MODEL FIT ----
 
@@ -103,12 +103,13 @@ test_that("prophet_reg: prophet, (NO XREGS), Test Model Fit Object", {
 test_that("prophet_reg: prophet, (XREGS), Test Model Fit Object", {
 
     skip_on_cran()
+    skip_if_not_installed("prophet")
 
     # ** MODEL FIT ----
 
     # Model Fit
     model_fit <- model_spec %>%
-        fit(log(value) ~ date + as.numeric(date) + factor(month(date, label = TRUE), ordered = F),
+        fit(log(value) ~ date + as.numeric(date) + factor(lubridate::month(date, label = TRUE), ordered = FALSE),
             data = rsample::training(splits))
 
     # Structure
@@ -176,6 +177,7 @@ test_that("prophet_reg: prophet, (XREGS), Test Model Fit Object", {
 test_that("prophet_reg: prophet (workflow), Test Model Fit Object", {
 
     skip_on_cran()
+    skip_if_not_installed("prophet")
 
     #
 
@@ -264,6 +266,7 @@ test_that("prophet_reg: prophet (workflow), Test Model Fit Object", {
 test_that("prophet_reg: prophet, Logistic Growth", {
 
     skip_on_cran()
+    skip_if_not_installed("prophet")
 
     # ** MODEL FIT ----
 
@@ -323,7 +326,7 @@ test_that("prophet_reg: prophet, Logistic Growth", {
         ) %>%
             parsnip::set_engine(engine = "prophet") %>%
             fit(value ~ date, m750)
-    })
+    }, "must be supplied for")
 
 })
 

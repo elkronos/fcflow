@@ -17,9 +17,11 @@ fc_nested_fit(
 \arguments{
 \item{nested_data}{Nested time series data}
 
-\item{...}{Tidymodels \code{workflow} objects that will be fit to the nested time series data.}
+\item{...}{Tidymodels \code{workflow} objects that will be fit to the nested time series data.
+The name of an argument becomes the description of its model.}
 
-\item{model_list}{Optionally, a \code{list()} of Tidymodels \code{workflow} objects can be provided}
+\item{model_list}{Optionally, a \code{list()} of Tidymodels \code{workflow} objects can be provided.
+The names of the list become the descriptions of the models.}
 
 \item{metric_set}{A \code{yardstick::metric_set()} that is used to summarize one or more
 forecast accuracy (regression) metrics.}
@@ -71,6 +73,12 @@ Models must be in the form of \verb{tidymodels workflow} objects. The models can
 \item Using \code{...} (dots): The workflow objects can be provided as dots.
 \item Using \code{model_list} parameter: You can supply one or more workflow objects that are wrapped in a \code{list()}.
 }
+
+A model with a name, such as \code{fc_nested_fit(nested_data, ets = wflw_ets)} or
+\code{model_list = list(ets = wflw_ets)}, has the name as its description (\code{.model_desc}) in
+the Model Tables, accuracy, forecasts and error report. Other models are described by
+their fitted model, in capital letters without punctuation or digits, such as "ETSMADM"
+for "ETS(M,AD,M)".
 
 Fitted parsnip models (\code{model_fit} objects) are also accepted, as are objects of any
 other class with its own \code{fc_model_refit()} method. Extension packages can register

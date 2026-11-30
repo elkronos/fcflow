@@ -1,5 +1,4 @@
 # ---- STANDARD ADAM ----
-context("TEST adam_reg: ADAM")
 
 # SETUP ----
 # Data
@@ -9,7 +8,9 @@ splits <- rsample::initial_time_split(m750, prop = 0.8)
 
 # TESTS
 test_that("adam_reg: Adam, (No xregs), Test Model Fit Object", {
+    skip_if_quick()
     skip_on_cran()
+    skip_if_not_installed("smooth")
 
     # Reproducibility across runners
     old_rng <- RNGkind()
@@ -107,7 +108,7 @@ test_that("adam_reg: Adam, (No xregs), Test Model Fit Object", {
 })
 
 # ---- WORKFLOWS ----
-test_that("adam_reg: Auto ADAM (workflow), Test Model Fit Object", {
+test_that("adam_reg: Adam (workflow), Test Model Fit Object", {
     skip_on_cran()
     testthat::skip_if_not_installed("smooth")
 

@@ -2,7 +2,16 @@
 
 test_that("refit works in parallel", {
 
+    skip_if_quick()
     skip_on_cran()
+    skip_if_not_installed("prophet")
+    skip_if_not_installed("xgboost")
+    skip_if_not_installed("kernlab")
+
+    parallel_stop()
+    withr::defer(parallel_stop())
+    before <- backend_state()
+
     m4_monthly_jumbled <- timetk::m4_monthly %>%
         dplyr::arrange(dplyr::desc(date))
 
@@ -25,7 +34,6 @@ test_that("refit works in parallel", {
         workflows::add_recipe(recipe_spec) %>%
         fit(data_set)
 
-    skip_if_not_installed("kernlab")
     set.seed(123)
     wflw_fit_svm <- workflows::workflow() %>%
         workflows::add_model(parsnip::svm_rbf("regression") %>% parsnip::set_engine("kernlab")) %>%
@@ -49,5 +57,18 @@ test_that("refit works in parallel", {
         )
 
     expect_equal(nrow(refit_tbl), 2)
+
+    # A failed refit leaves a NULL model with the description "NULL"
+    expect_false(any(purrr::map_lgl(refit_tbl$.model, is.null)))
+    expect_false(any(refit_tbl$.model_desc == "NULL"))
+    expect_s3_class(refit_tbl$.model[[1]], "workflow")
+    expect_s3_class(refit_tbl$.model[[2]], "workflow")
+
+    # The refit models forecast every series
+    fcast <- fc_forecast(refit_tbl, new_data = dplyr::slice_head(m4_monthly_jumbled, n = 20))
+    expect_false(anyNA(fcast$.value))
+
+    # The backend made for the call is gone afterwards
+    expect_identical(backend_state(), before)
 
 })

@@ -1,5 +1,3 @@
-context("P2 PERFORMANCE: VERB FALLBACKS")
-
 # fc_calibrate(), fc_accuracy() and fc_forecast() build
 # their tables with vctrs when the inputs have the usual shapes, and keep the
 # former dplyr and tidyr verbs for other inputs. Shape predicates choose the

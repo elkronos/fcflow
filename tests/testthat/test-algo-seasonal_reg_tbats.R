@@ -1,5 +1,4 @@
 # ---- STANDARD ARIMA ----
-context("TEST seasonal_reg() - tbats")
 
 
 # SETUP ----
@@ -24,7 +23,7 @@ test_that("seasonal_reg: checks", {
         seasonal_reg(seasonal_period_1 = 1) %>%
             parsnip::set_engine("tbats") %>%
             fit(value ~ date, data = rsample::training(splits))
-    })
+    }, "must be greater than 1")
 
 })
 
@@ -38,7 +37,7 @@ test_that("seasonal_reg - tbats: parsnip", {
 
     # Fit Spec
     model_fit <- model_spec %>%
-        fit(log(value) ~ date + wday(date, label = TRUE), data = rsample::training(splits))
+        fit(log(value) ~ date + lubridate::wday(date, label = TRUE), data = rsample::training(splits))
 
     # Predictions
     predictions_tbl <- model_fit %>%

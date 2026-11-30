@@ -24,7 +24,7 @@
 #'
 #' The main arguments (tuning parameters) for the __PROPHET__ model are:
 #'
-#' - `growth`: String 'linear' or 'logistic' to specify a linear or logistic trend.
+#' - `growth`: String 'linear', 'logistic' or 'flat' to specify a linear, logistic or flat trend.
 #' - `changepoint_num`: Number of potential changepoints to include for modeling trend.
 #' - `changepoint_range`: Range changepoints that adjusts how close to the end
 #'    the last changepoint can be located.
@@ -197,34 +197,13 @@
 #'
 #' @seealso `fit.model_spec()`, `set_engine()`
 #'
-#' @examples
-#' \dontrun{
+#' @examplesIf rlang::is_installed(c("prophet", "xgboost"))
+#' \donttest{
 #' library(dplyr)
 #' library(lubridate)
 #' library(parsnip)
 #' library(rsample)
 #' library(timetk)
-#'
-#' # Ensure single-threaded execution for checks
-#' old_env <- Sys.getenv(
-#'     c("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
-#'       "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS"),
-#'     unset = NA
-#' )
-#' Sys.setenv(
-#'     OMP_NUM_THREADS = 1,
-#'     OPENBLAS_NUM_THREADS = 1,
-#'     MKL_NUM_THREADS = 1,
-#'     VECLIB_MAXIMUM_THREADS = 1,
-#'     NUMEXPR_NUM_THREADS = 1
-#' )
-#' old_opts <- options(mc.cores = 1)
-#' on.exit({
-#'     to_unset <- is.na(old_env)
-#'     if (any(to_unset)) Sys.unsetenv(names(old_env)[to_unset])
-#'     if (any(!to_unset)) do.call(Sys.setenv, as.list(old_env[!to_unset]))
-#'     options(old_opts)
-#' }, add = TRUE)
 #'
 #' # Data
 #' m750 <- m4_monthly %>% filter(id == "M750")
@@ -469,6 +448,8 @@ prophet_xgboost_fit_impl <- function(x, y,
                                      early_stop = NULL,
                                      ...) {
 
+    check_engine_pkg("prophet")
+
     # X & Y
     # Expect outcomes  = vector
     # Expect predictor = data.frame
@@ -477,9 +458,14 @@ prophet_xgboost_fit_impl <- function(x, y,
 
     growth <- tolower(growth)
 
-    if (!growth[1] %in% c("linear", "logistic")) {
-        message("growth must be 'linear' or 'logistic'. Defaulting to 'linear'.")
+    if (!growth[1] %in% c("linear", "logistic", "flat")) {
+        message("growth must be 'linear', 'logistic' or 'flat'. Defaulting to 'linear'.")
         growth <- 'linear'
+    }
+
+    # prophet 1.0 added flat growth
+    if (growth == "flat") {
+        check_engine_pkg("prophet", reason = "for `growth = \"flat\"`.", version = "1.0")
     }
 
     if (!seasonality.mode[1] %in% c("additive", "multiplicative")) {
@@ -511,6 +497,12 @@ prophet_xgboost_fit_impl <- function(x, y,
     xreg_recipe <- create_xreg_recipe(predictor, prepare = TRUE)
     xreg_tbl    <- juice_xreg_recipe(xreg_recipe, format = "tbl")
     xreg_recipe <- drop_recipe_training_data(xreg_recipe)
+
+    # XGBoost models the residuals on the regressors: check for it before
+    # spending time on the prophet fit
+    if (!is.null(xreg_tbl)) {
+        check_engine_pkg("xgboost")
+    }
 
     # FIT
 
@@ -593,8 +585,8 @@ prophet_xgboost_fit_impl <- function(x, y,
     # Data - Start with index tbl and add .actual, .fitted, and .residuals columns
     data <- index_tbl %>%
         dplyr::mutate(
-            .actual    =  y,
-            .fitted    =  prophet_fitted + xgboost_fitted,
+            .actual    =  .env$y,
+            .fitted    =  .env$prophet_fitted + .env$xgboost_fitted,
             .residuals = .actual - .fitted
         )
 
@@ -661,8 +653,7 @@ print.prophet_xgboost_fit_impl <- function(x, ...) {
     print(msg_1)
     cat("\n---\n")
     cat("Model 2: XGBoost Errors\n\n")
-    # to work for all xgboost versions
-    print(x$models$model_2$call %||% attr(x$models$model_2, "call"))
+    print_xgboost_call(x$models$model_2)
     invisible(x)
 
     invisible(x)
@@ -684,6 +675,10 @@ predict.prophet_xgboost_fit_impl <- function(object, new_data, ...) {
 #' @keywords internal
 #' @export
 prophet_xgboost_predict_impl <- function(object, new_data, ...) {
+
+    # Loading prophet registers its predict() method. parsnip's predict() loads
+    # it too (load_libs()), so this matters for direct calls of this function
+    check_engine_pkg("prophet")
 
     # PREPARE INPUTS
     prophet_model   <- object$models$model_1

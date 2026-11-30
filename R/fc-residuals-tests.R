@@ -17,7 +17,9 @@
 #' @param fitdf Number of degrees of freedom to be subtracted. Default: 0
 #'   (Applies Box-Pierce and Ljung-Box Tests)
 #' @param ... Passed to [fc_calibrate()] when `object` is a Model Table
-#'  and `new_data` is provided, for example `id` or `quiet`.
+#'  and `new_data` is provided: only `id` and `quiet`. Other arguments are
+#'  ignored with a warning, and so are `id` and `quiet` when nothing is
+#'  calibrated.
 #'
 #' @details
 #'
@@ -96,16 +98,16 @@
 #'
 #' # --- MODELS ---
 #'
-#' # Model 1: prophet ----
-#' model_fit_prophet <- prophet_reg() %>%
-#'     set_engine(engine = "prophet") %>%
+#' # Model 1: auto_arima ----
+#' model_fit_arima <- arima_reg() %>%
+#'     set_engine(engine = "auto_arima") %>%
 #'     fit(value ~ date, data = training(splits))
 #'
 #'
 #' # ---- MODEL TABLE ----
 #'
 #' models_tbl <- fc_table(
-#'     model_fit_prophet
+#'     model_fit_arima
 #' )
 #'
 #' # ---- RESIDUALS ----
@@ -168,11 +170,23 @@ fc_residuals_test.tbl_df <- function(object,
 
     data <- object
 
-    # Handle New Data ----
-    if (!is.null(new_data) & !is_residuals(object)) {
+    # A Model Table with new_data is calibrated, and fc_calibrate() takes
+    # `id` and `quiet` from ...; a warning names the other arguments
+    calibrates     <- !is.null(new_data) && !is_residuals(object)
+    calibrate_args <- calibrate_dots(
+        rlang::enquos(...),
+        fn         = "fc_residuals_test",
+        calibrates = calibrates,
+        used       = c("id", "quiet"),
+        when       = "With a Model Table and {.arg new_data}"
+    )
 
-        data <- data %>%
-            fc_calibrate(new_data = new_data, ...) %>%
+    # Handle New Data ----
+    if (calibrates) {
+
+        data <- rlang::eval_tidy(rlang::quo(
+            fc_calibrate(data, new_data = new_data, !!!calibrate_args)
+        )) %>%
             fc_residuals()
     }
 
@@ -205,9 +219,9 @@ fc_residuals_test.tbl_df <- function(object,
         dplyr::mutate(
             n_finite      = purrr::map_int(data, ~sum(is.finite(.x$.residuals))),
             shapiro_wilk  = purrr::map_dbl(data, ~shapiro_p_value(.x$.residuals)),
-            box_pierce    = purrr::map_dbl(data, ~box_p_value(.x$.residuals, lag = lag, fitdf = fitdf, type = "Box-Pierce")),
-            ljung_box     = purrr::map_dbl(data, ~box_p_value(.x$.residuals, lag = lag, fitdf = fitdf, type = "Ljung-Box")),
-            durbin_watson = purrr::map_dbl(data, ~durbin_watson_test(.x$.residuals, lag = lag))
+            box_pierce    = purrr::map_dbl(data, ~box_p_value(.x$.residuals, lag = .env$lag, fitdf = .env$fitdf, type = "Box-Pierce")),
+            ljung_box     = purrr::map_dbl(data, ~box_p_value(.x$.residuals, lag = .env$lag, fitdf = .env$fitdf, type = "Ljung-Box")),
+            durbin_watson = purrr::map_dbl(data, ~durbin_watson_test(.x$.residuals, lag = .env$lag))
 
         ) %>%
         dplyr::select(-data) %>%

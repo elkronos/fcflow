@@ -110,11 +110,10 @@
 #'
 #' \donttest{
 #' # Libraries & Setup ----
-#' library(tidymodels)
+#' library(parsnip)
 #' library(dplyr)
 #' library(tidyr)
 #' library(timetk)
-#' library(slider)
 #'
 #' # ---- SINGLE TIME SERIES (NON-PANEL) -----
 #'
@@ -137,8 +136,8 @@
 #'         # Lags
 #'         tk_augment_lags(value, .lags = 1:12) %>%
 #'         # Rolling Features
-#'         mutate(rolling_mean_12 = lag(slide_dbl(
-#'             value, .f = mean, .before = 12, .complete = FALSE
+#'         mutate(rolling_mean_12 = lag(slidify_vec(
+#'             value, .f = mean, .period = 13, .align = "right", .partial = TRUE
 #'         ), 1))
 #' }
 #'
@@ -376,11 +375,13 @@ predict.recursive <- function(object, new_data, type = NULL, opts = list(), ...)
     if (inherits(object, "model_fit")) {
         # print("Recursive Model fit")
         ret <- predict_recursive_model_fit(object, new_data, type = type, opts = opts, ...)
-    }
-
-    if (inherits(object, "workflow")) {
+    } else if (inherits(object, "workflow")) {
         # print("Recursive Workflow")
         ret <- predict_recursive_workflow(object, new_data, type = type, opts = opts, ...)
+    } else {
+        cli::cli_abort(
+            "Recursive prediction needs a fitted parsnip model or a workflow, not {.obj_type_friendly {object}}."
+        )
     }
 
     return(ret)
@@ -400,11 +401,13 @@ predict.recursive_panel <- function(object, new_data, type = NULL, opts = list()
     if (inherits(object, "model_fit")) {
         # print("Recursive Model fit")
         ret <- predict_recursive_panel_model_fit(object, new_data, type = type, opts = opts, ...)
-    }
-
-    if (inherits(object, "workflow")) {
+    } else if (inherits(object, "workflow")) {
         # print("Recursive Workflow")
         ret <- predict_recursive_panel_workflow(object, new_data, type = type, opts = opts, ...)
+    } else {
+        cli::cli_abort(
+            "Recursive prediction needs a fitted parsnip model or a workflow, not {.obj_type_friendly {object}}."
+        )
     }
 
     return(ret)
@@ -538,7 +541,7 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
     unique_id_train_tail <- train_tail %>% dplyr::select(!! .id) %>% unique() %>% dplyr::pull()
 
     if (length(dplyr::setdiff(unique_id_train_tail, unique_id_new_data)) >= 1){
-        train_tail <- train_tail %>% dplyr::filter(!! .id %in% unique_id_new_data)
+        train_tail <- train_tail %>% dplyr::filter(!! .id %in% .env$unique_id_new_data)
     }
 
     # Ids of new_data without rows in train_tail have no history for their lags.
@@ -824,7 +827,7 @@ panel_tail <- function(data, id, n){
             # re-sorting by row id
             .transform(temp_new_data) %>%
                 dplyr::ungroup() %>%
-                dplyr::filter(rowid.. %in% slice_idx)
+                dplyr::filter(rowid.. %in% .env$slice_idx)
         }
     } else if (inherits(.transform, "recipe")) {
         rlang::abort("Recursive Panel Data cannot use a recipe. Please use a transform function.")

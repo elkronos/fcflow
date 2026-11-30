@@ -6,7 +6,10 @@
 #' @details
 #' The main parameters for Prophet models are:
 #'
-#' - `growth`: The form of the trend: "linear", or "logistic".
+#' - `growth`: The form of the trend. `growth()` tunes over "linear" and
+#'   "logistic". [prophet_reg()] and [prophet_boost()] also accept "flat" for a
+#'   constant trend, which needs prophet 1.0 or later; to tune it, add it to the
+#'   values: `growth(values = c("linear", "logistic", "flat"))`.
 #' - `logistic_cap`, `logistic_floor`: The saturating maximum and minimum of a
 #'   "logistic" growth trend. They are on the scale of the outcome, so their
 #'   range is unknown. Set it before tuning, for example with
@@ -25,7 +28,7 @@
 #'     - _Changepoints:_ `prior_scale_changepoints`
 #'     - _Seasonality:_ `prior_scale_seasonality`
 #'     - _Holidays:_ `prior_scale_holidays`
-#'     - The `log10_trans()` converts priors to a scale from 0.001 to 100,
+#'     - The `transform_log10()` converts priors to a scale from 0.001 to 100,
 #'       which effectively weights lower values more heavily than larger values.
 #'
 #'
@@ -147,8 +150,8 @@ seasonality_daily <- function(values = c(TRUE, FALSE)) {
 
 #' @export
 #' @rdname prophet_params
-#' @importFrom scales log10_trans
-prior_scale_changepoints <- function(range = c(-3, 2), trans = log10_trans()) {
+#' @importFrom scales transform_log10
+prior_scale_changepoints <- function(range = c(-3, 2), trans = transform_log10()) {
     dials::new_quant_param(
         type      = "double",
         range     = range,
@@ -161,8 +164,8 @@ prior_scale_changepoints <- function(range = c(-3, 2), trans = log10_trans()) {
 
 #' @export
 #' @rdname prophet_params
-#' @importFrom scales log10_trans
-prior_scale_seasonality <- function(range = c(-3, 2), trans = log10_trans()) {
+#' @importFrom scales transform_log10
+prior_scale_seasonality <- function(range = c(-3, 2), trans = transform_log10()) {
     dials::new_quant_param(
         type      = "double",
         range     = range,
@@ -175,8 +178,8 @@ prior_scale_seasonality <- function(range = c(-3, 2), trans = log10_trans()) {
 
 #' @export
 #' @rdname prophet_params
-#' @importFrom scales log10_trans
-prior_scale_holidays <- function(range = c(-3, 2), trans = log10_trans()) {
+#' @importFrom scales transform_log10
+prior_scale_holidays <- function(range = c(-3, 2), trans = transform_log10()) {
     dials::new_quant_param(
         type      = "double",
         range     = range,

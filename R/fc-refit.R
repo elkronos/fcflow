@@ -32,6 +32,18 @@
 #' - __Non-automated models__ (e.g. "arima") will have parameters preserved.
 #' - All preprocessing steps will be reused on the data
 #'
+#' __Model Descriptions__
+#'
+#' A description you chose stays after the refit: a name given in
+#' `fc_table(my_arima = model_fit)` or a description set with
+#' [update_model_description()]. A description that `fc_table()` made from the
+#' model becomes "UPDATE: " followed by the new description when the refit
+#' changes it, for example when an automated model picks other orders.
+#' The model tables of a nested fit describe a model without a name by its
+#' shortened description, such as "ETSMAA" for "ETS(M,A,A)". The refit
+#' replaces it with the shortened new description, as [fc_nested_refit()]
+#' does.
+#'
 #' __Refit__
 #'
 #' The `fc_refit()` function is used to retrain models trained with `fit()`.
@@ -74,15 +86,15 @@
 #'
 #' # --- MODELS ---
 #'
-#' model_fit_prophet <- prophet_reg() %>%
-#'     set_engine(engine = "prophet") %>%
+#' model_fit_arima <- arima_reg() %>%
+#'     set_engine(engine = "auto_arima") %>%
 #'     fit(value ~ date, data = training(splits))
 #'
 #'
 #' # ---- MODEL TABLE ----
 #'
 #' models_tbl <- fc_table(
-#'     model_fit_prophet
+#'     model_fit_arima
 #' )
 #'
 #' # ---- CALIBRATE ----
@@ -119,8 +131,8 @@ fc_refit.fc_tbl <- function(object, data, ..., control = control_refit()) {
     if (is.null(control)) control <- control_refit()
 
     # Save current model descriptions
-    model_desc_user_vec          <- object$.model_desc
-    model_desc_fc_old_vec <- object$.model %>% purrr::map_chr(get_model_description)
+    model_desc_user_vec   <- unname(as.character(object$.model_desc))
+    model_desc_fc_old_vec <- unname(purrr::map_chr(object$.model, get_model_description))
 
     # Parallel or Sequential
     if ((control$cores > 1) && control$allow_par) {
@@ -132,24 +144,11 @@ fc_refit.fc_tbl <- function(object, data, ..., control = control_refit()) {
     validate_models_are_not_null(ret, msg_main = "Some models failed during fitting: fc_refit()")
 
     # Get new Model Descriptions
-    ret <- ret %>%
-        dplyr::mutate(.model_desc_user = model_desc_user_vec) %>%
-        dplyr::mutate(.model_desc_old  = model_desc_fc_old_vec) %>%
-        dplyr::mutate(.model_desc_new  = purrr::map_chr(.model, .f = get_model_description)) %>%
-
-        # Description Logic
-        dplyr::mutate(.model_desc = ifelse(
-            .model_desc_old == .model_desc_new,
-            # TRUE - Let User Choice Alone
-            .model_desc_user,
-            # FALSE - Model Algorithm Parameters Have Changed
-            # - Reflect Updated Model Params in Description
-            paste0("UPDATE: ", .model_desc_new)
-            )
-        ) %>%
-
-        # Clean up columns
-        dplyr::select(-.model_desc_user, -.model_desc_old, -.model_desc_new)
+    ret$.model_desc <- refit_model_desc(
+        desc = model_desc_user_vec,
+        old  = model_desc_fc_old_vec,
+        new  = unname(purrr::map_chr(ret$.model, get_model_description))
+    )
 
     # Record the dates of the refit data, and whether the calibration in the
     # table was made before this refit. fc_calibrate() warns when its
@@ -163,6 +162,27 @@ fc_refit.fc_tbl <- function(object, data, ..., control = control_refit()) {
 
     return(ret)
 
+}
+
+# DESCRIPTION AFTER A REFIT ----
+
+# The description of each model after a refit. `desc` holds the descriptions
+# in the table, `old` and `new` the descriptions made from each model before
+# and after the refit. A description the user chose, such as a name given in
+# fc_table() or one set with update_model_description(), stays. An automatic
+# description, the one made from the model or the "UPDATE: " form a previous
+# refit gave it, becomes "UPDATE: " and the new description when the refit
+# changed it. The shortened description that fc_nested_fit() gives a model
+# in a nested model table, such as "ETSMAA" for "ETS(M,A,A)", becomes the
+# shortened new description, as in fc_nested_refit(). The result has no names.
+refit_model_desc <- function(desc, old, new) {
+    same      <- function(a, b) !is.na(a) & !is.na(b) & a == b
+    automatic <- is.na(desc) | same(desc, old) | same(desc, paste0("UPDATE: ", old))
+    changed   <- !is.na(new) & !same(old, new)
+    short     <- !automatic & !is.na(new) & same(desc, short_model_desc(old))
+    out        <- ifelse(automatic & changed, paste0("UPDATE: ", new), desc)
+    out[short] <- short_model_desc(new)[short]
+    unname(out)
 }
 
 # REFIT INFO HELPERS ----
@@ -310,38 +330,42 @@ fc_refit_sequential <- function(object, data, ..., control) {
     #     message(stringr::str_glue(" Beginning Sequential Loop | {round(t-t1, 3)} seconds"))
     # }
 
+    # Defined outside the verb, so that columns of the model table never take
+    # the place of its variables
+    refit_one <- function(obj, id, seed) {
+
+        if (control$verbose) {
+            cli::cli_alert_info(cli::col_grey("Refitting Model: Model ID {id}"))
+        }
+
+        ret <- with_task_seed(seed, rng_kind = rng_kind, safe_fc_refit(
+            obj,
+            data    = new_data,
+            control = control,
+            ...
+        ))
+
+        res <- ret %>% purrr::pluck("result")
+
+        if (!is.null(ret$error)) message(stringr::str_glue("Model {id} Error: {conditionMessage(ret$error)}"))
+
+        if (control$verbose) {
+            if (is.null(res)) {
+                cli::cli_alert_danger(cli::col_grey("Model Failed Refitting: Model ID {id}"))
+            } else {
+                cli::cli_alert_success(cli::col_grey("Model Successfully Refitted: Model ID {id}"))
+            }
+        }
+
+        return(res)
+    }
+
     ret <- data %>%
         dplyr::ungroup() %>%
         dplyr::mutate(.model = purrr::pmap(
-            .l         = list(.model, .model_id, seeds),
-            .f         = function(obj, id, seed) {
-
-                if (control$verbose) {
-                    cli::cli_alert_info(cli::col_grey("Refitting Model: Model ID {id}"))
-                }
-
-                ret <- with_task_seed(seed, rng_kind = rng_kind, safe_fc_refit(
-                    obj,
-                    data    = new_data,
-                    control = control,
-                    ...
-                ))
-
-                res <- ret %>% purrr::pluck("result")
-
-                if (!is.null(ret$error)) message(stringr::str_glue("Model {id} Error: {conditionMessage(ret$error)}"))
-
-                if (control$verbose) {
-                    if (is.null(res)) {
-                        cli::cli_alert_danger(cli::col_grey("Model Failed Refitting: Model ID {id}"))
-                    } else {
-                        cli::cli_alert_success(cli::col_grey("Model Successfully Refitted: Model ID {id}"))
-                    }
-                }
-
-                return(res)
-            })
-        )
+            .l         = list(.model, .model_id, .env$seeds),
+            .f         = .env$refit_one
+        ))
 
     # PRINT TOTAL TIME
     if (control$verbose) {
@@ -417,7 +441,7 @@ fc_refit_parallel <- function(object, data, ..., control) {
 
     # Recombine models with model table
     ret <- ret %>%
-        dplyr::mutate(.model = models)
+        dplyr::mutate(.model = .env$models)
 
 
     # Finish Parallel Backend. Close clusters if we set up internally.

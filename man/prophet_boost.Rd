@@ -32,7 +32,8 @@ prophet_boost(
 \item{mode}{A single character string for the type of model.
 The only possible value for this model is "regression".}
 
-\item{growth}{String 'linear' or 'logistic' to specify a linear or logistic trend.}
+\item{growth}{String 'linear', 'logistic' or 'flat' to specify a linear,
+logistic or flat (constant) trend. 'flat' needs prophet 1.0 or later.}
 
 \item{changepoint_num}{Number of potential changepoints to include for modeling trend.}
 
@@ -112,7 +113,7 @@ following \emph{engines}:
 
 The main arguments (tuning parameters) for the \strong{PROPHET} model are:
 \itemize{
-\item \code{growth}: String 'linear' or 'logistic' to specify a linear or logistic trend.
+\item \code{growth}: String 'linear', 'logistic' or 'flat' to specify a linear, logistic or flat trend.
 \item \code{changepoint_num}: Number of potential changepoints to include for modeling trend.
 \item \code{changepoint_range}: Range changepoints that adjusts how close to the end
 the last changepoint can be located.
@@ -297,33 +298,13 @@ Note that date or date-time class values are excluded from \code{xreg}.
 }
 
 \examples{
-\dontrun{
+\dontshow{if (rlang::is_installed(c("prophet", "xgboost"))) withAutoprint(\{ # examplesIf}
+\donttest{
 library(dplyr)
 library(lubridate)
 library(parsnip)
 library(rsample)
 library(timetk)
-
-# Ensure single-threaded execution for checks
-old_env <- Sys.getenv(
-    c("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS",
-      "VECLIB_MAXIMUM_THREADS", "NUMEXPR_NUM_THREADS"),
-    unset = NA
-)
-Sys.setenv(
-    OMP_NUM_THREADS = 1,
-    OPENBLAS_NUM_THREADS = 1,
-    MKL_NUM_THREADS = 1,
-    VECLIB_MAXIMUM_THREADS = 1,
-    NUMEXPR_NUM_THREADS = 1
-)
-old_opts <- options(mc.cores = 1)
-on.exit({
-    to_unset <- is.na(old_env)
-    if (any(to_unset)) Sys.unsetenv(names(old_env)[to_unset])
-    if (any(!to_unset)) do.call(Sys.setenv, as.list(old_env[!to_unset]))
-    options(old_opts)
-}, add = TRUE)
 
 # Data
 m750 <- m4_monthly \%>\% filter(id == "M750")
@@ -349,7 +330,7 @@ model_fit
 }
 
 
-
+\dontshow{\}) # examplesIf}
 }
 \seealso{
 \code{fit.model_spec()}, \code{set_engine()}

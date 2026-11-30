@@ -31,11 +31,11 @@ seasonality_weekly(values = c(TRUE, FALSE))
 
 seasonality_daily(values = c(TRUE, FALSE))
 
-prior_scale_changepoints(range = c(-3, 2), trans = log10_trans())
+prior_scale_changepoints(range = c(-3, 2), trans = transform_log10())
 
-prior_scale_seasonality(range = c(-3, 2), trans = log10_trans())
+prior_scale_seasonality(range = c(-3, 2), trans = transform_log10())
 
-prior_scale_holidays(range = c(-3, 2), trans = log10_trans())
+prior_scale_holidays(range = c(-3, 2), trans = transform_log10())
 }
 \arguments{
 \item{values}{A character string of possible values.}
@@ -55,7 +55,10 @@ Tuning Parameters for Prophet Models
 \details{
 The main parameters for Prophet models are:
 \itemize{
-\item \code{growth}: The form of the trend: "linear", or "logistic".
+\item \code{growth}: The form of the trend. \code{growth()} tunes over "linear" and
+"logistic". \code{\link[=prophet_reg]{prophet_reg()}} and \code{\link[=prophet_boost]{prophet_boost()}} also accept "flat" for a
+constant trend, which needs prophet 1.0 or later; to tune it, add it to the
+values: \code{growth(values = c("linear", "logistic", "flat"))}.
 \item \code{logistic_cap}, \code{logistic_floor}: The saturating maximum and minimum of a
 "logistic" growth trend. They are on the scale of the outcome, so their
 range is unknown. Set it before tuning, for example with
@@ -79,7 +82,7 @@ The larger the value, the more flexible the trend.
 \item \emph{Changepoints:} \code{prior_scale_changepoints}
 \item \emph{Seasonality:} \code{prior_scale_seasonality}
 \item \emph{Holidays:} \code{prior_scale_holidays}
-\item The \code{log10_trans()} converts priors to a scale from 0.001 to 100,
+\item The \code{transform_log10()} converts priors to a scale from 0.001 to 100,
 which effectively weights lower values more heavily than larger values.
 }
 }

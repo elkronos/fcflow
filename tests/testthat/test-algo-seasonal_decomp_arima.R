@@ -1,10 +1,10 @@
 # ---- STANDARD ARIMA ----
-context("TEST seasonal_reg() - stlm_arima")
 
 
 # TESTS
 test_that("seasonal_reg - arima: parnip", {
 
+    skip_if_quick()
     skip_on_cran()
 
     # PARSNIP ----
@@ -13,7 +13,7 @@ test_that("seasonal_reg - arima: parnip", {
 
     # SETUP ----
 
-    # Split Data 80/20
+    # Split Data 90/10
     splits <- rsample::initial_time_split(timetk::taylor_30_min, prop = 0.9)
 
     # Model Spec
@@ -28,7 +28,7 @@ test_that("seasonal_reg - arima: parnip", {
             seasonal_reg(seasonal_period_1 = 1) %>%
                 parsnip::set_engine("stlm_arima") %>%
                 fit(value ~ date, data = rsample::training(splits))
-        })
+        }, "must be greater than 1")
 
     })
 
@@ -36,7 +36,7 @@ test_that("seasonal_reg - arima: parnip", {
 
     # Fit Spec
     model_fit <- model_spec %>%
-        fit(log(value) ~ date + wday(date, label = TRUE), data = rsample::training(splits))
+        fit(log(value) ~ date + lubridate::wday(date, label = TRUE), data = rsample::training(splits))
 
     # Predictions
     predictions_tbl <- model_fit %>%

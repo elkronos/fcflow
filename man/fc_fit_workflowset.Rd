@@ -23,8 +23,17 @@ This is a wrapper for \code{fit()} that takes a
 \code{workflowset} object and fits each model on one or multiple
 time series either sequentially or in parallel.
 }
+\details{
+Each workflow is fitted as it is in the set. A workflow with parameters marked with
+\code{tune()} cannot be fitted, so \code{fc_fit_workflowset()} stops and names them. Tune the
+set first (for example with \code{workflowsets::workflow_map()}), then fit a set of
+workflows that hold the chosen values (see \code{tune::finalize_workflow()} and
+\code{workflowsets::as_workflow_set()}).
+}
 \examples{
-library(tidymodels)
+\dontshow{if (rlang::is_installed("workflowsets")) withAutoprint(\{ # examplesIf}
+library(parsnip)
+library(recipes)
 library(workflowsets)
 library(dplyr)
 library(lubridate)
@@ -41,7 +50,7 @@ rec1 <- recipe(value ~ date + id, data_set) \%>\%
 
 mod1 <- linear_reg() \%>\% set_engine("lm")
 
-mod2 <- prophet_reg() \%>\% set_engine("prophet")
+mod2 <- exp_smoothing() \%>\% set_engine("ets")
 
 wfsets <- workflowsets::workflow_set(
     preproc = list(rec1 = rec1),
@@ -56,7 +65,7 @@ wfsets <- workflowsets::workflow_set(
 # - Returns a Model Table with fitted workflowsets
 
 wfsets \%>\% fc_fit_workflowset(data_set)
-
+\dontshow{\}) # examplesIf}
 }
 \seealso{
 \code{\link[=control_fit_workflowset]{control_fit_workflowset()}}

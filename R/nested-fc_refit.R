@@ -52,12 +52,15 @@ fc_nested_refit_parallel <- function(object, control) {
     id_text <- attr(object, "id")
 
     object <- object %>%
-        dplyr::select(dplyr::one_of(id_text), ".actual_data", ".future_data", ".splits", ".model_tables")
+        dplyr::select(dplyr::all_of(id_text), ".actual_data", ".future_data", ".splits", ".model_tables")
 
     conf_interval <- attr(object, "conf_interval")
 
     conf_method <- attr(object, "conf_method")
     if (is.null(conf_method)) {conf_method <- "conformal_default"}
+
+    # Names given to the models at the fit
+    model_names <- nested_model_names(object)
 
     # One seed per id, drawn before the backend starts as in the sequential path
     seeds    <- draw_task_seeds(nrow(object))
@@ -105,7 +108,8 @@ fc_nested_refit_parallel <- function(object, control) {
             id            = id,
             id_text       = id_text,
             conf_interval = conf_interval,
-            conf_method   = conf_method
+            conf_method   = conf_method,
+            model_names   = model_names
         ))
 
     } # END LOOP | returns ret
@@ -131,7 +135,7 @@ fc_nested_refit_sequential <- function(object, control) {
     id_text <- attr(object, "id")
 
     object <- object %>%
-        dplyr::select(dplyr::one_of(id_text), ".actual_data", ".future_data", ".splits", ".model_tables")
+        dplyr::select(dplyr::all_of(id_text), ".actual_data", ".future_data", ".splits", ".model_tables")
 
     n_ids   <- nrow(object)
 
@@ -139,6 +143,9 @@ fc_nested_refit_sequential <- function(object, control) {
 
     conf_method <- attr(object, "conf_method")
     if (is.null(conf_method)) {conf_method <- "conformal_default"}
+
+    # Names given to the models at the fit
+    model_names <- nested_model_names(object)
 
     # One seed per id, drawn as in the parallel path
     seeds    <- draw_task_seeds(n_ids)
@@ -165,7 +172,8 @@ fc_nested_refit_sequential <- function(object, control) {
             id_text       = id_text,
             conf_interval = conf_interval,
             conf_method   = conf_method,
-            verbose       = control$verbose
+            verbose       = control$verbose,
+            model_names   = model_names
         ))
 
         # Finish ----
@@ -185,12 +193,21 @@ fc_nested_refit_sequential <- function(object, control) {
 
 # Refit all models for one id on its actual data and forecast its future
 # data. Used by the sequential and the parallel loop.
-nested_refit_id <- function(x, d, f, id, id_text, conf_interval, conf_method, verbose = FALSE) {
+# `model_names`: the names given to the models at the fit, named by .model_id
+nested_refit_id <- function(x, d, f, id, id_text, conf_interval, conf_method, verbose = FALSE,
+                            model_names = NULL) {
 
     log <- nested_error_log(id_text, id)
 
     model_ids  <- x$.model_id
     model_list <- x$.model
+
+    # A model with a name keeps it as its description
+    model_names <- if (is.null(model_names)) {
+        rep(NA_character_, length(model_ids))
+    } else {
+        unname(model_names[as.character(model_ids)])
+    }
 
     safe_fit <- purrr::safely(fc_model_refit, otherwise = NULL, quiet = TRUE)
 
@@ -203,7 +220,7 @@ nested_refit_id <- function(x, d, f, id, id_text, conf_interval, conf_method, ve
 
         mod    <- model_list[[k]]
         mod_id <- model_ids[[k]]
-        desc   <- get_model_description(mod)
+        desc   <- dplyr::coalesce(model_names[k], get_model_description(mod))
 
         if (is.null(mod)) {
             log$add(
@@ -232,12 +249,8 @@ nested_refit_id <- function(x, d, f, id, id_text, conf_interval, conf_method, ve
     ret <- tibble::tibble(
         .model = refitted
     ) %>%
-        dplyr::mutate(.model_id = as.integer(model_ids)) %>%
-        dplyr::mutate(.model_desc = purrr::map_chr(.model, .f = get_model_description)) %>%
-
-        # Simplify Naming
-        dplyr::mutate(.model_desc = gsub("[[:punct:][:digit:][:cntrl:]]", "", .model_desc)) %>%
-        dplyr::mutate(.model_desc = gsub(" WITH.*$", "", .model_desc))
+        dplyr::mutate(.model_id = as.integer(.env$model_ids)) %>%
+        dplyr::mutate(.model_desc = nested_model_desc(.model, .env$model_names))
 
     # Add calibration
     tryCatch({
@@ -285,7 +298,7 @@ nested_refit_results <- function(object, results, id_text, control, t1) {
     # FORMAT RESULTS ----
 
     nested_fc_object <- object %>%
-        dplyr::mutate(.model_tables = fc_list)
+        dplyr::mutate(.model_tables = .env$fc_list)
 
     error_tbl <- bind_nested_errors(error_list, id_text, object[[id_text]])
 

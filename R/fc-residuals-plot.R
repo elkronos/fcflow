@@ -51,16 +51,16 @@
 #'
 #' # --- MODELS ---
 #'
-#' # Model 1: prophet ----
-#' model_fit_prophet <- prophet_reg() %>%
-#'     set_engine(engine = "prophet") %>%
+#' # Model 1: auto_arima ----
+#' model_fit_arima <- arima_reg() %>%
+#'     set_engine(engine = "auto_arima") %>%
 #'     fit(value ~ date, data = training(splits))
 #'
 #'
 #' # ---- MODEL TABLE ----
 #'
 #' models_tbl <- fc_table(
-#'     model_fit_prophet
+#'     model_fit_arima
 #' )
 #'
 #' # ---- RESIDUALS ----
@@ -112,7 +112,7 @@ plot_fc_residuals <- function(.data,
         # dplyr::ungroup() %>%
         dplyr::mutate(.model_desc = ifelse(!is.na(.model_id), stringr::str_c(.model_id, "_", .model_desc), .model_desc)) %>%
         dplyr::mutate(.model_desc = ifelse(is.na(.type), stringr::str_c("(ERROR) ", .model_desc), .model_desc)) %>%
-        dplyr::mutate(.model_desc = .model_desc %>% stringr::str_trunc(width = .legend_max_width)) %>%
+        dplyr::mutate(.model_desc = .model_desc %>% stringr::str_trunc(width = .env$.legend_max_width)) %>%
         dplyr::mutate(.model_desc = forcats::as_factor(.model_desc))
 
     # mutate() on grouped residuals drops the attribute that records the id

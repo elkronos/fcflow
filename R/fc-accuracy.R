@@ -21,7 +21,9 @@
 #'
 #' @param quiet Hide errors (`TRUE`, the default), or display them as they occur?
 #'  Also passed to [fc_calibrate()] when `new_data` is provided.
-#' @param ... If `new_data` is provided, these parameters are passed to `fc_calibrate()`
+#' @param ... Passed to [fc_calibrate()] when `new_data` is provided: only
+#'  `id`, the series identifier column. Other arguments are ignored with a
+#'  warning, and so is `id` without `new_data`.
 #'
 #'
 #' @return A tibble with accuracy estimates.
@@ -65,7 +67,9 @@
 #' after calibration, until [fc_calibrate()] is run again.
 #'
 #' @examples
-#' library(tidymodels)
+#' library(parsnip)
+#' library(rsample)
+#' library(yardstick)
 #' library(dplyr)
 #' library(lubridate)
 #' library(timetk)
@@ -79,16 +83,16 @@
 #'
 #' # --- MODELS ---
 #'
-#' # Model 1: prophet ----
-#' model_fit_prophet <- prophet_reg() %>%
-#'     set_engine(engine = "prophet") %>%
+#' # Model 1: auto_arima ----
+#' model_fit_arima <- arima_reg() %>%
+#'     set_engine(engine = "auto_arima") %>%
 #'     fit(value ~ date, data = training(splits))
 #'
 #'
 #' # ---- MODEL TABLE ----
 #'
 #' models_tbl <- fc_table(
-#'     model_fit_prophet
+#'     model_fit_arima
 #' )
 #'
 #' # ---- ACCURACY ----
@@ -136,10 +140,18 @@ fc_accuracy.fc_tbl <- function(object, new_data = NULL,
 
     metrics <- metric_set
 
+    # fc_calibrate() takes `id` from ... when new_data is given; a warning
+    # names the other arguments. Only their names are read, so an unused
+    # argument that cannot be evaluated gives the warning, not an error.
+    calibrate_args <- calibrate_dots(
+        rlang::enquos(...), fn = "fc_accuracy", calibrates = !is.null(new_data)
+    )
+
     # Handle New Data ----
     if (!is.null(new_data)) {
-        data <- data %>%
-            fc_calibrate(new_data = new_data, quiet = quiet, ...)
+        data <- rlang::eval_tidy(rlang::quo(
+            fc_calibrate(data, new_data = new_data, quiet = quiet, !!!calibrate_args)
+        ))
     }
 
     # Calibration made before fc_refit(): say so (once per session)
@@ -162,11 +174,18 @@ fc_accuracy.fc_tbl <- function(object, new_data = NULL,
             safe_calc_accuracy(
                 test_data  = .data,
                 metric_set = metrics,
-                by_id      = acc_by_id,
-                ...
+                by_id      = acc_by_id
             )
         }
     )
+
+    # Metrics that failed for some ids only: their values are NA
+    metric_errors <- purrr::map(acc_results, function(r) attr(r$result, "metric_errors"))
+    acc_results   <- purrr::map(acc_results, function(r) {
+        if (is.data.frame(r$result)) attr(r$result, "metric_errors") <- NULL
+        r
+    })
+    warn_accuracy_metric_errors(data$.model_id, metric_errors)
 
     # The verbs keep the expression of the former code (see
     # safe_fc_forecast_map())
@@ -174,7 +193,7 @@ fc_accuracy.fc_tbl <- function(object, new_data = NULL,
     ret <- unnest_model_results(data, acc_tbls, drop = c(".model", ".calibration_data"))
     if (is.null(ret)) {
         ret <- data %>%
-            dplyr::mutate(.nested.col = purrr::map(acc_results, "result")) %>%
+            dplyr::mutate(.nested.col = purrr::map(.env$acc_results, "result")) %>%
             dplyr::select(-.model, -.calibration_data) %>%
             tidyr::unnest(cols = .nested.col)
     }
@@ -263,6 +282,30 @@ warn_accuracy_failures <- function(data, acc_results, acc_failed, metric_set,
             "fc_accuracy(): Accuracy metrics could not be calculated for model(s) ",
             paste(failed_ids, collapse = ", "), ". Their metrics are NA."
         ),
+        bullets
+    ))
+}
+
+# Warns about metrics that could not be computed for some ids (see
+# summarize_metrics()). The other ids keep their metrics.
+warn_accuracy_metric_errors <- function(model_ids, metric_errors) {
+
+    bullets <- character()
+    for (i in seq_along(metric_errors)) {
+        for (err in metric_errors[[i]]) {
+            group <- paste(names(err$group), vapply(err$group, function(x) as.character(x), character(1)), collapse = ", ")
+            msg   <- gsub("\\s+", " ", trimws(gsub("\n! ", "\n", err$message, fixed = TRUE)))
+            bullets <- c(bullets, paste0("Model ", model_ids[i], ", ", group, ": `", err$metric, "()`: ", msg))
+        }
+    }
+    if (length(bullets) == 0) return(invisible(NULL))
+
+    n_more <- length(bullets) - 10
+    if (n_more > 0) bullets <- c(bullets[1:10], paste0("... and ", n_more, " more"))
+    names(bullets) <- rep("*", length(bullets))
+
+    rlang::warn(c(
+        "fc_accuracy(): Some metrics could not be calculated for some series. They are NA:",
         bullets
     ))
 }

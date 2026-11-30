@@ -79,22 +79,31 @@
 
 # M750 MODELS ----
 
-#' Three (3) Models trained on the M750 Data (Training Set)
+#' Two (2) Models trained on the M750 Data (Training Set)
 #'
 #'
 #' @format
-#' An `time_series_cv` object with 6 slices of Time Series Cross Validation
-#' resamples made on the `training(m750_splits)`
+#' A Model Table (class `fc_tbl`) with 2 rows and 3 variables:
+#'
+#'  - `.model_id` Integer. The model ids, 1 and 2.
+#'  - `.model` List. Workflows fitted to `training(m750_splits)`: an ARIMA
+#'    model (`arima_reg()`, engine "auto_arima") on the date, and an elastic
+#'    net (`linear_reg()`, engine "glmnet") on time series signature and
+#'    Fourier features of the date.
+#'  - `.model_desc` Character. `"ARIMA(0,1,1)(0,1,1)[12]"` and `"GLMNET"`.
 #'
 #' @details
+#' The script `data-raw/m750_models.R` in the package's source repository
+#' builds the table:
 #'
 #' ``` {r eval = FALSE}
 #' m750_models <- fc_table(
 #'     wflw_fit_arima,
-#'     wflw_fit_prophet,
 #'     wflw_fit_glmnet
 #' )
 #' ```
+#'
+#' Predicting with the GLMNET model needs the glmnet package.
 #'
 #' @examples
 #' m750_models

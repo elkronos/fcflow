@@ -1,5 +1,3 @@
-context("P1 FIXES: FORECAST, CALIBRATE AND REFIT")
-
 # Monthly series with a known date column
 p1_tbl <- tibble::tibble(
     date  = seq(as.Date("1949-01-01"), by = "month", length.out = 144),

@@ -1,5 +1,3 @@
-context("Recursive models and stored-value baselines")
-
 # SNAIVE AND WINDOW: ROW ORDER OF NEW_DATA (P1-10) ----
 
 p1_quarterly_panel <- function() {

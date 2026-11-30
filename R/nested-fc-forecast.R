@@ -111,7 +111,7 @@ fc_nested_forecast.fc_nested_tbl <- function(object, h = NULL, include_actual = 
         id_expr <- rlang::sym(id_text)
 
         object <- object %>%
-            dplyr::filter(!! id_expr %in% id_subset)
+            dplyr::filter(!! id_expr %in% .env$id_subset)
     }
 
     # Parallel or Sequential
@@ -151,7 +151,7 @@ fc_nested_forecast_sequential <- function(object, h, include_actual, conf_interv
     id_text <- attr(object, "id")
 
     object <- object %>%
-        dplyr::select(dplyr::one_of(id_text), ".actual_data", ".future_data", ".splits", ".model_tables")
+        dplyr::select(dplyr::all_of(id_text), ".actual_data", ".future_data", ".splits", ".model_tables")
 
     n_ids   <- nrow(object)
 
@@ -218,7 +218,7 @@ fc_nested_forecast_parallel <- function(object, h, include_actual, conf_interval
     id_text <- attr(object, "id")
 
     object <- object %>%
-        dplyr::select(dplyr::one_of(id_text), ".actual_data", ".future_data", ".splits", ".model_tables")
+        dplyr::select(dplyr::all_of(id_text), ".actual_data", ".future_data", ".splits", ".model_tables")
 
     # Avoid shipping data to workers when it will be discarded
     actual_list <- if (include_actual) object$.actual_data else vector("list", nrow(object))
@@ -380,6 +380,8 @@ print.fc_nested_forecast_tbl <- function(x, ...) {
     cat("  ")
     cli::cli_text(cli::col_grey("Trained on: {fit_col} | Forecast Errors: [{n_models_with_errors}] | Conf Method: {conf_method} | Conf Interval: {conf_interval}"))
     # cli::cli_rule()
-    class(x) <- class(x)[!(class(x) %in% c("fc_nested_forecast_tbl"))]
-    print(x, ...)
+    y <- x
+    class(y) <- class(y)[!(class(y) %in% c("fc_nested_forecast_tbl"))]
+    print(y, ...)
+    invisible(x)
 }

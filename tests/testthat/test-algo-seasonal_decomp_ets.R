@@ -1,5 +1,4 @@
 # ---- STANDARD ARIMA ----
-context("TEST seasonal_reg() - stlm_ets")
 
 
 
@@ -11,7 +10,7 @@ test_that("seasonal_reg: stlm_ets", {
 
     # SETUP ----
 
-    # Split Data 80/20
+    # Split Data 90/10
     splits <- rsample::initial_time_split(timetk::taylor_30_min, prop = 0.9)
 
     # Model Spec
@@ -29,7 +28,7 @@ test_that("seasonal_reg: stlm_ets", {
         seasonal_reg(seasonal_period_1 = 1) %>%
             parsnip::set_engine("stlm_ets") %>%
             fit(value ~ date, data = rsample::training(splits))
-    })
+    }, "must be greater than 1")
 
 
 

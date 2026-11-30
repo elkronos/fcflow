@@ -34,7 +34,9 @@ For panel data, \code{acc_by_id = TRUE} is needed for a meaningful MASE (see Det
 \item{quiet}{Hide errors (\code{TRUE}, the default), or display them as they occur?
 Also passed to \code{\link[=fc_calibrate]{fc_calibrate()}} when \code{new_data} is provided.}
 
-\item{...}{If \code{new_data} is provided, these parameters are passed to \code{fc_calibrate()}}
+\item{...}{Passed to \code{\link[=fc_calibrate]{fc_calibrate()}} when \code{new_data} is provided: only
+\code{id}, the series identifier column. Other arguments are ignored with a
+warning, and so is \code{id} without \code{new_data}.}
 }
 \value{
 A tibble with accuracy estimates.
@@ -82,7 +84,9 @@ error message. So does a model replaced with \code{\link[=update_fc_model]{updat
 after calibration, until \code{\link[=fc_calibrate]{fc_calibrate()}} is run again.
 }
 \examples{
-library(tidymodels)
+library(parsnip)
+library(rsample)
+library(yardstick)
 library(dplyr)
 library(lubridate)
 library(timetk)
@@ -96,16 +100,16 @@ splits <- initial_time_split(m750, prop = 0.8)
 
 # --- MODELS ---
 
-# Model 1: prophet ----
-model_fit_prophet <- prophet_reg() \%>\%
-    set_engine(engine = "prophet") \%>\%
+# Model 1: auto_arima ----
+model_fit_arima <- arima_reg() \%>\%
+    set_engine(engine = "auto_arima") \%>\%
     fit(value ~ date, data = training(splits))
 
 
 # ---- MODEL TABLE ----
 
 models_tbl <- fc_table(
-    model_fit_prophet
+    model_fit_arima
 )
 
 # ---- ACCURACY ----

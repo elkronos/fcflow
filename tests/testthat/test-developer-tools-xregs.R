@@ -1,5 +1,3 @@
-context("TEST DEVELOPER TOOLS - XREG TOOLS")
-
 # CREATE XREG RECIPE ----
 
 test_that("create_xreg_recipe: recipe with no compliant features returns a message and NULL value", {

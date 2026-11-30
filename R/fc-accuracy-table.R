@@ -59,7 +59,7 @@
 #'
 #'
 #'
-#' @examples
+#' @examplesIf rlang::is_installed("reactable")
 #' library(dplyr)
 #' library(lubridate)
 #' library(timetk)
@@ -74,16 +74,16 @@
 #'
 #' # --- MODELS ---
 #'
-#' # Model 1: prophet ----
-#' model_fit_prophet <- prophet_reg() %>%
-#'     set_engine(engine = "prophet") %>%
+#' # Model 1: auto_arima ----
+#' model_fit_arima <- arima_reg() %>%
+#'     set_engine(engine = "auto_arima") %>%
 #'     fit(value ~ date, data = training(splits))
 #'
 #'
 #' # ---- MODEL TABLE ----
 #'
 #' models_tbl <- fc_table(
-#'     model_fit_prophet
+#'     model_fit_arima
 #' )
 #'
 #' # ---- ACCURACY ----
@@ -117,8 +117,9 @@ table_fc_accuracy <- function(.data, .round_digits = 2,
     data_formatted <- .data
 
     if (!is.null(.round_digits)) {
-        data_formatted <- data_formatted %>%
-            dplyr::mutate(dplyr::across(dplyr::where(is.double), .fns = ~ round(.x, digits = .round_digits)))
+        # Base indexing: a column named .round_digits must not replace the argument
+        dbl_cols <- vapply(data_formatted, is.double, logical(1))
+        data_formatted[dbl_cols] <- lapply(data_formatted[dbl_cols], round, digits = .round_digits)
     }
 
     # Output either reactable() or gt()

@@ -52,14 +52,19 @@ conformal method.
 
 \item{keep_data}{Whether or not to keep the \code{new_data} and \code{actual_data} as extra columns in the results.
 This can be useful if there is an important feature in the \code{new_data} and \code{actual_data} needed
-when forecasting.
+when forecasting. A column with the name of a forecast column (\code{.model_id}, \code{.model_desc},
+\code{.key}, \code{.index}, \code{.value}, \code{.conf_lo} or \code{.conf_hi}) is kept with the prefix \code{data}, for
+example \code{data.value}, with a warning.
 Default: \code{FALSE}.}
 
 \item{arrange_index}{Whether or not to sort the index in rowwise chronological order (oldest to newest) or to
 keep the original order of the data.
 Default: \code{FALSE}.}
 
-\item{...}{Not currently used}
+\item{...}{Arguments passed to \code{\link[timetk:future_frame]{timetk::future_frame()}} when \code{h} is used:
+\code{.inspect_weekdays}, \code{.inspect_months}, \code{.skip_values} and
+\code{.insert_values}. \code{fc_forecast()} ignores any other argument, and any
+argument when \code{h} is not used, with a warning.}
 }
 \value{
 A tibble with predictions and time-stamp data. For ease of plotting and calculations,
@@ -150,6 +155,10 @@ expedite creating new data using the date feature.
 calibrated, the "actual_data" will be extended into the future. This is useful
 in situations where you want to go directly from \code{fc_table()} to \code{fc_forecast()}
 without calibrating or refitting.
+\item \strong{Future frame options}: In both cases, the arguments \code{.inspect_weekdays},
+\code{.inspect_months}, \code{.skip_values} and \code{.insert_values} in \code{...} are passed
+to \code{timetk::future_frame()}, for example to skip holidays. The date column
+is found from the data.
 \item \strong{Xregs}: Cannot be used because future data must include new xregs.
 If xregs are desired, build a future data frame and use \code{new_data}.
 }
@@ -259,16 +268,16 @@ splits <- initial_time_split(m750, prop = 0.9)
 
 # --- MODELS ---
 
-# Model 1: prophet ----
-model_fit_prophet <- prophet_reg() \%>\%
-    set_engine(engine = "prophet") \%>\%
+# Model 1: auto_arima ----
+model_fit_arima <- arima_reg() \%>\%
+    set_engine(engine = "auto_arima") \%>\%
     fit(value ~ date, data = training(splits))
 
 
 # ---- MODEL TABLE ----
 
 models_tbl <- fc_table(
-    model_fit_prophet
+    model_fit_arima
 )
 
 # ---- CALIBRATE ----

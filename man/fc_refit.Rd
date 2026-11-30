@@ -40,6 +40,18 @@ Parameters are recycled during retraining using the following criteria:
 \item All preprocessing steps will be reused on the data
 }
 
+\strong{Model Descriptions}
+
+A description you chose stays after the refit: a name given in
+\code{fc_table(my_arima = model_fit)} or a description set with
+\code{\link[=update_model_description]{update_model_description()}}. A description that \code{fc_table()} made from the
+model becomes "UPDATE: " followed by the new description when the refit
+changes it, for example when an automated model picks other orders.
+The model tables of a nested fit describe a model without a name by its
+shortened description, such as "ETSMAA" for "ETS(M,A,A)". The refit
+replaces it with the shortened new description, as \code{\link[=fc_nested_refit]{fc_nested_refit()}}
+does.
+
 \strong{Refit}
 
 The \code{fc_refit()} function is used to retrain models trained with \code{fit()}.
@@ -78,15 +90,15 @@ splits <- initial_time_split(m750, prop = 0.9)
 
 # --- MODELS ---
 
-model_fit_prophet <- prophet_reg() \%>\%
-    set_engine(engine = "prophet") \%>\%
+model_fit_arima <- arima_reg() \%>\%
+    set_engine(engine = "auto_arima") \%>\%
     fit(value ~ date, data = training(splits))
 
 
 # ---- MODEL TABLE ----
 
 models_tbl <- fc_table(
-    model_fit_prophet
+    model_fit_arima
 )
 
 # ---- CALIBRATE ----

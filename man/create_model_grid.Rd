@@ -44,7 +44,8 @@ of models inside the \code{workflow_set()} function.
 }
 \examples{
 
-library(tidymodels)
+library(dials)
+library(parsnip)
 
 # Parameters that get optimized
 grid_tbl <- grid_regular(

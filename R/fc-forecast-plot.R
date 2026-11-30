@@ -32,16 +32,16 @@
 #'
 #' # --- MODELS ---
 #'
-#' # Model 1: prophet ----
-#' model_fit_prophet <- prophet_reg() %>%
-#'     set_engine(engine = "prophet") %>%
+#' # Model 1: auto_arima ----
+#' model_fit_arima <- arima_reg() %>%
+#'     set_engine(engine = "auto_arima") %>%
 #'     fit(value ~ date, data = training(splits))
 #'
 #'
 #' # ---- MODEL TABLE ----
 #'
 #' models_tbl <- fc_table(
-#'     model_fit_prophet
+#'     model_fit_arima
 #' )
 #'
 #' # ---- FORECAST ----
@@ -85,6 +85,11 @@ plot_fc_forecast <- function(
     if (!all(c(".model_id", ".model_desc", ".key", ".index", ".value") %in% names(.data))) {
         rlang::abort(c("Expecting the following names to be in the data frame: `.key`, `.index`, `.value.`.",
                      "Try using 'fc_forecast()' to return a data frame in the appropriate structure."))
+    }
+
+    # trelliscopejs is a suggested package
+    if (isTRUE(.trelliscope)) {
+        rlang::check_installed("trelliscopejs", reason = "to plot with `.trelliscope = TRUE`.")
     }
 
     if (.conf_interval_show) {
@@ -217,8 +222,8 @@ plot_fc_forecast_multi <- function(
 
     data_prepared <- data_prepared %>%
         dplyr::mutate(.model_desc = ifelse(!is.na(.model_id), stringr::str_c(.model_id, "_", .model_desc), .model_desc)) %>%
-        dplyr::mutate(.model_desc = ifelse(model_failed, stringr::str_c("(ERROR) ", .model_desc), .model_desc)) %>%
-        dplyr::mutate(.model_desc = .model_desc %>% stringr::str_trunc(width = .legend_max_width)) %>%
+        dplyr::mutate(.model_desc = ifelse(.env$model_failed, stringr::str_c("(ERROR) ", .model_desc), .model_desc)) %>%
+        dplyr::mutate(.model_desc = .model_desc %>% stringr::str_trunc(width = .env$.legend_max_width)) %>%
         dplyr::mutate(.model_desc = forcats::as_factor(.model_desc)) %>%
         dplyr::group_by(!!! rlang::syms(group_names))
 

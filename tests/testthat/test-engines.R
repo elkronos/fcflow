@@ -1,5 +1,3 @@
-context("TEST P1 engine fixes")
-
 # SETUP ----
 
 m750 <- timetk::m4_monthly %>% dplyr::filter(id == "M750")
@@ -32,6 +30,8 @@ test_that("boosted models register trees without submodels and sample_size as a 
 test_that("arima_boost tunes trees and sample_size", {
 
     skip_on_cran()
+    skip_if_not_installed("xgboost")
+    skip_if_not_installed("tune")
 
     resamples <- timetk::time_series_cv(
         m750,
@@ -141,6 +141,8 @@ test_that("theta engine models seasonality at the seasonal period", {
 
 test_that("thief keeps engine arguments for horizons beyond the stored forecast", {
 
+    skip_if_not_installed("thief")
+
     train  <- m750[1:120, ]
     future <- timetk::future_frame(train, .date_var = date, .length_out = 30)
 
@@ -209,6 +211,8 @@ test_that("croston and theta keep engine arguments for horizons beyond the store
 
 test_that("engines fit without xreg when every regressor is constant", {
 
+    skip_if_not_installed("xgboost")
+
     # Show the rate-limited message on every call, whatever ran earlier in
     # the session
     rlang::local_options(rlib_message_verbosity = "verbose")
@@ -246,6 +250,8 @@ test_that("engines fit without xreg when every regressor is constant", {
 
 
 test_that("a constant id column gives one message and no warning", {
+
+    skip_if_not_installed("prophet")
 
     # A single-series workflow whose only extra predictor is a constant id
     train <- m750[1:280, ]
@@ -303,6 +309,7 @@ test_that("models saved with a 0-column xreg recipe still predict", {
     expect_true(all(is.finite(preds)))
 
     # smooth_es: the same forecast as a fit that stores no recipe
+    skip_if_not_installed("smooth")
     model_fit <- suppressMessages(
         exp_smoothing(error = "additive", trend = "none", season = "additive") %>%
             parsnip::set_engine("smooth_es") %>%
@@ -319,6 +326,8 @@ test_that("models saved with a 0-column xreg recipe still predict", {
 # P1-11: AUTO_ADAM SELECTION ----
 
 test_that("auto_adam selects orders only when none is set and fits one distribution by default", {
+
+    skip_if_not_installed("smooth")
 
     train <- m750[1:72, ]
 
@@ -407,6 +416,8 @@ test_that("auto_adam selects orders only when none is set and fits one distribut
 
 test_that("auto_adam fits the orders the user sets", {
 
+    skip_if_not_installed("smooth")
+
     # The orders are fixed, so the model has the ARIMA terms that were set
     model_fit <- adam_reg(non_seasonal_ar = 1, non_seasonal_ma = 1) %>%
         parsnip::set_engine("auto_adam") %>%
@@ -425,6 +436,8 @@ test_that("auto_adam fits the orders the user sets", {
 
 test_that("smooth_es accepts model and phi engine arguments", {
 
+    skip_if_not_installed("smooth")
+
     model_fit <- exp_smoothing() %>%
         parsnip::set_engine("smooth_es", model = "MAdM") %>%
         parsnip::fit(value ~ date, data = air_train)
@@ -441,6 +454,8 @@ test_that("smooth_es accepts model and phi engine arguments", {
 })
 
 test_that("smooth_es assigns smoothing parameters by name", {
+
+    skip_if_not_installed("smooth")
 
     # beta on a model without trend must not become alpha
     model_fit <- exp_smoothing(error = "additive", trend = "none", season = "none", smooth_trend = 0.1) %>%
@@ -499,6 +514,8 @@ test_that("every fcflow dials function in the registry exists and is exported", 
 
 test_that("outliers_ci, logistic_cap and logistic_floor can be tuned", {
 
+    skip_if_not_installed("tune")
+
     params <- adam_reg(outliers_ci = tune::tune()) %>%
         parsnip::set_engine("auto_adam") %>%
         tune::extract_parameter_set_dials()
@@ -534,6 +551,9 @@ test_that("outliers_ci, logistic_cap and logistic_floor can be tuned", {
 
 test_that("prophet engines pass Stan arguments to fit.prophet", {
 
+    skip_if_not_installed("prophet")
+    skip_if_not_installed("xgboost")
+
     train <- m750[1:200, ]
 
     stan_dots <- NULL
@@ -568,6 +588,9 @@ test_that("prophet engines pass Stan arguments to fit.prophet", {
 })
 
 test_that("prophet engines require logistic_cap for logistic growth", {
+
+    skip_if_not_installed("prophet")
+    skip_if_not_installed("xgboost")
 
     train <- m750[1:200, ]
 
@@ -624,6 +647,9 @@ test_that("default smoothing parameter ranges give candidates ets can fit", {
 # P1-45: BOOSTED MODELS WITH GAPS IN THE OUTCOME ----
 
 test_that("boosted models train XGBoost on rows with finite residuals", {
+
+    skip_if_not_installed("prophet")
+    skip_if_not_installed("xgboost")
 
     data_tbl <- m750 %>%
         dplyr::mutate(month = as.numeric(lubridate::month(date)))

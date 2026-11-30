@@ -1,7 +1,3 @@
-context("RECURSIVE MODELS UNEVEN CHUNKS")
-
-
-
 # SINGLE / RECIPE / PARSNIP ----
 
 test_that("Chunked Recursive Tests - Uneven ", {
@@ -49,6 +45,21 @@ test_that("Chunked Recursive Tests - Uneven ", {
 
     expect_s3_class(model_fit_lm_recursive, "recursive")
 
+    # Every lag is 3 or more, so predicting 3 rows at a time must give the
+    # predictions of chunk_size = 1
+    model_fit_lm_recursive_1 <- linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        fit(value ~ ., data = train_data) %>%
+        recursive(
+            transform  = recipe_lag,
+            train_tail = tail(train_data, 12),
+            chunk_size = 1
+        )
+    expect_equal(
+        predict(model_fit_lm_recursive, future_data),
+        predict(model_fit_lm_recursive_1, future_data)
+    )
+
     # * fcflow Forecast  ----
     forecast_tbl <- fc_table(
         model_fit_lm,
@@ -72,7 +83,10 @@ test_that("Chunked Recursive Tests - Uneven ", {
     # * fcflow Refit ----
 
     retrain_tbl <- m750_lagged %>% slice(1:200)
-    future_tbl  <- m750_lagged %>% slice(201:224)
+    future_tbl  <- recursive_new_data(
+        m750_extended, n_known = 200, n_new = 24,
+        lag_fun = function(d) recipes::bake(recipes::prep(recipe_lag), new_data = d)
+    )
 
     refit_tbl <- fc_table(
         model_fit_lm_recursive
@@ -88,10 +102,8 @@ test_that("Chunked Recursive Tests - Uneven ", {
         )
 
     preds <- forecast_refit_tbl %>% dplyr::filter(.model_id == 1) %>% dplyr::pull(.value)
-    expect_equal(
-        length(future_tbl$value),
-        length(preds)
-    )
+    expect_length(preds, nrow(future_tbl))
+    expect_false(anyNA(preds))
 
     expect_lt(max(preds), 10600)
     expect_gt(min(preds), 8800)
@@ -138,6 +150,20 @@ test_that("Chunked Recursive Tests - Uneven ", {
 
     expect_s3_class(wflw_fit_lm_recursive, "recursive")
 
+    wflw_fit_lm_recursive_1 <- workflows::workflow() %>%
+        workflows::add_recipe(recipes::recipe(value ~ ., train_data)) %>%
+        workflows::add_model(linear_reg() %>% parsnip::set_engine("lm")) %>%
+        fit(train_data) %>%
+        recursive(
+            transform  = lag_transformer,
+            train_tail = tail(train_data, 12),
+            chunk_size = 1
+        )
+    expect_equal(
+        predict(wflw_fit_lm_recursive, future_data),
+        predict(wflw_fit_lm_recursive_1, future_data)
+    )
+
     # * Forecasting ----
     forecast_tbl <- fc_table(
         wflw_fit_lm,
@@ -163,7 +189,7 @@ test_that("Chunked Recursive Tests - Uneven ", {
     # * fcflow Refit ----
 
     retrain_tbl <- train_data %>% dplyr::slice_head(n = 200)
-    future_tbl  <- train_data %>% dplyr::slice(201:224)
+    future_tbl  <- recursive_new_data(train_data, n_known = 200, n_new = 24, lag_fun = lag_transformer)
 
     # wflw_fit_lm_recursive %>% fc_model_refit(retrain_tbl)
 
@@ -183,10 +209,8 @@ test_that("Chunked Recursive Tests - Uneven ", {
     # forecast_refit_tbl %>% plot_fc_forecast()
 
     preds <- forecast_refit_tbl %>% dplyr::filter(.model_id == 1) %>% dplyr::pull(.value)
-    expect_equal(
-        length(future_tbl$value),
-        length(preds)
-    )
+    expect_length(preds, nrow(future_tbl))
+    expect_false(anyNA(preds))
 
     expect_lt(max(preds), 10600)
     expect_gt(min(preds), 8100)
@@ -253,6 +277,20 @@ test_that("Chunked Recursive Tests - Uneven ", {
     expect_s3_class(model_fit_lm_recursive, "recursive_panel")
     expect_s3_class(wflw_fit_lm_recursive, "recursive_panel")
 
+    model_fit_lm_recursive_1 <- linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        fit(value ~ ., data = train_data) %>%
+        recursive(
+            id         = "id",
+            transform  = lag_transformer_grouped,
+            train_tail = panel_tail(train_data, id, 12),
+            chunk_size = 1
+        )
+    expect_equal(
+        predict(model_fit_lm_recursive, future_data),
+        predict(model_fit_lm_recursive_1, future_data)
+    )
+
     # * Forecasting ----
 
     forecast_tbl <- fc_table(
@@ -268,11 +306,10 @@ test_that("Chunked Recursive Tests - Uneven ", {
     # forecast_tbl %>% group_by(id) %>% plot_fc_forecast()
     preds_1 <- forecast_tbl %>% dplyr::filter(.model_id == 1) %>% dplyr::pull(.value)
     preds_2 <- forecast_tbl %>% dplyr::filter(.model_id == 2) %>% dplyr::pull(.value)
-    expect_equal(
-        length(future_data$value),
-        length(preds_1),
-        length(preds_2)
-    )
+    expect_length(preds_1, nrow(future_data))
+    expect_length(preds_2, nrow(future_data))
+    expect_false(anyNA(preds_1))
+    expect_false(anyNA(preds_2))
 
     expect_equal(preds_1, preds_2)
 
@@ -281,7 +318,10 @@ test_that("Chunked Recursive Tests - Uneven ", {
     # * fcflow Refit ----
 
     retrain_tbl <- train_data %>% group_by(id) %>% dplyr::slice(1:200) %>% ungroup()
-    future_tbl  <- train_data %>% group_by(id) %>% dplyr::slice(201:224) %>% ungroup()
+    future_tbl  <- recursive_new_data(
+        train_data, n_known = 200, n_new = 24,
+        lag_fun = lag_transformer_grouped, id = "id"
+    )
 
     # wflw_fit_lm_recursive %>% fc_model_refit(retrain_tbl)
 
@@ -314,11 +354,10 @@ test_that("Chunked Recursive Tests - Uneven ", {
     preds_1 <- forecast_refit_tbl %>% dplyr::filter(.model_id == 1) %>% dplyr::pull(.value)
     preds_2 <- forecast_refit_tbl %>% dplyr::filter(.model_id == 2) %>% dplyr::pull(.value)
 
-    expect_equal(
-        length(future_tbl$value),
-        length(preds_1),
-        length(preds_2)
-    )
+    expect_length(preds_1, nrow(future_tbl))
+    expect_length(preds_2, nrow(future_tbl))
+    expect_false(anyNA(preds_1))
+    expect_false(anyNA(preds_2))
 
     expect_equal(preds_1, preds_2)
 
@@ -394,7 +433,10 @@ test_that("Chunked Recursive Tests - Single ", {
     # * fcflow Refit ----
 
     retrain_tbl <- m750_lagged %>% slice(1:200)
-    future_tbl  <- m750_lagged %>% slice(201:224)
+    future_tbl  <- recursive_new_data(
+        m750_extended, n_known = 200, n_new = 24,
+        lag_fun = function(d) recipes::bake(recipes::prep(recipe_lag), new_data = d)
+    )
 
     refit_tbl <- fc_table(
         model_fit_lm_recursive
@@ -410,10 +452,8 @@ test_that("Chunked Recursive Tests - Single ", {
         )
 
     preds <- forecast_refit_tbl %>% dplyr::filter(.model_id == 1) %>% dplyr::pull(.value)
-    expect_equal(
-        length(future_tbl$value),
-        length(preds)
-    )
+    expect_length(preds, nrow(future_tbl))
+    expect_false(anyNA(preds))
 
     expect_lt(max(preds), 10600)
     expect_gt(min(preds), 8800)
@@ -485,7 +525,7 @@ test_that("Chunked Recursive Tests - Single ", {
     # * fcflow Refit ----
 
     retrain_tbl <- train_data %>% slice(1:200)
-    future_tbl  <- train_data %>% slice(201:224)
+    future_tbl  <- recursive_new_data(train_data, n_known = 200, n_new = 24, lag_fun = lag_transformer)
 
     # wflw_fit_lm_recursive %>% fc_model_refit(retrain_tbl)
 
@@ -505,10 +545,8 @@ test_that("Chunked Recursive Tests - Single ", {
     # forecast_refit_tbl %>% plot_fc_forecast()
 
     preds <- forecast_refit_tbl %>% dplyr::filter(.model_id == 1) %>% dplyr::pull(.value)
-    expect_equal(
-        length(future_tbl$value),
-        length(preds)
-    )
+    expect_length(preds, nrow(future_tbl))
+    expect_false(anyNA(preds))
 
     expect_lt(max(preds), 10600)
     expect_gt(min(preds), 8100)
@@ -590,11 +628,10 @@ test_that("Chunked Recursive Tests - Single ", {
     # forecast_tbl %>% group_by(id) %>% plot_fc_forecast()
     preds_1 <- forecast_tbl %>% dplyr::filter(.model_id == 1) %>% dplyr::pull(.value)
     preds_2 <- forecast_tbl %>% dplyr::filter(.model_id == 2) %>% dplyr::pull(.value)
-    expect_equal(
-        length(future_data$value),
-        length(preds_1),
-        length(preds_2)
-    )
+    expect_length(preds_1, nrow(future_data))
+    expect_length(preds_2, nrow(future_data))
+    expect_false(anyNA(preds_1))
+    expect_false(anyNA(preds_2))
 
     expect_equal(preds_1, preds_2)
 
@@ -603,7 +640,10 @@ test_that("Chunked Recursive Tests - Single ", {
     # * fcflow Refit ----
 
     retrain_tbl <- train_data %>% group_by(id) %>% dplyr::slice(1:200) %>% ungroup()
-    future_tbl  <- train_data %>% group_by(id) %>% dplyr::slice(201:224) %>% ungroup()
+    future_tbl  <- recursive_new_data(
+        train_data, n_known = 200, n_new = 24,
+        lag_fun = lag_transformer_grouped, id = "id"
+    )
 
     # wflw_fit_lm_recursive %>% fc_model_refit(retrain_tbl)
 
@@ -636,11 +676,10 @@ test_that("Chunked Recursive Tests - Single ", {
     preds_1 <- forecast_refit_tbl %>% dplyr::filter(.model_id == 1) %>% dplyr::pull(.value)
     preds_2 <- forecast_refit_tbl %>% dplyr::filter(.model_id == 2) %>% dplyr::pull(.value)
 
-    expect_equal(
-        length(future_tbl$value),
-        length(preds_1),
-        length(preds_2)
-    )
+    expect_length(preds_1, nrow(future_tbl))
+    expect_length(preds_2, nrow(future_tbl))
+    expect_false(anyNA(preds_1))
+    expect_false(anyNA(preds_2))
 
     expect_equal(preds_1, preds_2)
 

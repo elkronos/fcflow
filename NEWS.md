@@ -55,6 +55,7 @@ Breaking changes:
 - Objects saved with modeltime, such as a model table or a fitted model written with `saveRDS()`, do not work with fcflow. Their classes and the package recorded in their model specifications carry the old names, and predicting from them tries to load modeltime. Fit the models again with fcflow. <!-- rename:keep -->
 - fcflow and upstream modeltime cannot be loaded in one R session. Both register the same parsnip models, so loading the second one fails. The failed load still replaces the first package's methods for the models both define (predict, print, translate and update), so after any error that names the other package, including one from predicting with an object saved by modeltime, restart R before you continue.
 - Messages, errors and print headers no longer name the package. For example, a failed calibration says "All models failed calibration", and a model table prints under "# Model Table".
+- `m750_models` holds two models, ARIMA and GLMNET, and no longer needs prophet. The PROPHET model is gone, so the GLMNET model is now model 2 (it was model 3). The script `data-raw/m750_models.R` in the source repository builds the dataset.
 
 Speed and memory:
 
@@ -82,6 +83,9 @@ Changes to defaults and results:
 - Loading fcflow no longer sets `OMP_THREAD_LIMIT=1` for the session and its child processes.
 - The best-model report from `fc_nested_select_best()` and `extract_nested_best_model_report()` is a plain tibble. It no longer carries copies of the nested logs as attributes.
 - `fc_nested_fit()` reuses the calibration predictions for the test forecast. Engines whose predictions change between calls without R's random number generator give the same values in both, where they used to differ.
+- `fc_table()` and `as_fc_table()` use the names of their models as descriptions: `fc_table(trend = fit_lm)` gives the description "trend". Models without a name keep the description made from the model.
+- `fc_nested_fit()` uses the names of the models in `...` or `model_list` as their descriptions, exactly as given, in the model tables, accuracy, forecasts and error report, and `fc_nested_refit()` keeps them. Models without a name keep the shortened description, such as "ETSMADM" for "ETS(M,AD,M)".
+- `fc_refit()` keeps a description you chose, as `fc_nested_refit()` does: a name given in `fc_table(my_arima = fit)`, a description set with `update_model_description()`, or a workflow id that `fc_fit_workflowset()` used. Only a description made from the model changes when the refit changes the model: it becomes "UPDATE: " and the new description, and in the model table of a nested fit the shortened description, such as "ETSMAA", becomes the shortened new description. Before, a refit that changed the model replaced any description. The `.model_desc` column of the refit table no longer carries the names given to the models.
 
 Fixes for results that were wrong without any warning:
 
@@ -107,6 +111,7 @@ Fixes for results that were wrong without any warning:
 - A second refit of a recursive workflow showed the description `UPDATE: RECURSIVE RECURSIVE LM`. It keeps the user's label.
 - `fc_forecast()` gave wrong intervals when a column kept from `new_data` (with `keep_data = TRUE` or `conf_by_id = TRUE`) was named `s`, `q_val` or `conf_interval`. Those columns no longer change the intervals.
 - `update()` on the ARIMA part of an `auto_arima_xgboost` model refit on any object named `outcome` in the user's workspace. It now stops with an error.
+- A column named `.pred` in `new_data` or `actual_data` replaced the actual values in `fc_calibrate()` and `fc_forecast()`, which gave wrong residuals, accuracy and intervals. It no longer does, and a column named `.pred_res` no longer makes every model fail calibration.
 
 Fixes for errors and lost output:
 
@@ -130,7 +135,15 @@ Fixes for errors and lost output:
 - `conf_by_id = TRUE` on an uncalibrated table no longer adds `new_data` columns or prints LOCAL CONFIDENCE.
 - `update_model_description()` and `pluck_fc_model()` require one existing `.model_id`. `add_fc_model()` checks `location`. `create_model_grid()` accepts namespaced and local functions.
 - `fc_forecast(conf_by_id = TRUE)` dropped an id column named `.ci`, and stopped with a duplicate-name error when the id or a kept column was named `data` or `..rowid`. These cases work.
-- `fc_calibrate()` and `fc_forecast()` failed, or gave row numbers as forecast dates, when a tibble passed as `new_data` had a column named `idx`. Tibbles with that column work; plain data frames still fail.
+- `fc_calibrate()`, `fc_accuracy()` and `fc_forecast()` failed, or gave row numbers as forecast dates, when the data had a column named `idx`. Tibbles and plain data frames with that column now give the same results as without it, and so does data with a column named `ids` or another name the package uses internally.
+- `fc_forecast(keep_data = TRUE)` keeps columns of `new_data` and `actual_data` that have the name of a forecast column (`.model_id`, `.model_desc`, `.key`, `.index`, `.value`, `.conf_lo` or `.conf_hi`) under a new name with the prefix `data`, for example `data.value`, and warns about it. Before, the forecast failed, or for `.index` renamed its own index column. `conf_by_id = TRUE` no longer fails on such columns, and a column named `.nested.col` is kept as `data.nested.col` instead of being dropped.
+- `naive_reg()` and `window_reg()` models with an `id` predict `NA`, with a warning, for an id they have no training data for: a new id, or one whose training values are all missing. The other ids keep their predictions. Before, the model failed for every id, or predicted `NA` without a warning.
+- `fc_accuracy(acc_by_id = TRUE)` keeps one row per id when a metric cannot be computed for one series, for example `mase()` of a series with one row. That metric is `NA` for that series, with a warning, and the other series keep their metrics. Before, all metrics were `NA` and the table fell back to global accuracy. A model that failed calibration no longer gives the warning that the id column was not detected.
+- `fc_fit_workflowset()` stops with an error that names each workflow with `tune()` placeholders and its parameters. Before, each such workflow became an empty model in the table with only a message.
+- `adam_reg()` models saved with `saveRDS()` and read back with `readRDS()` forecast with smooth 4.5 and later. smooth 4.5 and later keep a C++ object in the fit that does not survive saving, so these models could not forecast. The predict method now rebuilds that object from the fitted model without estimating the model again.
+- The print methods of model tables, forecasts, nested tables, nested forecasts and nested splits return the object invisibly. They returned a copy without its class, or for nested splits the printed text.
+- `predict()` on a recursive object that is neither a parsnip model nor a workflow stops with a clear error instead of "object 'ret' not found".
+- Printing an `arima_boost()` or `prophet_boost()` fit without regressors shows "None (no external regressors)" for the XGBoost model instead of a bare `NULL`.
 
 New warnings and messages:
 
@@ -144,6 +157,9 @@ New warnings and messages:
 - NAIVE and SNAIVE warn about series that end with missing values and about season positions without a value.
 - `nest_timeseries()` warns when `.length_future` exceeds the extension or ids are dropped, and `split_nested_timeseries()` warns for series too short to split.
 - Model warnings from calibration no longer arrive wrapped in a `dplyr::mutate()` warning.
+- `fc_forecast()` warns about arguments in `...` that it does not use: every argument when `h` is not used, and with `h` every argument other than the `timetk::future_frame()` arguments it passes on. A misspelled argument such as `conf_level` used to be ignored without a word.
+- `fc_calibrate()` warns about any argument in `...`, which it never used. Its help page had said they were passed to `fc_forecast()`.
+- `fc_accuracy()`, `fc_residuals()` and `fc_residuals_test()` warn under their own name about arguments in `...` that they do not use. They pass `id` to `fc_calibrate()`, and `fc_residuals_test()` also `quiet`, only when they calibrate `new_data`. A misspelled argument, such as `metric_sett` in `fc_accuracy()`, used to be ignored without a word.
 
 Parallel processing:
 
@@ -157,6 +173,7 @@ Nested forecasting:
 - `fc_nested_fit()` and `fc_nested_refit()` log calibration and forecast failures, which were silent. `extract_nested_error_report()` gains a `.stage` column, and `.error_desc` holds the full condition message.
 - `fc_nested_fit()` with no models, or with an element that is neither a workflow, a fitted parsnip model nor a class with its own `fc_model_refit()` method, stops with an error naming its position.
 - Nested data store the id column name in an `"id"` attribute, so the id no longer has to be the first column.
+- `fc_nested_fit()` no longer fails for every model when the data has a column named `x`, and `extract_nested_train_split()` and `extract_nested_test_split()` work when the data has a column named `split_list`. `fc_nested_forecast(id_subset =)` and the `.id_subset` argument of the nested extractors returned every id when the id column was named `id_subset` or `.id_subset`. They now return the ids asked for.
 
 New functions, arguments and attributes:
 
@@ -165,11 +182,27 @@ New functions, arguments and attributes:
 - `.by_id` argument for `plot_fc_residuals()`.
 - `fc_refit()` results carry a `"fc_refit"` attribute with the refit data's date range per series.
 - `fc_residuals()` results carry an `"fc_id_cols"` attribute naming the series id columns, which `fc_residuals_test()` and `plot_fc_residuals()` use.
+- `prophet_reg()` and `prophet_boost()` accept `growth = "flat"` for a constant trend, which needs prophet 1.0 or later. Before, "flat" was replaced by "linear" with a message. The `growth()` tuning parameter keeps its values, "linear" and "logistic", so existing grids do not change; to tune a flat trend, add it with `growth(values = c("linear", "logistic", "flat"))`.
+- `fc_forecast()` passes the `timetk::future_frame()` arguments `.inspect_weekdays`, `.inspect_months`, `.skip_values` and `.insert_values` from `...` to the new data that `h` builds, for example to skip holidays. `.date_var` is not among them: the date column comes from the data.
+- `arima_args` engine argument for `arima_boost()`: a named list passed to `forecast::Arima()` or `forecast::auto.arima()`, for example `optim.control` or `fixed`. `set_engine()` sends the arguments that the engine does not name to XGBoost, so these options had no way to reach the ARIMA model. A value in `arima_args` takes precedence over an engine argument of the same name. The `arima_xgboost` engine still fits with `method = "CSS-ML"`, so existing fits do not change; `arima_args = list(method = "ML")` matches the `arima` engine of `arima_reg()`.
 
-Requirements:
+Internal changes:
 
-- R >= 3.6.0.
+- `seasonal_reg()` with the `stlm_arima` engine passes future regressors to `forecast()` as `newxreg`, the name `forecast::forecast.stlm()` gives that argument. Predictions do not change.
+- Printing an `arima_reg()` fit with the `auto_arima` engine and reading the description of a fitted model no longer rely on partial matching of `$`. A description comes only from an element named exactly `desc`, so an element such as `description` in another engine's fit object can no longer become the description.
+- The prophet prior dials `prior_scale_changepoints()`, `prior_scale_seasonality()` and `prior_scale_holidays()` default to `trans = scales::transform_log10()`, the current name of `scales::log10_trans()`. The parameter values do not change.
+- `create_xreg_recipe()` and the engines that use it turn ordered factor regressors into plain factors with `recipes::step_mutate(dplyr::across())` instead of the superseded `step_mutate_at()`. `juice_xreg_recipe()` uses `bake(new_data = NULL)` instead of `juice()`. Processed regressors and forecasts do not change.
+
+Requirements and installation:
+
+- prophet and xgboost move from Imports to Suggests, and StanHeaders is no longer a dependency. Installing fcflow no longer installs prophet, rstan, xgboost and the compiled packages they need. Install prophet for `prophet_reg()` and `prophet_boost()`, and xgboost for `prophet_boost()`, `arima_boost()` and parsnip's `boost_tree()` with the xgboost engine, which several vignettes use. The README shows the install command.
+- When prophet or xgboost is missing, fitting or predicting with a model that needs it stops with an error that names the package. Direct calls of the engine functions, such as `prophet_fit_impl()` and `xgboost_impl()`, also check for the package: the message names the models that use it, and an interactive session offers to install it.
+- With xgboost 2.0.0 or later, `arima_boost()` and `prophet_boost()` models with regressors, which train an XGBoost model, need parsnip 1.4.1 or later. fcflow checks this when it trains XGBoost and stops with an install prompt, so a setup with an older xgboost can keep an older parsnip.
+- R 4.1.0 or later is required (modeltime 1.3.5 needed 3.5.0). recipes moves from Suggests to Imports. New minimum versions: yardstick 1.2.0, cli 3.4.0, scales 1.3.0 and purrr 1.0.0, and testthat 3.1.7 for the tests.
 - `vctrs` (>= 0.5.2) and `withr` join Imports, `codetools` joins Suggests, and `doRNG` leaves Suggests.
+- tidymodels, rstan, slider, webshot and qpdf are no longer suggested. The examples and vignettes attach the packages they use, such as parsnip, recipes, rsample and workflows, instead of tidymodels.
+- `plot_fc_forecast(.trelliscope = TRUE)` checks for trelliscopejs first and stops with an install prompt when it is missing, instead of failing after the plot is built.
+- The examples of the Model Table functions, such as `fc_table()`, `fc_calibrate()`, `fc_forecast()`, `fc_accuracy()`, `fc_refit()` and `fc_residuals()`, fit `arima_reg()` or `exp_smoothing()` instead of `prophet_reg()`, so they run without prophet. Examples that need prophet, xgboost, workflowsets or reactable run only when that package is installed.
 
 # modeltime 1.3.5
 

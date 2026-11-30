@@ -19,7 +19,9 @@ If provided, overrides any calibration data.}
 (Applies Box-Pierce and Ljung-Box Tests)}
 
 \item{...}{Passed to \code{\link[=fc_calibrate]{fc_calibrate()}} when \code{object} is a Model Table
-and \code{new_data} is provided, for example \code{id} or \code{quiet}.}
+and \code{new_data} is provided: only \code{id} and \code{quiet}. Other arguments are
+ignored with a warning, and so are \code{id} and \code{quiet} when nothing is
+calibrated.}
 }
 \value{
 A tibble with one row per model, or per model and id when the residuals
@@ -103,16 +105,16 @@ splits <- initial_time_split(m750, prop = 0.9)
 
 # --- MODELS ---
 
-# Model 1: prophet ----
-model_fit_prophet <- prophet_reg() \%>\%
-    set_engine(engine = "prophet") \%>\%
+# Model 1: auto_arima ----
+model_fit_arima <- arima_reg() \%>\%
+    set_engine(engine = "auto_arima") \%>\%
     fit(value ~ date, data = training(splits))
 
 
 # ---- MODEL TABLE ----
 
 models_tbl <- fc_table(
-    model_fit_prophet
+    model_fit_arima
 )
 
 # ---- RESIDUALS ----

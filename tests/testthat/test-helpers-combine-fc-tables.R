@@ -1,11 +1,9 @@
-context("TEST COMBINING MULTIPLE MODEL TABLES")
-
-
 # Tests ----
 
 test_that("combine_fc_table(): succeeds with fc_tbl classes", {
 
     skip_on_cran()
+    skip_if_not_installed("prophet")
 
     #
 
@@ -55,7 +53,7 @@ test_that("combine_fc_table(): succeeds with fc_tbl classes", {
             # Bad
             model_fit_arima
         )
-    })
+    }, "must be Model Tables")
 
 
     # combine_fc_table(): Removes columns when combining calibration tbl

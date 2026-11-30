@@ -1,12 +1,11 @@
-context("PANEL DATA")
-
-
 # PANEL DATA - FORECAST JUMBLED ----
 
 test_that("Panel Data - Forecast Jumbled", {
 
     skip_on_cran()
     skip_if_not_installed("kernlab")
+    skip_if_not_installed("prophet")
+    skip_if_not_installed("xgboost")
     #
 
     m4_monthly_jumbled <- timetk::m4_monthly %>%
@@ -111,7 +110,7 @@ test_that("Panel Data - Forecast Jumbled", {
             wflw_fit_svm
         ) %>%
             fc_forecast(h = "2 years", actual_data = data_set)
-    })
+    }, "Overlapping dates detected")
 
     # Using h with overlapping actual data
     expect_error({
@@ -121,7 +120,7 @@ test_that("Panel Data - Forecast Jumbled", {
         ) %>%
             fc_calibrate(data_set, quiet = FALSE) %>%
             fc_forecast(h = "2 years")
-    })
+    }, "Overlapping dates detected")
 
 })
 

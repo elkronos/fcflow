@@ -331,8 +331,8 @@ naive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
 
     data <- index_tbl %>%
         dplyr::mutate(
-            .actual    =  y,
-            .fitted    =  fitted_values,
+            .actual    =  .env$y,
+            .fitted    =  .env$fitted_values,
             .residuals = .actual - .fitted
         )
 
@@ -475,8 +475,8 @@ snaive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
 
     data <- index_tbl %>%
         dplyr::mutate(
-            .actual    =  y,
-            .fitted    =  fitted_values,
+            .actual    =  .env$y,
+            .fitted    =  .env$fitted_values,
             .residuals = .actual - .fitted
         )
 
@@ -739,12 +739,12 @@ snaive_season <- function(data, id, idx_col, period, step) {
     values_tbl <- data %>%
         dplyr::left_join(last_tbl, by = ".grp") %>%
         dplyr::mutate(
-            .offset = snaive_offset(.data[[idx_col]], .data$.last, step, fit = TRUE,
-                                    rows = snaive_uses_rows(step, .data$.grp[1])),
+            .offset = snaive_offset(.data[[idx_col]], .data$.last, .env$step, fit = TRUE,
+                                    rows = snaive_uses_rows(.env$step, .data$.grp[1])),
             .by     = dplyr::all_of(".grp")
         ) %>%
         dplyr::filter(!is.na(.data$value), !is.na(.data$.offset)) %>%
-        dplyr::mutate(.slot = snaive_slot(.data$.offset, period)) %>%
+        dplyr::mutate(.slot = snaive_slot(.data$.offset, .env$period)) %>%
         # Latest row per series and slot. A grouped slice_max() evaluates once
         # per series and slot, which is slow for many series or long seasons.
         # arrange() sorts stably, so of tied rows the first one stays.
@@ -806,8 +806,8 @@ snaive_season_predict <- function(model, new_data, id, idx_col, period, step, la
         dplyr::select(dplyr::all_of(c(id, idx_col))) %>%
         dplyr::left_join(last_index, by = id) %>%
         dplyr::mutate(
-            .slot = snaive_slot(snaive_offset(.data[[idx_col]], .data$.last, step,
-                                              rows = snaive_uses_rows(step, .data[[id]][1])), period),
+            .slot = snaive_slot(snaive_offset(.data[[idx_col]], .data$.last, .env$step,
+                                              rows = snaive_uses_rows(.env$step, .data[[id]][1])), .env$period),
             .by   = dplyr::all_of(id)
         ) %>%
         dplyr::left_join(lookup_tbl, by = c(id, ".slot")) %>%

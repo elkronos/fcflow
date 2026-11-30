@@ -1,5 +1,3 @@
-context("P2: PARALLEL REFIT TRANSFER AND STORED TRAINING DATA")
-
 # HELPERS ----
 
 m750_p2 <- timetk::m4_monthly %>% dplyr::filter(id == "M750")
@@ -331,6 +329,7 @@ test_that("P2-7: parallel refit of one model and of an empty table", {
 
 test_that("P2-7: parallel refit of a model that stores a call with ..1", {
 
+    skip_if_quick()
     skip_on_cran()
     skip_if_not_installed("future")
     skip_if_not_installed("doFuture")
@@ -462,21 +461,17 @@ round_trip_p2 <- function(x) {
     readRDS(path)
 }
 
-# smooth 4.5 and later keep a C++ object (adamCpp) in each ADAM fit, and
-# forecast.adam() calls it. Its pointer does not survive saveRDS(), so a
-# reloaded ADAM fit cannot forecast with these smooth versions, on main as
-# well. For such fits, check the part that P2-8 slims: the stored xreg recipe
-# bakes new data the same way after the reload.
+# The reloaded fit predicts as before. smooth 4.5 and later keep a C++ object
+# (adamCpp) in each ADAM fit that saveRDS() does not keep; the predict methods
+# rebuild it (P3-14, test-adam-saved.R). The stored xreg recipe, which P2-8
+# slims, bakes new data the same way after the reload.
 expect_adam_round_trip_p2 <- function(fit, new_data, preds) {
     rds <- round_trip_p2(fit)
-    if (is.null(fit$fit$models$model_1$adamCpp)) {
-        expect_identical(predict(rds, new_data), preds)
-    } else {
-        expect_identical(
-            bake_xreg_recipe(rds$fit$extras$xreg_recipe, new_data, format = "tbl"),
-            bake_xreg_recipe(fit$fit$extras$xreg_recipe, new_data, format = "tbl")
-        )
-    }
+    expect_identical(predict(rds, new_data), preds)
+    expect_identical(
+        bake_xreg_recipe(rds$fit$extras$xreg_recipe, new_data, format = "tbl"),
+        bake_xreg_recipe(fit$fit$extras$xreg_recipe, new_data, format = "tbl")
+    )
 }
 
 test_that("P2-8: fitted models keep the xreg recipe without the training data", {
@@ -571,9 +566,11 @@ test_that("P2-8: create_xreg_recipe() steps keep no environment with the data", 
     predictors <- m750_x_p2 %>% dplyr::select(-value)
 
     # Selectors resolve when the unprepped recipe is prepped later
+    # Steps keep their quosures in `terms`, step_mutate() in `inputs`
     spec <- create_xreg_recipe(predictors, prepare = FALSE)
+    expect_true(any(purrr::map_lgl(spec$steps, ~ inherits(.x, "step_mutate"))))
     for (step in spec$steps) {
-        for (q in step$terms) expect_identical(rlang::quo_get_env(q), baseenv())
+        for (q in c(step$terms, step$inputs)) expect_identical(rlang::quo_get_env(q), baseenv())
     }
     expect_false(holds_rows(spec$steps, nrow(predictors)))
 
@@ -646,6 +643,8 @@ test_that("P2-8: recursive recipe transforms keep only the prepped recipe", {
 
 test_that("P2-8: arima_boost stores the ARIMA call with the series and without the function", {
 
+    skip_if_not_installed("xgboost")
+
     train <- m750_x_p2[1:280, ]
     test  <- m750_x_p2[281:306, ]
 
@@ -689,6 +688,8 @@ test_that("P2-8: arima_boost stores the ARIMA call with the series and without t
 })
 
 test_that("P2-8: update() on the arima_xgboost ARIMA refits on the training series", {
+
+    skip_if_not_installed("xgboost")
 
     train <- m750_x_p2[1:120, ]
 
@@ -760,6 +761,7 @@ test_that("P2-8: update() on the arima_xgboost ARIMA refits on the training seri
 
 test_that("P2-8: ADAM models with the slim xreg recipe predict the same after saveRDS()", {
 
+    skip_if_quick()
     skip_if_not_installed("smooth")
 
     train <- m750_x_p2[1:280, ]
