@@ -250,3 +250,35 @@ test_that("a recipe predictor named .pred or .pred_res does not change the actua
         }
     }
 })
+
+test_that("conf_by_id = TRUE keeps the columns found only in actual_data, as the warning says", {
+
+    cal <- fc_calibrate(fcn_panel_tbl(), new_data = fcn_panel_test, id = "id")
+
+    for (as_kind in list(tibble::as_tibble, as.data.frame)) {
+        new_data    <- as_kind(fcn_panel_test)
+        # A plain column and one named like a forecast column, not in new_data
+        actual_data <- as_kind(fcn_add(fcn_add(fcn_panel, "extra"), ".conf_hi"))
+
+        fcasts <- list()
+        for (by_id in c(FALSE, TRUE)) {
+            info <- paste("conf_by_id:", by_id, "data frame:", !tibble::is_tibble(new_data))
+            expect_warning(
+                fcast <- fc_forecast(
+                    cal, new_data = new_data, actual_data = actual_data,
+                    conf_by_id = by_id, keep_data = TRUE
+                ),
+                "`.conf_hi` as `data.conf_hi`", fixed = TRUE, info = info
+            )
+            actual <- fcast$.key == "actual"
+            expect_true(all(c("extra", "data.conf_hi") %in% names(fcast)), info = info)
+            expect_equal(fcast$extra[actual], actual_data$extra, info = info)
+            expect_equal(fcast$data.conf_hi[actual], actual_data$.conf_hi, info = info)
+            expect_true(all(is.na(fcast$extra[!actual])), info = info)
+            fcasts[[as.character(by_id)]] <- fcast
+        }
+
+        # The same columns with and without intervals by id
+        expect_setequal(names(fcasts[["TRUE"]]), names(fcasts[["FALSE"]]))
+    }
+})

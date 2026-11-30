@@ -594,10 +594,12 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
                         id            = !! id_col
                     )
 
-                # Keep the id column, plus the forecast data when `keep_data = TRUE`
+                # Keep the id column, plus the forecast data when `keep_data = TRUE`:
+                # the columns of new_data and actual_data under the names that
+                # rename_kept_data() and warn_kept_data_names() give them
                 std_cols  <- c(".model_id", ".model_desc", ".key", ".index", ".value", ".conf_lo", ".conf_hi")
                 data_cols <- if (!is.null(new_data)) {
-                    kept_data_names(names(new_data), taken = kept_data_taken(new_data, actual_data))
+                    kept_data_names(kept_data_taken(new_data, actual_data))
                 } else {
                     setdiff(names(ret), std_cols)
                 }
