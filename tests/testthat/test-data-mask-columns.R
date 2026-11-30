@@ -161,6 +161,21 @@ test_that("P3-13: model table columns named like locals do not reach the verb fa
     expect_equal(acc_masked$acc_results, rep("x", 3))
 })
 
+test_that("P3-13: a model table column named results does not reach the forecast fallback", {
+
+    tbls <- dmc_tables()
+    cal  <- fc_calibrate(tbls$single, new_data = dmc_test)
+    expected <- fc_forecast(cal, new_data = dmc_test, actual_data = dmc_single)
+
+    # A `.nested.col` column sends the forecast to the dplyr fallback
+    masked <- cal
+    masked$.nested.col <- NA
+    masked$results     <- "x"
+
+    fcast <- fc_forecast(masked, new_data = dmc_test, actual_data = dmc_single)
+    expect_equal(fcast[names(expected)], expected, ignore_attr = TRUE)
+})
+
 test_that("P3-13: residual rows never take the id values from a date column named ids", {
 
     # The id values come from test_data when the forecast rows do not carry

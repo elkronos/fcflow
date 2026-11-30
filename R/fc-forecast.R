@@ -893,12 +893,12 @@ safe_fc_forecast_map <- function(data, new_data = NULL, h = NULL, actual_data = 
 
     # Rows of each forecast after the model's columns, without the
     # unnecessary columns (see unnest_model_results()). The verbs keep the
-    # expression of the former code: dplyr evaluates it among the columns of
-    # `data` and shows it in its errors.
+    # expression of the former code, which dplyr shows in its errors. `.env$`
+    # keeps a column of `data` named `results` from taking the local's place.
     ret <- unnest_model_results(data, forecasts, drop = c(".model", ".type", ".calibration_data"))
     if (is.null(ret)) {
         ret <- data %>%
-            dplyr::mutate(.nested.col = purrr::map(results, "result")) %>%
+            dplyr::mutate(.nested.col = purrr::map(.env$results, "result")) %>%
             dplyr::select(-.model, -.type, -.calibration_data) %>%
             tidyr::unnest(cols = .nested.col)
     }
