@@ -677,7 +677,8 @@ predict.prophet_xgboost_fit_impl <- function(object, new_data, ...) {
 #' @export
 prophet_xgboost_predict_impl <- function(object, new_data, ...) {
 
-    # Also loads prophet, whose predict() method a model read with readRDS() needs
+    # Loading prophet registers its predict() method. parsnip's predict() loads
+    # it too (load_libs()), so this matters for direct calls of this function
     check_engine_pkg("prophet")
 
     # PREPARE INPUTS

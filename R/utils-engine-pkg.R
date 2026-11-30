@@ -1,14 +1,20 @@
 # ENGINE PACKAGES ----
 
 # prophet and xgboost are suggested packages: only the engines that use them
-# need them. Their fit and predict functions call check_engine_pkg() first, so
-# a missing package stops with a message that names the models that need it,
-# and an interactive session offers to install it (rlang::check_installed()).
-# The check also loads the package's namespace, which registers its S3
-# methods, such as predict() for prophet models. That matters when a saved
-# model is predicted after readRDS() and on parallel workers, where nothing
-# else may have loaded the package. Tests mock this function to simulate a
-# missing package.
+# need them. The engines register them with parsnip::set_dependency(), so
+# parsnip's fit() and predict() check for them (check_installs()) and load
+# them (load_libs()) before any fcflow code runs. A missing package then
+# stops with parsnip's message. arima_boost() registers xgboost for both of
+# its engines, so parsnip asks for xgboost even for a model without
+# regressors.
+#
+# The exported fit and predict functions of these engines, such as
+# prophet_fit_impl() and xgboost_impl(), call check_engine_pkg() first. That
+# covers direct calls, which skip parsnip: a missing package stops with a
+# message that names the models that need it, and an interactive session
+# offers to install it (rlang::check_installed()). The check also loads the
+# package's namespace, which registers its S3 methods, such as predict() for
+# prophet models. Tests mock this function to simulate a missing package.
 check_engine_pkg <- function(pkg, reason = engine_pkg_reason(pkg), version = NULL,
                              call = rlang::caller_env()) {
     rlang::check_installed(pkg, reason = reason, version = version, call = call)

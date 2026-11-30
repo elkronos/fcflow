@@ -85,7 +85,8 @@ xgboost_impl <- function(x, y,
 #' @export
 xgboost_predict <- function(object, newdata, ...) {
 
-    # Also loads xgboost, whose predict() method a model read with readRDS() needs
+    # Loading xgboost registers its predict() method. parsnip's predict() loads
+    # it too (load_libs()), so this matters for direct calls of this function
     check_engine_pkg("xgboost")
 
     if (!inherits(newdata, "xgb.DMatrix")) {

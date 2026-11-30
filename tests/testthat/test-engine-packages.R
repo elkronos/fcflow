@@ -73,6 +73,20 @@ test_that("xgboost 2.0.0 and later require parsnip 1.4.1", {
     expect_error(check_xgboost_parsnip("3.0.0"), class = "rlib_error_package_not_found")
 })
 
+# PARSNIP ----
+
+test_that("parsnip lists the engine packages, so its fit() and predict() check for them", {
+    # parsnip checks for these packages before any fcflow code runs, so its
+    # message, not check_engine_pkg()'s, is the one users see through fit()
+    # and predict(). arima_boost() needs xgboost even without regressors.
+    pkgs <- function(spec) parsnip::required_pkgs(spec)
+
+    expect_true("xgboost" %in% pkgs(arima_boost() %>% parsnip::set_engine("auto_arima_xgboost")))
+    expect_true("xgboost" %in% pkgs(arima_boost() %>% parsnip::set_engine("arima_xgboost")))
+    expect_true("prophet" %in% pkgs(prophet_reg() %>% parsnip::set_engine("prophet")))
+    expect_true(all(c("prophet", "xgboost") %in% pkgs(prophet_boost() %>% parsnip::set_engine("prophet_xgboost"))))
+})
+
 # PROPHET ----
 
 test_that("prophet engines stop before fitting when prophet is missing", {
@@ -141,7 +155,7 @@ test_that("the xgboost wrappers stop when xgboost is missing", {
     expect_identical(log$asked, c("xgboost", "xgboost"))
 })
 
-test_that("arima_boost needs xgboost only for regressors", {
+test_that("arima_xgboost_fit_impl() needs xgboost only for regressors", {
     log <- local_missing_engine_pkg("xgboost")
 
     # Without regressors the model is a plain ARIMA
