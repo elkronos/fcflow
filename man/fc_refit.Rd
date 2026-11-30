@@ -40,6 +40,14 @@ Parameters are recycled during retraining using the following criteria:
 \item All preprocessing steps will be reused on the data
 }
 
+\strong{Model Descriptions}
+
+A description you chose stays after the refit: a name given in
+\code{fc_table(my_arima = model_fit)} or a description set with
+\code{\link[=update_model_description]{update_model_description()}}. A description that \code{fc_table()} made from the
+model becomes "UPDATE: " followed by the new description when the refit
+changes it, for example when an automated model picks other orders.
+
 \strong{Refit}
 
 The \code{fc_refit()} function is used to retrain models trained with \code{fit()}.

@@ -85,6 +85,7 @@ Changes to defaults and results:
 - `fc_nested_fit()` reuses the calibration predictions for the test forecast. Engines whose predictions change between calls without R's random number generator give the same values in both, where they used to differ.
 - `fc_table()` and `as_fc_table()` use the names of their models as descriptions: `fc_table(trend = fit_lm)` gives the description "trend". Models without a name keep the description made from the model.
 - `fc_nested_fit()` uses the names of the models in `...` or `model_list` as their descriptions, exactly as given, in the model tables, accuracy, forecasts and error report, and `fc_nested_refit()` keeps them. Models without a name keep the shortened description, such as "ETSMADM" for "ETS(M,AD,M)".
+- `fc_refit()` keeps a description you chose, as `fc_nested_refit()` does: a name given in `fc_table(my_arima = fit)`, a description set with `update_model_description()`, or a workflow id that `fc_fit_workflowset()` used. Only a description made from the model becomes "UPDATE: " and the new description when the refit changes the model. Before, a refit that changed the model replaced any description. The `.model_desc` column of the refit table no longer carries the names given to the models.
 
 Fixes for results that were wrong without any warning:
 

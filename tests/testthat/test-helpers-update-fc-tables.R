@@ -98,17 +98,82 @@ test_that("TEST MODEL TABLE HELPERS", {
         fc_calibrate(rsample::training(splits)) %>%
         fc_refit(m750)
 
-    # A model whose orders changed in the refit gets "UPDATE: " and its new
-    # description; the others keep the description in the table
-    desc_before <- purrr::map_chr(updated_model_tbl$.model, get_model_description)
-    desc_after  <- purrr::map_chr(refit_tbl$.model, get_model_description)
+    # A description set with update_model_description() stays. A model with
+    # an automatic description whose orders changed in the refit gets
+    # "UPDATE: " and its new description; the others keep the description in
+    # the table
+    desc_before <- unname(purrr::map_chr(updated_model_tbl$.model, get_model_description))
+    desc_after  <- unname(purrr::map_chr(refit_tbl$.model, get_model_description))
     updated     <- desc_before != desc_after
 
-    # The non-seasonal model picks other orders on the longer data
+    # The non-seasonal models pick other orders on the longer data
     expect_true(all(updated[c(1, 3)]))
-    expect_match(refit_tbl$.model_desc[updated], "^UPDATE: ARIMA\\(")
-    expect_equal(refit_tbl$.model_desc[updated], paste0("UPDATE: ", desc_after[updated]))
-    expect_equal(refit_tbl$.model_desc[!updated], updated_model_tbl$.model_desc[!updated])
+    expect_equal(refit_tbl$.model_desc[1:2], c("ARIMA - Parsnip", "ARIMA - Workflow"))
+    expect_match(refit_tbl$.model_desc[3], "^UPDATE: ARIMA\\(")
+    expect_equal(refit_tbl$.model_desc[3], paste0("UPDATE: ", desc_after[3]))
+    expect_equal(refit_tbl$.model_desc[4], updated_model_tbl$.model_desc[4])
+    expect_null(names(refit_tbl$.model_desc))
+
+
+
+    # Names given in fc_table() are descriptions the user chose
+
+    named_tbl <- fc_table(my_arima = model_fit_arima_1, model_fit_arima_1)
+
+    expect_equal(named_tbl$.model_desc, c("my_arima", desc_before[1]))
+    expect_null(names(named_tbl$.model_desc))
+
+    refit_named <- fc_refit(named_tbl, m750)
+
+    expect_equal(
+        refit_named$.model_desc,
+        c("my_arima", paste0("UPDATE: ", desc_after[1]))
+    )
+    expect_null(names(refit_named$.model_desc))
+
+    # "UPDATE: " marks an automatic description, so the next refit that
+    # changes the model updates it again
+    refit_back <- fc_refit(refit_named, rsample::training(splits))
+
+    expect_equal(
+        refit_back$.model_desc,
+        c("my_arima", paste0("UPDATE: ", desc_before[1]))
+    )
+    expect_null(names(refit_back$.model_desc))
+
+    # as_fc_table() gives no names to the descriptions either
+    expect_null(names(as_fc_table(list(a = model_fit_arima_1, model_fit_arima_12))$.model_desc))
+
+})
+
+
+test_that("fc_refit() keeps the workflow ids that fc_fit_workflowset() gives as descriptions", {
+
+    skip_on_cran()
+    skip_if_not_installed("workflowsets")
+
+    m750   <- timetk::m4_monthly %>% dplyr::filter(id == "M750")
+    splits <- rsample::initial_time_split(m750, prop = 0.8)
+
+    wfsets <- workflowsets::workflow_set(
+        preproc = list(base = recipes::recipe(value ~ date, rsample::training(splits))),
+        models  = list(arima = arima_reg(seasonal_period = 1) %>% parsnip::set_engine("auto_arima"))
+    )
+
+    model_tbl <- fc_fit_workflowset(
+        wfsets, rsample::training(splits),
+        control = control_fit_workflowset(allow_par = FALSE)
+    )
+    expect_equal(model_tbl$.model_desc, "BASE_ARIMA")
+
+    refit_tbl <- fc_refit(model_tbl, m750)
+
+    # The refit picks other orders, and the description stays
+    expect_false(identical(
+        get_model_description(model_tbl$.model[[1]]),
+        get_model_description(refit_tbl$.model[[1]])
+    ))
+    expect_equal(refit_tbl$.model_desc, "BASE_ARIMA")
 
 })
 
