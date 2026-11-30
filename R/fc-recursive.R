@@ -419,81 +419,12 @@ predict.recursive_panel <- function(object, new_data, type = NULL, opts = list()
 predict_recursive_model_fit <- function(object, new_data, type = NULL, opts = list(), ...,
                                         .check_order = TRUE) {
 
-    # SETUP ----
-    y_var <- object$spec$y_var
-    if (is.null(y_var)) {
-        y_var      <- object$preproc$y_var
-    }
-    pred_fun   <- parsnip::predict.model_fit
-    .transform <- object$spec[["transform"]]
-    train_tail <- object$spec$train_tail
-    chunk_size <- object$spec$chunk_size
-
-    if (.check_order) {
-        check_recursive_continuity(train_tail, new_data)
-    }
-
-    # Predictions are written into the outcome column
-    new_data   <- recursive_double_outcome(new_data, y_var)
-    train_tail <- recursive_double_outcome(train_tail, y_var)
-
-    idx_sets <- split(x = seq_len(nrow(new_data)),
-                      f = (seq_len(nrow(new_data)) - 1) %/% chunk_size)
-
-    # print({
-    #     list(
-    #         object,
-    #         y_var,
-    #         class(object),
-    #         new_data,
-    #         train_tail
-    #     )
-    # })
-
-
-    # LOOP LOGIC ----
-    .preds <- tibble::tibble(.pred = numeric(nrow(new_data)))
-
-    pred_values <- function(new_data) {
-        recursive_pred_column(pred_fun(object, new_data = new_data, type = type, opts = opts, ...))
-    }
-
-    .first_slice <- new_data %>%
-        dplyr::slice_head(n = chunk_size)
-
-    .preds[idx_sets[[1]],] <- new_data[idx_sets[[1]], y_var] <- pred_values(.first_slice)
-
-    # Rows after the first chunk are not predicted yet. Their outcome values
-    # (the actuals when calibrating on test data) must not feed the lags, so
-    # they are NA as in a real forecast.
-    later_rows <- setdiff(seq_len(nrow(new_data)), idx_sets[[1]])
-    new_data[later_rows, y_var] <- NA
-
-     .temp_new_data <- dplyr::bind_rows(
-         train_tail,
-         new_data
-     )
-
-     n_train_tail <- nrow(train_tail)
-
-     if (length(idx_sets) > 1){
-         for (i in 2:length(idx_sets)) {
-
-             transform_window_start <- min(idx_sets[[i]])
-             transform_window_end   <- max(idx_sets[[i]]) + n_train_tail
-
-             #.nth_slice <- .transform(.temp_new_data[transform_window_start:transform_window_end,], nrow(new_data), idx_sets[[i]])
-             .nth_slice <- .transform(.temp_new_data[transform_window_start:transform_window_end,], length(idx_sets[[i]]))
-
-             .preds[idx_sets[[i]],] <- .temp_new_data[idx_sets[[i]] + n_train_tail, y_var] <-
-                 pred_values(.nth_slice[names(.first_slice)])
-         }
-     }
-
-    warn_recursive_na(.preds$.pred[later_rows], chunk_size)
-
-    return(.preds)
-
+    recursive_predict_fit(
+        object,
+        new_data,
+        pred_fun     = recursive_model_pred_fun(object, type = type, opts = opts, ...),
+        .check_order = .check_order
+    )
 }
 
 predict_recursive_workflow <- function(object, new_data, type = NULL, opts = list(), ...) {
@@ -521,171 +452,13 @@ predict_recursive_workflow <- function(object, new_data, type = NULL, opts = lis
 predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opts = list(), ...,
                                               .check_order = TRUE) {
 
-    # SETUP ----
-    y_var <- object$spec$y_var
-
-    if (is.null(y_var)) {
-        y_var <- object$preproc$y_var
-    }
-
-    pred_fun   <- parsnip::predict.model_fit
-    .transform <- object$spec[["transform"]]
-    train_tail <- object$spec$train_tail
-    id         <- object$spec$id
-    chunk_size <- object$spec$chunk_size
-
-    .id <- dplyr::ensym(id)
-
-    unique_id_new_data <- new_data %>% dplyr::select(!! .id) %>% unique() %>% dplyr::pull()
-
-    unique_id_train_tail <- train_tail %>% dplyr::select(!! .id) %>% unique() %>% dplyr::pull()
-
-    if (length(dplyr::setdiff(unique_id_train_tail, unique_id_new_data)) >= 1){
-        train_tail <- train_tail %>% dplyr::filter(!! .id %in% .env$unique_id_new_data)
-    }
-
-    # Ids of new_data without rows in train_tail have no history for their lags.
-    # The first chunk uses the lags already in new_data, so the tail is only
-    # needed when an id has more rows than chunk_size.
-    ids_without_tail <- setdiff(as.character(unique_id_new_data), as.character(unique_id_train_tail))
-    if (length(ids_without_tail) == length(unique_id_new_data) &&
-        max(table(new_data[[id]], useNA = "ifany")) > chunk_size) {
-        rlang::abort(c(
-            paste0(
-                "`train_tail` has no rows for any id in `new_data` (id ",
-                format_recursive_ids(ids_without_tail), ")."
-            ),
-            "i" = paste(
-                "Recursive panel predictions continue each series from its rows in `train_tail`.",
-                "Create `train_tail` with `panel_tail()` from data that includes these ids."
-            )
-        ))
-    }
-
-    if (.check_order) {
-        check_recursive_continuity(train_tail, new_data, id = id)
-    }
-
-    # Predictions are written into the outcome column
-    new_data   <- recursive_double_outcome(new_data, y_var)
-    train_tail <- recursive_double_outcome(train_tail, y_var)
-
-    n_groups <- dplyr::n_distinct(new_data[[id]])
-    group_size <- max(table(new_data[[id]]))
-
-    idx_sets <- split(x = seq_len(group_size),
-                      f = (seq_len(group_size) - 1) %/% chunk_size)
-
-    # LOOP LOGIC ----
-    new_data <- new_data %>%
-        dplyr::group_by(!! .id) %>%
-        dplyr::mutate(rowid.. = dplyr::row_number()) %>%
-        dplyr::ungroup()
-
-    # Row lookup: position in new_data of the k-th row of each id. Predictions
-    # are matched back by (id, rowid..) so they land on the right rows no
-    # matter how new_data is ordered.
-    new_ids    <- as.character(new_data[[id]])
-    grp_rows   <- split(seq_len(nrow(new_data)), factor(new_ids, levels = unique(new_ids)))
-    flat_rows  <- unlist(grp_rows, use.names = FALSE)
-    grp_offset <- stats::setNames(c(0L, cumsum(lengths(grp_rows)))[seq_along(grp_rows)], names(grp_rows))
-
-    row_lookup <- function(data) {
-        flat_rows[grp_offset[as.character(data[[id]])] + data$rowid..]
-    }
-
-    pred_values <- function(new_data) {
-        recursive_pred_column(pred_fun(object, new_data = new_data, type = type, opts = opts, ...))
-    }
-
-    .preds <- numeric(nrow(new_data))
-
-    if (!y_var %in% names(new_data)) {
-        new_data[[y_var]] <- NA_real_
-    }
-
-    .first_slice <- new_data %>%
-        dplyr::group_by(!! .id) %>%
-        dplyr::slice_head(n = chunk_size) %>%
-        dplyr::ungroup()
-
-    target_rows <- row_lookup(.first_slice)
-
-    # Fix - When ID is dummied
-    if (!is.null(object$spec$remove_id)) {
-        if (object$spec$remove_id) {
-            .first_slice <- .first_slice %>%
-                dplyr::select(-(!! .id))
-        }
-    }
-
-    if ("rowid.." %in% names(.first_slice)) {
-        .first_slice <- .first_slice %>% dplyr::select(-rowid..)
-    }
-
-    preds_i <- pred_values(.first_slice)
-    .preds[target_rows] <- preds_i
-    new_data[[y_var]][target_rows] <- preds_i
-
-    .temp_new_data <- dplyr::bind_rows(train_tail, new_data)
-    n_tail_rows    <- nrow(train_tail)
-    y_temp         <- .temp_new_data[[y_var]]
-
-    # Rows after the first chunk of each id are not predicted yet. Their
-    # outcome values (the actuals when calibrating on test data) must not
-    # feed the lags, so they are NA as in a real forecast.
-    later_rows <- setdiff(seq_len(nrow(new_data)), target_rows)
-    y_temp[n_tail_rows + later_rows] <- NA
-
-    n_train_tail <- if (nrow(train_tail) == 0) 0L else max(table(train_tail[[id]]))
-
-    # Row positions of each id in .temp_new_data (train tail first, then new
-    # data), computed once instead of regrouping on every step
-    temp_grp_rows <- split(seq_len(nrow(.temp_new_data)), .temp_new_data[[id]])
-
-    if (length(idx_sets) > 1){
-        for (i in 2:length(idx_sets)) {
-
-            transform_window_start <- min(idx_sets[[i]])
-            transform_window_end   <- max(idx_sets[[i]]) + n_train_tail
-
-            window_rows <- unlist(lapply(temp_grp_rows, function(r) {
-                if (transform_window_start > length(r)) return(integer(0))
-                r[transform_window_start:min(transform_window_end, length(r))]
-            }), use.names = FALSE)
-
-            .temp_new_data[[y_var]] <- y_temp
-
-            .nth_slice <- .transform(.temp_new_data[window_rows, ] %>%
-                                         dplyr::group_by(!! .id),
-                                     idx_sets[[i]], id)
-
-            target_rows <- row_lookup(.nth_slice)
-
-            # Fix - When ID is dummied
-            if (!is.null(object$spec$remove_id)) {
-                if (object$spec$remove_id) {
-                    .nth_slice <- .nth_slice %>%
-                        dplyr::select(-(!! .id))
-                }
-            }
-
-            if ("rowid.." %in% names(.nth_slice)) {
-                .nth_slice <- .nth_slice %>% dplyr::select(-rowid..)
-            }
-
-            .nth_slice <- .nth_slice[names(.first_slice)]
-
-            preds_i <- pred_values(.nth_slice)
-            .preds[target_rows] <- preds_i
-            y_temp[n_tail_rows + target_rows] <- preds_i
-        }
-    }
-
-    warn_recursive_na(.preds[later_rows], chunk_size, ids_without_tail = ids_without_tail)
-
-    return(tibble::tibble(.pred = .preds))
-
+    recursive_predict_fit(
+        object,
+        new_data,
+        pred_fun     = recursive_model_pred_fun(object, type = type, opts = opts, ...),
+        panel        = TRUE,
+        .check_order = .check_order
+    )
 }
 
 predict_recursive_panel_workflow <- function(object, new_data, type = NULL, opts = list(), ...) {
@@ -721,6 +494,363 @@ predict_recursive_panel_workflow <- function(object, new_data, type = NULL, opts
     fit <- workflow$fit$fit
 
     predict_recursive_panel_model_fit(fit, new_data, type = type, opts = opts, ..., .check_order = FALSE)
+}
+
+# RECURSIVE LOOP ----
+
+#' Recursive prediction loop
+#'
+#' The one loop behind every recursive prediction: `predict()` of recursive
+#' parsnip models and workflows, for a single series and for panel data.
+#' Code that changes how each step is predicted passes its own `pred_fun`
+#' and leaves the loop as it is.
+#'
+#' The loop predicts `new_data` in chunks of `chunk_size` rows (per series
+#' for panel data). The first chunk is predicted from `new_data` as given.
+#' For each later chunk, the loop writes the predictions so far into the
+#' outcome column of `train_tail` followed by `new_data`, with the outcome
+#' of the rows not predicted yet set to `NA`, recomputes the chunk's features
+#' with `transform` and predicts the chunk.
+#'
+#' The prediction function is called once per chunk as
+#' `pred_fun(data, horizon = horizon)`:
+#'
+#' * `data` holds the rows of the chunk with the columns of the first chunk:
+#'   the columns of `new_data`, for panel data without the internal row
+#'   number `rowid..`, and without the id column when `remove_id` is `TRUE`.
+#'   A panel chunk is ordered by id, not in the row order of `new_data`.
+#' * `horizon` is an integer vector with the position of each row of `data`
+#'   within its series in `new_data` (1 for the first row of each series).
+#'   It is the forecast horizon when `new_data` starts one step after
+#'   `train_tail`.
+#' * It returns one numeric prediction per row of `data`, in the same order,
+#'   as a vector or as a data frame with a `.pred` column. These values are
+#'   the predictions that the loop returns, and later chunks compute their
+#'   lags from them. A wrong number of values aborts.
+#'
+#' `recursive_model_pred_fun()` makes the default prediction function, the
+#' parsnip predictions of the model. Other uses pass their own:
+#'
+#' * Post-processing (tailor): predict with the parsnip fit, then apply the
+#'   trained post-processor, so later lags read the adjusted values. Pass it
+#'   to `recursive_predict_fit()` from `predict_recursive_workflow()` and
+#'   `predict_recursive_panel_workflow()`.
+#' * Recursive ensembles: predict each member model on `data` and combine
+#'   the predictions. The ensemble keeps the settings that `recursive()`
+#'   stores and passes them to this loop.
+#' * Direct multi-step models: use `horizon` to pick the model of each row.
+#'
+#' @param new_data The rows to predict.
+#' @param pred_fun The prediction function described above.
+#' @param transform The transform that `recursive()` stored:
+#'   `.prepare_transform()` output for a single series,
+#'   `.prepare_panel_transform()` output for panel data.
+#' @param train_tail The last rows of the training data (of each series for
+#'   panel data).
+#' @param y_var Name of the outcome column.
+#' @param chunk_size Number of rows (per series) predicted together.
+#' @param id Name of the id column for panel data, `NULL` for a single series.
+#' @param remove_id `TRUE` when the model does not take the id column as a
+#'   predictor (an id that the workflow's recipe turned into dummy columns).
+#' @param .check_order Warn when `train_tail` and `new_data` are out of date
+#'   order. Workflows check the raw `new_data` before forging and pass
+#'   `FALSE`.
+#'
+#' @return A tibble with one numeric column `.pred`, one row per row of
+#'   `new_data`, in the row order of `new_data`.
+#'
+#' @noRd
+recursive_predict_loop <- function(new_data, pred_fun, transform, train_tail, y_var,
+                                   chunk_size = 1L, id = NULL, remove_id = NULL,
+                                   .check_order = TRUE) {
+
+    if (nrow(new_data) == 0) {
+        return(tibble::tibble(.pred = numeric(0)))
+    }
+
+    ids_without_tail <- NULL
+
+    if (!is.null(id)) {
+
+        .id <- rlang::sym(id)
+
+        unique_id_new_data <- new_data %>% dplyr::select(!! .id) %>% unique() %>% dplyr::pull()
+
+        unique_id_train_tail <- train_tail %>% dplyr::select(!! .id) %>% unique() %>% dplyr::pull()
+
+        if (length(dplyr::setdiff(unique_id_train_tail, unique_id_new_data)) >= 1){
+            train_tail <- train_tail %>% dplyr::filter(!! .id %in% .env$unique_id_new_data)
+        }
+
+        # Ids of new_data without rows in train_tail have no history for their lags.
+        # The first chunk uses the lags already in new_data, so the tail is only
+        # needed when an id has more rows than chunk_size.
+        ids_without_tail <- setdiff(as.character(unique_id_new_data), as.character(unique_id_train_tail))
+        if (length(ids_without_tail) == length(unique_id_new_data) &&
+            max(table(new_data[[id]], useNA = "ifany")) > chunk_size) {
+            rlang::abort(c(
+                paste0(
+                    "`train_tail` has no rows for any id in `new_data` (id ",
+                    format_recursive_ids(ids_without_tail), ")."
+                ),
+                "i" = paste(
+                    "Recursive panel predictions continue each series from its rows in `train_tail`.",
+                    "Create `train_tail` with `panel_tail()` from data that includes these ids."
+                )
+            ))
+        }
+    }
+
+    if (.check_order) {
+        check_recursive_continuity(train_tail, new_data, id = id)
+    }
+
+    # Predictions are written into the outcome column
+    new_data   <- recursive_double_outcome(new_data, y_var)
+    train_tail <- recursive_double_outcome(train_tail, y_var)
+
+    frame <- if (is.null(id)) {
+        recursive_frame_single(new_data, train_tail, transform, y_var, chunk_size)
+    } else {
+        recursive_frame_panel(new_data, train_tail, transform, y_var, chunk_size, id, remove_id)
+    }
+
+    # y_hist is the outcome column of train_tail followed by new_data. It
+    # receives each chunk's predictions before the next chunk's features are
+    # computed.
+    .preds <- numeric(nrow(new_data))
+    y_hist <- frame$y_hist
+
+    for (i in seq_len(frame$n_steps)) {
+        step    <- frame$step(i, y_hist)
+        preds_i <- recursive_pred_column(pred_fun(step$data, horizon = step$horizon))
+        check_recursive_preds(preds_i, length(step$rows))
+
+        .preds[step$rows] <- preds_i
+        y_hist[frame$n_tail + step$rows] <- preds_i
+    }
+
+    warn_recursive_na(.preds[frame$later_rows], chunk_size, ids_without_tail = ids_without_tail)
+
+    tibble::tibble(.pred = .preds)
+}
+
+# The loop for a recursive parsnip model_fit, with the settings that
+# recursive() stored in its spec. `panel = TRUE` for recursive_panel models.
+recursive_predict_fit <- function(object, new_data, pred_fun, panel = FALSE, .check_order = TRUE) {
+
+    y_var <- object$spec$y_var
+    if (is.null(y_var)) {
+        y_var <- object$preproc$y_var
+    }
+
+    recursive_predict_loop(
+        new_data     = new_data,
+        pred_fun     = pred_fun,
+        transform    = object$spec[["transform"]],
+        train_tail   = object$spec$train_tail,
+        y_var        = y_var,
+        chunk_size   = object$spec$chunk_size,
+        id           = if (panel) object$spec$id,
+        remove_id    = if (panel) object$spec$remove_id,
+        .check_order = .check_order
+    )
+}
+
+# The default prediction function of the loop: the parsnip predictions of a
+# model_fit, with the type, options and dots that predict() received
+recursive_model_pred_fun <- function(object, type = NULL, opts = list(), ...) {
+    function(data, horizon) {
+        parsnip::predict.model_fit(object, new_data = data, type = type, opts = opts, ...)
+    }
+}
+
+# Each step must give one numeric prediction per row
+check_recursive_preds <- function(preds, n_rows) {
+    if ((is.numeric(preds) || is.logical(preds)) && length(preds) == n_rows) {
+        return(invisible(NULL))
+    }
+    rlang::abort(paste0(
+        "A recursive step needs one numeric prediction per row: ",
+        "the prediction function returned ", length(preds), " ",
+        if (is.numeric(preds) || is.logical(preds)) "value" else paste0("<", class(preds)[1], "> value"),
+        if (length(preds) == 1) "" else "s",
+        " for ", n_rows, " row", if (n_rows == 1) "" else "s", "."
+    ))
+}
+
+# LOOP FRAMES ----
+# The rows of each chunk and the data that its predictions read. A frame
+# holds:
+#   n_steps     number of chunks
+#   step(i, y_hist)
+#               the data, rows and horizons of chunk i, with the features
+#               computed from y_hist (chunk 1 uses new_data as given)
+#   y_hist      the outcome of train_tail followed by new_data, NA after the
+#               first chunk
+#   n_tail      number of train_tail rows before new_data in y_hist
+#   later_rows  rows of new_data after the first chunk
+
+# Single series: chunk i holds rows idx_sets[[i]] of new_data. Its window
+# runs from its first row to its last row plus the number of train_tail rows,
+# counted in train_tail followed by new_data, and the transform keeps the
+# last rows of the window.
+recursive_frame_single <- function(new_data, train_tail, transform, y_var, chunk_size) {
+
+    n        <- nrow(new_data)
+    idx_sets <- split(x = seq_len(n), f = (seq_len(n) - 1) %/% chunk_size)
+
+    first_slice <- new_data %>%
+        dplyr::slice_head(n = chunk_size)
+
+    temp   <- dplyr::bind_rows(train_tail, new_data)
+    n_tail <- nrow(train_tail)
+
+    # Without an outcome name (a parsnip fit_xy() with an outcome vector)
+    # nothing is written into the outcome column
+    write_y <- !is.null(y_var)
+    if (write_y && !y_var %in% names(temp)) {
+        temp[[y_var]] <- NA_real_
+    }
+    y_hist <- if (write_y) temp[[y_var]] else rep(NA_real_, nrow(temp))
+
+    # Rows after the first chunk are not predicted yet. Their outcome values
+    # (the actuals when calibrating on test data) must not feed the lags, so
+    # they are NA as in a real forecast.
+    later_rows <- setdiff(seq_len(n), idx_sets[[1]])
+    y_hist[n_tail + later_rows] <- NA
+
+    step <- function(i, y_hist) {
+        rows <- idx_sets[[i]]
+        if (i == 1) {
+            return(list(data = first_slice, rows = rows, horizon = rows))
+        }
+
+        if (write_y) {
+            temp[[y_var]] <- y_hist
+        }
+
+        transform_window_start <- min(rows)
+        transform_window_end   <- max(rows) + n_tail
+
+        .nth_slice <- transform(temp[transform_window_start:transform_window_end, ], length(rows))
+
+        list(data = .nth_slice[names(first_slice)], rows = rows, horizon = rows)
+    }
+
+    list(
+        n_steps    = length(idx_sets),
+        step       = step,
+        y_hist     = y_hist,
+        n_tail     = n_tail,
+        later_rows = later_rows
+    )
+}
+
+# Panel data: chunk i holds the rows numbered idx_sets[[i]] within each id.
+# The window of each id runs from that row to the last row of the chunk plus
+# the longest train_tail of an id, and the transform keeps the rows of the
+# chunk by their row number (rowid..). Predictions are matched back by
+# (id, rowid..), so they land on the right rows however new_data is ordered.
+recursive_frame_panel <- function(new_data, train_tail, transform, y_var, chunk_size, id, remove_id) {
+
+    .id <- rlang::sym(id)
+
+    group_size <- max(table(new_data[[id]]))
+
+    idx_sets <- split(x = seq_len(group_size),
+                      f = (seq_len(group_size) - 1) %/% chunk_size)
+
+    new_data <- new_data %>%
+        dplyr::group_by(!! .id) %>%
+        dplyr::mutate(rowid.. = dplyr::row_number()) %>%
+        dplyr::ungroup()
+
+    # Row lookup: position in new_data of the k-th row of each id
+    new_ids    <- as.character(new_data[[id]])
+    grp_rows   <- split(seq_len(nrow(new_data)), factor(new_ids, levels = unique(new_ids)))
+    flat_rows  <- unlist(grp_rows, use.names = FALSE)
+    grp_offset <- stats::setNames(c(0L, cumsum(lengths(grp_rows)))[seq_along(grp_rows)], names(grp_rows))
+
+    row_lookup <- function(data) {
+        flat_rows[grp_offset[as.character(data[[id]])] + data$rowid..]
+    }
+
+    if (!y_var %in% names(new_data)) {
+        new_data[[y_var]] <- NA_real_
+    }
+
+    # The columns the model predicts from: without rowid.., and without the
+    # id when a recipe turned it into dummy columns
+    model_columns <- function(slice) {
+        if (isTRUE(remove_id)) {
+            slice <- slice %>%
+                dplyr::select(-(!! .id))
+        }
+        if ("rowid.." %in% names(slice)) {
+            slice <- slice %>% dplyr::select(-rowid..)
+        }
+        slice
+    }
+
+    .first_slice <- new_data %>%
+        dplyr::group_by(!! .id) %>%
+        dplyr::slice_head(n = chunk_size) %>%
+        dplyr::ungroup()
+
+    first_rows    <- row_lookup(.first_slice)
+    first_horizon <- .first_slice$rowid..
+    .first_slice  <- model_columns(.first_slice)
+
+    temp   <- dplyr::bind_rows(train_tail, new_data)
+    n_tail <- nrow(train_tail)
+    y_hist <- temp[[y_var]]
+
+    # Rows after the first chunk of each id are not predicted yet. Their
+    # outcome values (the actuals when calibrating on test data) must not
+    # feed the lags, so they are NA as in a real forecast.
+    later_rows <- setdiff(seq_len(nrow(new_data)), first_rows)
+    y_hist[n_tail + later_rows] <- NA
+
+    n_train_tail <- if (nrow(train_tail) == 0) 0L else max(table(train_tail[[id]]))
+
+    # Row positions of each id in temp (train tail first, then new data),
+    # computed once instead of regrouping on every step
+    temp_grp_rows <- split(seq_len(nrow(temp)), temp[[id]])
+
+    step <- function(i, y_hist) {
+        if (i == 1) {
+            return(list(data = .first_slice, rows = first_rows, horizon = first_horizon))
+        }
+
+        transform_window_start <- min(idx_sets[[i]])
+        transform_window_end   <- max(idx_sets[[i]]) + n_train_tail
+
+        window_rows <- unlist(lapply(temp_grp_rows, function(r) {
+            if (transform_window_start > length(r)) return(integer(0))
+            r[transform_window_start:min(transform_window_end, length(r))]
+        }), use.names = FALSE)
+
+        temp[[y_var]] <- y_hist
+
+        .nth_slice <- transform(temp[window_rows, ] %>%
+                                    dplyr::group_by(!! .id),
+                                idx_sets[[i]], id)
+
+        list(
+            data    = model_columns(.nth_slice)[names(.first_slice)],
+            rows    = row_lookup(.nth_slice),
+            horizon = .nth_slice$rowid..
+        )
+    }
+
+    list(
+        n_steps    = length(idx_sets),
+        step       = step,
+        y_hist     = y_hist,
+        n_tail     = n_tail,
+        later_rows = later_rows
+    )
 }
 
 
