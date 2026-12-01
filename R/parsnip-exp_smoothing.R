@@ -274,12 +274,11 @@
 #' @seealso [intermittent_reg()] for intermittent demand, `fit.model_spec()`,
 #'  `set_engine()`
 #'
-#' @examplesIf rlang::is_installed("smooth")
+#' @examples
 #' library(dplyr)
 #' library(parsnip)
 #' library(rsample)
 #' library(timetk)
-#' library(smooth)
 #'
 #' # Data
 #' m750 <- m4_monthly %>% filter(id == "M750")
@@ -360,10 +359,11 @@
 #'     fit(value ~ date, data = training(splits))
 #' model_fit
 #'
-#'
+#' @examplesIf rlang::is_installed("smooth")
 #' # ---- SMOOTH ----
+#' # The smooth_es engine needs the smooth package
 #' \donttest{
-#' #' # Model Spec
+#' # Model Spec
 #' model_spec <- exp_smoothing(
 #'                seasonal_period  = 12,
 #'                error            = "multiplicative",

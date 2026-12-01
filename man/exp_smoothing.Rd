@@ -332,12 +332,10 @@ Note that date or date-time class values are excluded from \code{xreg}.
 }
 
 \examples{
-\dontshow{if (rlang::is_installed("smooth")) withAutoprint(\{ # examplesIf}
 library(dplyr)
 library(parsnip)
 library(rsample)
 library(timetk)
-library(smooth)
 
 # Data
 m750 <- m4_monthly \%>\% filter(id == "M750")
@@ -418,10 +416,11 @@ model_fit <- model_spec \%>\%
     fit(value ~ date, data = training(splits))
 model_fit
 
-
+\dontshow{if (rlang::is_installed("smooth")) withAutoprint(\{ # examplesIf}
 # ---- SMOOTH ----
+# The smooth_es engine needs the smooth package
 \donttest{
-#' # Model Spec
+# Model Spec
 model_spec <- exp_smoothing(
                seasonal_period  = 12,
                error            = "multiplicative",
