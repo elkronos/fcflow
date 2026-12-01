@@ -86,12 +86,12 @@
 #'   to a week skip at least twice is closed, not missing. A median step a
 #'   little off a divisor of the week, as with time stamps that have some
 #'   jitter, is taken as that divisor, and each date is placed on its nearest
-#'   step. For steps that
-#'   divide a day, a time of day that the series never uses and that such gaps
-#'   skip at least twice is closed on every day. Weekends of business days,
-#'   nights of intraday sessions and Sundays of a 6-day week are closures; a
-#'   holiday on an open weekday is a missing period. A series that spans a
-#'   single weekend counts that weekend as missing periods.
+#'   step. For steps that divide a day, a time of day that the series never
+#'   uses and that two such gaps skip is closed on every day; one gap counts
+#'   once, however many days it spans. Weekends of business days, nights of
+#'   intraday sessions and Sundays of a 6-day week are closures; a holiday on
+#'   an open weekday is a missing period. A series that spans a single weekend
+#'   counts that weekend as missing periods.
 #' - "days of month": dates on fixed days of the month (semi-monthly on the
 #'   1st and 15th, dekadal, the 15th and the month end). A day, or the month
 #'   end, is part of the calendar when at least half of the months spanned
@@ -772,8 +772,9 @@ check_data_grid <- function(cal, grid, gd, sb, wd, ud, pi1, sg, first, last, n_o
 #' once, and then `J %% per_week` steps, whose positions are listed. Gaps
 #' shorter than a week are listed whole.
 #'
-#' @return A list with `gap` (index of the gap) and `wp` (position in the
-#'   week on the wall clock, from `check_data_week_pos()`).
+#' @return A list with `gap` (index of the gap), `wp` (position in the
+#'   week on the wall clock, from `check_data_week_pos()`) and `k` (the
+#'   number of the step in the listed steps of its gap).
 #' @noRd
 check_data_gap_positions <- function(cal, gaps, per_week) {
     g    <- gaps$g
@@ -782,7 +783,7 @@ check_data_gap_positions <- function(cal, gaps, per_week) {
     e    <- gaps$J - full * pw
     gi   <- rep.int(seq_along(g), e)
     if (length(gi) == 0) {
-        return(list(gap = integer(), wp = integer()))
+        return(list(gap = integer(), wp = integer(), k = integer()))
     }
     # Step k of a gap is at b0 + size * k. The listed steps follow the whole
     # weeks of the gap, from one start per gap. Steps on the wall clock need
@@ -799,7 +800,7 @@ check_data_gap_positions <- function(cal, gaps, per_week) {
         rows <- which(shift[gi])
         wall[rows] <- check_data_wall(first[gi[rows]] + size[gi[rows]] * k[rows], cal$tz)
     }
-    list(gap = gi, wp = check_data_week_pos(wall))
+    list(gap = gi, wp = check_data_week_pos(wall), k = k)
 }
 
 #' Closed positions in the week of each series
@@ -807,8 +808,9 @@ check_data_gap_positions <- function(cal, gaps, per_week) {
 #' A position in the week (weekday and time of day) is closed when the series
 #' never uses it and gaps of at most a week skip it at least twice, as in
 #' `time_future_index()`. For steps that divide a day, a time of day that the
-#' series never uses and that such gaps skip at least twice is closed on every
-#' day, so the nights of intraday sessions are closures after two nights.
+#' series never uses and that two such gaps skip is closed on every day, so
+#' the nights of intraday sessions are closures after two nights. Each gap
+#' counts once for a time of day, however many days it spans.
 #'
 #' The skipped and the observed positions are counted together for each
 #' pair of series and position, by `check_data_closed_pairs()`.
@@ -847,17 +849,20 @@ check_data_closures <- function(cal, gaps, per_week, gd, wd, can_close, K) {
 
     # Times of day closed on every day, for steps shorter than a day that
     # divide it (with a step of a day, every date of a series has the same
-    # time of day, which is never closed)
+    # time of day, which is never closed). A gap teaches each time of day
+    # once, from its first day of steps: two days of one outage are not two
+    # nights.
+    learn_day <- learn & c(pos$k <= 86400 / cal$size[gaps$g[pos$gap]] + 1e-8, rep(FALSE, n_ob))
     daily <- cal$size < 86400 & abs(86400 / cal$size - round(86400 / cal$size)) < 1e-8
     dl    <- which(daily[g])
     day   <- rep(FALSE, length(g))
     day_set <- list(g = integer(), x = integer())
     if (length(dl) == length(g)) {
-        d <- check_data_closed_pairs(g, wp %% 86400000L, learn, seen, K)
+        d <- check_data_closed_pairs(g, wp %% 86400000L, learn_day, seen, K)
         day     <- d$closed
         day_set <- d$set
     } else if (length(dl) > 0) {
-        d <- check_data_closed_pairs(g[dl], wp[dl] %% 86400000L, learn[dl], seen[dl], K)
+        d <- check_data_closed_pairs(g[dl], wp[dl] %% 86400000L, learn_day[dl], seen[dl], K)
         day[dl] <- d$closed
         day_set <- d$set
     }

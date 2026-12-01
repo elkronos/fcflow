@@ -337,6 +337,19 @@ test_that("fc_check_data() learns the nights of intraday sessions from two night
     x <- fc_check_data(tibble::tibble(date = idx[1:16]), date)
     expect_identical(x$calendar, "regular")
     expect_identical(x$n_missing_periods, 16L)
+
+    # Nor is one outage of two or three days: each time of day counts once
+    # per gap
+    b <- as.POSIXct("2024-03-04 08:00:00", tz = "UTC")
+    for (days in 1:3) {
+        x <- fc_check_data(tibble::tibble(date = b + c(0:49, days * 1440 + 50:99) * 60), date)
+        expect_identical(x$calendar, "regular", info = days)
+        expect_identical(x$n_missing_periods, as.integer(days * 1440), info = days)
+    }
+    h <- as.POSIXct("2024-03-04 09:00:00", tz = "UTC")
+    x <- fc_check_data(tibble::tibble(date = h + 3600 * c(0:9, 58 + 0:9)), date)
+    expect_identical(x$calendar, "regular")
+    expect_identical(x$n_missing_periods, 48L)
 })
 
 test_that("fc_check_data() finds weekly closures in time stamps with some jitter", {

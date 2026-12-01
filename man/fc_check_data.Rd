@@ -107,12 +107,12 @@ every two or six hours.
 to a week skip at least twice is closed, not missing. A median step a
 little off a divisor of the week, as with time stamps that have some
 jitter, is taken as that divisor, and each date is placed on its nearest
-step. For steps that
-divide a day, a time of day that the series never uses and that such gaps
-skip at least twice is closed on every day. Weekends of business days,
-nights of intraday sessions and Sundays of a 6-day week are closures; a
-holiday on an open weekday is a missing period. A series that spans a
-single weekend counts that weekend as missing periods.
+step. For steps that divide a day, a time of day that the series never
+uses and that two such gaps skip is closed on every day; one gap counts
+once, however many days it spans. Weekends of business days, nights of
+intraday sessions and Sundays of a 6-day week are closures; a holiday on
+an open weekday is a missing period. A series that spans a single weekend
+counts that weekend as missing periods.
 \item "days of month": dates on fixed days of the month (semi-monthly on the
 1st and 15th, dekadal, the 15th and the month end). A day, or the month
 end, is part of the calendar when at least half of the months spanned
