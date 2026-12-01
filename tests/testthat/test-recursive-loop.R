@@ -445,3 +445,55 @@ test_that("each chunk's predictions are written into the outcome once", {
         expect_equal(single$value$.pred, 1:6)
     }
 })
+
+test_that("rows that a panel transform drops are NA and give the NA warning", {
+
+    # The transform drops rows whose lag is NA. With chunk_size 3 and a lag
+    # of 1, the second and third rows of a chunk read rows of the same chunk
+    # that have no prediction yet, so the transform drops them.
+    drop_lag_na <- function(data) {
+        loop_panel_lags(1)(data) %>%
+            tidyr::drop_na(value_lag1)
+    }
+
+    parts <- loop_split(loop_panel_lags(1)(loop_panel()), n_new = 6)
+
+    fit_panel <- function(chunk_size) {
+        parsnip::linear_reg() %>%
+            parsnip::set_engine("lm") %>%
+            fit(value ~ value_lag1, data = parts$train) %>%
+            recursive(
+                id = "id", transform = drop_lag_na,
+                train_tail = panel_tail(parts$train, id, 2), chunk_size = chunk_size
+            )
+    }
+
+    start <- c(A = 20, B = 120, C = 220)[parts$new$id]
+    step  <- rep(1:6, 3)
+
+    # With chunk_size 1 every lag has a value
+    expect_no_warning(preds_1 <- predict(fit_panel(1), parts$new))
+    expect_equal(preds_1$.pred, unname(start + step))
+
+    # Chunk 1 (rows 1 to 3) uses the lags in new_data; chunk 2 keeps only
+    # row 4. Rows 5 and 6 of each id have no prediction. They were 0 without
+    # any warning.
+    expect_warning(
+        preds_3 <- predict(fit_panel(3), parts$new),
+        "6 recursive predictions are NA after the first chunk"
+    )
+    expected <- start + step
+    expected[step %in% 5:6] <- NA
+    expect_equal(preds_3$.pred, unname(expected))
+
+    # A single series with the same transform aborts on the row count
+    single_parts <- loop_split(loop_lags(1)(loop_series()), n_new = 6)
+    single <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        fit(value ~ value_lag1, data = single_parts$train) %>%
+        recursive(
+            transform = function(data) tidyr::drop_na(loop_lags(1)(data), value_lag1),
+            train_tail = tail(single_parts$train, 2), chunk_size = 3
+        )
+    expect_error(predict(single, single_parts$new), "returned 2 values for 3 rows")
+})

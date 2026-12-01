@@ -630,7 +630,11 @@ recursive_predict_loop <- function(new_data, pred_fun, transform, train_tail, y_
     # first chunk is predicted, so the warnings of that prediction come
     # before an error from combining them. history() writes the first chunk,
     # so each chunk is written once.
-    .preds <- numeric(nrow(new_data))
+    #
+    # Every row starts as NA. A panel chunk holds the rows that the transform
+    # returns, so a row that the transform drops gets no prediction. It stays
+    # NA, and the NA warning below reports it.
+    .preds <- rep(NA_real_, nrow(new_data))
     y_hist <- NULL
 
     for (i in seq_len(frame$n_steps)) {
