@@ -107,8 +107,8 @@
 #'   of date order gets the right values. In a calendar placed by row order,
 #'   the earliest `new_data` date of a series is one step after its last
 #'   training date. The engine argument `period` (default "auto", the
-#'   frequency that [timetk::tk_get_frequency()] finds) only helps tell such
-#'   calendars from occasional missing rows.
+#'   frequency that [timetk::tk_get_frequency()] finds on the dates of each
+#'   series) only helps tell such calendars from occasional missing rows.
 #' - Missing values are left out: the drift uses the first and the last
 #'   non-missing value. A series that ends with missing values is forecast
 #'   from its last non-missing value, counting the steps from its date, with
@@ -676,8 +676,9 @@ predict.snaive_fit_impl <- function(object, new_data, ...) {
 #' @param period Seasonal period used only to tell calendars whose gaps recur
 #'  in every season (business days, intraday sessions) from occasional
 #'  missing rows. "auto" (default) uses the frequency that
-#'  [timetk::tk_get_frequency()] finds; a number or a time-based phrase such
-#'  as "1 week" can be given with `set_engine("drift", period = ...)`.
+#'  [timetk::tk_get_frequency()] finds on the dates of each series; a number
+#'  or a time-based phrase such as "1 week" can be given with
+#'  `set_engine("drift", period = ...)`.
 #' @param ... Not used.
 #'
 #' @return A `drift_fit_impl` bridge (see [new_fc_bridge()]). Its model has
@@ -811,7 +812,8 @@ predict.drift_fit_impl <- function(object, new_data, ...) {
 }
 
 # Seasonal period that baseline_time_step() uses to recognise calendars with
-# gaps in every season, or NULL when it cannot be found
+# gaps in every season, or NULL when it cannot be found: the frequency that
+# timetk::tk_get_frequency() finds on the distinct dates of one series
 drift_period <- function(idx, period = "auto") {
     if (is.numeric(period)) {
         return(period)
@@ -826,18 +828,102 @@ drift_period <- function(idx, period = "auto") {
     )
 }
 
-# Time step of each series for the drift, so that each series of a panel
-# gets the step it gets alone. Series whose dates all fall in different
-# calendar months, a median of at least 27 days apart (monthly, quarterly
-# and yearly data), step by one calendar month: the drift is per month, any
-# number of missing months leaves it unchanged, and every date is a whole
-# number of steps from the last one. Other series take the step that
-# baseline_time_step() finds, computed once for the series that share a
-# median spacing (so a daily series next to a weekly one keeps its own
-# step). Series with fewer than two dates step by rows. Returns the position
-# of each row on its series' step (0 at its last date, see
-# time_horizon_index()), the list of steps, and the step of each series in
-# order of first appearance in `group`.
+# Seasonal period of each series (1 to k) that drift_period() finds on the
+# dates of that series alone, for all series at once (NA where it gives
+# NULL). `d` holds the distinct dates of the series in date order, `s` their
+# series (the dates of a series together) and `spacing` the median spacing
+# of each series in seconds. For period "auto" this follows
+# timetk::tk_get_frequency(): the median spacing gives the time scale (as
+# xts::periodicity() labels it), the period is the median number of dates
+# per unit of the frequency that timetk's time scale template gives that
+# scale (a week for daily data), per unit of the scale below when the series
+# has fewer than three such periods, and 1 when it still has fewer. Other
+# periods, and units that lubridate::floor_date() cannot use, call
+# drift_period() one series at a time.
+drift_periods <- function(d, s, k, spacing, period = "auto") {
+    out <- rep(NA_real_, k)
+    n   <- tabulate(s, nbins = k)
+    has <- which(n >= 2)
+    if (is.numeric(period)) {
+        out[unique(s)] <- period
+        return(out)
+    }
+    one_by_one <- function(series) {
+        vapply(series, function(i) {
+            p <- drift_period(d[s == i], period)
+            if (is.null(p)) NA_real_ else as.numeric(p)
+        }, numeric(1))
+    }
+    auto <- is.character(period) && length(period) == 1 && identical(tolower(period), "auto")
+    if (!auto) {
+        out[has] <- one_by_one(has)
+        return(out)
+    }
+
+    # Median number of dates per unit of time, for the series with a unit
+    # (one per series, NA to skip). Series whose unit fails go to `failed`.
+    failed <- integer()
+    per_unit <- function(unit) {
+        res <- rep(NA_real_, k)
+        for (u in unique(stats::na.omit(unit[has]))) {
+            series <- has[unit[has] %in% u]
+            rows   <- which(s %in% series)
+            med <- tryCatch({
+                b   <- baseline_seconds(lubridate::floor_date(d[rows], unit = u))
+                ss  <- s[rows]
+                mm  <- length(rows)
+                new <- c(TRUE, ss[-1] != ss[-mm] | b[-1] != b[-mm])
+                drift_group_median(diff(c(which(new), mm + 1L)), ss[new], k)
+            }, error = function(e) NULL)
+            if (is.null(med)) {
+                failed <<- c(failed, series)
+            } else {
+                res[series] <- med[series]
+            }
+        }
+        res
+    }
+
+    template <- timetk::get_tk_time_scale_template()
+    at    <- rep(NA_integer_, k)
+    at[has] <- match(drift_time_scale(spacing[has]), template$time_scale)
+    freq  <- per_unit(template$frequency[at])
+    low   <- which(!is.na(freq) & n < 3 * freq)
+    below <- rep(NA_character_, k)
+    below[low] <- template$frequency[ifelse(at[low] > 1, at[low] - 1L, NA_integer_)]
+    freq[low] <- per_unit(below)[low]  # NA without a scale below
+    freq[!is.na(freq) & n < 3 * freq] <- 1
+    out[has] <- freq[has]
+    failed <- unique(failed)
+    out[failed] <- one_by_one(failed)
+    out
+}
+
+# Time scale of a median spacing in seconds, as xts::periodicity() labels
+# it (timetk::tk_get_timeseries_summary() reports that label as its scale)
+drift_time_scale <- function(p) {
+    scale <- rep("year", length(p))
+    scale[p <= 7948800] <- "quarter"
+    scale[p <= 2678400] <- "month"
+    scale[p <= 604800]  <- "week"
+    scale[p == 86400]   <- "day"
+    scale[p < 86400]    <- "hour"
+    scale[p < 3600]     <- "minute"
+    scale[p < 60]       <- "second"
+    scale
+}
+
+# Time step of each series for the drift, taken from the dates of that
+# series alone, so that each series of a panel gets the step it gets alone.
+# Monthly, quarterly and yearly data step by one calendar month: the drift
+# is per month, any number of missing months leaves it unchanged, and every
+# date is a whole number of steps from the last one. Other series step by
+# the median spacing of their dates, or by row order in calendars that are
+# regular in rows but not in calendar time, as baseline_time_step() finds
+# for the series alone with its own seasonal period. Series with fewer than
+# two dates step by rows. Returns the position of each row on its series'
+# step (0 at its last date, see time_horizon_index()), the list of steps,
+# and the step of each series in order of first appearance in `group`.
 drift_time_steps <- function(idx, group = NULL, period = "auto") {
 
     n <- length(idx)
@@ -864,33 +950,53 @@ drift_time_steps <- function(idx, group = NULL, period = "auto") {
     n_dates <- tabulate(gd, nbins = k)
     pair    <- if (m > 1) which(gd[-1] == gd[-m]) else integer()  # date i and i + 1 of a series
     pg      <- gd[pair]
+    gap     <- sec[pair + 1] - sec[pair]
+    spacing <- drift_group_median(gap, pg, k)
+    n_pairs <- function(x) tabulate(pg[x], nbins = k)  # pairs of each series where x holds
 
     # Monthly, quarterly and yearly data: dates in different calendar months,
     # a median of at least 27 days apart (so two weekly dates that straddle
     # a month end are not monthly)
-    lt      <- as.POSIXlt(idx[dated])
-    month   <- lt$year * 12 + lt$mon
-    spacing <- drift_group_median(sec[pair + 1] - sec[pair], pg, k)
-    months  <- n_dates >= 2 & spacing >= 27 * 86400 &
-        tabulate(pg[month[pair + 1] - month[pair] < 1], nbins = k) == 0
+    lt     <- as.POSIXlt(idx[dated])
+    month  <- lt$year * 12 + lt$mon
+    dm     <- month[pair + 1] - month[pair]
+    months <- n_dates >= 2 & spacing >= 27 * 86400 & n_pairs(dm < 1) == 0
 
-    kind <- ifelse(months, "months", ifelse(n_dates >= 2, sprintf("%.6f", spacing), "none"))
+    # Other series step by their median spacing, or by row order on a
+    # calendar that is regular in rows but not in calendar time, as
+    # baseline_time_step() finds for the series alone: not a series whose
+    # dates fall in different months at whole multiples of its median
+    # number of months apart (it counts those in months, which the drift
+    # replaces by the median spacing), nor one whose spacings are all equal.
+    # The check needs the seasonal period of the series, from its own dates.
+    dm_med  <- drift_group_median(dm, pg, k)
+    on_grid <- n_pairs(dm < 1 | dm %% dm_med[pg] != 0) == 0
+    uneven  <- n_pairs(abs(gap - spacing[pg]) > 1e-9 * spacing[pg]) > 0
+    check   <- which(n_dates >= 3 & !months & !on_grid & uneven)
+    by_rows <- n_dates < 2
+    if (length(check) > 0) {
+        sel   <- gd %in% check
+        per   <- drift_periods(idx[dated[sel]], gd[sel], k, spacing, period)
+        dates <- split(idx[dated[sel]], gd[sel])
+        for (i in check) {
+            by_rows[i] <- snaive_gap_calendar(
+                dates[[as.character(i)]], size = spacing[i], period = if (is.na(per[i])) NULL else per[i]
+            )
+        }
+    }
+
+    kind    <- ifelse(months, "months", ifelse(by_rows, "rows", sprintf("%.17g", spacing)))
     kinds   <- unique(kind)
     step_of <- match(kind, kinds)
     steps   <- vector("list", length(kinds))
     offset  <- rep(NA_integer_, n)
     for (j in seq_along(kinds)) {
-        rows <- which(step_of[g] == j)
         steps[[j]] <- switch(kinds[j],
             months = list(unit = "months", size = 1),
-            none   = list(unit = "rows", size = 1),
-            baseline_time_step(idx[rows], group = g[rows], period = drift_period(idx[rows], period))
+            rows   = list(unit = "rows", size = 1),
+            list(unit = "secs", size = spacing[step_of == j][1])
         )
-        if (identical(steps[[j]]$unit, "months") && kinds[j] != "months") {
-            # Dates in different months but less than about a month apart
-            # (two weekly dates around a month end): their median spacing
-            steps[[j]] <- list(unit = "secs", size = spacing[step_of == j][1])
-        }
+        rows <- which(step_of[g] == j)
         offset[rows] <- time_horizon_index(idx[rows], steps[[j]], group = g[rows])
     }
 

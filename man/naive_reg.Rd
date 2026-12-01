@@ -116,8 +116,8 @@ forecast is placed by its own date, so \code{new_data} with gaps or rows out
 of date order gets the right values. In a calendar placed by row order,
 the earliest \code{new_data} date of a series is one step after its last
 training date. The engine argument \code{period} (default "auto", the
-frequency that \code{\link[timetk:tk_get_frequency]{timetk::tk_get_frequency()}} finds) only helps tell such
-calendars from occasional missing rows.
+frequency that \code{\link[timetk:tk_get_frequency]{timetk::tk_get_frequency()}} finds on the dates of each
+series) only helps tell such calendars from occasional missing rows.
 \item Missing values are left out: the drift uses the first and the last
 non-missing value. A series that ends with missing values is forecast
 from its last non-missing value, counting the steps from its date, with

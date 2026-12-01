@@ -17,8 +17,9 @@ drift_fit_impl(x, y, id = NULL, period = "auto", ...)
 \item{period}{Seasonal period used only to tell calendars whose gaps recur
 in every season (business days, intraday sessions) from occasional
 missing rows. "auto" (default) uses the frequency that
-\code{\link[timetk:tk_get_frequency]{timetk::tk_get_frequency()}} finds; a number or a time-based phrase such
-as "1 week" can be given with \code{set_engine("drift", period = ...)}.}
+\code{\link[timetk:tk_get_frequency]{timetk::tk_get_frequency()}} finds on the dates of each series; a number
+or a time-based phrase such as "1 week" can be given with
+\code{set_engine("drift", period = ...)}.}
 
 \item{...}{Not used.}
 }

@@ -417,6 +417,86 @@ test_that("each series of a panel steps by its own spacing, as when fitted alone
     expect_false(anyNA(acc$rmse))
 })
 
+test_that("a series with missing days finds its period from its own dates in a panel", {
+
+    # A long complete daily series next to series with missing days, as the
+    # formula interface drops rows with a missing value. Value = 10 + day.
+    long  <- tibble::tibble(date = seq(as.Date("2019-01-01"), by = "day", length.out = 800), value = 0)
+    gappy <- function(n, missing) {
+        days <- seq(as.Date("2021-03-01"), by = "day", length.out = n)
+        tibble::tibble(date = days[-missing], value = (10 + seq_len(n))[-missing])
+    }
+    cases <- list(
+        # Alone its period is 5, so the gaps are missing rows: 41, 42, 43.
+        # With the period of all dates of the panel (7) it took row order.
+        thirty  = gappy(30, c(4, 9, 13, 17, 22, 26)),
+        # Alone its period is 1, so it follows row order. With the period
+        # of the panel it took calendar steps.
+        fifteen = gappy(15, c(5, 11))
+    )
+    for (nm in names(cases)) {
+        data   <- cases[[nm]]
+        future <- tibble::tibble(date = max(data$date) + 1:3)
+        alone  <- drift_alone(data, future)
+        panel  <- dplyr::bind_rows(dplyr::mutate(long, id = "long"), dplyr::mutate(data, id = nm))
+        panel_fit <- drift_spec(id = "id") %>% fit(value ~ date + id, data = panel)
+        bridge    <- drift_bridge(panel_fit)
+        expect_equal(predict(panel_fit, dplyr::mutate(future, id = nm))$.pred, alone$pred, tolerance = 1e-10, info = nm)
+        expect_equal(bridge$data$.fitted[panel$id == nm], alone$fitted, tolerance = 1e-10, info = nm)
+        expect_identical(drift_step(panel_fit, 2)$unit, drift_step(drift_spec() %>% fit(value ~ date, data = data))$unit, info = nm)
+    }
+    expect_equal(drift_alone(cases$thirty, tibble::tibble(date = as.Date("2021-03-30") + 1:3))$pred, 41:43, tolerance = 1e-10)
+
+    # The same, with the long series first or last and the rows shuffled
+    set.seed(12)
+    panel <- dplyr::bind_rows(dplyr::mutate(cases$thirty, id = "thirty"), dplyr::mutate(long, id = "long"))
+    panel <- panel[sample(nrow(panel)), ]
+    panel_fit <- drift_spec(id = "id") %>% fit(value ~ date + id, data = panel)
+    future <- tibble::tibble(date = as.Date("2021-03-30") + 1:3, id = "thirty")
+    expect_equal(predict(panel_fit, future)$.pred, 41:43, tolerance = 1e-10)
+})
+
+test_that("the periods of many series match timetk::tk_get_frequency() on each series", {
+
+    # Daily, business-day, weekly and hourly series with random missing
+    # rows: drift_periods() computes for all series at once what
+    # drift_period() finds on each series alone
+    set.seed(21)
+    drop <- function(d, share) sort(d[sort(sample(length(d), max(3, round(length(d) * (1 - share)))))])
+    parts <- c(
+        lapply(1:12, function(i) drop(seq(as.Date("2019-01-01") + i, by = "day", length.out = sample(10:150, 1)), stats::runif(1, 0.05, 0.4))),
+        lapply(1:6, function(i) {
+            d <- seq(as.Date("2019-01-01") + i, by = "day", length.out = sample(10:200, 1))
+            drop(d[!format(d, "%u") %in% c("6", "7")], 0.1)
+        }),
+        lapply(1:6, function(i) drop(seq(as.Date("2015-01-04"), by = "week", length.out = sample(10:120, 1)), 0.2)),
+        lapply(1:4, function(i) drop(seq(as.Date("2010-01-01"), by = "month", length.out = sample(5:60, 1)) + sample(0:20, 1), 0.2)),
+        list(as.Date("2021-01-01") + c(0, 1, 3))
+    )
+    dates  <- do.call(c, parts)
+    series <- rep(seq_along(parts), lengths(parts))
+    spacing <- vapply(parts, function(d) stats::median(diff(baseline_seconds(d))), numeric(1))
+    expect_identical(
+        drift_periods(dates, series, length(parts), spacing),
+        vapply(parts, function(d) as.numeric(drift_period(d)), numeric(1))
+    )
+    hourly <- lapply(1:5, function(i) {
+        drop(seq(as.POSIXct("2021-03-10", tz = "America/New_York"), by = "hour", length.out = sample(20:300, 1)), 0.15)
+    })
+    expect_identical(
+        drift_periods(do.call(c, hourly), rep(1:5, lengths(hourly)), 5,
+                      vapply(hourly, function(d) stats::median(diff(as.numeric(d))), numeric(1))),
+        vapply(hourly, function(d) as.numeric(drift_period(d)), numeric(1))
+    )
+
+    # The time scale of a median spacing is the label of xts::periodicity()
+    p <- c(1, 59, 60, 3599, 3600, 86399, 86400, 86401, 604800, 604801, 2678400, 2678401, 7948800, 7948801, 4e7)
+    expect_identical(
+        drift_time_scale(p),
+        vapply(p, function(x) timetk::tk_get_timeseries_summary(as.POSIXct(c(0, x), tz = "UTC"))$scale, character(1))
+    )
+})
+
 
 # MISSING AND SHORT SERIES ----
 
