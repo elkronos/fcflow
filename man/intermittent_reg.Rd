@@ -197,9 +197,10 @@ Each series is fit on its own, with the same weights. \code{\link[=fc_forecast]{
 and \code{\link[=fc_calibrate]{fc_calibrate()}} give a series that was not in the training data
 \code{NA} forecasts, with a warning. \code{predict()} on a model fitted with a
 formula stops on such an id instead, because the formula keeps the ids
-of the training data as factor levels; \code{predict()} on a model fitted
-with \code{fit_xy()} or in a workflow with a recipe gives \code{NA} without a
-warning.
+of the training data as factor levels. \code{predict()} on a model fitted
+with \code{fit_xy()} or in a workflow with a recipe gives \code{NA}; in a
+workflow, hardhat also warns about the new level when the id column is
+a factor.
 
 \strong{External Regressors (Xregs)}
 

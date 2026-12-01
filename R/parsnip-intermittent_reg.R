@@ -171,9 +171,10 @@
 #'  and [fc_calibrate()] give a series that was not in the training data
 #'  `NA` forecasts, with a warning. `predict()` on a model fitted with a
 #'  formula stops on such an id instead, because the formula keeps the ids
-#'  of the training data as factor levels; `predict()` on a model fitted
-#'  with `fit_xy()` or in a workflow with a recipe gives `NA` without a
-#'  warning.
+#'  of the training data as factor levels. `predict()` on a model fitted
+#'  with `fit_xy()` or in a workflow with a recipe gives `NA`; in a
+#'  workflow, hardhat also warns about the new level when the id column is
+#'  a factor.
 #'
 #' __External Regressors (Xregs)__
 #'
