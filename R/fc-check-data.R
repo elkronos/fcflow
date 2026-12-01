@@ -81,7 +81,10 @@
 #'   a clock change is neither a gap nor a duplicate.
 #' - "weekly closures": for steps shorter than a week, a time of the week
 #'   (weekday and time of day) that the series never uses and that gaps of up
-#'   to a week skip at least twice is closed, not missing. For steps that
+#'   to a week skip at least twice is closed, not missing. A median step a
+#'   little off a divisor of the week, as with time stamps that have some
+#'   jitter, is taken as that divisor, and each date is placed on its nearest
+#'   step. For steps that
 #'   divide a day, a time of day that the series never uses and that such gaps
 #'   skip at least twice is closed on every day. Weekends of business days,
 #'   nights of intraday sessions and Sundays of a 6-day week are closures; a
@@ -676,6 +679,11 @@ check_data_calendar <- function(gd, ud, wd, n_dates, first, last, K, tz) {
 #' @noRd
 check_data_grid <- function(cal, grid, gd, sb, wd, ud, pi1, sg, first, last, n_off, K) {
     week <- 604800
+    # A median step a little off a divisor of the week, from time stamps
+    # with some jitter, is that divisor: 1 day, not 1 day and 106 seconds
+    pw   <- week / cal$size
+    snap <- grid & cal$size < week & abs(pw - round(pw)) < 0.05
+    cal$size[snap] <- week / round(pw[snap])
     size <- cal$size
     gr   <- which(grid)
 
@@ -685,6 +693,11 @@ check_data_grid <- function(cal, grid, gd, sb, wd, ud, pi1, sg, first, last, n_o
     sb_first[gr] <- sb[first[gr]]
     pos <- rep(NA_real_, length(gd))
     pos[rows] <- round((sb[rows] - sb_first[gd[rows]]) / size[gd[rows]])
+    # The wall clock of each date's grid point, for its position in the week:
+    # positions of jittered dates then match the positions of skipped steps
+    gw <- wd
+    gw[rows] <- sb_first[gd[rows]] + size[gd[rows]] * pos[rows] +
+        ifelse(cal$use_wall[gd[rows]], 0, (wd - ud)[rows])
 
     sp   <- which(grid[sg])
     gsp  <- sg[sp]
@@ -706,9 +719,9 @@ check_data_grid <- function(cal, grid, gd, sb, wd, ud, pi1, sg, first, last, n_o
             J        = jump[gap],
             off_from = (wd - ud)[pi1[sp][gap]],
             off_to   = (wd - ud)[pi1[sp][gap] + 1],
-            learn    = (sb[pi1[sp][gap] + 1] - sb[pi1[sp][gap]]) <= week
+            learn    = jump[gap] + 1 <= per_week[gsp[gap]]
         )
-        closed <- check_data_closures(cal, gaps, per_week, gd, wd, can_close, K)
+        closed <- check_data_closures(cal, gaps, per_week, gd, gw, can_close, K)
         if (!is.null(closed)) {
             n_closed <- closed$n
             skipped[gap] <- gaps$J - check_data_closed_count(closed, gaps, per_week, cal, closed$listed)
@@ -1241,7 +1254,10 @@ check_data_step_label <- function(unit, size) {
     num  <- function(x) {
         vapply(x, function(v) format(signif(v, 3), scientific = FALSE, drop0trailing = TRUE, trim = TRUE), character(1))
     }
-    word <- function(n, w) paste(num(n), ifelse(n == 1, w, paste0(w, "s")))
+    word <- function(n, w) {
+        txt <- num(n)
+        paste(txt, ifelse(txt == "1", w, paste0(w, "s")))
+    }
 
     mo <- which(unit == "months" & !is.na(size))
     yr <- mo[size[mo] %% 12 == 0]

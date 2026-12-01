@@ -339,6 +339,44 @@ test_that("fc_check_data() learns the nights of intraday sessions from two night
     expect_identical(x$n_missing_periods, 16L)
 })
 
+test_that("fc_check_data() finds weekly closures in time stamps with some jitter", {
+    days <- seq(as.Date("2024-01-01"), as.Date("2024-12-31"), by = "day")
+    bd   <- days[!cd_wday(days) %in% c(0, 6)]
+    set.seed(2)
+    utc <- as.POSIXct(paste(bd, "06:00:00"), tz = "UTC") + sample(0:600, length(bd), TRUE)
+    set.seed(5)
+    ny  <- as.POSIXct(paste(bd, "16:00:00"), tz = "America/New_York") + sample(0:3, length(bd), TRUE)
+    for (idx in list(utc, ny)) {
+        x <- fc_check_data(tibble::tibble(date = idx), date)
+        expect_identical(x$calendar, "weekly closures")
+        expect_identical(x$step, "1 day")
+        expect_identical(x$n_missing_periods, 0L)
+        expect_identical(x$issues, "")
+    }
+
+    # Four Monday holidays are missing periods, also when the series starts
+    # on a Tuesday, so that its first date does not set the grid on a Monday
+    hol <- as.Date(c("2024-01-15", "2024-02-19", "2024-05-27", "2024-09-02"))
+    for (from in c("2024-01-01", "2024-01-02")) {
+        keep <- bd >= as.Date(from) & !bd %in% hol
+        x    <- fc_check_data(tibble::tibble(date = utc[keep]), date)
+        expect_identical(x$calendar, "weekly closures", info = from)
+        expect_identical(x$n_missing_periods, 4L, info = from)
+    }
+
+    # Future rows: Monday after the last Friday continues the calendar,
+    # Tuesday skips a day
+    hist <- tibble::tibble(date = utc[bd <= as.Date("2024-12-27")])
+    mon  <- as.POSIXct("2024-12-30 06:04:00", tz = "UTC")
+    x    <- fc_check_data(hist, date, new_data = tibble::tibble(date = mon))
+    expect_identical(x$future_gap, FALSE)
+    x    <- fc_check_data(hist, date, new_data = tibble::tibble(date = mon + 86400))
+    expect_identical(x$future_gap, TRUE)
+
+    # Step labels round before they choose the plural
+    expect_identical(check_data_step_label("secs", c(3602, 86400, 2 * 86400)), c("1 hour", "1 day", "2 days"))
+})
+
 test_that("fc_check_data() counts a month end on the 30th only as the month end", {
     # The 15th and the last day of each month over a few months: the 30th of
     # April, June, September and November are month ends, not a 30th to

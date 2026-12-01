@@ -102,7 +102,10 @@ the wall clock of the time zone, and shorter steps follow elapsed time, so
 a clock change is neither a gap nor a duplicate.
 \item "weekly closures": for steps shorter than a week, a time of the week
 (weekday and time of day) that the series never uses and that gaps of up
-to a week skip at least twice is closed, not missing. For steps that
+to a week skip at least twice is closed, not missing. A median step a
+little off a divisor of the week, as with time stamps that have some
+jitter, is taken as that divisor, and each date is placed on its nearest
+step. For steps that
 divide a day, a time of day that the series never uses and that such gaps
 skip at least twice is closed on every day. Weekends of business days,
 nights of intraday sessions and Sundays of a 6-day week are closures; a
