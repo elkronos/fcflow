@@ -460,9 +460,11 @@ check_data_nested_parts <- function(.data, date_quo, id_quo, value_quo, xregs_qu
 #'   elements without it give missing values).
 #' @noRd
 check_data_unnest <- function(lst, cols) {
-    n <- vapply(lst, function(x) if (is.null(x)) 0L else vctrs::vec_size(x), integer(1))
+    # No R closure per series: .subset2() gives NULL for a NULL element and
+    # for an element without the column
+    n <- vctrs::list_sizes(unclass(lst))
     out <- lapply(cols, function(col) {
-        parts <- lapply(lst, function(x) if (!is.null(x) && col %in% names(x)) x[[col]] else NULL)
+        parts <- lapply(lst, .subset2, col)
         has   <- !vapply(parts, is.null, logical(1))
         if (!any(has)) {
             return(NULL)

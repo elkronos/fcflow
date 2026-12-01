@@ -1179,3 +1179,21 @@ test_that("fc_check_data() checks 10,000 series of 100 rows in a few seconds", {
     expect_identical(sum(x$n_missing_periods), 0L)
     expect_lt(elapsed, 20)
 })
+
+test_that("fc_check_data() stacks the rows of many nested series without a loop in R", {
+    skip_on_cran()
+
+    # 200,000 nested series: one without rows, one without the regressor
+    rows <- tibble::tibble(date = cd_days("2020-01-01", 10), value = as.numeric(1:10), x = 1)
+    lst  <- rep(list(rows), 200000)
+    lst[2]   <- list(NULL)
+    lst[[3]] <- rows[c("date", "value")]
+    elapsed <- system.time(out <- check_data_unnest(lst, c("value", "x", "z")))[["elapsed"]]
+
+    expect_identical(out$n, c(10L, 0L, rep(10L, 199998)))
+    expect_identical(out$cols$value, rep(as.numeric(1:10), 199999))
+    expect_identical(out$cols$x[1:30], c(rep(1, 10), rep(NA_real_, 10), rep(1, 10)))
+    expect_null(out$cols$z)
+    # About 0.5 s; a closure per series and column took 4 s or more
+    expect_lt(elapsed, 2)
+})
