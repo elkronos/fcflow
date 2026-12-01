@@ -400,10 +400,14 @@ nested_model_desc <- function(models, model_names = NULL) {
 }
 
 # A model description shortened to letters without the regressors, as the
-# nested model tables show it: "ETS(M,AD,M)" becomes "ETSMADM"
+# nested model tables show it: "ETS(M,AD,M)" becomes "ETSMADM". A part in
+# brackets (a seasonal period or smoothing weights, as in "TSB [0.1, 0.1]")
+# goes, and so do the spaces it leaves.
 short_model_desc <- function(desc) {
+    desc <- gsub("\\s*\\[[^]]*\\]", "", desc)
     desc <- gsub("[[:punct:][:digit:][:cntrl:]]", "", desc)
-    gsub(" WITH.*$", "", desc)
+    desc <- gsub(" WITH.*$", "", desc)
+    trimws(gsub("\\s+", " ", desc))
 }
 
 # The names given to the models of a nested fit (NA for none), named by

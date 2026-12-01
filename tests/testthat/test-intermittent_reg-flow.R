@@ -350,6 +350,41 @@ test_that("fc_nested_fit() and fc_nested_refit() fit each series and keep the us
     }
 })
 
+test_that("nested model tables name the engines without their weights", {
+
+    skip_on_cran()
+
+    expect_identical(
+        short_model_desc(c(
+            "TSB [0.100, 0.100]", "BROWN [0.063]", "SNAIVE [12]", "CROSTON [0.100]",
+            "ETS(M,AD,M)", "ARIMA(0,1,1)(0,1,1)[12] WITH DRIFT", NA
+        )),
+        c("TSB", "BROWN", "SNAIVE", "CROSTON", "ETSMADM", "ARIMA", NA)
+    )
+
+    nested <- imf_panel() %>%
+        extend_timeseries(.id_var = id, .date_var = date, .length_future = 6) %>%
+        nest_timeseries(.id_var = id, .length_future = 6) %>%
+        split_nested_timeseries(.length_test = 6)
+
+    # Two tsb models that differ only in their weights
+    nested_fit <- fc_nested_fit(
+        nested,
+        imf_spec("tsb") %>% fit(value ~ date, data = extract_nested_train_split(nested)),
+        imf_spec("tsb", smooth_level = 0.3, smooth_probability = 0.2) %>%
+            fit(value ~ date, data = extract_nested_train_split(nested)),
+        imf_spec("croston") %>% fit(value ~ date, data = extract_nested_train_split(nested)),
+        control = control_nested_fit(verbose = FALSE)
+    )
+    acc <- extract_nested_test_accuracy(nested_fit)
+    expect_identical(nrow(acc), 3L * nrow(nested_fit))
+    expect_identical(acc$.model_desc, c("TSB", "TSB", "CROSTON")[acc$.model_id])
+
+    nested_refit <- fc_nested_refit(nested_fit, control = control_nested_refit(verbose = FALSE))
+    future_fc <- extract_nested_future_forecast(nested_refit)
+    expect_setequal(future_fc$.model_desc[future_fc$.key == "prediction"], c("TSB", "CROSTON"))
+})
+
 
 # WORKFLOWS ----
 
