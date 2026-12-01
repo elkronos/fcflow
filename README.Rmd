@@ -35,7 +35,7 @@ Time series models included in `fcflow`:
 |---|---|
 | `arima_reg()` | `auto_arima`, `arima` |
 | `arima_boost()` | `auto_arima_xgboost`, `arima_xgboost` |
-| `exp_smoothing()` | `ets`, `croston`, `theta`, `smooth_es` |
+| `exp_smoothing()` | `ets`, `croston`, `theta`, `smooth_es`, `brown` |
 | `prophet_reg()` | `prophet` |
 | `prophet_boost()` | `prophet_xgboost` |
 | `seasonal_reg()` | `tbats`, `stlm_ets`, `stlm_arima` |

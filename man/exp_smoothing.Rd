@@ -46,13 +46,15 @@ factor for exponential smoothing models.}
 \description{
 \code{exp_smoothing()} is a way to generate a \emph{specification} of an Exponential Smoothing model
 before fitting and allows the model to be created using
-different packages. Currently the only package is \code{forecast}. Several algorithms are implemented:
+different packages: \code{forecast}, \code{smooth} and \code{fcflow} itself. Several algorithms are implemented:
 \itemize{
 \item ETS - Automated Exponential Smoothing
 \item CROSTON - Croston's forecast is a special case
 of Exponential Smoothing for intermittent demand
 \item Theta - A special case of Exponential Smoothing with Drift that
 performed well in the M3 Competition
+\item Brown - Brown's double exponential smoothing, a linear trend with a
+single smoothing weight
 }
 }
 \details{
@@ -62,20 +64,21 @@ Models can be created using the following \emph{engines}:
 \item "croston" - Connects to \code{\link[forecast:croston]{forecast::croston()}}
 \item "theta" - Connects to \code{\link[forecast:thetaf]{forecast::thetaf()}}
 \item "smooth_es" - Connects to \code{\link[smooth:es]{smooth::es()}}
+\item "brown" - Brown's double exponential smoothing, implemented in \code{fcflow}
 }
 }
 \section{Engine Details}{
 
 
 The standardized parameter names in \code{fcflow} can be mapped to their original
-names in each engine:\tabular{lllll}{
-   fcflow \tab forecast::ets \tab forecast::croston() \tab forecast::thetaf() \tab smooth::es() \cr
-   seasonal_period() \tab ts(frequency) \tab NA \tab ts(frequency) \tab ts(frequency) \cr
-   error(), trend(), season() \tab model ('ZZZ') \tab NA \tab NA \tab model('ZZZ') \cr
-   damping() \tab damped (NULL) \tab NA \tab NA \tab phi \cr
-   smooth_level() \tab alpha (NULL) \tab alpha (0.1) \tab NA \tab persistence(alpha) \cr
-   smooth_trend() \tab beta (NULL) \tab NA \tab NA \tab persistence(beta) \cr
-   smooth_seasonal() \tab gamma (NULL) \tab NA \tab NA \tab persistence(gamma) \cr
+names in each engine:\tabular{llllll}{
+   fcflow \tab forecast::ets \tab forecast::croston() \tab forecast::thetaf() \tab smooth::es() \tab brown \cr
+   seasonal_period() \tab ts(frequency) \tab NA \tab ts(frequency) \tab ts(frequency) \tab NA \cr
+   error(), trend(), season() \tab model ('ZZZ') \tab NA \tab NA \tab model('ZZZ') \tab NA \cr
+   damping() \tab damped (NULL) \tab NA \tab NA \tab phi \tab NA \cr
+   smooth_level() \tab alpha (NULL) \tab alpha (0.1) \tab NA \tab persistence(alpha) \tab alpha (NULL) \cr
+   smooth_trend() \tab beta (NULL) \tab NA \tab NA \tab persistence(beta) \tab NA \cr
+   smooth_seasonal() \tab gamma (NULL) \tab NA \tab NA \tab persistence(gamma) \tab NA \cr
 }
 
 
@@ -191,6 +194,66 @@ Parameter Notes:
 \itemize{
 \item \code{xreg} - This is supplied via the parsnip / fcflow \code{fit()} interface
 (so don't provide this manually). See Fit Details (below).
+}
+
+\strong{brown}
+
+The engine fits Brown's double exponential smoothing (Brown, 1963) with
+\code{fcflow}'s own code. One weight, alpha, smooths the series twice, and the
+two smoothed series give a level and a linear trend; forecasts continue the
+last level and slope. It is Holt's linear method with level weight
+\code{alpha * (2 - alpha)} and trend weight \code{alpha / (2 - alpha)}, so it has one
+parameter where ETS(A,A,N) has two, and it has no season. Use it as a simple
+baseline, not as a default: on the seasonal monthly M750 series its holdout
+error was far above that of the ets engine.
+
+The main arguments are defined using:
+\itemize{
+\item \code{smooth_level()}: the weight alpha. When it is not set, alpha is searched:
+the value of the grid 0.001, 0.002, ..., 0.999 with the smallest sum of
+squared \code{lead}-step-ahead in-sample errors (the smallest such value on
+ties). A series too short for alpha to change any of these errors (fewer
+than \code{lead + 2} observations, or \code{lead + 3} when the first two set the
+start) uses 0.5. \code{\link[=fc_refit]{fc_refit()}} searches alpha again on the new data. A
+number strictly between 0 and 1 fixes alpha, also when \code{\link[=fc_refit]{fc_refit()}}
+refits the model; other values abort. Tune it with \code{tune()} and the
+\code{\link[=smooth_level]{smooth_level()}} parameter, the engine's only tunable argument; the value
+that tuning selects is then a fixed alpha.
+\item \code{seasonal_period()}, \code{error()}, \code{trend()}, \code{season()}, \code{damping()},
+\code{smooth_trend()} and \code{smooth_seasonal()} are not used. Values that
+contradict the model abort: a seasonal period, "multiplicative"
+components, a trend of "none", a damped trend (a damped \code{trend} or a
+\code{damping} other than "none" or 1), and any \code{smooth_trend} or
+\code{smooth_seasonal}. Unset values, "auto" and values that describe the model
+(\code{seasonal_period} 1 or "none", "additive" error and trend, season "none",
+damping "none" or 1) are accepted.
+}
+
+Engine arguments, set with \code{set_engine("brown", ...)}:
+\itemize{
+\item \code{init}: how the level and slope at the first observation are set.
+"regression" (default) uses the least-squares line through the first
+\code{init_k} observations: its value at the first observation and its slope.
+"first" uses the first observation and the difference of the first two.
+\item \code{init_k}: the number of observations of the "regression" start, 10 by
+default.
+\item \code{lead}: the horizon, in steps, of the in-sample errors that the search of
+alpha minimises, 1 by default. The fitted values are one step ahead
+whatever \code{lead} is; the first observation has none (\code{NA}).
+}
+
+Parameter Notes:
+\itemize{
+\item \code{xreg} - This model is not set up to use exogenous regressors. They are
+ignored without a message, as with the ets engine.
+\item The outcome must not have missing values, and the dates must have one row
+per period, in date order: both abort. Rows without a date abort too, and
+so do rows out of date order and repeated dates, so a panel needs one
+model per series (for example \code{\link[=fc_nested_fit]{fc_nested_fit()}}). Rows that the formula
+interface drops for a missing outcome leave missing periods. Calendars
+that are regular in rows but not in calendar time (business days, 6-day
+weeks, intraday sessions, semi-monthly and dekadal data) are not taken
+for missing periods, but a missing row in them cannot be detected.
 }
 }
 
@@ -328,7 +391,19 @@ model_fit
 
 
 
-#' # ---- SMOOTH ----
+# ---- BROWN ----
+
+# Model Spec - alpha is searched when smooth_level is not set
+model_spec <- exp_smoothing() \%>\%
+    set_engine("brown")
+
+# Fit Spec
+model_fit <- model_spec \%>\%
+    fit(value ~ date, data = training(splits))
+model_fit
+
+
+# ---- SMOOTH ----
 \donttest{
 #' # Model Spec
 model_spec <- exp_smoothing(
@@ -345,6 +420,10 @@ model_fit <- model_spec \%>\%
 model_fit
 }
 \dontshow{\}) # examplesIf}
+}
+\references{
+Brown, R. G. (1963). Smoothing, Forecasting and Prediction of
+Discrete Time Series. Prentice-Hall.
 }
 \seealso{
 \code{fit.model_spec()}, \code{set_engine()}
