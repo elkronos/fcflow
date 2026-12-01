@@ -894,6 +894,13 @@ test_that("the warning about new data that does not continue the training data n
     w <- tryCatch(fc_forecast(model_tbl, new_data = tbl[c(37:42, 42), ]), warning = function(w) w)
     expect_match(conditionMessage(w), "Dates repeat")
     expect_false(grepl("fc_check_data", conditionMessage(w), fixed = TRUE))
+
+    # Nor for gaps between the rows of new data
+    between <- tbl[c(37, 38, 41, 42), ]
+    w <- tryCatch(fc_forecast(model_tbl, new_data = between), warning = function(w) w)
+    expect_match(conditionMessage(w), "skip periods")
+    expect_false(grepl("fc_check_data", conditionMessage(w), fixed = TRUE))
+    expect_false(fc_check_data(train, date, .value = value, new_data = between)$future_gap)
 })
 
 test_that("the warning about calibration data inside the refit data names fc_check_data()", {
