@@ -285,17 +285,20 @@ time_snap_day <- function(size) {
 #' repeat exactly, so no position looks closed. The step is snapped to a
 #' divisor of the day (`time_snap_day()`), or to a whole number of days
 #' when it is within 0.5% of one, and each date to its nearest step on a
-#' grid through the first date, moved by the median offset of the dates
-#' from that grid (and rounded to a whole second for a step of whole
-#' seconds). Dates already on the grid, also those an hour or half
-#' an hour off it (a clock change on the wall clock of daily data), are
+#' grid through the first date. Whole half hours off that grid are clock
+#' changes: dates at a fixed time on the wall clock (daily data, bars every
+#' two hours) are an hour of elapsed time off the grid on one side of a
+#' change, and keep that hour. The rest of each offset is jitter: the
+#' grid is moved by its median (and rounded to a whole second for a step
+#' of whole seconds), and the jitter is removed. Dates without jitter are
 #' left as they are.
 #'
 #' @param s Sorted unique dates in seconds.
 #' @param size The step in seconds (the median spacing).
-#' @return A list with `s` (the dates on the grid), `size` (the step),
-#'   `anchor` (a date of the grid) and `snapped` (`FALSE` when the dates
-#'   and the step are returned as they were).
+#' @return A list with `s` (the dates on the grid, plus their clock
+#'   changes), `size` (the step), `anchor` (a date of the grid) and
+#'   `snapped` (`FALSE` when the dates and the step are returned as they
+#'   were).
 #' @noRd
 time_snap_grid <- function(s, size) {
     snap <- time_snap_day(size)
@@ -303,16 +306,18 @@ time_snap_grid <- function(s, size) {
     if (days >= 1 && abs(days - round(days)) < 0.005 * days) {
         snap <- 86400 * round(days)
     }
-    k   <- round((s - s[1]) / snap)
-    off <- s - s[1] - snap * k
-    if (snap == size && all(abs(off - 1800 * round(off / 1800)) < 1e-6)) {
+    k     <- round((s - s[1]) / snap)
+    off   <- s - s[1] - snap * k
+    clock <- 1800 * round(off / 1800)
+    jit   <- off - clock
+    if (snap == size && all(abs(jit) < 1e-6)) {
         return(list(s = s, size = size, anchor = s[1], snapped = FALSE))
     }
-    anchor <- s[1] + stats::median(off)
+    anchor <- s[1] + stats::median(jit)
     if (snap >= 1 && snap == round(snap)) {
         anchor <- round(anchor)
     }
-    list(s = anchor + snap * k, size = snap, anchor = anchor, snapped = TRUE)
+    list(s = anchor + snap * k + clock, size = snap, anchor = anchor, snapped = TRUE)
 }
 
 #' Greatest common divisor of whole numbers
@@ -802,12 +807,12 @@ future_uneven_days <- function(s, last, h, size, tz) {
 #' @noRd
 future_weekly_gaps <- function(s, last, h, size, tz) {
     # Time stamps with some jitter go on the grid of their step, and so
-    # does the last date
+    # does the last date (one of them)
     g <- time_snap_grid(s, size)
     if (g$snapped) {
+        last <- g$s[which.min(abs(s - last))]
         s    <- g$s
         size <- g$size
-        last <- g$anchor + size * round((last - g$anchor) / size)
     }
     # The closures must account for at least half of the skipped steps: rows
     # missing at random can leave a position unused by chance

@@ -188,6 +188,32 @@ test_that("time_future_index() keeps the wall clock of intraday sessions across 
     )
 })
 
+test_that("time_future_index() keeps the time of day of jittered dates across a clock change", {
+    # Business days at 09:00 in New York across the change of 2023-11-05,
+    # and bars at 9, 11, 13 and 15 across the change of 2023-03-12, each
+    # time stamp up to a second off. A clock change moves the dates on one
+    # side by an hour of elapsed time, which is no jitter.
+    set.seed(1)
+    jitter <- function(x) x + round(stats::runif(length(x), -1, 1), 2)
+    d    <- hcal_days("2023-09-15", 100)
+    d    <- d[!hcal_wday(d) %in% c(0, 6)][1:60]
+    open <- as.POSIXct(paste(format(d), "09:00:00"), tz = "America/New_York")
+    expect_identical(
+        format(time_future_index(jitter(open), 4)),
+        paste(c("2023-12-08", "2023-12-11", "2023-12-12", "2023-12-13"), "09:00:00")
+    )
+    d    <- hcal_days("2023-02-20", 70)
+    d    <- d[!hcal_wday(d) %in% c(0, 6)][1:40]
+    bars <- as.POSIXct(
+        paste(rep(format(d), each = 4), sprintf("%02d:00:00", c(9, 11, 13, 15))),
+        tz = "America/New_York"
+    )
+    expect_identical(
+        format(time_future_index(jitter(bars), 6)),
+        paste(rep(c("2023-04-17", "2023-04-18"), c(4, 2)), sprintf("%02d:00:00", c(9, 11, 13, 15, 9, 11)))
+    )
+})
+
 test_that("time_future_index() leaves regular calendars and other inputs to timetk", {
     expect_null(time_future_index(hcal_index("daily"), 5))
     expect_null(time_future_index(hcal_index("weekly"), 5))
