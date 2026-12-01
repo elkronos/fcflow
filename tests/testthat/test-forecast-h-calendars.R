@@ -214,6 +214,51 @@ test_that("time_future_index() keeps the time of day of jittered dates across a 
     )
 })
 
+test_that("bars that a clock change leaves off their grid of elapsed time keep their session", {
+    # 45-minute bars from 09:30 to 15:30 and 40-minute bars from 09:20 to
+    # 15:20 in New York over 30 business days, across the changes of
+    # 2023-11-05 and 2023-03-12: an hour is no whole number of such steps,
+    # but the bars keep their times on the wall clock
+    sessions <- function(from, open, step, n_bars) {
+        d    <- hcal_days(from, 60)
+        d    <- d[!hcal_wday(d) %in% c(0, 6)][1:30]
+        mins <- open + step * (seq_len(n_bars) - 1)
+        tod  <- sprintf("%02d:%02d:00", mins %/% 60, mins %% 60)
+        as.POSIXct(paste(rep(format(d), each = n_bars), tod), tz = "America/New_York")
+    }
+    hhmm <- function(open, step, n_bars) {
+        mins <- open + step * (seq_len(n_bars) - 1)
+        sprintf("%02d:%02d", mins %/% 60, mins %% 60)
+    }
+    set.seed(4)
+    for (from in c("2023-10-09", "2023-02-20")) {
+        idx <- sessions(from, 9 * 60 + 30, 45, 9)
+        expect_identical(baseline_time_step(idx, period = 9)$unit, "rows")
+        expect_identical(
+            format(time_future_index(idx, 10), "%a %H:%M"),
+            c(paste("Mon", hhmm(9 * 60 + 30, 45, 9)), "Tue 09:30")
+        )
+        idx <- sessions(from, 9 * 60 + 20, 40, 10)
+        expect_identical(
+            format(time_future_index(idx, 11), "%a %H:%M"),
+            c(paste("Mon", hhmm(9 * 60 + 20, 40, 10)), "Tue 09:20")
+        )
+        # The same bars, each time stamp up to a second off
+        jittered <- idx + round(stats::runif(length(idx), -1, 1), 2)
+        expect_identical(
+            format(time_future_index(jittered, 11), "%a %H:%M:%S"),
+            paste0(c(paste("Mon", hhmm(9 * 60 + 20, 40, 10)), "Tue 09:20"), ":00")
+        )
+    }
+
+    # fc_forecast() with h continues the session
+    idx  <- sessions("2023-10-09", 9 * 60 + 30, 45, 9)
+    data <- tibble::tibble(date = idx, value = round(50 + 0.1 * seq_along(idx), 2))
+    fit  <- naive_reg() %>% parsnip::set_engine("naive") %>% parsnip::fit(value ~ date, data = data)
+    fc   <- fc_forecast(fc_table(fit), h = 6, actual_data = data)
+    expect_identical(format(hcal_future(fc), "%a %H:%M"), paste("Mon", hhmm(9 * 60 + 30, 45, 6)))
+})
+
 test_that("daily and 2-hour steps continue on the wall clock across a clock change", {
     # Business days at midnight in New York up to Friday 2023-10-27: the
     # future crosses the change of 2023-11-05

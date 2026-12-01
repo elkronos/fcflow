@@ -246,7 +246,7 @@ snaive_gap_calendar <- function(d, size, period = NULL) {
     # Sundays), not from rows missing at random. Time stamps with some
     # jitter go on the grid of their step first.
     tz <- if (inherits(d, "Date")) "UTC" else (attr(d, "tzone") %||% "")[1]
-    g  <- time_snap_grid(s, size)
+    g  <- time_snap_grid(s, size, tz)
     closures <- time_week_closures(g$s, g$size, tz)
     !is.null(closures) && closures$n_closed > 0 && closures$n_closed >= closures$n_open
 }
@@ -340,29 +340,35 @@ time_snap_day <- function(size) {
 #' repeat exactly, so no position looks closed. The step is snapped to a
 #' divisor of the day (`time_snap_day()`), or to a whole number of days
 #' when it is within 0.5% of one, and each date to its nearest step on a
-#' grid through the first date. Whole half hours off that grid are clock
-#' changes: dates at a fixed time on the wall clock (daily data, bars every
-#' two hours) are an hour of elapsed time off the grid on one side of a
-#' change, and keep that hour. The rest of each offset is jitter: the
-#' grid is moved by its median (and rounded to a whole second for a step
-#' of whole seconds), and the jitter is removed. Dates without jitter are
-#' left as they are.
+#' grid through the first date. The offsets from that grid are measured on
+#' the wall clock of `tz`, so a clock change moves no date off the grid
+#' (45-minute bars would be 15 minutes off a grid of elapsed time after a
+#' change of an hour), and dates keep the hour of elapsed time that a
+#' change gives them. Whole half hours off the grid are kept too. The rest
+#' of each offset is jitter: the grid is moved by its median (and rounded
+#' to a whole second for a step of whole seconds), and the jitter is
+#' removed. Dates without jitter are left as they are.
 #'
 #' @param s Sorted unique dates in seconds.
 #' @param size The step in seconds (the median spacing).
+#' @param tz Time zone of the wall clock ("UTC" for dates).
 #' @return A list with `s` (the dates on the grid, plus their clock
 #'   changes), `size` (the step), `anchor` (a date of the grid) and
 #'   `snapped` (`FALSE` when the dates and the step are returned as they
 #'   were).
 #' @noRd
-time_snap_grid <- function(s, size) {
+time_snap_grid <- function(s, size, tz = "UTC") {
     snap <- time_snap_day(size)
     days <- snap / 86400
     if (days >= 1 && abs(days - round(days)) < 0.005 * days) {
         snap <- 86400 * round(days)
     }
-    k     <- round((s - s[1]) / snap)
-    off   <- s - s[1] - snap * k
+    # Offsets on the wall clock, where a clock change moves no date off the
+    # grid, whatever the step (45-minute bars are 15 minutes off a grid of
+    # elapsed time after a change of an hour)
+    w     <- if (tz %in% c("UTC", "GMT")) s else time_wall_seconds(s, tz)
+    k     <- round((w - w[1]) / snap)
+    off   <- w - w[1] - snap * k
     clock <- 1800 * round(off / 1800)
     jit   <- off - clock
     if (snap == size && all(abs(jit) < 1e-6)) {
@@ -372,7 +378,7 @@ time_snap_grid <- function(s, size) {
     if (snap >= 1 && snap == round(snap)) {
         anchor <- round(anchor)
     }
-    list(s = anchor + snap * k + clock, size = snap, anchor = anchor, snapped = TRUE)
+    list(s = s - jit + (anchor - s[1]), size = snap, anchor = anchor, snapped = TRUE)
 }
 
 #' Greatest common divisor of whole numbers
@@ -973,7 +979,7 @@ future_uneven_days <- function(s, last, h, size, tz) {
 future_weekly_gaps <- function(s, last, h, size, tz) {
     # Time stamps with some jitter go on the grid of their step, and so
     # does the last date (one of them)
-    g <- time_snap_grid(s, size)
+    g <- time_snap_grid(s, size, tz)
     if (g$snapped) {
         last <- g$s[which.min(abs(s - last))]
         s    <- g$s
