@@ -798,6 +798,23 @@ test_that("an id the model was not trained on gets NA forecasts with a warning",
     pred   <- predict(xy_fit, future)$.pred
     expect_true(all(is.na(pred[future$id == "unseen"])))
     expect_equal(pred[future$id == "a"], fcast$.value[fcast$id == "a"], tolerance = 1e-10)
+
+    # With a factor id column, parsnip 1.7.0 and later give the new level
+    # the training levels through hardhat, which warns and makes it NA;
+    # earlier versions stop on the formula fit
+    train_f  <- dplyr::mutate(train, id = factor(id))
+    future_f <- dplyr::mutate(future, id = factor(id))
+    fit_f    <- im_spec("tsb", id = "id") %>% fit(value ~ date + id, data = train_f)
+    if (utils::packageVersion("parsnip") >= "1.7.0") {
+        expect_warning(pred <- predict(fit_f, future_f)$.pred, "unseen")
+        expect_true(all(is.na(pred[future$id == "unseen"])))
+        expect_equal(pred[future$id == "a"], fcast$.value[fcast$id == "a"], tolerance = 1e-10)
+    } else {
+        expect_error(predict(fit_f, future_f))
+    }
+    xy_f <- parsnip::fit_xy(im_spec("tsb", id = "id"), x = train_f[, c("date", "id")], y = train_f$value)
+    pred <- suppressWarnings(predict(xy_f, future_f)$.pred)
+    expect_true(all(is.na(pred[future$id == "unseen"])))
 })
 
 test_that("new data for a single series warns only about rows on or before the last training date", {

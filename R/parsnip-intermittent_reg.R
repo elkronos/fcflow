@@ -182,12 +182,16 @@
 #'
 #'  Each series is fit on its own, with the same weights. [fc_forecast()]
 #'  and [fc_calibrate()] give a series that was not in the training data
-#'  `NA` forecasts, with a warning. `predict()` on a model fitted with a
-#'  formula stops on such an id instead, because the formula keeps the ids
-#'  of the training data as factor levels. `predict()` on a model fitted
-#'  with `fit_xy()` or in a workflow with a recipe gives `NA`; in a
-#'  workflow, hardhat also warns about the new level when the id column is
-#'  a factor.
+#'  `NA` forecasts, with a warning. With a character id column,
+#'  `predict()` on a model fitted with a formula stops on such an id,
+#'  because the formula keeps the ids of the training data as factor
+#'  levels, and `predict()` on a model fitted with `fit_xy()` or in a
+#'  workflow with a recipe gives `NA`. With a factor id column, hardhat
+#'  turns the new level into `NA` with a warning and the forecast is `NA`:
+#'  in a workflow, and with parsnip 1.7.0 or later also for models fitted
+#'  with a formula or `fit_xy()`. Before parsnip 1.7.0, `predict()` on a
+#'  model fitted with a formula stops on a new factor level, and one fitted
+#'  with `fit_xy()` gives `NA` without that warning.
 #'
 #' __External Regressors (Xregs)__
 #'
