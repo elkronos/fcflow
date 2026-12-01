@@ -103,13 +103,17 @@ quarter in quarterly data), or \code{NA} when that row is missing.
 the data. Each series gets its own drift and its own time step, so in a
 panel it gets the drift and forecasts that it gets alone, also next to
 series of another frequency.
-\item Time steps come from the dates of each series. Series whose dates fall
-in different calendar months, a median of at least 27 days apart
-(monthly, quarterly and yearly data), count calendar months, so their
-drift is per month and any number of missing months leaves it
-unchanged. Other series step by the median spacing of their dates, or
-follow the order of their dates in calendars that are regular in rows
-but not in calendar time (business days, 6-day weeks, intraday sessions,
+\item Time steps come from the dates of each series. Monthly, quarterly and
+yearly data count calendar months, so their drift is per month and any
+number of missing months leaves it unchanged. A series counts as such
+when its dates fall in different calendar months, consecutive dates are
+less than 34.5 days apart per calendar month between them, and its
+first and last dates are at least 28.5 days apart per calendar month
+between them (28 for two dates in consecutive months), so 28-day
+periods (13 a year) and 5-week cycles do not. Other series, these
+included, step by the median spacing of their dates, or follow the
+order of their dates in calendars that are regular in rows but not in
+calendar time (business days, 6-day weeks, intraday sessions,
 semi-monthly and dekadal data), as in the snaive engine; there,
 occasional missing rows do not change the drift. Each
 forecast is placed by its own date, so \code{new_data} with gaps or rows out

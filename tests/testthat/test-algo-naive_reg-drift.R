@@ -417,6 +417,57 @@ test_that("each series of a panel steps by its own spacing, as when fitted alone
     expect_false(anyNA(acc$rmse))
 })
 
+test_that("28-day periods and 5-week cycles step by days and match rwf on their next dates", {
+
+    # Up to 12 periods of 28 days fall in different calendar months, as
+    # monthly data do, but 13 fit in a year. Predicted on the real next 8
+    # dates, the forecasts are those of forecast::rwf(drift = TRUE).
+    cases <- list(
+        c(n = 5, start = "2021-01-28", days = 28),
+        c(n = 12, start = "2021-01-28", days = 28),
+        c(n = 6, start = "2021-01-01", days = 35),
+        c(n = 20, start = "2021-01-01", days = 35),
+        c(n = 20, start = "2021-01-01", days = 42)
+    )
+    set.seed(8)
+    for (case in cases) {
+        n     <- as.integer(case[["n"]])
+        dates <- seq(as.Date(case[["start"]]), by = as.integer(case[["days"]]), length.out = n + 8)
+        data  <- tibble::tibble(date = dates[seq_len(n)], value = 10 + 2 * seq_len(n) + stats::rnorm(n))
+        info  <- paste(n, "periods of", case[["days"]], "days")
+        model_fit <- drift_spec() %>% fit(value ~ date, data = data)
+        ref <- drift_rwf(data$value, 8)
+        expect_identical(drift_step(model_fit)$unit, "secs", info = info)
+        expect_equal(predict(model_fit, tibble::tibble(date = dates[n + 1:8]))$.pred, ref$mean, tolerance = 1e-10, info = info)
+        expect_equal(drift_bridge(model_fit)$data$.fitted, ref$fitted, tolerance = 1e-10, info = info)
+    }
+
+    # Monthly data still count calendar months: on the last business day of
+    # each month (28 to 33 days apart), two dates a month apart, and
+    # quarters with a missing quarter
+    last_business_day <- function(from, n) {
+        ends <- seq(as.Date(from), by = "month", length.out = n + 1)[-1] - 1
+        wday <- as.integer(format(ends, "%u"))
+        ends - pmax(wday - 5L, 0L)
+    }
+    for (from in c("2019-02-01", "2020-05-01", "2024-02-01")) {
+        for (n in c(2, 3, 12)) {
+            dates <- last_business_day(from, n + 3)
+            data  <- tibble::tibble(date = dates[seq_len(n)], value = 2 * seq_len(n))
+            model_fit <- drift_spec() %>% fit(value ~ date, data = data)
+            info <- paste(from, n)
+            expect_identical(drift_step(model_fit)$unit, "months", info = info)
+            expect_equal(predict(model_fit, tibble::tibble(date = dates[n + 1:3]))$.pred, 2 * (n + 1:3), tolerance = 1e-10, info = info)
+        }
+    }
+    two <- tibble::tibble(date = as.Date(c("2021-02-01", "2021-03-01")), value = c(1, 2))
+    expect_identical(drift_step(drift_spec() %>% fit(value ~ date, data = two))$unit, "months")
+    quarters <- tibble::tibble(date = seq(as.Date("2015-01-01"), by = "quarter", length.out = 12)[-5], value = c(1:4, 6:12))
+    quarter_fit <- drift_spec() %>% fit(value ~ date, data = quarters)
+    expect_identical(drift_step(quarter_fit)$unit, "months")
+    expect_equal(predict(quarter_fit, tibble::tibble(date = as.Date(c("2018-01-01", "2018-04-01"))))$.pred, c(13, 14), tolerance = 1e-10)
+})
+
 test_that("a series with missing days finds its period from its own dates in a panel", {
 
     # A long complete daily series next to series with missing days, as the

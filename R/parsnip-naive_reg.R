@@ -94,13 +94,17 @@
 #'   the data. Each series gets its own drift and its own time step, so in a
 #'   panel it gets the drift and forecasts that it gets alone, also next to
 #'   series of another frequency.
-#' - Time steps come from the dates of each series. Series whose dates fall
-#'   in different calendar months, a median of at least 27 days apart
-#'   (monthly, quarterly and yearly data), count calendar months, so their
-#'   drift is per month and any number of missing months leaves it
-#'   unchanged. Other series step by the median spacing of their dates, or
-#'   follow the order of their dates in calendars that are regular in rows
-#'   but not in calendar time (business days, 6-day weeks, intraday sessions,
+#' - Time steps come from the dates of each series. Monthly, quarterly and
+#'   yearly data count calendar months, so their drift is per month and any
+#'   number of missing months leaves it unchanged. A series counts as such
+#'   when its dates fall in different calendar months, consecutive dates are
+#'   less than 34.5 days apart per calendar month between them, and its
+#'   first and last dates are at least 28.5 days apart per calendar month
+#'   between them (28 for two dates in consecutive months), so 28-day
+#'   periods (13 a year) and 5-week cycles do not. Other series, these
+#'   included, step by the median spacing of their dates, or follow the
+#'   order of their dates in calendars that are regular in rows but not in
+#'   calendar time (business days, 6-day weeks, intraday sessions,
 #'   semi-monthly and dekadal data), as in the snaive engine; there,
 #'   occasional missing rows do not change the drift. Each
 #'   forecast is placed by its own date, so `new_data` with gaps or rows out
@@ -655,11 +659,13 @@ predict.snaive_fit_impl <- function(object, new_data, ...) {
 #' average change per time step between its first and last values.
 #'
 #' The time step of each series comes from its own dates: one calendar month
-#' when its dates fall in different months, a median of at least 27 days
-#' apart (monthly, quarterly and yearly data), else the step that the
-#' "snaive" engine uses: the median spacing of the dates, or their order for
-#' calendars that are regular in rows but not in calendar time (business
-#' days, 6-day weeks, intraday sessions, semi-monthly and dekadal data).
+#' for monthly, quarterly and yearly data (dates in different calendar
+#' months, consecutive dates less than 34.5 days apart per month between
+#' them, first and last dates at least 28.5 days apart per month between
+#' them, or 28 for two dates), else the step that the "snaive" engine uses:
+#' the median spacing of the dates, or their order for calendars that are
+#' regular in rows but not in calendar time (business days, 6-day weeks,
+#' intraday sessions, semi-monthly and dekadal data).
 #' With the first value `y[1]` at step `t[1]` and the last value `y[n]` at
 #' step `t[n]` (missing values left out), the drift is
 #' `b = (y[n] - y[1]) / (t[n] - t[1])`. The forecast for a date `h` steps
@@ -954,13 +960,21 @@ drift_time_steps <- function(idx, group = NULL, period = "auto") {
     spacing <- drift_group_median(gap, pg, k)
     n_pairs <- function(x) tabulate(pg[x], nbins = k)  # pairs of each series where x holds
 
-    # Monthly, quarterly and yearly data: dates in different calendar months,
-    # a median of at least 27 days apart (so two weekly dates that straddle
-    # a month end are not monthly)
-    lt     <- as.POSIXlt(idx[dated])
-    month  <- lt$year * 12 + lt$mon
-    dm     <- month[pair + 1] - month[pair]
-    months <- n_dates >= 2 & spacing >= 27 * 86400 & n_pairs(dm < 1) == 0
+    # Monthly, quarterly and yearly data: every date in a month of its own,
+    # less than 34.5 days per calendar month from one date to the next (not
+    # 5-week or 6-week cycles), and at least 28.5 days per calendar month
+    # from the first date to the last, or 28 for two dates a month apart
+    # (not 28-day periods, which give 28)
+    lt        <- as.POSIXlt(idx[dated])
+    month     <- lt$year * 12 + lt$mon
+    dm        <- month[pair + 1] - month[pair]
+    first_at  <- match(seq_len(k), gd)
+    last_at   <- m + 1L - match(seq_len(k), rev(gd))
+    n_months  <- month[last_at] - month[first_at]
+    per_month <- (sec[last_at] - sec[first_at]) / (86400 * n_months)
+    months    <- n_dates >= 2 & n_pairs(dm < 1) == 0 &
+        n_pairs(gap >= 34.5 * 86400 * dm) == 0 &
+        per_month >= ifelse(n_months == 1, 28, 28.5)
 
     # Other series step by their median spacing, or by row order on a
     # calendar that is regular in rows but not in calendar time, as
