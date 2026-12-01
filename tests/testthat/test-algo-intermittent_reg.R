@@ -624,14 +624,16 @@ test_that("gaps that the closures of a calendar do not explain abort", {
 
 test_that("calendars whose dates are a little off their periods do not skip periods", {
 
-    # Hourly bars from 09:00 to 16:00 on weekdays, and business days at
-    # 16:00, each time stamp up to two seconds off: the same fit as for
-    # exact time stamps
-    d <- seq(as.Date("2024-03-04"), by = "day", length.out = 56)
-    d <- d[!format(d, "%u") %in% c("6", "7")]
+    # Hourly bars from 09:00 to 16:00 on weekdays, business days at 16:00,
+    # Mon/Wed/Fri at 09:00 and Tue/Thu at 09:00 in Sydney, each time stamp
+    # up to two seconds off: the same fit as for exact time stamps
+    days <- seq(as.Date("2024-03-04"), by = "day", length.out = 84)
+    d    <- days[1:56][!format(days[1:56], "%u") %in% c("6", "7")]
     calendars <- list(
         sessions = as.POSIXct(paste(rep(format(d), each = 8), sprintf("%02d:00:00", 9:16)), tz = "UTC"),
-        closes   = as.POSIXct(paste(format(d), "16:00:00"), tz = "UTC")
+        closes   = as.POSIXct(paste(format(d), "16:00:00"), tz = "UTC"),
+        mon_wed_fri = as.POSIXct(paste(format(days[format(days, "%u") %in% c("1", "3", "5")]), "09:00:00"), tz = "UTC"),
+        tue_thu  = as.POSIXct(paste(format(days[format(days, "%u") %in% c("2", "4")]), "09:00:00"), tz = "Australia/Sydney")
     )
     set.seed(3)
     for (kind in names(calendars)) {

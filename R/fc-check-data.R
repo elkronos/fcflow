@@ -777,7 +777,8 @@ check_data_calendar <- function(gd, ud, wd, n_dates, first, last, K, tz) {
 #' Series whose dates are whole days apart at uneven spacings
 #'
 #' Of the series in `cand` (dates on the wall clock), those whose spacings
-#' are all whole days, whose spacings of at most a week have a greatest
+#' are all whole days (within 0.01 day, for time stamps with some jitter),
+#' whose spacings of at most a week have a greatest
 #' common divisor of one day, and whose dates leave a weekday unused and use
 #' each other weekday at least twice and in at least half of the weeks that
 #' they span, as in Mon/Wed/Fri or Tue/Thu data. A weekday used less often
@@ -788,7 +789,10 @@ check_data_calendar <- function(gd, ud, wd, n_dates, first, last, K, tz) {
 check_data_weekdays <- function(cand, ds, sg, gd, wd, K) {
     days  <- ds / 86400
     sp    <- cand[sg]
-    whole <- abs(days - round(days)) < 1e-9
+    # Time stamps with some jitter (spacings within 0.01 day, about 14
+    # minutes, of whole days) count as whole days apart, as in
+    # time_future_index()
+    whole <- abs(days - round(days)) < 0.01
     cand  <- cand & tabulate(sg[sp & !whole], K) == 0
     # No prime up to 7 divides all the spacings of at most a week
     small <- sp & whole & days <= 7
@@ -803,10 +807,13 @@ check_data_weekdays <- function(cand, ds, sg, gd, wd, K) {
     # and in at least half of the weeks spanned (dates of a series are in
     # date order)
     rows <- which(cand[gd])
-    day  <- floor(wd[rows] / 86400) + 4  # 1970-01-01 was a Thursday
+    gr   <- gd[rows]
+    # Whole days from the first date of the series, so that a time stamp a
+    # little before midnight keeps its day
+    w1   <- wd[rows][match(gr, gr)]
+    day  <- floor(w1 / 86400) + round((wd[rows] - w1) / 86400) + 4  # 1970-01-01 was a Thursday
     wday <- day %% 7
     week <- (day - wday) / 7
-    gr   <- gd[rows]
     n_week <- rep(NA_real_, K)
     from <- !duplicated(gr)
     n_week[gr[from]] <- week[!duplicated(gr, fromLast = TRUE)] - week[from] + 1

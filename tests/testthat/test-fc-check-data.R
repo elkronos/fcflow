@@ -391,6 +391,19 @@ test_that("fc_check_data() finds weekly closures in time stamps with some jitter
     x    <- fc_check_data(hist, date, new_data = tibble::tibble(date = mon + 86400))
     expect_identical(x$future_gap, TRUE)
 
+    # Mon/Wed/Fri at 09:00, each time stamp up to a second off, and at
+    # midnight, where a time stamp can fall on the day before
+    mwf <- days[cd_wday(days) %in% c(1, 3, 5)]
+    set.seed(6)
+    for (clock in c("09:00:00", "00:00:00")) {
+        idx <- as.POSIXct(paste(mwf, clock), tz = "UTC") + round(stats::runif(length(mwf), -1, 1), 2)
+        x   <- fc_check_data(tibble::tibble(date = idx), date)
+        expect_identical(x$calendar, "weekly closures", info = clock)
+        expect_identical(x$step, "1 day", info = clock)
+        expect_identical(x$irregular, FALSE, info = clock)
+        expect_identical(x$n_missing_periods, 0L, info = clock)
+    }
+
     # Step labels round before they choose the plural
     expect_identical(check_data_step_label("secs", c(3602, 86400, 2 * 86400)), c("1 hour", "1 day", "2 days"))
 })

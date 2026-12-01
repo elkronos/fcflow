@@ -369,6 +369,31 @@ test_that("time_future_index() steps by one day for dates at uneven whole-day sp
     )
 })
 
+test_that("time stamps with some jitter at uneven whole-day spacings keep their weekdays", {
+    # Mon/Wed/Fri at 09:00 UTC, Tue/Thu at 09:00 in Sydney and Mon/Thu at
+    # 09:00 in New York (across the change of 2024-03-10), each time stamp
+    # up to a second off
+    d    <- hcal_days("2024-02-01", 65)
+    cals <- list(
+        list(days = c(1, 3, 5), tz = "UTC", future = c("Mon", "Wed", "Fri", "Mon")),
+        list(days = c(2, 4), tz = "Australia/Sydney", future = c("Tue", "Thu", "Tue", "Thu")),
+        list(days = c(1, 4), tz = "America/New_York", future = c("Mon", "Thu", "Mon", "Thu"))
+    )
+    set.seed(8)
+    for (cal in cals) {
+        exact <- as.POSIXct(paste(format(d[hcal_wday(d) %in% cal$days]), "09:00:00"), tz = cal$tz)
+        idx   <- exact + round(stats::runif(length(exact), -1, 1), 2)
+        fut   <- time_future_index(idx, 4)
+        expect_identical(format(fut, "%a %H:%M:%S"), paste(cal$future, "09:00:00"), info = cal$tz)
+        expect_identical(fut, time_future_index(exact, 4), info = cal$tz)
+
+        data <- tibble::tibble(date = idx, value = round(50 + 0.5 * seq_along(idx), 2))
+        fit  <- naive_reg() %>% parsnip::set_engine("naive") %>% parsnip::fit(value ~ date, data = data)
+        fc   <- fc_forecast(fc_table(fit), h = 4, actual_data = data)
+        expect_identical(format(hcal_future(fc), "%a %H:%M"), paste(cal$future, "09:00"), info = cal$tz)
+    }
+})
+
 # Monday holidays that move a weekly date to Tuesday: Martin Luther King Jr.
 # Day, Presidents' Day, Memorial Day, Labor Day and Columbus Day
 hcal_monday_holidays <- function(d) {

@@ -720,11 +720,15 @@ time_future_index <- function(idx, h, history = NULL) {
     # of the spacings of at most a week (one day) is. Data with one date a
     # week keep the week as their step, also when holidays move some dates
     # to another weekday. Days are counted on the wall clock, so that dates
-    # at midnight stay whole days apart across a clock change.
+    # at midnight stay whole days apart across a clock change. Time stamps
+    # with some jitter (spacings within 0.01 day, about 14 minutes, of whole
+    # days) go on a grid of whole days first, and so does the last date
+    # (one of them).
     if (is.null(future) && size < 7 * 86400) {
         days <- if (tz %in% c("UTC", "GMT")) ds / 86400 else diff(time_wall_seconds(s, tz)) / 86400
-        if (all(abs(days - round(days)) < 1e-8)) {
-            future <- future_uneven_days(s, last, h, size, tz)
+        if (all(abs(days - round(days)) < 0.01)) {
+            g      <- time_snap_grid(s, 86400, tz)
+            future <- future_uneven_days(g$s, g$s[which.min(abs(s - last))], h, size, tz)
         }
     }
     if (is.null(future)) {
