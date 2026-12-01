@@ -575,6 +575,20 @@ test_that("fc_check_data() checks future rows for overlap, gaps and regressors",
     expect_identical(y$issues, c("", "future overlap", "future gap", "no future rows"))
 })
 
+test_that("fc_check_data() counts future rows without a date as NA dates", {
+    m    <- seq(as.Date("2015-01-01"), by = "month", length.out = 24)
+    hist <- tibble::tibble(id = rep(c("a", "b"), each = 24), date = rep(m, 2), value = as.numeric(1:48))
+    fut  <- tibble::tibble(id = c("a", "a", "b"), date = as.Date(c(NA, NA, "2017-01-01")))
+    x    <- fc_check_data(hist, date, id, value, new_data = fut)
+
+    expect_identical(x$n_future, c(2L, 1L))
+    expect_identical(x$n_na_date, c(2L, 0L))
+    expect_identical(x$future_overlap, c(FALSE, FALSE))
+    expect_identical(x$issues, c("NA dates", ""))
+    out <- utils::capture.output(print(x))
+    expect_match(out, "NA dates: 1 series \\(a\\)", all = FALSE)
+})
+
 test_that("fc_check_data() finds future gaps on the calendar of each series", {
     cases <- list(
         list(kind = "business_day", ok = as.Date("2023-05-08"), gap = as.Date("2023-05-09")),

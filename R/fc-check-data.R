@@ -47,7 +47,9 @@
 #'   - `n_duplicated_dates`: rows that repeat a date of the series;
 #'   - `n_missing_periods`: steps of the calendar between `start` and `end`
 #'     without a row (`NA` without a calendar);
-#'   - `n_na_date`, `n_na_value`: rows with a missing date or value;
+#'   - `n_na_date`: rows with a missing date, in the data or in the future
+#'     rows;
+#'   - `n_na_value`: rows with a missing value;
 #'   - `constant`: at least two values, all equal;
 #'   - `short`: fewer than `min_n` dates with a value;
 #'   - `n_future`: future rows;
@@ -524,6 +526,8 @@ check_data_series <- function(p, min_n) {
         n_future <- tabulate(fg, K)
 
         fu  <- baseline_seconds(f$idx)
+        # Future rows without a date count with the rows without a date
+        n_na_date <- n_na_date + tabulate(fg[is.na(fu)], K)
         okf <- !is.na(fg) & !is.na(fu)
         fgo <- fg[okf]
         fuo <- fu[okf]

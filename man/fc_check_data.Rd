@@ -59,7 +59,9 @@ or \code{NA} when the dates are too few or too irregular to tell;
 \item \code{n_duplicated_dates}: rows that repeat a date of the series;
 \item \code{n_missing_periods}: steps of the calendar between \code{start} and \code{end}
 without a row (\code{NA} without a calendar);
-\item \code{n_na_date}, \code{n_na_value}: rows with a missing date or value;
+\item \code{n_na_date}: rows with a missing date, in the data or in the future
+rows;
+\item \code{n_na_value}: rows with a missing value;
 \item \code{constant}: at least two values, all equal;
 \item \code{short}: fewer than \code{min_n} dates with a value;
 \item \code{n_future}: future rows;
