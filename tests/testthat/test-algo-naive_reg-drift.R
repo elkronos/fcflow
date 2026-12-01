@@ -744,6 +744,45 @@ test_that("a seasonal period aborts on every fitting path, and values without a 
     }
 })
 
+test_that("engine arguments that drift does not use warn once on every fitting path", {
+
+    data <- drift_days(40)
+    ref  <- predict(drift_spec() %>% fit(value ~ date, data = data), data)$.pred
+    spec <- naive_reg() %>% parsnip::set_engine("drift", perod = 7, seasonal_period = 7)
+    fit_path <- function(spec, path) {
+        switch(path,
+            fit    = fit(spec, value ~ date, data = data),
+            fit_xy = parsnip::fit_xy(spec, x = data[, "date"], y = data$value),
+            recipe_workflow = workflows::workflow() %>%
+                workflows::add_model(spec) %>%
+                workflows::add_recipe(recipes::recipe(value ~ date, data = data)) %>%
+                fit(data)
+        )
+    }
+
+    for (path in c("fit", "fit_xy", "recipe_workflow")) {
+        warnings  <- list()
+        model_fit <- withCallingHandlers(
+            fit_path(spec, path),
+            warning = function(w) {
+                warnings[[length(warnings) + 1]] <<- w
+                invokeRestart("muffleWarning")
+            }
+        )
+        expect_length(warnings, 1)
+        expect_s3_class(warnings[[1]], "fc_unused_engine_args")
+        expect_match(conditionMessage(warnings[[1]]), "`perod`", fixed = TRUE)
+        expect_match(conditionMessage(warnings[[1]]), "`seasonal_period`", fixed = TRUE)
+        expect_equal(predict(model_fit, data)$.pred, ref, info = path)
+    }
+
+    # The period engine argument does not warn
+    spec <- naive_reg() %>% parsnip::set_engine("drift", period = 7)
+    for (path in c("fit", "fit_xy", "recipe_workflow")) {
+        expect_no_warning(fit_path(spec, path))
+    }
+})
+
 test_that("seasonal_period is not a tunable argument of the drift engine", {
 
     skip_if_not_installed("tune")

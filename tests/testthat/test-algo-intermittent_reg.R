@@ -852,6 +852,47 @@ test_that("arguments that another engine uses abort on every fitting path", {
     )
 })
 
+test_that("engine arguments that no engine uses warn once on every fitting path", {
+
+    data <- im_monthly(im_series$random)
+    fit_path <- function(spec, path) {
+        switch(path,
+            fit    = fit(spec, value ~ date, data = data),
+            fit_xy = parsnip::fit_xy(spec, x = data[, "date"], y = data$value),
+            recipe_workflow = workflows::workflow() %>%
+                workflows::add_model(spec) %>%
+                workflows::add_recipe(recipes::recipe(value ~ date, data = data)) %>%
+                fit(data)
+        )
+    }
+
+    for (engine in c("croston", "sba", "tsb", "adida")) {
+        ref  <- im_bridge(im_fit(engine, data))$models$model_1$forecast
+        spec <- intermittent_reg() %>% parsnip::set_engine(engine, alpah = 0.5)
+        for (path in c("fit", "fit_xy", "recipe_workflow")) {
+            info      <- paste(engine, path)
+            warnings  <- list()
+            model_fit <- withCallingHandlers(
+                fit_path(spec, path),
+                warning = function(w) {
+                    warnings[[length(warnings) + 1]] <<- w
+                    invokeRestart("muffleWarning")
+                }
+            )
+            expect_length(warnings, 1)
+            expect_s3_class(warnings[[1]], "fc_unused_engine_args")
+            expect_match(conditionMessage(warnings[[1]]), "`alpah`", fixed = TRUE, info = info)
+            expect_equal(im_bridge(model_fit)$models$model_1$forecast, ref, info = info)
+        }
+    }
+
+    # Weights of another engine still abort, without the warning
+    expect_no_warning(expect_error(
+        fit_path(intermittent_reg() %>% parsnip::set_engine("croston", beta = 0.3, foo = 1), "fit"),
+        class = "fc_intermittent_args"
+    ))
+})
+
 test_that("weights and aggregation periods out of range abort", {
 
     data <- im_monthly(im_series$first)

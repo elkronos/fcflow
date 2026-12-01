@@ -57,7 +57,8 @@
 #'  search of `alpha` minimises, a whole number of at least 1 (and at most
 #'  `.Machine$integer.max`). The stored fitted values are one step ahead
 #'  whatever `lead` is.
-#' @param ... Not used.
+#' @param ... Not used. Any argument here, such as a misspelled engine
+#'  argument, gives a warning.
 #'
 #' @return A `brown_fit_impl` bridge (see [new_fc_bridge()]). Its model holds
 #'  `alpha`, whether it was fixed, the final level, slope and smoothed series,
@@ -80,6 +81,11 @@ brown_fit_impl <- function(x, y, period = "auto", alpha = NULL,
     alpha  <- brown_check_alpha(alpha, call = call)
     init_k <- brown_check_count(init_k, "init_k", min = 2L, call = call)
     lead   <- brown_check_count(lead, "lead", min = 1L, call = call)
+    engine_dots(
+        rlang::enquos(...), fn = "brown_fit_impl", engine = "brown", model = "exp_smoothing",
+        takes = "which takes {.arg period}, {.arg init}, {.arg init_k} and {.arg lead}.",
+        call = call
+    )
 
     # INDEX
     index_tbl <- parse_index_from_data(x)

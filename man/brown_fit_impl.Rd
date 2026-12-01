@@ -42,7 +42,8 @@ search of \code{alpha} minimises, a whole number of at least 1 (and at most
 \code{.Machine$integer.max}). The stored fitted values are one step ahead
 whatever \code{lead} is.}
 
-\item{...}{Not used.}
+\item{...}{Not used. Any argument here, such as a misspelled engine
+argument, gives a warning.}
 }
 \value{
 A \code{brown_fit_impl} bridge (see \code{\link[=new_fc_bridge]{new_fc_bridge()}}). Its model holds

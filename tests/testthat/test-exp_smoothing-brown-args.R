@@ -107,6 +107,41 @@ test_that("the contradiction check leaves the other exp_smoothing() engines alon
 })
 
 
+# ENGINE ARGUMENTS ----
+
+test_that("engine arguments that brown does not use warn once on every fitting path", {
+
+    data <- brown_in_data()
+    ref  <- exp_smoothing() %>% parsnip::set_engine("brown", init = "first") %>% fit(value ~ date, data = data)
+    spec <- exp_smoothing() %>% parsnip::set_engine("brown", init = "first", inti_k = 5, damped = TRUE)
+
+    for (path in c("fit", "fit_xy", "recipe_workflow")) {
+        warnings  <- list()
+        model_fit <- withCallingHandlers(
+            brown_in_fit(spec, data, path),
+            warning = function(w) {
+                warnings[[length(warnings) + 1]] <<- w
+                invokeRestart("muffleWarning")
+            }
+        )
+        expect_length(warnings, 1)
+        expect_s3_class(warnings[[1]], "fc_unused_engine_args")
+        expect_s3_class(warnings[[1]], "fc_unused_dots")
+        expect_match(conditionMessage(warnings[[1]]), "`inti_k`", fixed = TRUE)
+        expect_match(conditionMessage(warnings[[1]]), "`damped`", fixed = TRUE)
+        # The arguments it uses still apply
+        expect_identical(brown_in_alpha(model_fit), brown_in_alpha(ref), info = path)
+    }
+
+    # The engine arguments it takes do not warn
+    spec <- exp_smoothing() %>%
+        parsnip::set_engine("brown", period = 12, init = "regression", init_k = 4, lead = 2)
+    for (path in c("fit", "fit_xy", "recipe_workflow")) {
+        expect_no_warning(brown_in_fit(spec, data, path))
+    }
+})
+
+
 # UNATTACHED PACKAGE ----
 
 test_that("brown fits, predicts and checks its arguments when the package is loaded but not attached", {

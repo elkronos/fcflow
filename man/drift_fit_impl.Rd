@@ -21,7 +21,8 @@ missing rows. "auto" (default) uses the frequency that
 or a time-based phrase such as "1 week" can be given with
 \code{set_engine("drift", period = ...)}.}
 
-\item{...}{Not used.}
+\item{...}{Not used. Any argument here, such as a misspelled engine
+argument, gives a warning.}
 }
 \value{
 A \code{drift_fit_impl} bridge (see \code{\link[=new_fc_bridge]{new_fc_bridge()}}). Its model has

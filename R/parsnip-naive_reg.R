@@ -703,7 +703,8 @@ predict.snaive_fit_impl <- function(object, new_data, ...) {
 #'  [timetk::tk_get_frequency()] finds on the dates of each series; a number
 #'  or a time-based phrase such as "1 week" can be given with
 #'  `set_engine("drift", period = ...)`.
-#' @param ... Not used.
+#' @param ... Not used. Any argument here, such as a misspelled engine
+#'  argument, gives a warning.
 #'
 #' @return A `drift_fit_impl` bridge (see [new_fc_bridge()]). Its model has
 #'  one row per series: the last training date, the last non-missing value
@@ -721,6 +722,11 @@ predict.snaive_fit_impl <- function(object, new_data, ...) {
 #' @keywords internal
 #' @export
 drift_fit_impl <- function(x, y, id = NULL, period = "auto", ...) {
+
+    engine_dots(
+        rlang::enquos(...), fn = "drift_fit_impl", engine = "drift", model = "naive_reg",
+        takes = "which takes {.arg period}."
+    )
 
     # INDEX
     index_tbl <- parse_index_from_data(x)

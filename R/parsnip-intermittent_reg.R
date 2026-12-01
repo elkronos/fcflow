@@ -410,7 +410,8 @@ intermittent_check_spec <- function(object, call = rlang::caller_env()) {
 #' @param aggregation_period "adida" only. The number of periods in each
 #'  bucket, a whole number of at least 1, or `NULL` for each series' average
 #'  inter-demand interval, rounded.
-#' @param ... Not used.
+#' @param ... Not used. Any argument here, such as a misspelled engine
+#'  argument, gives a warning.
 #'
 #' @return An `intermittent_fit_impl` bridge (see [new_fc_bridge()]). Its
 #'  model has one row per series with the last training date, the number of
@@ -462,6 +463,14 @@ intermittent_fit_impl <- function(x, y, id = NULL, method = c("croston", "sba", 
     alpha <- intermittent_check_weight(alpha, "smooth_level", method, call = call)
     beta  <- if (method == "tsb") intermittent_check_weight(beta, "smooth_probability", method, call = call) else NULL
     m     <- if (method == "adida") intermittent_check_aggregation(aggregation_period, call = call) else NULL
+    engine_dots(
+        rlang::enquos(...), fn = "intermittent_fit_impl", engine = method, model = "intermittent_reg",
+        takes = paste(
+            "which takes none of its own: the weights and the aggregation period are",
+            "arguments of {.fn intermittent_reg}."
+        ),
+        call = call
+    )
 
     # INDEX
     index_tbl <- parse_index_from_data(x)

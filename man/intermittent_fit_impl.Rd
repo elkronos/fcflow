@@ -37,7 +37,8 @@ demand: a number greater than 0 and at most 1.}
 bucket, a whole number of at least 1, or \code{NULL} for each series' average
 inter-demand interval, rounded.}
 
-\item{...}{Not used.}
+\item{...}{Not used. Any argument here, such as a misspelled engine
+argument, gives a warning.}
 }
 \value{
 An \code{intermittent_fit_impl} bridge (see \code{\link[=new_fc_bridge]{new_fc_bridge()}}). Its

@@ -24,8 +24,10 @@ dots_labels <- function(dots) {
 # rlang::check_dots_used(), which also flags arguments that an S3 method
 # down the line takes. Pass rlang::enquos(...) as `dots`, so that only the
 # names are read: an unused argument that cannot be evaluated (a bare column
-# name) then gives the warning, not an error.
-use_dots <- function(dots, fn, used = character(), info = NULL, call = rlang::caller_env()) {
+# name) then gives the warning, not an error. `class` adds condition classes
+# in front of "fc_unused_dots".
+use_dots <- function(dots, fn, used = character(), info = NULL, class = NULL,
+                     call = rlang::caller_env()) {
     labels <- dots_labels(dots)
     keep   <- labels %in% used
     unused <- labels[!keep]
@@ -36,12 +38,30 @@ use_dots <- function(dots, fn, used = character(), info = NULL, call = rlang::ca
                 "{.fn {fn}} does not use {cli::qty(length(unused))}{?this argument/these arguments} in {.arg ...}: {.arg {unused}}.",
                 info
             ),
-            class = "fc_unused_dots",
+            class = c(class, "fc_unused_dots"),
             call  = call
         )
     }
 
     dots[keep]
+}
+
+# The arguments in the `...` of an engine's fit function. parsnip passes the
+# arguments of set_engine() to the fit function, so an argument that the
+# function has no formal for (a misspelled name, or an argument of another
+# package's engine) lands in `...`. Warns once about all of them. `takes`
+# names the engine arguments that the function uses, in a sentence.
+engine_dots <- function(dots, fn, engine, model, takes, call = rlang::caller_env()) {
+    use_dots(
+        dots,
+        fn    = fn,
+        info  = c(i = paste0(
+            "The {.val ", engine, "} engine of {.fn ", model, "} passes the arguments of ",
+            "{.fn parsnip::set_engine} to {.fn ", fn, "}, ", takes
+        )),
+        class = "fc_unused_engine_args",
+        call  = call
+    )
 }
 
 # The future_frame() arguments in the `...` of fc_forecast(), which only the
