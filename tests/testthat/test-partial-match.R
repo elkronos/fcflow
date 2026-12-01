@@ -1,8 +1,8 @@
 # Lookups with `$` that only worked through partial matching
 #
 # Found by running the tests with options(warnPartialMatchDollar = TRUE).
-# The naive and window engines (idx_col for idx_column) are fixed with their
-# own engine work.
+# The naive and window engines (idx_col for idx_column) are covered in
+# test-baseline-naive-window.R.
 
 pmd_data <- tibble::tibble(
     date  = seq(as.Date("2015-01-01"), by = "month", length.out = 48),

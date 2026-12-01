@@ -99,11 +99,13 @@
 #'      order, as consecutive periods after the end of their training data, and do not use
 #'      the dates. A warning is shown when `new_data` has rows on or before the last training
 #'      date (as with an rsample split made with `lag`), skips periods, or is not in date order.
-#'      Window and SNAIVE models take the rows in date order, so rows out of date order do
-#'      not warn for them. SNAIVE models that place seasons by calendar time also count
-#'      skipped periods, so they warn only about rows on or before the last training date.
-#'      NAIVE, Croston and window models whose window function returns one value forecast
-#'      the same value for every row, so they also warn only about those rows.
+#'      Window, SNAIVE and drift models take the rows in date order, so rows out of date
+#'      order do not warn for them. SNAIVE and drift models that place rows by calendar
+#'      time also count skipped periods, so they warn only about rows on or before the
+#'      last training date.
+#'      NAIVE, Croston, [intermittent_reg()] and window models whose window function returns
+#'      one value forecast the same value for every row, so they also warn only about those
+#'      rows.
 #'
 #'
 #' __H (Horizon)__
@@ -2138,8 +2140,8 @@ is_unchanged_outcome <- function(formula_lhs, target_sym, data) {
 
 # IDS WITHOUT TRAINING DATA ----
 
-# The id column of a grouped model (naive, seasonal naive or window with an
-# `id`), or NULL
+# The id column of a grouped model (naive, seasonal naive, drift, window or
+# intermittent demand with an `id`), or NULL
 grouped_model_id <- function(object) {
     extras <- if (is.list(object$fit)) object$fit$extras else NULL
     id     <- if (is.list(extras)) extras$id else NULL
@@ -2356,23 +2358,29 @@ positional_bridge_classes <- c(
     "nnetar_fit_impl",
     "tbats_fit_impl", "stlm_ets_fit_impl", "stlm_arima_fit_impl",
     "temporal_hier_fit_impl",
-    "naive_fit_impl", "snaive_fit_impl", "window_function_fit_impl"
+    "naive_fit_impl", "snaive_fit_impl", "drift_fit_impl", "window_function_fit_impl",
+    "intermittent_fit_impl"
 )
 
-# How a bridge uses the dates of new_data. SNAIVE and window models assign
-# their stored values to the rows of a series in date order, so rows out of
-# date order get the right values. SNAIVE fits that store a time step give rows
-# with the same date the same value, and those with a calendar step (not row
-# order) also count the steps between dates, so gaps get the right values too.
-# NAIVE, Croston and window models with a single stored value forecast the
-# same value for every row, so neither row order nor gaps change a forecast.
+# How a bridge uses the dates of new_data. SNAIVE, drift and window models
+# assign their forecasts to the rows of a series in date order, so rows out of
+# date order get the right values. SNAIVE fits that store a time step and drift
+# fits give rows with the same date the same value, and those with a calendar
+# step (not row order) also count the steps between dates, so gaps get the
+# right values too. NAIVE, Croston, intermittent demand (intermittent_reg())
+# and window models with a single stored value forecast the same value for
+# every row, so neither row order nor gaps change a forecast.
 bridge_date_use <- function(bridge) {
-    step <- if (inherits(bridge, "snaive_fit_impl")) bridge$extras$step else NULL
+    step <- if (inherits(bridge, "snaive_fit_impl")) {
+        bridge$extras$step
+    } else if (inherits(bridge, "drift_fit_impl")) {
+        bridge$extras$steps[[bridge$extras$step_of[1]]]  # one series
+    }
     list(
-        sorts_by_date    = inherits(bridge, c("snaive_fit_impl", "window_function_fit_impl")),
+        sorts_by_date    = inherits(bridge, c("snaive_fit_impl", "drift_fit_impl", "window_function_fit_impl")),
         ties_share_value = !is.null(step),
         uses_spacing     = !is.null(step) && !identical(step$unit, "rows"),
-        constant         = inherits(bridge, c("naive_fit_impl", "croston_fit_impl")) ||
+        constant         = inherits(bridge, c("naive_fit_impl", "croston_fit_impl", "intermittent_fit_impl")) ||
             (inherits(bridge, "window_function_fit_impl") &&
                  length(unique(bridge$models$model_1$value)) <= 1)
     )
@@ -2448,6 +2456,16 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
             hint <- paste0(
                 "Rows on or before the last training date get this forecast, not a fitted value. ",
                 "Use `new_data` that starts after the training data, or refit the model with fc_refit()."
+            )
+        } else if (date_use$uses_spacing && inherits(bridge, "drift_fit_impl")) {
+            headline <- paste0(
+                model_desc, " places each row of `new_data` on its drift line by the time steps from ",
+                "its last training date (", format(train_end), ")."
+            )
+            hint <- paste0(
+                "Rows on or before the last training date get a value of the drift line, not a ",
+                "fitted value. Use `new_data` that starts after the training data, or refit the ",
+                "model with fc_refit()."
             )
         } else if (date_use$uses_spacing) {
             headline <- paste0(

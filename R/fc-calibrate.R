@@ -606,10 +606,14 @@ stored_bridge_extras <- function(object) {
     fit_obj$fit$extras
 }
 
-# Grouped naive, snaive or window model
+# Grouped naive, snaive, drift, window or intermittent demand model
 is_grouped_baseline <- function(object) {
     fit_obj <- if (inherits(object, "workflow")) object$fit$fit else object
-    inherits(fit_obj$fit, c("naive_fit_impl", "snaive_fit_impl", "window_function_fit_impl")) &&
+    grouped_classes <- c(
+        "naive_fit_impl", "snaive_fit_impl", "drift_fit_impl", "window_function_fit_impl",
+        "intermittent_fit_impl"
+    )
+    inherits(fit_obj$fit, grouped_classes) &&
         isTRUE(stored_bridge_extras(object)$is_grouped)
 }
 
@@ -660,8 +664,9 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ...) {
 
             if (is_grouped_baseline(object)) {
 
-                # Grouped naive, snaive and window models: decide row by row,
-                # using each series' last training date (see calibrate_grouped_baseline)
+                # Grouped naive, snaive, drift, window and intermittent demand
+                # models: decide row by row, using each series' last training
+                # date (see calibrate_grouped_baseline)
                 test_metrics_tbl <- calibrate_grouped_baseline(
                     object       = object,
                     test_data    = test_data,
@@ -805,10 +810,11 @@ grouped_baseline_last_dates <- function(object, residual_tbl) {
     tibble::tibble(.series = names(last), .last = dates[unlist(last)])
 }
 
-# In-sample calibration of grouped naive, snaive and window models. These
-# models forecast from the end of each series whatever the date, so a row
-# inside its own series' training data must use the stored one-step fitted
-# value. Each row is checked against its own series' last training date:
+# In-sample calibration of grouped naive, snaive, drift, window and intermittent
+# demand models. These models forecast from the end of each series whatever
+# the date, so a row inside its own series' training data must use the stored
+# one-step fitted value. Each row is checked against its own series' last
+# training date:
 # - rows inside it take the stored fitted value for (date, id), or NA when
 #   the model has none (fits made before ids were saved, rows dropped at fit);
 # - rows after it are predicted.

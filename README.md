@@ -45,19 +45,20 @@ renamed functions.
 
 Time series models included in `fcflow`:
 
-| Function               | Engines                                         |
-|------------------------|-------------------------------------------------|
-| `arima_reg()`          | `auto_arima`, `arima`                           |
-| `arima_boost()`        | `auto_arima_xgboost`, `arima_xgboost`           |
-| `exp_smoothing()`      | `ets`, `croston`, `theta`, `smooth_es`, `brown` |
-| `prophet_reg()`        | `prophet`                                       |
-| `prophet_boost()`      | `prophet_xgboost`                               |
-| `seasonal_reg()`       | `tbats`, `stlm_ets`, `stlm_arima`               |
-| `nnetar_reg()`         | `nnetar`                                        |
-| `adam_reg()`           | `adam`, `auto_adam`                             |
-| `temporal_hierarchy()` | `thief`                                         |
-| `naive_reg()`          | `naive`, `snaive`                               |
-| `window_reg()`         | `window_function`                               |
+| Function               | Engines                                                                                    |
+|------------------------|--------------------------------------------------------------------------------------------|
+| `arima_reg()`          | `auto_arima`, `arima`                                                                      |
+| `arima_boost()`        | `auto_arima_xgboost`, `arima_xgboost`                                                      |
+| `exp_smoothing()`      | `ets`, `croston`, `theta`, `smooth_es`, `brown`                                            |
+| `prophet_reg()`        | `prophet`                                                                                  |
+| `prophet_boost()`      | `prophet_xgboost`                                                                          |
+| `seasonal_reg()`       | `tbats`, `stlm_ets`, `stlm_arima`                                                          |
+| `nnetar_reg()`         | `nnetar`                                                                                   |
+| `adam_reg()`           | `adam`, `auto_adam`                                                                        |
+| `temporal_hierarchy()` | `thief`                                                                                    |
+| `naive_reg()`          | `naive`, `snaive`, `drift`                                                                 |
+| `window_reg()`         | `window_function` (the mean baseline: `window_size = "all"` with `window_function = mean`) |
+| `intermittent_reg()`   | `croston`, `sba`, `tsb`, `adida` (intermittent demand)                                     |
 
 Any `parsnip` regression model (for example `linear_reg()`,
 `rand_forest()`, `boost_tree()`, `mars()`) can also be used, on its own

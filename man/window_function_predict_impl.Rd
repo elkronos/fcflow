@@ -4,12 +4,14 @@
 \alias{window_function_predict_impl}
 \title{Bridge prediction function for window Models}
 \usage{
-window_function_predict_impl(object, new_data)
+window_function_predict_impl(object, new_data, ...)
 }
 \arguments{
 \item{object}{A \link[parsnip:model_fit]{model fit}.}
 
 \item{new_data}{A rectangular data object, such as a data frame.}
+
+\item{...}{Not used.}
 }
 \description{
 Bridge prediction function for window Models

@@ -128,11 +128,13 @@ THIEF, naive and window models (without an id) forecast the rows of \code{new_da
 order, as consecutive periods after the end of their training data, and do not use
 the dates. A warning is shown when \code{new_data} has rows on or before the last training
 date (as with an rsample split made with \code{lag}), skips periods, or is not in date order.
-Window and SNAIVE models take the rows in date order, so rows out of date order do
-not warn for them. SNAIVE models that place seasons by calendar time also count
-skipped periods, so they warn only about rows on or before the last training date.
-NAIVE, Croston and window models whose window function returns one value forecast
-the same value for every row, so they also warn only about those rows.
+Window, SNAIVE and drift models take the rows in date order, so rows out of date
+order do not warn for them. SNAIVE and drift models that place rows by calendar
+time also count skipped periods, so they warn only about rows on or before the
+last training date.
+NAIVE, Croston, \code{\link[=intermittent_reg]{intermittent_reg()}} and window models whose window function returns
+one value forecast the same value for every row, so they also warn only about those
+rows.
 }
 
 \strong{H (Horizon)}

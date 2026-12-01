@@ -20,8 +20,8 @@ can be used if a date or date-time variable is provided.
 See Fit Details below.}
 }
 \description{
-\code{naive_reg()} is a way to generate a \emph{specification} of an NAIVE or SNAIVE model
-before fitting and allows the model to be created using
+\code{naive_reg()} is a way to generate a \emph{specification} of a NAIVE, SNAIVE or
+drift model before fitting and allows the model to be created using
 different packages.
 }
 \details{
@@ -34,6 +34,7 @@ following \emph{engines}:
 \itemize{
 \item "naive" (default) - Performs a NAIVE forecast
 \item "snaive" - Performs a Seasonal NAIVE forecast
+\item "drift" - Performs a random walk with drift forecast
 }
 }
 \section{Engine Details}{
@@ -51,7 +52,7 @@ the data
 implementation
 }
 
-\strong{snaive (default engine)}
+\strong{snaive}
 \itemize{
 \item The engine uses \code{\link[=snaive_fit_impl]{snaive_fit_impl()}}
 \item The SNAIVE implementation uses the last seasonal series in the data
@@ -85,6 +86,50 @@ keep such rows (a holiday, for example) with a missing value: the
 formula interface of \code{fit()} drops them, while \code{fit_xy()} and a workflow
 with a recipe keep them.
 }
+
+\strong{drift}
+\itemize{
+\item The engine uses \code{\link[=drift_fit_impl]{drift_fit_impl()}}
+\item The drift method (a random walk with drift) forecasts each series from
+its last value along the average change per time step: the drift is the
+difference between the last and the first value divided by the number
+of time steps between them, and the forecast \code{h} steps after the last
+date is the last value plus \code{h} times the drift. On a complete series it
+matches \code{forecast::rwf(drift = TRUE)}. The in-sample fitted value of a
+row is the value of its series one step earlier plus the drift over that
+step, where the step of a series is the smallest spacing of its dates (a
+quarter in quarterly data), or \code{NA} when that row is missing.
+\item The \code{id} can be used to distinguish multiple time series contained in
+the data. Each series gets its own drift and its own time step, so in a
+panel it gets the drift and forecasts that it gets alone, also next to
+series of another frequency.
+\item Time steps come from the dates of each series. Monthly, quarterly and
+yearly data count calendar months, so their drift is per month and any
+number of missing months leaves it unchanged. A series counts as such
+when its dates fall in different calendar months, consecutive dates are
+less than 34.5 days apart per calendar month between them, and its
+first and last dates are at least 28.5 days apart per calendar month
+between them (28 for two dates in consecutive months), so 28-day
+periods (13 a year) and 5-week cycles do not. Other series, these
+included, step by the median spacing of their dates, or follow the
+order of their dates in calendars that are regular in rows but not in
+calendar time (business days, 6-day weeks, intraday sessions,
+semi-monthly and dekadal data), as in the snaive engine; there,
+occasional missing rows do not change the drift. Each
+forecast is placed by its own date, so \code{new_data} with gaps or rows out
+of date order gets the right values. In a calendar placed by row order,
+the earliest \code{new_data} date of a series is one step after its last
+training date. The engine argument \code{period} (default "auto", the
+frequency that \code{\link[timetk:tk_get_frequency]{timetk::tk_get_frequency()}} finds on the dates of each
+series) only helps tell such calendars from occasional missing rows.
+\item Missing values are left out: the drift uses the first and the last
+non-missing value. A series that ends with missing values is forecast
+from its last non-missing value, counting the steps from its date, with
+a warning. A series with fewer than two dates with a value has no drift:
+its forecasts are \code{NA}, with a warning.
+\item The drift has no season, so \code{seasonal_period} is not used: values other
+than \code{NULL}, "auto", "none" and 1 abort.
+}
 }
 
 \section{Fit Details}{
@@ -106,16 +151,16 @@ The \code{id} parameter is populated using the \code{fit()} or \code{fit_xy()} f
 \enumerate{
 \item \code{y} (target)
 \item \code{date} (time stamp),
-\item \code{series_id} (a unique identifer that identifies each time series in your data).
+\item \code{series_id} (a unique identifier that identifies each time series in your data).
 }
 
 The \code{series_id} can be passed to the \code{naive_reg()} using
 \code{fit()}:
 \itemize{
-\item \code{naive_reg(id = "series_id")} specifes that the \code{series_id} column should be used
+\item \code{naive_reg(id = "series_id")} specifies that the \code{series_id} column should be used
 to identify each time series.
 \item \code{fit(y ~ date + series_id)} will pass \code{series_id} on to the underlying
-naive or snaive functions.
+naive, snaive or drift functions.
 }
 
 \strong{Seasonal Period Specification (snaive)}
@@ -173,6 +218,22 @@ model_fit <- model_spec \%>\%
     fit(log(value) ~ date + id, data = training(splits))
 model_fit
 
+
+# ---- DRIFT ----
+
+# Model Spec
+model_spec <- naive_reg(id = "id") \%>\%
+    set_engine("drift")
+
+# Fit Spec
+model_fit <- model_spec \%>\%
+    fit(log(value) ~ date + id, data = training(splits))
+model_fit
+
+}
+\references{
+Hyndman, R. J. and Athanasopoulos, G. (2021). Forecasting:
+Principles and Practice, 3rd edition, section 5.2. OTexts.
 }
 \seealso{
 \code{fit.model_spec()}, \code{set_engine()}
