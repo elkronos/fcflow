@@ -850,7 +850,9 @@ test_that("drift through the formula interface leaves out rows missing at random
     )
     data$value[seq(3, 119, by = 3)] <- NA
     future <- tibble::tibble(date = max(data$date) + 1:3)
-    ref    <- drift_rwf(100 + 0.5 * (1:120), 3)$mean
+    # forecast 9 summarises the residuals of rwf() with lm(), which warns
+    # "essentially perfect fit" on this exactly linear series
+    ref    <- suppressWarnings(drift_rwf(100 + 0.5 * (1:120), 3))$mean
     expect_equal(ref, c(160.5, 161, 161.5))
 
     formula_fit <- drift_spec() %>% fit(value ~ date, data = data)
