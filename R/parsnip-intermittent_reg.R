@@ -162,8 +162,13 @@
 #'    column should be used to identify each time series.
 #'  - `fit(y ~ date + series_id)` will pass `series_id` on to the engine.
 #'
-#'  Each series is fit on its own, with the same weights. A series that was
-#'  not in the training data gets `NA` forecasts, with a warning.
+#'  Each series is fit on its own, with the same weights. [fc_forecast()]
+#'  and [fc_calibrate()] give a series that was not in the training data
+#'  `NA` forecasts, with a warning. `predict()` on a model fitted with a
+#'  formula stops on such an id instead, because the formula keeps the ids
+#'  of the training data as factor levels; `predict()` on a model fitted
+#'  with `fit_xy()` or in a workflow with a recipe gives `NA` without a
+#'  warning.
 #'
 #' __External Regressors (Xregs)__
 #'

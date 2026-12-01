@@ -601,6 +601,23 @@ test_that("an id the model was not trained on gets NA forecasts with a warning",
         rep(im_ref_tsb(im_series$first, 0.1, 0.1)$mean, 2),
         tolerance = 1e-10
     )
+
+    # fc_calibrate() too
+    test <- dplyr::mutate(future, value = 1)
+    expect_warning(
+        calib <- fc_table(model_fit) %>% fc_calibrate(test, id = "id"),
+        class = "fc_unknown_id"
+    )
+    cal_data <- calib$.calibration_data[[1]]
+    expect_true(all(is.na(cal_data$.prediction[cal_data$id == "unseen"])))
+
+    # predict() on the formula fit stops on the new id (the formula keeps
+    # the training ids as factor levels); a fit_xy() model gives NA
+    expect_error(predict(model_fit, future))
+    xy_fit <- parsnip::fit_xy(im_spec("tsb", id = "id"), x = train[, c("date", "id")], y = train$value)
+    pred   <- predict(xy_fit, future)$.pred
+    expect_true(all(is.na(pred[future$id == "unseen"])))
+    expect_equal(pred[future$id == "a"], fcast$.value[fcast$id == "a"], tolerance = 1e-10)
 })
 
 test_that("new data for a single series warns only about rows on or before the last training date", {
