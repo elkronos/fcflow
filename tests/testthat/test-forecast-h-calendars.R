@@ -268,6 +268,21 @@ test_that("time_future_index() leaves regular calendars and other inputs to time
     expect_null(time_future_index(hcal_index("business_day")[1:2], 5))
 })
 
+test_that("time_future_index() skips the calendar checks when no step is skipped", {
+    # One step between all dates: no closure, and no days of the month to
+    # continue, so the result is NULL without looking for them
+    local_mocked_bindings(
+        future_weekly_gaps   = function(...) stop("calendar checked"),
+        future_days_of_month = function(...) stop("calendar checked"),
+        future_uneven_days   = function(...) stop("calendar checked")
+    )
+    expect_null(time_future_index(hcal_index("daily"), 5))
+    expect_null(time_future_index(hcal_index("weekly"), 5))
+    expect_null(time_future_index(as.POSIXct("2023-01-01", tz = "UTC") + 3600 * (0:500), 5))
+    ny <- seq(as.POSIXct("2023-10-01", tz = "America/New_York"), by = "day", length.out = 60)
+    expect_null(time_future_index(ny, 5))
+})
+
 test_that("time_future_index() takes no calendar from rows missing at random", {
     # Two weeks of hours with 12 missing at random, one of them at 10:00 on
     # Tuesday of both weeks: that hour is never used, but it explains too

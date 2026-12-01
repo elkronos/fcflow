@@ -642,6 +642,11 @@ time_future_index <- function(idx, h, history = NULL) {
     ds    <- diff(s)
     size  <- stats::median(ds)
     ratio <- ds / size
+    # One step between all dates: a regular calendar, with no closure to
+    # skip and no days of the month to continue
+    if (all(abs(ratio - 1) <= 0.05)) {
+        return(NULL)
+    }
     off_grid <- abs(ratio - round(ratio)) > 0.05
 
     future <- if (mean(off_grid) > 0.1) {
