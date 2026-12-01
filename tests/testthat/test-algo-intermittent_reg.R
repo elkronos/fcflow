@@ -579,6 +579,34 @@ test_that("gaps that the closures of a calendar do not explain abort", {
 })
 
 
+test_that("calendars whose time stamps are a second off do not skip periods", {
+
+    # Hourly bars from 09:00 to 16:00 on weekdays, and business days at
+    # 16:00, each time stamp up to two seconds off: the same fit as for
+    # exact time stamps
+    d <- seq(as.Date("2024-03-04"), by = "day", length.out = 56)
+    d <- d[!format(d, "%u") %in% c("6", "7")]
+    calendars <- list(
+        sessions = as.POSIXct(paste(rep(format(d), each = 8), sprintf("%02d:00:00", 9:16)), tz = "UTC"),
+        closes   = as.POSIXct(paste(format(d), "16:00:00"), tz = "UTC")
+    )
+    set.seed(3)
+    for (kind in names(calendars)) {
+        exact <- calendars[[kind]]
+        data  <- tibble::tibble(date = exact, value = as.numeric(stats::rpois(length(exact), 0.4)))
+        jittered <- dplyr::mutate(data, date = date + round(stats::runif(dplyr::n(), -2, 2), 1))
+        for (engine in c("croston", "tsb")) {
+            # The models keep the last date of the series, which is off too
+            expect_equal(
+                dplyr::select(im_bridge(im_fit(engine, jittered))$models$model_1, -date),
+                dplyr::select(im_bridge(im_fit(engine, data))$models$model_1, -date),
+                info = paste(kind, engine)
+            )
+        }
+    }
+})
+
+
 # PANELS ----
 
 test_that("with an id each series is fit on its own, whatever the row order", {

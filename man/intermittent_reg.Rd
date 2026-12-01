@@ -94,7 +94,9 @@ dates, or when other series of the panel show it and the series fills
 it. Weekdays and hours closed in every week must account for at least
 half of the periods that gaps of at most a week skip. A series that
 shows a calendar may lack a few of its open periods (holidays): at most
-one in 20 of them up to its last date. Such a missing row cannot be
+one in 20 of them up to its last date. Time stamps with some jitter,
+such as bars a second off the hour, count for the nearest period of
+the calendar. Such a missing row cannot be
 told from a holiday, so it is not found. More gaps abort the fit, so
 rows missing at random are found, also when a weekday or hour is missed
 in every week by chance.

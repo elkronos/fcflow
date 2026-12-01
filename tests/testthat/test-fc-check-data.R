@@ -453,7 +453,7 @@ test_that("fc_check_data() takes a jittered step under a day as the divisor of t
         expect_identical(x$calendar, "regular", info = step)
         expect_identical(x$n_missing_periods, 2L, info = step)
     }
-    expect_identical(check_data_snap_day(c(59.99, 1799.2, 3600.4, 101, 1500, 0.5, 86400, NA)),
+    expect_identical(time_snap_day(c(59.99, 1799.2, 3600.4, 101, 1500, 0.5, 86400, NA)),
                      c(60, 1800, 3600, 101, 1500, 0.5, 86400, NA))
 })
 

@@ -154,6 +154,34 @@ test_that("calendars with closures in the week keep row order", {
     expect_identical(baseline_time_step(business[1:8], period = 5)$unit, "secs")
 })
 
+test_that("time stamps with some jitter keep the calendar of their step", {
+    # Hourly bars from 09:00 to 16:00 on 40 business days, and business days
+    # at 16:00, each time stamp up to a second off
+    d     <- ts_business_days("2024-03-04", 40)
+    bars  <- as.POSIXct(paste(rep(format(d), each = 8), sprintf("%02d:00:00", 9:16)), tz = "UTC")
+    close <- as.POSIXct(paste(format(d), "16:00:00"), tz = "UTC")
+    set.seed(4)
+    jitter <- function(x) x + round(stats::runif(length(x), -1, 1), 1)
+    expect_identical(baseline_time_step(jitter(bars), period = 8)$unit, "rows")
+    expect_identical(baseline_time_step(jitter(close), period = 5)$unit, "rows")
+
+    # time_future_index() continues the sessions on the grid of the step
+    expect_equal(
+        time_future_index(jitter(bars), 3),
+        as.POSIXct(paste("2024-04-29", c("09:00:00", "10:00:00", "11:00:00")), tz = "UTC")
+    )
+
+    # Exact time stamps, and daily dates that a clock change moves by an
+    # hour of elapsed time, stay as they are
+    expect_false(time_snap_grid(baseline_seconds(bars), 3600)$snapped)
+    ny <- seq(as.POSIXct("2024-03-01 16:00", tz = "America/New_York"), by = "day", length.out = 30)
+    expect_false(time_snap_grid(baseline_seconds(ny), 86400)$snapped)
+    g <- time_snap_grid(baseline_seconds(close) + rep_len(c(0.4, -0.3, 0.2, 0), 40), 86400.1)
+    expect_true(g$snapped)
+    expect_identical(g$size, 86400)
+    expect_equal(g$s, baseline_seconds(close))
+})
+
 test_that("time_week_closures() counts the steps skipped at closed and other positions", {
     business <- ts_business_days("2023-01-02", 90)
     s <- baseline_seconds(business)

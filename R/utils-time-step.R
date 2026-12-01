@@ -84,7 +84,8 @@ baseline_time_step <- function(idx, group = NULL, period = NULL) {
 #' at least half of the steps that those gaps skip. Rows missing at random
 #' (for example dropped by na.omit) skip positions that other weeks use, so
 #' they keep date positions however many are missing, and so do steps that
-#' do not divide a week (weekly data, for one).
+#' do not divide a week (weekly data, for one). Time stamps with some jitter
+#' are put on the grid of their step first (see `time_snap_grid()`).
 #'
 #' @param d Sorted unique dates of one series.
 #' @param size Step in seconds.
@@ -127,9 +128,11 @@ snaive_gap_calendar <- function(d, size, period = NULL) {
         return(FALSE)
     }
     # The gaps must come from closures in the week (weekends, nights,
-    # Sundays), not from rows missing at random
+    # Sundays), not from rows missing at random. Time stamps with some
+    # jitter go on the grid of their step first.
     tz <- if (inherits(d, "Date")) "UTC" else (attr(d, "tzone") %||% "")[1]
-    closures <- time_week_closures(s, size, tz)
+    g  <- time_snap_grid(s, size)
+    closures <- time_week_closures(g$s, g$size, tz)
     !is.null(closures) && closures$n_closed > 0 && closures$n_closed >= closures$n_open
 }
 
@@ -185,6 +188,71 @@ time_week_pos <- function(x, tz) {
     }
     lt <- time_parts(x, tz)
     lt$wday * 86400 + lt$hour * 3600 + lt$min * 60 + round(lt$sec)
+}
+
+#' Median steps under a day, snapped to a whole divisor of the day
+#'
+#' The median spacing of time stamps with some jitter misses the step a
+#' little (59.99 seconds for 1 minute), and grid positions counted from such
+#' a step drift by that error at every step. A step under a day within 0.5%
+#' of a whole number of seconds that divides the day is that number. Exact
+#' steps such as 101 seconds or 25 minutes are not near one and stay.
+#' Shared by `fc_check_data()` and `time_snap_grid()`.
+#'
+#' @param size Steps in seconds.
+#' @return `size`, with each step under a day near a divisor of the day
+#'   replaced by that divisor.
+#' @noRd
+time_snap_day <- function(size) {
+    day <- 86400
+    sub <- which(size < day)
+    if (length(sub) == 0) {
+        return(size)
+    }
+    s1   <- round(size[sub])
+    s2   <- day / round(day / size[sub])
+    cand <- ifelse(s1 >= 1 & day %% s1 == 0, s1,
+                   ifelse(abs(s2 - round(s2)) < 1e-9, round(s2), NA))
+    hit  <- !is.na(cand) & abs(size[sub] / cand - 1) < 0.005
+    size[sub[hit]] <- cand[hit]
+    size
+}
+
+#' Dates on the grid of their step
+#'
+#' Time stamps with some jitter (bars a second off the hour) have a median
+#' spacing a little off the step, and positions in the week that never
+#' repeat exactly, so no position looks closed. The step is snapped to a
+#' divisor of the day (`time_snap_day()`), or to a whole number of days
+#' when it is within 0.5% of one, and each date to its nearest step on a
+#' grid through the first date, moved by the median offset of the dates
+#' from that grid (and rounded to a whole second for a step of whole
+#' seconds). Dates already on the grid, also those an hour or half
+#' an hour off it (a clock change on the wall clock of daily data), are
+#' left as they are.
+#'
+#' @param s Sorted unique dates in seconds.
+#' @param size The step in seconds (the median spacing).
+#' @return A list with `s` (the dates on the grid), `size` (the step),
+#'   `anchor` (a date of the grid) and `snapped` (`FALSE` when the dates
+#'   and the step are returned as they were).
+#' @noRd
+time_snap_grid <- function(s, size) {
+    snap <- time_snap_day(size)
+    days <- snap / 86400
+    if (days >= 1 && abs(days - round(days)) < 0.005 * days) {
+        snap <- 86400 * round(days)
+    }
+    k   <- round((s - s[1]) / snap)
+    off <- s - s[1] - snap * k
+    if (snap == size && all(abs(off - 1800 * round(off / 1800)) < 1e-6)) {
+        return(list(s = s, size = size, anchor = s[1], snapped = FALSE))
+    }
+    anchor <- s[1] + stats::median(off)
+    if (snap >= 1 && snap == round(snap)) {
+        anchor <- round(anchor)
+    }
+    list(s = anchor + snap * k, size = snap, anchor = anchor, snapped = TRUE)
 }
 
 #' Greatest common divisor of whole numbers
@@ -673,6 +741,14 @@ future_uneven_days <- function(s, last, h, size, tz) {
 #'   skip (rows missing at random).
 #' @noRd
 future_weekly_gaps <- function(s, last, h, size, tz) {
+    # Time stamps with some jitter go on the grid of their step, and so
+    # does the last date
+    g <- time_snap_grid(s, size)
+    if (g$snapped) {
+        s    <- g$s
+        size <- g$size
+        last <- g$anchor + size * round((last - g$anchor) / size)
+    }
     # The closures must account for at least half of the skipped steps: rows
     # missing at random can leave a position unused by chance
     closures <- time_week_closures(s, size, tz)

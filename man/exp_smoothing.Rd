@@ -256,7 +256,8 @@ weeks, intraday sessions, semi-monthly and dekadal data) are not taken
 for missing periods, but a missing row in them cannot be detected. Gaps
 count as such a calendar only when they fall mostly on weekdays or
 times of day that the series never uses, so rows missing at random
-abort however many are missing.
+abort however many are missing. Time stamps with some jitter, such as
+bars a second off the hour, are put on the grid of their step first.
 }
 }
 

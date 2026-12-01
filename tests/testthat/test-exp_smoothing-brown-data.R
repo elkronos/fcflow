@@ -221,3 +221,23 @@ test_that("brown accepts calendars that are regular in rows", {
         expect_identical(model_fit$fit$models$model_1$n, n, info = kind)
     }
 })
+
+test_that("brown accepts calendars whose time stamps are a second off", {
+    # Hourly bars from 09:00 to 16:00 and business days at 16:00, each time
+    # stamp up to a second off: still calendars, not missing periods
+    spec <- exp_smoothing() %>% parsnip::set_engine("brown")
+    d    <- seq(as.Date("2024-03-04"), by = "day", length.out = 56)
+    d    <- d[!format(d, "%u") %in% c("6", "7")]
+    set.seed(8)
+    jitter <- function(x) x + round(stats::runif(length(x), -1, 1), 1)
+    calendars <- list(
+        sessions = as.POSIXct(paste(rep(format(d), each = 8), sprintf("%02d:00:00", 9:16)), tz = "UTC"),
+        closes   = as.POSIXct(paste(format(d), "16:00:00"), tz = "UTC")
+    )
+    for (kind in names(calendars)) {
+        idx  <- jitter(calendars[[kind]])
+        n    <- length(idx)
+        data <- tibble::tibble(date = idx, value = 20 + 0.3 * seq_len(n) + sin(seq_len(n)))
+        expect_identical(fit(spec, value ~ date, data = data)$fit$models$model_1$n, n, info = kind)
+    }
+})

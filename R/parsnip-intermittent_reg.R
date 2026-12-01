@@ -77,7 +77,9 @@
 #'   it. Weekdays and hours closed in every week must account for at least
 #'   half of the periods that gaps of at most a week skip. A series that
 #'   shows a calendar may lack a few of its open periods (holidays): at most
-#'   one in 20 of them up to its last date. Such a missing row cannot be
+#'   one in 20 of them up to its last date. Time stamps with some jitter,
+#'   such as bars a second off the hour, count for the nearest period of
+#'   the calendar. Such a missing row cannot be
 #'   told from a holiday, so it is not found. More gaps abort the fit, so
 #'   rows missing at random are found, also when a weekday or hour is missed
 #'   in every week by chance.
@@ -1035,7 +1037,12 @@ intermittent_row_calendar <- function(idx, g, series, k) {
         rest    <- which(first & !found)
         fills   <- vapply(parts[rest], function(d) {
             cal <- time_future_index(d[1], length(d) - 1, history = vctrs::vec_c(d, history))
-            !is.null(cal) && all(abs(baseline_seconds(cal) - baseline_seconds(d[-1])) < 1)
+            if (is.null(cal)) {
+                return(FALSE)
+            }
+            # Within half a step, for time stamps with some jitter
+            cs <- baseline_seconds(cal)
+            all(abs(cs - baseline_seconds(d[-1])) < intermittent_half_step(baseline_seconds(d[1]), cs))
         }, logical(1))
         found <- found | keys %in% keys[rest][fills]
     }
@@ -1059,13 +1066,24 @@ intermittent_calendar_shown <- function(d) {
     if (is.null(cal)) {
         return(FALSE)
     }
+    # Each date must be within half a step of its own calendar date (time
+    # stamps with some jitter are off it by a little)
     cs     <- baseline_seconds(cal)
-    inside <- cs[cs <= s[n] + 0.5]
-    if (length(inside) >= h || !all(round(s[-1]) %in% round(inside))) {
+    half   <- intermittent_half_step(s[1], cs)
+    inside <- cs[cs < s[n] + half]
+    slot   <- findInterval(s[-1], inside - half)
+    held   <- slot >= 1 & abs(s[-1] - inside[pmax(slot, 1)]) < half & !duplicated(slot)
+    if (length(inside) >= h || !all(held)) {
         return(FALSE)
     }
     n_open <- length(inside) + 1
     20 * (n_open - n) <= n_open
+}
+
+# Half the step of a calendar that time_future_index() continues from the
+# date `s1` (in seconds) with the dates `cs`: half the smallest spacing
+intermittent_half_step <- function(s1, cs) {
+    min(diff(c(s1, cs))) / 2
 }
 
 # Whether the dates of each series are equally spaced: the same number of

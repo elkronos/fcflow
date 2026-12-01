@@ -679,7 +679,7 @@ check_data_calendar <- function(gd, ud, wd, n_dates, first, last, K, tz) {
     }
     sb       <- ifelse(use_wall[gd], wd, ud)
     ds       <- sb[pi1 + 1] - sb[pi1]
-    size     <- check_data_snap_day(check_data_group_median(ds, sg, K))
+    size     <- time_snap_day(check_data_group_median(ds, sg, K))
 
     cal <- list(
         kind      = rep(NA_character_, K),
@@ -794,29 +794,6 @@ check_data_weekdays <- function(cand, ds, sg, gd, wd, K) {
     n_at <- tabulate(match(key, used), length(used))
     rare <- used[n_at < 2 | n_at < n_week[(used - used %% 7) / 7] / 2]
     cand & tabulate((used - used %% 7) / 7, K) < 7 & tabulate((rare - rare %% 7) / 7, K) == 0
-}
-
-#' Median steps under a day, snapped to a whole divisor of the day
-#'
-#' The median spacing of time stamps with some jitter misses the step a
-#' little (59.99 seconds for 1 minute), and grid positions counted from such
-#' a step drift by that error at every step. A step under a day within 0.5%
-#' of a whole number of seconds that divides the day is that number. Exact
-#' steps such as 101 seconds or 25 minutes are not near one and stay.
-#' @noRd
-check_data_snap_day <- function(size) {
-    day <- 86400
-    sub <- which(size < day)
-    if (length(sub) == 0) {
-        return(size)
-    }
-    s1   <- round(size[sub])
-    s2   <- day / round(day / size[sub])
-    cand <- ifelse(s1 >= 1 & day %% s1 == 0, s1,
-                   ifelse(abs(s2 - round(s2)) < 1e-9, round(s2), NA))
-    hit  <- !is.na(cand) & abs(size[sub] / cand - 1) < 0.005
-    size[sub[hit]] <- cand[hit]
-    size
 }
 
 #' Missing periods and weekly closures on a grid of steps

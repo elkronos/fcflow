@@ -781,6 +781,26 @@ test_that("the drift fit prints its slope and the period engine argument is used
     }
 })
 
+test_that("drift keeps the row order of sessions whose time stamps are a second off", {
+
+    # Hourly bars from 09:00 to 16:00 on weekdays: the same drift per bar,
+    # and the same forecasts, as for exact time stamps
+    d     <- seq(as.Date("2024-03-04"), by = "day", length.out = 56)
+    d     <- d[!format(d, "%u") %in% c("6", "7")]
+    exact <- as.POSIXct(paste(rep(format(d), each = 8), sprintf("%02d:00:00", 9:16)), tz = "UTC")
+    set.seed(9)
+    data   <- tibble::tibble(date = exact, value = round(100 + 0.1 * seq_along(exact) + stats::rnorm(length(exact)), 2))
+    future <- tibble::tibble(date = as.POSIXct(paste("2024-04-29", sprintf("%02d:00:00", 9:11)), tz = "UTC"))
+    exact_fit <- drift_spec() %>% fit(value ~ date, data = data)
+    expect_identical(drift_step(exact_fit)$unit, "rows")
+    for (j in c(0.5, 2, 20)) {
+        jittered <- dplyr::mutate(data, date = date + round(stats::runif(dplyr::n(), -j, j), 1))
+        model_fit <- drift_spec() %>% fit(value ~ date, data = jittered)
+        expect_identical(drift_step(model_fit)$unit, "rows", info = j)
+        expect_equal(predict(model_fit, future)$.pred, predict(exact_fit, future)$.pred, info = j)
+    }
+})
+
 test_that("drift through the formula interface leaves out rows missing at random", {
 
     # Every third daily value missing: the formula interface drops those

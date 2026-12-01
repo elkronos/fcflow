@@ -83,8 +83,10 @@ come from closures in the week: weekdays or times of day that the
 series never uses, and that gaps of at most a week skip at least twice,
 must account for at least half of the periods those gaps skip. Rows
 missing at random, however many, keep date positions, and so does a
-series whose step does not divide a week, such as weekly data. Each
-series of a panel is checked on its own. The earliest
+series whose step does not divide a week, such as weekly data. Time
+stamps with some jitter, such as bars a second off the hour, are put
+on the grid of their step first. Each series of a panel is checked on
+its own. The earliest
 \code{new_data} date of such a series takes the position after its last
 training date. A row missing from its last season shifts the season, so
 keep such rows (a holiday, for example) with a missing value: the
