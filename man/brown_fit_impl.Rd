@@ -17,7 +17,8 @@ brown_fit_impl(
 }
 \arguments{
 \item{x}{A data frame of predictors. Only its date or date-time column is
-used; other columns (external regressors) are ignored.}
+used; its dates must increase from row to row, without repeats. Other
+columns (external regressors) are ignored.}
 
 \item{y}{A numeric vector of values to fit, in date order, without missing
 values.}

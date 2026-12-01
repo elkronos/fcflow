@@ -35,7 +35,8 @@
 #' `init = "first"` or a line through two points), alpha is 0.5.
 #'
 #' @param x A data frame of predictors. Only its date or date-time column is
-#'  used; other columns (external regressors) are ignored.
+#'  used; its dates must increase from row to row, without repeats. Other
+#'  columns (external regressors) are ignored.
 #' @param y A numeric vector of values to fit, in date order, without missing
 #'  values.
 #' @param period Seasonal period used only to tell calendars whose gaps recur
@@ -83,6 +84,7 @@ brown_fit_impl <- function(x, y, period = "auto", alpha = NULL,
     # OUTCOME AND DATES
     y <- as.numeric(y)
     brown_check_outcome(y, call = call)
+    brown_check_order(idx, call = call)
     brown_check_periods(idx, period, call = call)
 
     # FIT
@@ -346,6 +348,32 @@ brown_check_outcome <- function(y, call = rlang::caller_env()) {
         )
     }
     invisible(NULL)
+}
+
+# The recursion runs in row order, so the dates must increase from row to
+# row. Abort rather than sort: repeated dates (a panel stacked without an id,
+# a duplicated row) have no correct order, and in-sample calibration joins the
+# stored fitted values by date.
+brown_check_order <- function(idx, call = rlang::caller_env()) {
+    dates    <- idx[!is.na(idx)]
+    repeated <- anyDuplicated(dates)
+    back     <- which(diff(as.numeric(dates)) < 0)[1]
+    if (repeated == 0 && is.na(back)) {
+        return(invisible(NULL))
+    }
+    problems <- c(
+        if (repeated > 0) c(x = "The dates repeat, the first at {.val {format(dates[repeated])}}."),
+        if (!is.na(back)) c(x = "The rows are not in date order: {.val {format(dates[back + 1])}} comes after {.val {format(dates[back])}}.")
+    )
+    cli::cli_abort(
+        c(
+            "The {.val brown} engine needs one row per period, in date order.",
+            problems,
+            i = "Sort the rows by date, and fit one model per series (for example with {.fn fc_nested_fit})."
+        ),
+        class = c("fc_brown_dates", "fc_brown_data"),
+        call  = call
+    )
 }
 
 # Brown's method assumes one observation per period. Count the periods that
