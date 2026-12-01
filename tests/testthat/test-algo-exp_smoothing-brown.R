@@ -292,6 +292,37 @@ test_that("brown matches HoltWinters with alpha near the bounds of (0, 1)", {
     }
 })
 
+test_that("brown keeps its precision for a fixed alpha outside the tuning range", {
+
+    # Fixed weights within 1e-9 of 0 or 1 are valid. The level and slope must
+    # not be recovered from the difference of two nearly equal smoothed series.
+    big <- brown_monthly(1e8 + 50 * sin(1:120) + 0.3 * (1:120))
+
+    cases <- list(
+        list(data = brown_m750, init = "first"),
+        list(data = brown_m750, init = "regression"),
+        list(data = big, init = "first")
+    )
+    for (case in cases) {
+        y     <- case$data$value
+        n     <- length(y)
+        start <- if (case$init == "first") c(level = y[1], slope = y[2] - y[1]) else brown_line_start(y, 10)
+        h     <- 12
+        new   <- brown_future(case$data, h)
+        for (a in c(1 - 1e-12, 1 - 1e-9, 1e-9, 1e-12)) {
+            info  <- paste(case$init, n, "alpha", format(a, digits = 15))
+            fit   <- brown_fit_data(case$data, alpha = a, init = case$init)
+            model <- fit$fit$models$model_1
+            st    <- brown_holt_states(y, a, start)
+            expect_equal(model$level, st$level[n], tolerance = 1e-12, info = info)
+            expect_equal(model$slope, st$slope[n], tolerance = 1e-10, info = info)
+            expect_equal(fit$fit$data$.fitted[-1], st$level[-n] + st$slope[-n], tolerance = 1e-12, info = info)
+            expect_equal(predict(fit, new_data = new)$.pred, st$level[n] + st$slope[n] * seq_len(h),
+                         tolerance = 1e-12, info = info)
+        }
+    }
+})
+
 
 # FORECAST::ETS: LOOSE CHECK ----
 

@@ -9,7 +9,9 @@
 #   slope[t] = alpha / (1 - alpha) * (S1[t] - S2[t])
 # The forecast h steps after t is level[t] + h * slope[t]. This is Holt's
 # linear method with level weight alpha * (2 - alpha) and trend weight
-# alpha / (2 - alpha).
+# alpha / (2 - alpha). The fit computes the states in Holt's error-correction
+# form, which keeps its precision for any alpha in (0, 1); the alpha search
+# runs the two smoothed series, whose grid stays within [0.001, 0.999].
 
 #' Low-Level Brown double exponential smoothing function
 #'
@@ -226,29 +228,38 @@ brown_start <- function(y, init, init_k) {
     c(level = intercept + slope, slope = slope)
 }
 
-# Smoothed series, level and slope at every observation. The smoothed series
-# at the first observation are set so that they give the start level and slope.
+# Level, slope and smoothed series at every observation, from the start level
+# and slope at the first. The recursion runs in Holt's error-correction form,
+# which is the same model: recovering the slope as alpha / (1 - alpha) times
+# S1 - S2 loses precision when alpha is close to 1 (a difference of nearly
+# equal numbers) or close to 0 (S1 and S2 far from the level). The smoothed
+# series are derived from the level and slope.
 brown_states <- function(y, alpha, start) {
-    n  <- length(y)
-    w  <- (1 - alpha) / alpha
-    s1 <- numeric(n)
-    s2 <- numeric(n)
-    s1[1] <- start[["level"]] - w * start[["slope"]]
-    s2[1] <- start[["level"]] - 2 * w * start[["slope"]]
-    if (n >= 2) {
-        s1[-1] <- stats::filter(alpha * y[-1], 1 - alpha, method = "recursive", init = s1[1])
-        s2[-1] <- stats::filter(alpha * s1[-1], 1 - alpha, method = "recursive", init = s2[1])
+    n       <- length(y)
+    w       <- (1 - alpha) / alpha
+    a_level <- alpha * (2 - alpha)
+    a_slope <- alpha * alpha
+    level   <- numeric(n)
+    slope   <- numeric(n)
+    level[1] <- start[["level"]]
+    slope[1] <- start[["slope"]]
+    for (t in seq_len(n)[-1]) {
+        e        <- y[t] - (level[t - 1] + slope[t - 1])
+        level[t] <- level[t - 1] + slope[t - 1] + a_level * e
+        slope[t] <- slope[t - 1] + a_slope * e
     }
     list(
-        level = 2 * s1 - s2,
-        slope = (alpha / (1 - alpha)) * (s1 - s2),
-        s1    = s1,
-        s2    = s2
+        level = level,
+        slope = slope,
+        s1    = level - w * slope,
+        s2    = level - 2 * w * slope
     )
 }
 
 # The grid value of alpha with the smallest sum of squared lead-step in-sample
-# errors. Runs the recursion of brown_states() for every grid value at once.
+# errors. Runs the recursion of the two smoothed series for every grid value
+# at once; on this grid the forecasts they give agree with those of the
+# error-correction form in brown_states() to about 1e-12 (relative).
 brown_search_alpha <- function(y, start, lead) {
     a   <- brown_alpha_grid
     w   <- (1 - a) / a
