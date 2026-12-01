@@ -397,7 +397,7 @@ model_fit
 
 # ---- THETA ----
 \donttest{
-#' # Model Spec
+# Model Spec
 model_spec <- exp_smoothing() \%>\%
     set_engine("theta")
 
