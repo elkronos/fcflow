@@ -56,8 +56,8 @@
 #'   - `short`: fewer than `min_n` dates with a value;
 #'   - `n_future`: future rows;
 #'   - `future_overlap`: a future date on or before `end`;
-#'   - `future_gap`: steps of the calendar skipped between `end` and the
-#'     first later future date;
+#'   - `future_gap`: whether steps of the calendar are skipped between `end`
+#'     and the first later future date (`NA` without a calendar);
 #'   - `xregs_missing`: regressors absent from the future rows or missing in
 #'     the rows of the series, separated by commas ("" when none, `NA` when
 #'     no regressors are checked);

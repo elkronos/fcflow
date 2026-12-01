@@ -782,6 +782,18 @@ test_that("the help of fc_check_data() names the columns that are NA without fut
     txt <- gsub("\\s+", " ", paste(utils::capture.output(tools::Rd2txt(rd)), collapse = " "))
     expect_true(grepl("the last four columns before", txt, fixed = TRUE))
     expect_true(grepl("when no regressors are checked", txt, fixed = TRUE))
+
+    # future_gap is TRUE or FALSE, and NA without a calendar, as the help says
+    expect_true(grepl("whether steps of the calendar are skipped", txt, fixed = TRUE))
+    expect_true(grepl("first later future date \\(\\S*NA\\S* without a calendar\\)", txt))
+    z <- fc_check_data(cd_history(), date, id, value, new_data = cd_future())
+    expect_type(z$future_gap, "logical")
+    one <- fc_check_data(
+        tibble::tibble(date = as.Date("2024-01-01")), date,
+        new_data = tibble::tibble(date = as.Date("2024-01-09"))
+    )
+    expect_identical(one$calendar, NA_character_)
+    expect_identical(one$future_gap, NA)
 })
 
 # NESTED DATA ----

@@ -68,8 +68,8 @@ rows;
 \item \code{short}: fewer than \code{min_n} dates with a value;
 \item \code{n_future}: future rows;
 \item \code{future_overlap}: a future date on or before \code{end};
-\item \code{future_gap}: steps of the calendar skipped between \code{end} and the
-first later future date;
+\item \code{future_gap}: whether steps of the calendar are skipped between \code{end}
+and the first later future date (\code{NA} without a calendar);
 \item \code{xregs_missing}: regressors absent from the future rows or missing in
 the rows of the series, separated by commas ("" when none, \code{NA} when
 no regressors are checked);
