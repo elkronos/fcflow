@@ -124,7 +124,9 @@ counts that weekend as missing periods.
 \item "days of month": dates on fixed days of the month (semi-monthly on the
 1st and 15th, dekadal, the 15th and the month end). A day, or the month
 end, is part of the calendar when at least half of the months spanned
-(and at least two) have a date on it. This needs three months, two such
+(and at least two) have a date on it. A day after the 28th falls on the
+month end of shorter months, so a 15th and 30th calendar expects the
+last day of February. This needs three months, two such
 days per month, 90\% of the dates on them and one time of day.
 \item When more than 10\% of the spacings are off the step and the dates do not
 follow days of the month, the calendar is \code{NA} and missing periods are

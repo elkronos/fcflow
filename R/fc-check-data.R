@@ -103,7 +103,9 @@
 #' - "days of month": dates on fixed days of the month (semi-monthly on the
 #'   1st and 15th, dekadal, the 15th and the month end). A day, or the month
 #'   end, is part of the calendar when at least half of the months spanned
-#'   (and at least two) have a date on it. This needs three months, two such
+#'   (and at least two) have a date on it. A day after the 28th falls on the
+#'   month end of shorter months, so a 15th and 30th calendar expects the
+#'   last day of February. This needs three months, two such
 #'   days per month, 90% of the dates on them and one time of day.
 #' - When more than 10% of the spacings are off the step and the dates do not
 #'   follow days of the month, the calendar is `NA` and missing periods are
@@ -1189,7 +1191,14 @@ check_data_dom <- function(cal, dom, gd, wd, n_dates, K) {
     n_slots  <- tabulate(slots$g[slots$mday <= 28], K) +
         (eom_slot | tabulate(slots$g[slots$mday > 28], K) > 0)
 
-    on_slot <- vctrs::vec_in(data.frame(g = g, mday = mday), slots) | (eom & eom_slot[g])
+    # A day after the 28th falls on the month end of shorter months: the
+    # 30th of a 15th and 30th calendar is the last day of February
+    late_day <- rep(0, K)
+    after_28 <- which(slots$mday > 28)
+    after_28 <- after_28[order(slots$mday[after_28])]  # the largest day is written last
+    late_day[slots$g[after_28]] <- slots$mday[after_28]
+    on_slot <- vctrs::vec_in(data.frame(g = g, mday = mday), slots) | (eom & eom_slot[g]) |
+        (eom & mday < late_day[g])
     n_on    <- tabulate(g[on_slot], K)
     accept  <- dom & span >= 3 & n_slots >= 2 & n_on >= 0.9 * n_dates & tod_ok
 
@@ -1248,13 +1257,13 @@ check_data_dom_count <- function(pg, lo, hi, slot_g, slot_day, K) {
     st_u  <- check_data_month_start(um)
     start <- st_u[at]
     mlen  <- (check_data_month_start(um + 1) - st_u)[at]
-    day   <- sd
-    eom   <- sd == 32
-    day[eom] <- mlen[eom]
+    # The month end (32), and a day after the 28th in a shorter month, fall
+    # on the last day of the month
+    day   <- pmin(sd, mlen)
     date  <- start + day - 1
-    keep  <- day <= mlen & date >= lo[pi] & date <= hi[pi]
-    # Dates of a pair are listed in order, so the month end and a day of the
-    # month on the same date are next to each other
+    keep  <- date >= lo[pi] & date <= hi[pi]
+    # Dates of a pair are listed in order, so days of the month that fall on
+    # the same date are next to each other
     p <- pi[keep]
     tabulate(p[!check_data_repeat(p, date[keep])], np)
 }

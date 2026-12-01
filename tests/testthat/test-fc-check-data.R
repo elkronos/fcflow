@@ -568,6 +568,49 @@ test_that("fc_check_data() counts a month end on the 30th only as the month end"
     expect_identical(x$future_gap, TRUE)
 })
 
+test_that("fc_check_data() puts a day after the 28th on the month end of shorter months", {
+    # Fixed days of each month of 2023 and 2024, on the month end when the
+    # month is shorter
+    on_days <- function(days) {
+        first <- seq(as.Date("2023-01-01"), by = "month", length.out = 24)
+        last  <- seq(as.Date("2023-02-01"), by = "month", length.out = 24) - 1
+        sort(unique(do.call(c, lapply(days, function(k) pmin(first + k - 1, last)))))
+    }
+    feb <- as.Date(c("2023-02-28", "2024-02-29"))
+
+    # Payroll on the 15th and the 30th, paid on the last day of February
+    pay <- on_days(c(15, 30))
+    expect_length(pay, 48)
+    x <- fc_check_data(tibble::tibble(date = pay), date)
+    expect_identical(x$calendar, "days of month")
+    expect_identical(x$step, "2 per month")
+    expect_identical(x$irregular, FALSE)
+    expect_identical(x$n_missing_periods, 0L)
+    expect_identical(x$issues, "")
+    expect_identical(fc_check_data(tibble::tibble(date = pay[pay != feb[1]]), date)$n_missing_periods, 1L)
+    x <- fc_check_data(tibble::tibble(date = pay[!pay %in% feb]), date)
+    expect_identical(x$n_missing_periods, 2L)
+    expect_identical(x$issues, "missing periods")
+
+    # A future row on 15 March skips 29 February; one on 29 February does not
+    hist <- tibble::tibble(date = pay[pay <= as.Date("2024-02-15")])
+    x <- fc_check_data(hist, date, new_data = tibble::tibble(date = as.Date("2024-03-15")))
+    expect_identical(x$future_gap, TRUE)
+    x <- fc_check_data(hist, date, new_data = tibble::tibble(date = as.Date("2024-02-29")))
+    expect_identical(x$future_gap, FALSE)
+
+    # The 15th and 29th, and dekads on the 10th, 20th and 30th
+    for (days in list(c(15, 29), c(10, 20, 30))) {
+        d    <- on_days(days)
+        info <- paste(days, collapse = ", ")
+        x    <- fc_check_data(tibble::tibble(date = d), date)
+        expect_identical(x$step, paste(length(days), "per month"), info = info)
+        expect_identical(x$issues, "", info = info)
+        x <- fc_check_data(tibble::tibble(date = d[d != feb[1]]), date)
+        expect_identical(x$n_missing_periods, 1L, info = info)
+    }
+})
+
 test_that("fc_check_data() agrees with baseline_time_step() on the step of each calendar", {
     regular <- c("month_end", "quarterly", "yearly", "weekly", "daily", "daily_ny", "hourly_ny")
     for (kind in regular) {
