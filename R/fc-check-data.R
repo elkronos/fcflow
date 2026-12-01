@@ -1458,9 +1458,10 @@ check_data_summary <- function(x) {
     if (any(has)) {
         n_bad <- sum(has)
         cli::cli_alert_danger("{n_bad} series with issues")
-        parts <- strsplit(x$issues, ", ", fixed = TRUE)
+        # Whole labels only: "short" must not match inside another label
+        padded <- paste0(", ", x$issues, ",")
         for (lab in check_data_issue_labels()) {
-            hit <- vapply(parts, function(p) lab %in% p, logical(1))
+            hit <- grepl(paste0(", ", lab, ","), padded, fixed = TRUE)
             if (any(hit)) {
                 n_hit   <- sum(hit)
                 ids_txt <- if (is.null(ids)) "" else paste0(" (", check_data_id_text(ids[hit]), ")")

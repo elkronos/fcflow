@@ -736,6 +736,27 @@ test_that("print.fc_data_check() summarises the issues and returns the object", 
     expect_match(out, "1 series without issues", all = FALSE)
 })
 
+test_that("print.fc_data_check() summarises many series quickly", {
+    skip_on_cran()
+    n <- 200000
+    x <- tibble::new_tibble(list(
+        id       = sprintf("s%06d", seq_len(n)),
+        n_obs    = rep(4L, n),
+        step     = rep("1 day", n),
+        calendar = rep("regular", n),
+        issues   = rep(c("", "missing periods", "NA values, short", "short"), length.out = n)
+    ), nrow = n, class = "fc_data_check")
+    attr(x, "date_var") <- "date"
+    attr(x, "id_var")   <- "id"
+    attr(x, "future")   <- FALSE
+
+    elapsed <- system.time(out <- utils::capture.output(print(x)))[["elapsed"]]
+    expect_match(out, "150000 series with issues", all = FALSE)
+    expect_match(out, "missing periods: 50000 series", all = FALSE)
+    expect_match(out, "NA values: 50000 series", all = FALSE)
+    expect_match(out, "short: 100000 series", all = FALSE)
+    expect_lt(elapsed, 2)
+})
 
 # PANELS AND SINGLE SERIES ----
 
