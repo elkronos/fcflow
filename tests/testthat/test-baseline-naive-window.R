@@ -75,3 +75,43 @@ test_that("the mean baseline leaves missing values out with na.rm = TRUE and ref
         )
     }
 })
+
+
+# P4-20: LOOKUPS BY EXACT NAME ----
+
+test_that("P4-20: naive, snaive, drift and window models read their elements by exact name", {
+
+    withr::local_options(warnPartialMatchDollar = TRUE)
+
+    specs <- list(
+        naive  = naive_reg(id = "id") %>% parsnip::set_engine("naive"),
+        snaive = naive_reg(id = "id", seasonal_period = 12) %>% parsnip::set_engine("snaive"),
+        drift  = naive_reg(id = "id") %>% parsnip::set_engine("drift"),
+        window = window_reg(id = "id", window_size = 12) %>%
+            parsnip::set_engine("window_function", window_function = mean)
+    )
+    future <- bl_panel %>%
+        dplyr::group_by(id) %>%
+        timetk::future_frame(date, .length_out = 3) %>%
+        dplyr::ungroup()
+
+    for (engine in names(specs)) {
+        expect_no_warning(
+            model_fit <- fit(specs[[engine]], value ~ date + id, data = bl_panel_train),
+            message = "partial match"
+        )
+        expect_no_warning(pred <- predict(model_fit, bl_panel_test), message = "partial match")
+        expect_false(anyNA(pred$.pred), info = engine)
+
+        expect_no_warning(
+            {
+                calib <- fc_table(model_fit) %>% fc_calibrate(bl_panel_test, id = "id")
+                fcast <- fc_forecast(calib, new_data = bl_panel_test, actual_data = bl_panel, conf_by_id = TRUE)
+                refit <- fc_refit(calib, data = bl_panel)
+                fc_forecast(refit, new_data = future, actual_data = bl_panel)
+            },
+            message = "partial match"
+        )
+        expect_false(anyNA(fcast$.value), info = engine)
+    }
+})

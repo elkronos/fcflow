@@ -461,7 +461,7 @@ naive_predict_impl <- function(object, new_data) {
     # PREPARE INPUTS
     model           <- object$models$model_1
     id              <- object$extras$id
-    idx_col         <- object$extras$idx_col
+    idx_col         <- object$extras$idx_column
     is_grouped      <- object$extras$is_grouped
 
     if (!is_grouped) {
