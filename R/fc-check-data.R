@@ -77,9 +77,12 @@
 #'
 #' - Monthly, quarterly and yearly dates step by calendar months, so month
 #'   ends are regular.
-#' - Other dates step by their median spacing. A spacing within 5% of a whole
-#'   number of steps is on the calendar; a spacing of less than half a step,
-#'   such as two rows for one month, is not. Steps of about a day or more follow
+#' - Other dates step by their median spacing. A median under a day within
+#'   0.5% of a whole number of seconds that divides the day is that step, so
+#'   time stamps with some jitter step by 1 minute, not 59.99 seconds. A
+#'   spacing within 5% of a whole number of steps is on the calendar; a
+#'   spacing of less than half a step, such as two rows for one month, is
+#'   not. Steps of about a day or more follow
 #'   the wall clock of the time zone. Shorter steps follow elapsed time, so
 #'   that a clock change is neither a gap nor a duplicate, unless the wall
 #'   clock puts fewer spacings off the step, as for rows at fixed local times
@@ -648,7 +651,7 @@ check_data_calendar <- function(gd, ud, wd, n_dates, first, last, K, tz) {
     }
     sb       <- ifelse(use_wall[gd], wd, ud)
     ds       <- sb[pi1 + 1] - sb[pi1]
-    size     <- check_data_group_median(ds, sg, K)
+    size     <- check_data_snap_day(check_data_group_median(ds, sg, K))
 
     cal <- list(
         kind      = rep(NA_character_, K),
@@ -709,6 +712,29 @@ check_data_calendar <- function(gd, ud, wd, n_dates, first, last, K, tz) {
         cal <- check_data_dom(cal, dom, gd, wd, n_dates, K)
     }
     cal
+}
+
+#' Median steps under a day, snapped to a whole divisor of the day
+#'
+#' The median spacing of time stamps with some jitter misses the step a
+#' little (59.99 seconds for 1 minute), and grid positions counted from such
+#' a step drift by that error at every step. A step under a day within 0.5%
+#' of a whole number of seconds that divides the day is that number. Exact
+#' steps such as 101 seconds or 25 minutes are not near one and stay.
+#' @noRd
+check_data_snap_day <- function(size) {
+    day <- 86400
+    sub <- which(size < day)
+    if (length(sub) == 0) {
+        return(size)
+    }
+    s1   <- round(size[sub])
+    s2   <- day / round(day / size[sub])
+    cand <- ifelse(s1 >= 1 & day %% s1 == 0, s1,
+                   ifelse(abs(s2 - round(s2)) < 1e-9, round(s2), NA))
+    hit  <- !is.na(cand) & abs(size[sub] / cand - 1) < 0.005
+    size[sub[hit]] <- cand[hit]
+    size
 }
 
 #' Missing periods and weekly closures on a grid of steps

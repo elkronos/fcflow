@@ -390,6 +390,68 @@ test_that("fc_check_data() finds weekly closures in time stamps with some jitter
     expect_identical(check_data_step_label("secs", c(3602, 86400, 2 * 86400)), c("1 hour", "1 day", "2 days"))
 })
 
+test_that("fc_check_data() takes a jittered step under a day as the divisor of the day it is near", {
+    # A month of 1-minute rows with up to 2 seconds of jitter: the median
+    # spacing misses the minute a little, and a grid from it would drift
+    t <- as.POSIXct("2024-03-04", tz = "UTC") + (0:43199) * 60
+    for (seed in 1:2) {
+        set.seed(seed)
+        x <- fc_check_data(tibble::tibble(date = t + stats::runif(length(t), 0, 2)), date)
+        expect_identical(x$step, "1 minute", info = seed)
+        expect_identical(x$calendar, "regular", info = seed)
+        expect_identical(x$n_missing_periods, 0L, info = seed)
+        expect_identical(x$issues, "", info = seed)
+    }
+
+    # Sessions with jitter: nights and weekends stay closures
+    session <- function(days, from, step, n) {
+        days <- days[!cd_wday(days) %in% c(0, 6)]
+        as.POSIXct(rep(paste(days, "00:00:00"), each = n), tz = "UTC") + rep(from + step * (seq_len(n) - 1), length(days))
+    }
+    set.seed(1)
+    m1 <- session(cd_days("2024-03-04", 19), 9.5 * 3600, 60, 390)
+    m1 <- m1 + stats::runif(length(m1), 0, 0.2)
+    set.seed(1)
+    m5 <- session(cd_days("2024-01-01", 84), 9 * 3600, 300, 96)
+    m5 <- m5 + stats::runif(length(m5), 0, 1)
+    set.seed(5)
+    m30 <- session(cd_days("2024-03-04", 28), 9 * 3600, 1800, 14)
+    m30 <- m30 + sample(0:20, length(m30), TRUE)
+    for (idx in list(m1, m5, m30)) {
+        x <- fc_check_data(tibble::tibble(date = idx), date)
+        info <- x$step
+        expect_identical(x$calendar, "weekly closures", info = info)
+        expect_identical(x$irregular, FALSE, info = info)
+        expect_identical(x$n_missing_periods, 0L, info = info)
+        drop <- c(10, length(idx) %/% 2, length(idx) - 10)
+        x <- fc_check_data(tibble::tibble(date = idx[-drop]), date)
+        expect_identical(x$n_missing_periods, 3L, info = info)
+    }
+    expect_identical(fc_check_data(tibble::tibble(date = m1), date)$step, "1 minute")
+
+    # Hourly sessions with up to a minute of jitter: a future row at the next
+    # open leaves no gap
+    set.seed(3)
+    h <- session(cd_days("2024-01-01", 348), 9 * 3600, 3600, 8)
+    h <- h + stats::runif(length(h), 0, 60)
+    expect_identical(cd_wday(as.Date(max(h))), 5L)
+    open <- as.POSIXct(paste(as.Date(max(h)) + 3, "09:00:20"), tz = "UTC")
+    x    <- fc_check_data(tibble::tibble(date = h), date, new_data = tibble::tibble(date = open))
+    expect_identical(x$calendar, "weekly closures")
+    expect_identical(x$n_missing_periods, 0L)
+    expect_identical(x$future_gap, FALSE)
+
+    # Exact steps that are not near a divisor of the day keep their size
+    for (step in c(101, 420, 1490, 1500)) {
+        idx <- as.POSIXct("2024-03-04", tz = "UTC") + step * (0:3999)
+        x   <- fc_check_data(tibble::tibble(date = idx[-c(10, 2000)]), date)
+        expect_identical(x$calendar, "regular", info = step)
+        expect_identical(x$n_missing_periods, 2L, info = step)
+    }
+    expect_identical(check_data_snap_day(c(59.99, 1799.2, 3600.4, 101, 1500, 0.5, 86400, NA)),
+                     c(60, 1800, 3600, 101, 1500, 0.5, 86400, NA))
+})
+
 test_that("fc_check_data() follows the wall clock for rows at fixed local times every few hours", {
     ny   <- "America/New_York"
     days <- seq(as.Date("2024-01-01"), as.Date("2024-12-31"), by = "day")

@@ -98,9 +98,12 @@ dates with the rules of the baseline engines (\code{\link[=naive_reg]{naive_reg(
 \itemize{
 \item Monthly, quarterly and yearly dates step by calendar months, so month
 ends are regular.
-\item Other dates step by their median spacing. A spacing within 5\% of a whole
-number of steps is on the calendar; a spacing of less than half a step,
-such as two rows for one month, is not. Steps of about a day or more follow
+\item Other dates step by their median spacing. A median under a day within
+0.5\% of a whole number of seconds that divides the day is that step, so
+time stamps with some jitter step by 1 minute, not 59.99 seconds. A
+spacing within 5\% of a whole number of steps is on the calendar; a
+spacing of less than half a step, such as two rows for one month, is
+not. Steps of about a day or more follow
 the wall clock of the time zone. Shorter steps follow elapsed time, so
 that a clock change is neither a gap nor a duplicate, unless the wall
 clock puts fewer spacings off the step, as for rows at fixed local times
