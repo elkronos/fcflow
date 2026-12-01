@@ -387,6 +387,29 @@ test_that("brown returns a positional bridge with its state and no extras", {
     expect_identical(nrow(predict(fit, new_data = future[0, ])), 0L)
 })
 
+test_that("the brown description never shows a valid alpha as 0 or 1", {
+
+    data <- brown_m750[1:48, ]
+    desc <- function(a) brown_fit_data(data, alpha = a)$fit$desc
+
+    # Three decimals, or more when three would round alpha to 0 or 1
+    expect_identical(desc(0.35), "BROWN [0.350]")
+    expect_identical(desc(0.0004), "BROWN [0.0004]")
+    expect_identical(desc(0.9996), "BROWN [0.9996]")
+    expect_identical(desc(1 - 1e-9), "BROWN [0.999999999]")
+    expect_identical(desc(1e-12), "BROWN [0.000000000001]")
+
+    fit <- brown_fit_data(data, alpha = 0.0004)
+    expect_identical(fc_table(fit)$.model_desc, "BROWN [0.0004]")
+
+    # The printed alpha too
+    expect_output(print(brown_fit_data(data, alpha = 1 - 1e-9)), "alpha: 0.999999999 (fixed)", fixed = TRUE)
+
+    # Closer to 0 or 1 than 16 decimals show
+    expect_identical(fcflow:::brown_format_alpha(1e-300), "1e-300")
+    expect_identical(fcflow:::brown_format_alpha(1 - 2^-53), "0.9999999999999999")
+})
+
 
 # ENGINE ARGUMENTS ----
 

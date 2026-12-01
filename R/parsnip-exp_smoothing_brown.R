@@ -107,7 +107,7 @@ brown_fit_impl <- function(x, y, period = "auto", alpha = NULL,
         ),
         extras = NULL,
         # The weight in brackets, as SNAIVE and WINDOW FUNC show their period
-        desc   = sprintf("BROWN [%s]", format(round(model$alpha, 3), nsmall = 3))
+        desc   = sprintf("BROWN [%s]", brown_format_alpha(model$alpha))
     )
 }
 
@@ -123,7 +123,7 @@ print.brown_fit_impl <- function(x, ...) {
     }
     cat(x$desc, "\n", sep = "")
     cat("---\n")
-    cat("alpha: ", format(model$alpha, digits = 6),
+    cat("alpha: ", format(model$alpha, digits = 15),
         if (model$alpha_fixed) " (fixed)" else " (searched)", "\n", sep = "")
     cat("start: ", start, "\n", sep = "")
     cat("level: ", format(model$level, digits = 6), ", slope: ", format(model$slope, digits = 6), "\n", sep = "")
@@ -159,6 +159,18 @@ brown_predict_impl <- function(object, new_data, ...) {
 
 # Grid of the alpha search
 brown_alpha_grid <- seq_len(999) / 1000
+
+# The weight as the model description shows it: 3 decimals, or more (up to
+# 16) when 3 would round a valid alpha to 0 or 1, then significant digits.
+brown_format_alpha <- function(alpha) {
+    for (d in 3:16) {
+        r <- round(alpha, d)
+        if (r > 0 && r < 1) {
+            return(sprintf("%.*f", d, r))
+        }
+    }
+    format(alpha, digits = 3)
+}
 
 # Fit Brown's method to a series without missing values. Returns the model
 # list stored in the bridge, plus the one-step fitted values.
