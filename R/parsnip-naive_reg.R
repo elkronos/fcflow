@@ -845,8 +845,8 @@ drift_series <- function(y, idx, group, offset) {
     prev[is.na(offset)] <- NA_integer_
     fitted <- y[prev] + slope[g]
 
-    n_values <- tabulate(g[valued], nbins = k)
-    n_short  <- sum(is.na(slope) & n_values > 0)
+    # Series without a drift, with or without a value
+    n_short  <- sum(is.na(slope))
     n_ended  <- sum(!is.na(offset[last]) & offset[last] < 0)
     if (n_ended > 0) {
         cli::cli_warn(c(

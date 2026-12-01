@@ -354,6 +354,29 @@ test_that("a series with fewer than two dates with a value forecasts NA with a w
     expect_true(all(is.na(predict(one_fit, future[1:3, ])$.pred)))
 })
 
+test_that("a series without any value counts in the warning about short series", {
+
+    data <- drift_days(5)
+    x <- tibble::tibble(date = rep(data$date, 3), id = rep(c("a", "b", "c"), each = 5))
+    y <- c(data$value, c(NA, NA, NA, NA, 7), rep(NA, 5))
+
+    expect_warning(
+        model_fit <- parsnip::fit_xy(drift_spec(id = "id"), x = x, y = y),
+        "2 series have fewer than two dates with a value"
+    )
+    future <- tibble::tibble(date = rep(max(data$date) + 1, 3), id = c("a", "b", "c"))
+    pred   <- predict(model_fit, future)$.pred
+    expect_equal(pred[1], drift_base(data$value, 1)$mean, tolerance = 1e-10)
+    expect_true(all(is.na(pred[2:3])))
+
+    # Without b, the series without a value still warns
+    keep <- x$id != "b"
+    expect_warning(
+        parsnip::fit_xy(drift_spec(id = "id"), x = x[keep, ], y = y[keep]),
+        "1 series has fewer than two dates with a value"
+    )
+})
+
 test_that("an id the drift was not trained on gets NA forecasts with a warning", {
 
     train  <- drift_panel %>% dplyr::filter(id %in% c("M1", "M2")) %>% droplevels()
