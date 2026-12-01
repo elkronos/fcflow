@@ -12,11 +12,11 @@
 #' calendar months (their length in days varies); other data by the median
 #' spacing in seconds. Rows missing at random raise the median above the
 #' step, so the step is the spacing of one period when the spacings show it
-#' (see `time_base_spacing()`). Series whose dates are regular in rows but not in
-#' calendar time (see `snaive_gap_calendar()`) place positions by the order
-#' of their dates: the step is "rows" when every series does, and otherwise
-#' `rows_ids` lists the ids of the series that do. The step is also "rows"
-#' when no series has two dates to measure it from.
+#' (see `time_base_spacing()`). Series whose dates are regular in rows but
+#' not in calendar time (see `snaive_gap_calendar()`) place positions by the
+#' order of their dates: the step is "rows" when every series does, and
+#' otherwise `rows_ids` lists the ids of the series that do. The step is also
+#' "rows" when no series has two dates to measure it from.
 #'
 #' @param idx A Date or POSIXct vector.
 #' @param group Series of each element of `idx`, or `NULL` for one series.

@@ -788,7 +788,8 @@ check_data_weekdays <- function(cand, ds, sg, gd, wd, K) {
     week <- (day - wday) / 7
     gr   <- gd[rows]
     n_week <- rep(NA_real_, K)
-    n_week[gr[!duplicated(gr)]] <- week[!duplicated(gr, fromLast = TRUE)] - week[!duplicated(gr)] + 1
+    from <- !duplicated(gr)
+    n_week[gr[from]] <- week[!duplicated(gr, fromLast = TRUE)] - week[from] + 1
     key  <- gr * 7 + wday
     used <- unique(key)
     n_at <- tabulate(match(key, used), length(used))

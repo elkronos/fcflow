@@ -960,10 +960,12 @@ intermittent_check_dates <- function(idx, group, method, call = rlang::caller_en
             # padding every period would add the closed ones as zeros
             cli::cli_abort(
                 c(
-                    "The {.val {method}} engine needs one row per period, with zeros for periods without demand, but the dates follow a calendar with closed periods (such as weekends or nights) and lack {gaps$n_lack} of its {gaps$n_open} open periods, more than one in 20.",
+                    "The {.val {method}} engine needs one row per period, with zeros for periods without demand.",
+                    x = "The dates follow a calendar with closed periods (such as weekends or nights) and lack {gaps$n_lack} of its {gaps$n_open} open periods, more than one in 20.",
                     x = "The first missing open period is {.val {format(gaps$first_open)}}{where}.",
                     i = "The formula interface of {.fn fit} drops rows with missing values, which also leaves gaps.",
-                    i = "Add rows with zero demand for the missing open periods only ({.fn fc_check_data} counts them). Padding every period, for example with {.code timetk::pad_by_time()}, would add the closed periods as periods without demand."
+                    i = "Add rows with zero demand for the missing open periods only; {.fn fc_check_data} counts them.",
+                    i = "Padding every period, for example with {.code timetk::pad_by_time()}, adds the closed periods as periods without demand."
                 ),
                 class = c("fc_intermittent_missing_periods", "fc_intermittent_data"),
                 call  = call
@@ -1077,8 +1079,9 @@ intermittent_row_calendar <- function(idx, g, series, k) {
                 return(FALSE)
             }
             # Within half a step, for time stamps with some jitter
-            cs <- baseline_seconds(cal)
-            all(abs(cs - baseline_seconds(d[-1])) < intermittent_half_step(baseline_seconds(d[1]), cs))
+            cs   <- baseline_seconds(cal)
+            half <- intermittent_half_step(baseline_seconds(d[1]), cs)
+            all(abs(cs - baseline_seconds(d[-1])) < half)
         }, logical(1))
         found <- found | keys %in% keys[rest][fills]
     }
@@ -1128,8 +1131,9 @@ intermittent_calendar_shown <- function(d) {
     if (20 * (n_open - n) <= n_open) {
         return(list(shown = TRUE, lacking = NULL))
     }
-    open <- setdiff(seq_along(inside), slot)
-    list(shown = FALSE, lacking = list(n_lack = n_open - n, n_open = n_open, first_open = cal[open[1]]))
+    open    <- setdiff(seq_along(inside), slot)
+    lacking <- list(n_lack = n_open - n, n_open = n_open, first_open = cal[open[1]])
+    list(shown = FALSE, lacking = lacking)
 }
 
 # Half the step of a calendar that time_future_index() continues from the
