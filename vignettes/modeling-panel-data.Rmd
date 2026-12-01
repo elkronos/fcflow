@@ -281,6 +281,12 @@ future_tbl <- data_tbl %>%
 future_tbl
 ```
 
+`fc_check_data()` with `new_data` checks the future rows against the history before we forecast: every id needs future rows, they must not overlap its data, and they must start one step after its last date.
+
+```{r}
+fc_check_data(data_tbl, date, id, value, new_data = future_tbl)
+```
+
 
 #### Future Predictions
 
