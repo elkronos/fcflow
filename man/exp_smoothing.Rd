@@ -247,6 +247,11 @@ default.
 \item \code{lead}: the horizon, in steps, of the in-sample errors that the search of
 alpha minimises, 1 by default. The fitted values are one step ahead
 whatever \code{lead} is; the first observation has none (\code{NA}).
+\item \code{period}: the seasonal period used only to tell calendars whose gaps
+recur in every season (business days, intraday sessions) from missing
+periods. "auto" (default) uses the frequency that
+\code{\link[timetk:tk_get_frequency]{timetk::tk_get_frequency()}} finds on the dates. Set it when a calendar
+with closed periods aborts as missing periods.
 }
 
 Parameter Notes:

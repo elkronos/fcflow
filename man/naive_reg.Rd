@@ -90,7 +90,10 @@ in every week by chance and look closed, and the series then follows
 row order. The step is the median spacing, or the spacing of one
 period when rows missing at random raise the median: every spacing is
 a whole number of such periods, and at least one in ten is one
-period. Time
+period. In a panel, that spacing must be the step of every series on
+its own, so a panel that mixes frequencies (weekly and daily series)
+keeps the median spacing, and a series with no two dates one step
+apart (a monthly series in a daily panel) follows row order. Time
 stamps with some jitter, such as bars a second off the hour, are put
 on the grid of their step first. Each series of a panel is checked on
 its own. The earliest

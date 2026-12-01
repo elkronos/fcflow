@@ -124,9 +124,9 @@ from the placeholder, so the model fails to forecast with an error. Add the outc
 to \code{new_data} or use \code{\link[=recursive]{recursive()}}.
 \item \strong{Postprocessors}: Workflows with a tailor postprocessor are not supported.
 \item \strong{Single-Series Models}: ARIMA, ETS, TBATS, STLM, NNETAR, ADAM, Croston, Theta,
-THIEF, naive and window models (without an id) forecast the rows of \code{new_data} in
-order, as consecutive periods after the end of their training data, and do not use
-the dates. A warning is shown when \code{new_data} has rows on or before the last training
+Brown, THIEF, \code{\link[=intermittent_reg]{intermittent_reg()}}, naive and window models (without an id) forecast
+the rows of \code{new_data} in order, as consecutive periods after the end of their
+training data, and do not use the dates. A warning is shown when \code{new_data} has rows on or before the last training
 date (as with an rsample split made with \code{lag}), skips periods, or is not in date order.
 Window, SNAIVE and drift models take the rows in date order, so rows out of date
 order do not warn for them. SNAIVE and drift models that place rows by calendar
@@ -176,7 +176,9 @@ most a week skip, so rows missing at random give no calendar.
 Weekly data keep weekly dates when holidays move some of them to
 another weekday, and continue on the weekday that most weeks use
 when the last date is a moved one. Time stamps with some jitter
-continue on the grid of their step.
+continue on the grid of their step, and daily dates or bars every
+two hours in a time zone with clock changes keep their time of day
+across a change.
 Arguments in \code{...} turn this off and are passed to
 \code{timetk::future_frame()}.
 \item \strong{Xregs}: Cannot be used because future data must include new xregs.

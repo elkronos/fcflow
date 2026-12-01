@@ -194,6 +194,11 @@
 #' - `lead`: the horizon, in steps, of the in-sample errors that the search of
 #'   alpha minimises, 1 by default. The fitted values are one step ahead
 #'   whatever `lead` is; the first observation has none (`NA`).
+#' - `period`: the seasonal period used only to tell calendars whose gaps
+#'   recur in every season (business days, intraday sessions) from missing
+#'   periods. "auto" (default) uses the frequency that
+#'   [timetk::tk_get_frequency()] finds on the dates. Set it when a calendar
+#'   with closed periods aborts as missing periods.
 #'
 #' Parameter Notes:
 #' - `xreg` - This model is not set up to use exogenous regressors. They are
