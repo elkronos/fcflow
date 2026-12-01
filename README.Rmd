@@ -42,7 +42,7 @@ Time series models included in `fcflow`:
 | `nnetar_reg()` | `nnetar` |
 | `adam_reg()` | `adam`, `auto_adam` |
 | `temporal_hierarchy()` | `thief` |
-| `naive_reg()` | `naive`, `snaive` |
+| `naive_reg()` | `naive`, `snaive`, `drift` |
 | `window_reg()` | `window_function` |
 
 Any `parsnip` regression model (for example `linear_reg()`, `rand_forest()`, `boost_tree()`, `mars()`) can also be used, on its own or inside a `workflow()`. `recursive()` turns a model with lagged features into an autoregressive forecaster.

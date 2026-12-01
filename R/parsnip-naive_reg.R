@@ -2,8 +2,8 @@
 
 #' General Interface for NAIVE Forecast Models
 #'
-#' `naive_reg()` is a way to generate a _specification_ of an NAIVE or SNAIVE model
-#'  before fitting and allows the model to be created using
+#' `naive_reg()` is a way to generate a _specification_ of a NAIVE, SNAIVE or
+#'  drift model before fitting and allows the model to be created using
 #'  different packages.
 #'
 #' @param mode A single character string for the type of model.
@@ -28,6 +28,7 @@
 #'
 #'  - "naive" (default) - Performs a NAIVE forecast
 #'  - "snaive" - Performs a Seasonal NAIVE forecast
+#'  - "drift" - Performs a random walk with drift forecast
 #'
 #'
 #' @section Engine Details:
@@ -77,6 +78,38 @@
 #'   formula interface of `fit()` drops them, while `fit_xy()` and a workflow
 #'   with a recipe keep them.
 #'
+#' __drift__
+#'
+#' - The engine uses [drift_fit_impl()]
+#' - The drift method (a random walk with drift) forecasts each series from
+#'   its last value along the average change per time step: the drift is the
+#'   difference between the last and the first value divided by the number
+#'   of time steps between them, and the forecast `h` steps after the last
+#'   date is the last value plus `h` times the drift. On a complete series it
+#'   matches `forecast::rwf(drift = TRUE)`. The in-sample fitted value of a
+#'   row is the value one step earlier plus the drift.
+#' - The `id` can be used to distinguish multiple time series contained in
+#'   the data. Each series gets its own drift.
+#' - Time steps come from the dates of each series, as in the snaive engine:
+#'   calendar months for monthly, quarterly and yearly data, the median
+#'   spacing otherwise, and the order of the dates for calendars that are
+#'   regular in rows but not in calendar time (business days, 6-day weeks,
+#'   intraday sessions, semi-monthly and dekadal data). A row missing from the
+#'   data does not change the drift, and each forecast is placed by its own
+#'   date, so `new_data` with gaps or rows out of date order gets the right
+#'   values. In a calendar placed by row order, the earliest `new_data` date
+#'   of a series is one step after its last training date. The engine
+#'   argument `period` (default "auto", the frequency that
+#'   [timetk::tk_get_frequency()] finds) only helps tell such calendars from
+#'   occasional missing rows.
+#' - Missing values are left out: the drift uses the first and the last
+#'   non-missing value. A series that ends with missing values is forecast
+#'   from its last non-missing value, counting the steps from its date, with
+#'   a warning. A series with fewer than two dates with a value has no drift:
+#'   its forecasts are `NA`, with a warning.
+#' - The drift has no season, so `seasonal_period` is not used: values other
+#'   than `NULL`, "auto", "none" and 1 abort.
+#'
 #' @section Fit Details:
 #'
 #' __Date and Date-Time Variable__
@@ -103,7 +136,7 @@
 #'  - `naive_reg(id = "series_id")` specifes that the `series_id` column should be used
 #'    to identify each time series.
 #'  - `fit(y ~ date + series_id)` will pass `series_id` on to the underlying
-#'    naive or snaive functions.
+#'    naive, snaive or drift functions.
 #'
 #' __Seasonal Period Specification (snaive)__
 #'
@@ -160,6 +193,21 @@
 #' model_fit <- model_spec %>%
 #'     fit(log(value) ~ date + id, data = training(splits))
 #' model_fit
+#'
+#'
+#' # ---- DRIFT ----
+#'
+#' # Model Spec
+#' model_spec <- naive_reg(id = "id") %>%
+#'     set_engine("drift")
+#'
+#' # Fit Spec
+#' model_fit <- model_spec %>%
+#'     fit(log(value) ~ date + id, data = training(splits))
+#' model_fit
+#'
+#' @references Hyndman, R. J. and Athanasopoulos, G. (2021). Forecasting:
+#'  Principles and Practice, 3rd edition, section 5.2. OTexts.
 #'
 #' @export
 naive_reg <- function(mode = "regression",
@@ -249,6 +297,39 @@ translate.naive_reg <- function(x, engine = x$engine, ...) {
     x <- parsnip::translate.default(x, engine, ...)
 
     x
+}
+
+
+# Called by parsnip before each fit (fit(), fit_xy(), workflows, tuning and
+# refits). parsnip drops the arguments that an engine does not register
+# without a message, so the drift engine checks seasonal_period here.
+#' @exportS3Method parsnip::check_args
+check_args.naive_reg <- function(object, call = rlang::caller_env()) {
+    if (identical(object$engine, "drift")) {
+        drift_check_spec(object, call = call)
+    }
+    NextMethod()
+}
+
+# The drift has no season: a seasonal_period other than unset, "auto",
+# "none" or 1 contradicts it. A tuning placeholder is left to parsnip.
+drift_check_spec <- function(object, call = rlang::caller_env()) {
+    v <- rlang::eval_tidy(object$args$seasonal_period)
+    no_season <- is.null(v) || is.language(v) ||
+        (is.character(v) && length(v) == 1 && tolower(v) %in% c("auto", "none")) ||
+        (is.numeric(v) && length(v) == 1 && isTRUE(v == 1))
+    if (!no_season) {
+        rlang::abort(
+            c(
+                "The \"drift\" engine forecasts a trend without a season, so it does not use `seasonal_period`.",
+                x = paste0("`seasonal_period = ", deparse1(v), "` contradicts this model."),
+                i = "Leave it unset (or \"none\"), or use the \"snaive\" engine for a seasonal naive forecast."
+            ),
+            class = "fc_drift_args",
+            call  = call
+        )
+    }
+    invisible(object)
 }
 
 
@@ -557,6 +638,238 @@ snaive_predict_impl <- function(object, new_data) {
 #' @export
 predict.snaive_fit_impl <- function(object, new_data, ...) {
     snaive_predict_impl(object, new_data, ...)
+}
+
+# DRIFT ----
+
+#' Low-Level Drift Forecast
+#'
+#' Fits the drift method (a random walk with drift) for the "drift" engine of
+#' [naive_reg()]. Each series is forecast from its last value along the
+#' average change per time step between its first and last values.
+#'
+#' The time step of each series comes from its dates, as in the "snaive"
+#' engine: calendar months for monthly, quarterly and yearly data, the median
+#' spacing of the dates otherwise, and the order of the dates for calendars
+#' that are regular in rows but not in calendar time (business days, 6-day
+#' weeks, intraday sessions, semi-monthly and dekadal data). With the first
+#' value `y[1]` at step `t[1]` and the last value `y[n]` at step `t[n]`
+#' (missing values left out), the drift is
+#' `b = (y[n] - y[1]) / (t[n] - t[1])`. The forecast for a date `h` steps
+#' after `t[n]` is `y[n] + h * b`, and the in-sample fitted value of a row is
+#' the value one step earlier plus `b` (`NA` when that row or its value is
+#' missing). On a complete series this is `forecast::rwf(drift = TRUE)`.
+#'
+#' @param x A data frame of predictors: a date or date-time column, and the
+#'  `id` column for a panel. Other columns (external regressors) are ignored.
+#' @param y A numeric vector of values to fit.
+#' @param id An optional ID feature to identify different time series. Should be a quoted name.
+#' @param period Seasonal period used only to tell calendars whose gaps recur
+#'  in every season (business days, intraday sessions) from occasional
+#'  missing rows. "auto" (default) uses the frequency that
+#'  [timetk::tk_get_frequency()] finds; a number or a time-based phrase such
+#'  as "1 week" can be given with `set_engine("drift", period = ...)`.
+#' @param ... Not used.
+#'
+#' @return A `drift_fit_impl` bridge (see [new_fc_bridge()]). Its model has
+#'  one row per series: the last training date, the last non-missing value
+#'  (`value`), the steps from the last training date back to that value's date
+#'  (`offset`, 0 when the series ends with a value, negative otherwise) and the
+#'  drift per step (`slope`, `NA` for a series with fewer than two dates with
+#'  a value). Its data hold the one-step fitted values.
+#'
+#' @references Hyndman, R. J. and Athanasopoulos, G. (2021). Forecasting:
+#'  Principles and Practice, 3rd edition, section 5.2. OTexts.
+#'
+#' @keywords internal
+#' @export
+drift_fit_impl <- function(x, y, id = NULL, period = "auto", ...) {
+
+    # INDEX
+    index_tbl <- parse_index_from_data(x)
+    idx_col   <- names(index_tbl)
+    idx       <- timetk::tk_index(index_tbl)
+    y         <- as.numeric(y)
+
+    # GROUPS
+    is_grouped <- !is.null(id)
+    group      <- if (is_grouped) x[[id]] else NULL
+
+    # TIME STEP of each series, and the position of each row on it: 0 for the
+    # last date of its series, negative before it (see time_horizon_index())
+    step   <- baseline_time_step(idx, group = group, period = drift_period(idx, period))
+    offset <- time_horizon_index(idx, step, group = group)
+
+    fit <- drift_series(y, idx, group, offset)
+
+    model <- tibble::tibble(
+        !! idx_col := fit$last_date,
+        value       = fit$value,
+        offset      = fit$offset,
+        slope       = fit$slope
+    )
+    if (is_grouped) {
+        model <- tibble::add_column(model, !! id := fit$keys, .before = 1)
+    }
+
+    data <- index_tbl %>%
+        dplyr::mutate(
+            .actual    = .env$y,
+            .fitted    = .env$fit$fitted,
+            .residuals = .actual - .fitted
+        )
+
+    extras <- list(
+        id           = id,
+        idx_column   = idx_col,
+        value_column = "value",
+        id_values    = if (is_grouped) group else NULL,  # matches stored rows to ids in calibration
+        is_grouped   = is_grouped,
+        step         = step                               # time step used to place dates
+    )
+
+    new_fc_bridge(
+        class  = "drift_fit_impl",
+        models = list(model_1 = model),
+        data   = data,
+        extras = extras,
+        desc   = "DRIFT"
+    )
+}
+
+#' @export
+print.drift_fit_impl <- function(x, ...) {
+    cat(x$desc)
+    cat("\n")
+    cat("--------")
+    cat("\nModel: \n")
+    print(x$models$model_1)
+    invisible(x)
+}
+
+#' Bridge prediction function for drift models
+#'
+#' Places each row of `new_data` by its date: `h` time steps after the last
+#' training date of its series, the forecast is the last value plus the
+#' drift times the steps from that value's date. Rows of a series placed by
+#' the order of its dates count steps in date order, the earliest date of
+#' `new_data` being one step after the last training date.
+#'
+#' @param object A `drift_fit_impl` bridge, the `fit` element of a fitted
+#'  model.
+#' @param new_data A data frame with the date column (and the id column of a
+#'  panel).
+#' @param ... Not used.
+#'
+#' @keywords internal
+#' @export
+drift_predict_impl <- function(object, new_data, ...) {
+
+    model   <- object$models$model_1
+    extras  <- object$extras
+    idx_col <- extras$idx_column
+    idx     <- new_data[[idx_col]]
+
+    if (!isTRUE(extras$is_grouped)) {
+        h <- time_horizon_index(idx, extras$step, ref = model[[idx_col]])
+        return(model$value + model$slope * (h - model$offset))
+    }
+
+    id  <- extras$id
+    ids <- new_data[[id]]
+    k   <- match(ids, model[[id]])  # NA for an id without training data
+    h   <- time_horizon_index(idx, extras$step, ref = model[[idx_col]][k], group = ids)
+    model$value[k] + model$slope[k] * (h - model$offset[k])
+}
+
+#' @export
+predict.drift_fit_impl <- function(object, new_data, ...) {
+    drift_predict_impl(object, new_data, ...)
+}
+
+# Seasonal period that baseline_time_step() uses to recognise calendars with
+# gaps in every season, or NULL when it cannot be found
+drift_period <- function(idx, period = "auto") {
+    if (is.numeric(period)) {
+        return(period)
+    }
+    dates <- sort(unique(idx[!is.na(idx)]))
+    if (length(dates) < 2) {
+        return(NULL)
+    }
+    tryCatch(
+        timetk::tk_get_frequency(dates, period = period, message = FALSE),
+        error = function(e) NULL
+    )
+}
+
+# The drift of each series, computed for all series at once. `offset` is the
+# position of each row on its series' time step (0 at its last date). Rows
+# with a missing value or date are left out of the drift. Of rows with the
+# same date, the first one in row order starts a series and the last one ends
+# it. Returns the series keys, their last date, last value and its offset,
+# the drift per step, and the one-step fitted value of each row.
+drift_series <- function(y, idx, group, offset) {
+
+    n <- length(y)
+    if (is.null(group)) {
+        group <- rep(1L, n)
+    }
+    keys <- unique(group)
+    k    <- length(keys)
+    g    <- match(group, keys)  # NA ids form one series
+
+    # Last date of each series
+    dated     <- which(!is.na(idx))
+    dated     <- dated[order(g[dated], idx[dated])]
+    last_row  <- dated[!duplicated(g[dated], fromLast = TRUE)]
+    last_date <- idx[last_row[match(seq_len(k), g[last_row])]]
+
+    # First and last value of each series, in date order (order() keeps the
+    # row order of ties)
+    valued <- which(!is.na(y) & !is.na(offset))
+    valued <- valued[order(g[valued], offset[valued])]
+    first  <- valued[!duplicated(g[valued])]
+    last   <- valued[!duplicated(g[valued], fromLast = TRUE)]
+    first  <- first[match(seq_len(k), g[first])]
+    last   <- last[match(seq_len(k), g[last])]
+
+    span  <- offset[last] - offset[first]
+    slope <- (y[last] - y[first]) / span
+    slope[is.na(span) | span <= 0] <- NA_real_
+
+    # One-step fitted value: the value of the same series one step earlier
+    prev <- vctrs::vec_match(
+        data.frame(g = g, offset = offset - 1L),
+        data.frame(g = g, offset = offset)
+    )
+    prev[is.na(offset)] <- NA_integer_
+    fitted <- y[prev] + slope[g]
+
+    n_values <- tabulate(g[valued], nbins = k)
+    n_short  <- sum(is.na(slope) & n_values > 0)
+    n_ended  <- sum(!is.na(offset[last]) & offset[last] < 0)
+    if (n_ended > 0) {
+        cli::cli_warn(c(
+            "DRIFT: {n_ended} series end{?s/} with missing values.",
+            i = "Forecasts start from the last non-missing value of each series, counting the steps from its date."
+        ))
+    }
+    if (n_short > 0) {
+        cli::cli_warn(c(
+            "DRIFT: {n_short} series {?has/have} fewer than two dates with a value, so {?its/their} drift cannot be estimated.",
+            i = "Forecasts for {cli::qty(n_short)}{?this series/these series} are NA."
+        ))
+    }
+
+    list(
+        keys      = keys,
+        last_date = last_date,
+        value     = y[last],
+        offset    = offset[last],
+        slope     = slope,
+        fitted    = fitted
+    )
 }
 
 

@@ -149,6 +149,68 @@ make_naive_reg <- function() {
         )
     )
 
+    # drift ----
+
+    # * Model ----
+    parsnip::set_model_engine("naive_reg", mode = "regression", eng = "drift")
+    parsnip::set_dependency("naive_reg", eng = "drift", pkg = "fcflow")
+
+    # * Args ----
+    # Only id is registered: the drift has no season, so check_args.naive_reg()
+    # aborts on a seasonal_period that parsnip would otherwise drop.
+    parsnip::set_model_arg(
+        model        = "naive_reg",
+        eng          = "drift",
+        parsnip      = "id",
+        original     = "id",
+        func         = list(pkg = "fcflow", fun = "id"),
+        has_submodel = FALSE
+    )
+
+    # * Encoding ----
+    parsnip::set_encoding(
+        model   = "naive_reg",
+        eng     = "drift",
+        mode    = "regression",
+        options = list(
+            predictor_indicators = "none",
+            compute_intercept    = FALSE,
+            remove_intercept     = FALSE,
+            allow_sparse_x       = FALSE
+        )
+    )
+
+    # * Fit ----
+    parsnip::set_fit(
+        model         = "naive_reg",
+        eng           = "drift",
+        mode          = "regression",
+        value         = list(
+            interface = "data.frame",
+            protect   = c("x", "y"),
+            func      = c(pkg = "fcflow", fun = "drift_fit_impl"),
+            defaults  = list()
+        )
+    )
+
+    # * Predict ----
+    parsnip::set_pred(
+        model         = "naive_reg",
+        eng           = "drift",
+        mode          = "regression",
+        type          = "numeric",
+        value         = list(
+            pre       = NULL,
+            post      = NULL,
+            func      = c(fun = "predict"),
+            args      =
+                list(
+                    object   = rlang::expr(object$fit),
+                    new_data = rlang::expr(new_data)
+                )
+        )
+    )
+
 }
 
 # nocov end
