@@ -94,12 +94,16 @@ dates, or when other series of the panel show it and the series fills
 it. Weekdays and hours closed in every week must account for at least
 half of the periods that gaps of at most a week skip. A series that
 shows a calendar may lack a few of its open periods (holidays): at most
-one in 20 of them up to its last date. Time stamps with some jitter,
-such as bars a second off the hour, count for the nearest period of
-the calendar. Such a missing row cannot be
+one in 20 of them up to its last date. Such a missing row cannot be
 told from a holiday, so it is not found. More gaps abort the fit, so
 rows missing at random are found, also when a weekday or hour is missed
-in every week by chance.
+in every week by chance. When the dates follow a calendar with closed
+periods but lack more than one in 20 of its open periods (holidays in
+a short series, for example), the message names the first missing
+open period: add rows with zero demand for the missing open periods
+only, not for the closed ones. Time stamps with some jitter, such as
+bars a second off the hour, count for the nearest period of the
+calendar.
 \item The rows of a series may come in any order: each series is put in date
 order. Repeated dates within a series abort the fit (set \code{id} for panel
 data).

@@ -559,6 +559,33 @@ test_that("gaps that the closures of a calendar do not explain abort", {
         class = "fc_intermittent_missing_periods"
     )
 
+    # Four holidays in 53 business days, more than one in 20: the message
+    # counts the open periods, names the first missing one and does not ask
+    # for zeros on weekends
+    span <- seq(as.Date("2023-11-20"), as.Date("2024-01-31"), by = "day")
+    open <- span[!format(span, "%u") %in% c("6", "7")]
+    hol  <- as.Date(c("2023-11-23", "2023-12-25", "2024-01-01", "2024-01-15"))
+    err  <- expect_error(im_fit("croston", demand(open[!open %in% hol])), class = "fc_intermittent_missing_periods")
+    expect_match(conditionMessage(err), "lack\\s+4\\s+of\\s+its\\s+53\\s+open\\s+periods")
+    expect_match(conditionMessage(err), "2023-11-23")
+    expect_no_match(conditionMessage(err), "pad_value")
+    # In a panel the message names the series
+    panel <- dplyr::bind_rows(
+        dplyr::mutate(demand(business), id = "full"),
+        dplyr::mutate(demand(open[!open %in% hol]), id = "holidays")
+    )
+    err <- expect_error(
+        im_spec("tsb", id = "id") %>% fit(value ~ date + id, data = panel),
+        class = "fc_intermittent_missing_periods"
+    )
+    expect_match(conditionMessage(err), "2023-11-23")
+    expect_match(conditionMessage(err), "in\\s+series\\s+holidays")
+    # Gaps in daily data, which has no closed periods, keep the message that
+    # suggests padding
+    err <- expect_error(im_fit("croston", demand(days[-c(5, 6, 7, 20)])), class = "fc_intermittent_missing_periods")
+    expect_match(conditionMessage(err), "skip\\s+4\\s+periods")
+    expect_match(conditionMessage(err), "pad_value")
+
     # Two weeks of hours with 12 missing at random, one of them at 10:00 on
     # Tuesday of both weeks: that hour is never used, but it does not make
     # the other gaps closed periods

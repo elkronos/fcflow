@@ -77,12 +77,16 @@
 #'   it. Weekdays and hours closed in every week must account for at least
 #'   half of the periods that gaps of at most a week skip. A series that
 #'   shows a calendar may lack a few of its open periods (holidays): at most
-#'   one in 20 of them up to its last date. Time stamps with some jitter,
-#'   such as bars a second off the hour, count for the nearest period of
-#'   the calendar. Such a missing row cannot be
+#'   one in 20 of them up to its last date. Such a missing row cannot be
 #'   told from a holiday, so it is not found. More gaps abort the fit, so
 #'   rows missing at random are found, also when a weekday or hour is missed
-#'   in every week by chance.
+#'   in every week by chance. When the dates follow a calendar with closed
+#'   periods but lack more than one in 20 of its open periods (holidays in
+#'   a short series, for example), the message names the first missing
+#'   open period: add rows with zero demand for the missing open periods
+#'   only, not for the closed ones. Time stamps with some jitter, such as
+#'   bars a second off the hour, count for the nearest period of the
+#'   calendar.
 #' - The rows of a series may come in any order: each series is put in date
 #'   order. Repeated dates within a series abort the fit (set `id` for panel
 #'   data).
@@ -949,6 +953,20 @@ intermittent_check_dates <- function(idx, group, method, call = rlang::caller_en
     if (!is.null(gaps)) {
         row   <- ord[gaps$after]
         where <- if (is.null(group)) "" else paste0(" in series ", format(group[row]))
+        if (!is.null(gaps$first_open)) {
+            # A calendar with closed periods that lacks too many open ones:
+            # padding every period would add the closed ones as zeros
+            cli::cli_abort(
+                c(
+                    "The {.val {method}} engine needs one row per period, with zeros for periods without demand, but the dates follow a calendar with closed periods (such as weekends or nights) and lack {gaps$n_lack} of its {gaps$n_open} open periods, more than one in 20.",
+                    x = "The first missing open period is {.val {format(gaps$first_open)}}{where}.",
+                    i = "The formula interface of {.fn fit} drops rows with missing values, which also leaves gaps.",
+                    i = "Add rows with zero demand for the missing open periods only ({.fn fc_check_data} counts them). Padding every period, for example with {.code timetk::pad_by_time()}, would add the closed periods as periods without demand."
+                ),
+                class = c("fc_intermittent_missing_periods", "fc_intermittent_data"),
+                call  = call
+            )
+        }
         cli::cli_abort(
             c(
                 "The {.val {method}} engine needs one row per period, with zeros for periods without demand, but the dates skip {gaps$n_missing} period{?s}.",
@@ -972,7 +990,10 @@ intermittent_check_dates <- function(idx, group, method, call = rlang::caller_en
 # the series follows a calendar with closed periods (see
 # intermittent_row_calendar()). Returns NULL when no period is skipped, else
 # the number of skipped periods and the position in `idx` of the date before
-# the first gap.
+# the first gap. When the series of the first gap follows a calendar with
+# closed periods that holds all its dates but lacks more than one in 20 of
+# its open periods, the result also has `n_lack`, `n_open` and `first_open`
+# (the first missing open period) of that calendar.
 intermittent_gaps <- function(idx, g, check) {
     n    <- length(idx)
     k    <- length(check)
@@ -1006,11 +1027,16 @@ intermittent_gaps <- function(idx, g, check) {
     }
 
     calendar <- intermittent_row_calendar(idx, g, unique(pg[skip]), k)
-    skip     <- skip & !calendar[pg]
+    skip     <- skip & !calendar$found[pg]
     if (!any(skip)) {
         return(NULL)
     }
-    list(n_missing = sum(jump[skip] - 1), after = pair[which(skip)[1]])
+    out <- list(n_missing = sum(jump[skip] - 1), after = pair[which(skip)[1]])
+    lacking <- calendar$lacking[[pg[which(skip)[1]]]]
+    if (!is.null(lacking)) {
+        out[c("n_lack", "n_open", "first_open")] <- lacking
+    }
+    out
 }
 
 # Whether each series in `series` follows a calendar with periods closed in
@@ -1021,17 +1047,25 @@ intermittent_gaps <- function(idx, g, check) {
 # random. A series too short to show the calendar (business days with fewer
 # than two weekends) follows it when the series of the panel that show one
 # give a calendar that its dates fill without a gap. Series with the same
-# dates are checked once. Returns a logical vector for the series 1 to k.
+# dates are checked once. Returns `found`, a logical vector for the series 1
+# to k, and `lacking`, a list for the series 1 to k: for a series whose own
+# calendar holds all its dates but lacks more than one in 20 of its open
+# periods, the number lacking, the number of open periods and the first
+# missing one (see intermittent_calendar_shown()), else NULL.
 intermittent_row_calendar <- function(idx, g, series, k) {
     out   <- rep(FALSE, k)
+    lack  <- vector("list", k)
     rows  <- g %in% series
     parts <- split(idx[rows], g[rows])
     codes <- as.integer(names(parts))
     keys  <- vapply(parts, function(d) paste(baseline_seconds(d), collapse = " "), character(1))
     first <- !duplicated(keys)
 
-    shown <- vapply(parts[first], intermittent_calendar_shown, logical(1))
-    found <- shown[match(keys, keys[first])]
+    checks <- lapply(parts[first], intermittent_calendar_shown)
+    at     <- match(keys, keys[first])
+    shown  <- vapply(checks, function(x) x$shown, logical(1))
+    found  <- shown[at]
+    lack[codes] <- lapply(checks[at], function(x) x$lacking)
     if (any(found) && !all(found)) {
         history <- vctrs::vec_c(!!!unname(parts[found]))
         rest    <- which(first & !found)
@@ -1047,7 +1081,8 @@ intermittent_row_calendar <- function(idx, g, series, k) {
         found <- found | keys %in% keys[rest][fills]
     }
     out[codes] <- found
-    out
+    lack[out] <- list(NULL)
+    list(found = out, lacking = lack)
 }
 
 # Whether the sorted dates `d` of one series show a calendar with closed
@@ -1056,28 +1091,42 @@ intermittent_row_calendar <- function(idx, g, series, k) {
 # calendar continued from the first date holds every date, and the series
 # lacks at most one in 20 of the periods of that calendar up to its last
 # date (holidays, or rows missing there). Rows missing at random leave more
-# gaps than that.
+# gaps than that. Returns `shown`, and `lacking`: NULL, or for a calendar
+# that holds every date but lacks more than one in 20 of its open periods
+# (up to 19 in 20), a list of the number lacking, the number of open
+# periods and the first missing one (of the class of `d`).
 intermittent_calendar_shown <- function(d) {
-    n <- length(d)
-    s <- baseline_seconds(d)
-    # Enough periods to reach the last date with one in 20 missing
+    no <- list(shown = FALSE, lacking = NULL)
+    n  <- length(d)
+    s  <- baseline_seconds(d)
+    # Enough periods to reach the last date with one in 20 missing, and up
+    # to 20 times the dates to find the open periods that a calendar lacks
     h   <- ceiling(20 * n / 19)
     cal <- time_future_index(d[1], h, history = d)
     if (is.null(cal)) {
-        return(FALSE)
+        return(no)
+    }
+    cs   <- baseline_seconds(cal)
+    half <- intermittent_half_step(s[1], cs)
+    while (cs[length(cs)] < s[n] - half && length(cs) < 20 * n) {
+        h   <- min(20 * n, ceiling(1.2 * length(cs) * (s[n] - s[1]) / (cs[length(cs)] - s[1])) + 1)
+        cal <- time_future_index(d[1], h, history = d)
+        cs  <- baseline_seconds(cal)
     }
     # Each date must be within half a step of its own calendar date (time
     # stamps with some jitter are off it by a little)
-    cs     <- baseline_seconds(cal)
-    half   <- intermittent_half_step(s[1], cs)
     inside <- cs[cs < s[n] + half]
     slot   <- findInterval(s[-1], inside - half)
     held   <- slot >= 1 & abs(s[-1] - inside[pmax(slot, 1)]) < half & !duplicated(slot)
-    if (length(inside) >= h || !all(held)) {
-        return(FALSE)
+    if (!all(held) || (length(inside) == length(cs) && cs[length(cs)] < s[n] - half)) {
+        return(no)
     }
     n_open <- length(inside) + 1
-    20 * (n_open - n) <= n_open
+    if (20 * (n_open - n) <= n_open) {
+        return(list(shown = TRUE, lacking = NULL))
+    }
+    open <- setdiff(seq_along(inside), slot)
+    list(shown = FALSE, lacking = list(n_lack = n_open - n, n_open = n_open, first_open = cal[open[1]]))
 }
 
 # Half the step of a calendar that time_future_index() continues from the
