@@ -794,6 +794,50 @@ test_that("fc_check_data() checks future rows for overlap, gaps and regressors",
     expect_identical(y$issues, c("", "future overlap", "future gap", "no future rows"))
 })
 
+test_that("fc_check_data() selects .xregs among the columns other than the date, id and value", {
+    hist <- dplyr::mutate(cd_history(), x2 = 2, label = "a")
+    fut  <- dplyr::mutate(cd_future(), x2 = 2)
+    xregs_of <- function(...) {
+        y <- fc_check_data(hist, date, id, value, new_data = fut, ...)
+        list(xregs = attr(y, "xregs"), missing = y$xregs_missing)
+    }
+
+    expect_identical(xregs_of(.xregs = everything()), xregs_of())
+    expect_identical(xregs_of(.xregs = everything())$xregs, c("x", "x2", "label"))
+    expect_identical(xregs_of(.xregs = -label), list(xregs = c("x", "x2"), missing = c("", "", "x", "")))
+    expect_identical(xregs_of(.xregs = where(is.numeric)), xregs_of(.xregs = c(x, x2)))
+    expect_identical(xregs_of(.xregs = c(-x, -label))$xregs, "x2")
+
+    # Without .value the value column is one of the others
+    y <- fc_check_data(hist, date, id, new_data = fut, .xregs = where(is.numeric))
+    expect_identical(attr(y, "xregs"), c("value", "x", "x2"))
+
+    # Naming the date, id or value column still aborts with the same message
+    for (sel in rlang::quos(c(x, date), id, value, all_of(c("x", "id")))) {
+        err <- tryCatch(
+            fc_check_data(hist, date, id, value, new_data = fut, .xregs = !!sel),
+            error = identity
+        )
+        expect_s3_class(err, "error")
+        expect_match(conditionMessage(err), "must not include the date, id or value column", info = rlang::as_label(sel))
+        expect_identical(rlang::call_name(conditionCall(err)), "fc_check_data")
+    }
+
+    # A column that does not exist is named in the error
+    err <- tryCatch(fc_check_data(hist, date, id, value, .xregs = c(x, xx)), error = identity)
+    expect_match(conditionMessage(err), "xx")
+    expect_identical(rlang::call_name(conditionCall(err)), "fc_check_data")
+
+    # Nested data select among the columns of .actual_data in the same way
+    nested <- hist[, c("id", "date", "value", "x", "x2")] %>%
+        extend_timeseries(.id_var = id, .date_var = date, .length_future = 2) %>%
+        nest_timeseries(.id_var = id, .length_future = 2)
+    y <- fc_check_data(nested, date, .value = value, .xregs = -x2)
+    expect_identical(attr(y, "xregs"), "x")
+    expect_identical(y$xregs_missing, rep("x", 4))
+    expect_error(fc_check_data(nested, date, .value = value, .xregs = c(x, date)), "must not include")
+})
+
 test_that("fc_check_data() counts future rows without a date as NA dates", {
     m    <- seq(as.Date("2015-01-01"), by = "month", length.out = 24)
     hist <- tibble::tibble(id = rep(c("a", "b"), each = 24), date = rep(m, 2), value = as.numeric(1:48))
