@@ -42,3 +42,9 @@ To resume:
 3. Because each calendar fix round has introduced new calendar regressions, run one more focused review of 7dbe903..run4 before the PR (regress lens plus the harness calendar matrix), fix, gate.
 4. Audit, push, dispatch set=full on run4, then give fresh-session PR commands.
 5. Re-enable the check-in trigger while work runs.
+Notes backed up to origin/tools ead6ec6 under notes/ (paths replaced by $SCRATCH, guard-clean).
+
+RESUMED 19:27 UTC Dec 1: owner said "finish run 4, but then stop at that point" (no run 5). Script edited (backup .js.bak): fix:r2 gets a resume note (round 2 only, so round 1 prompts are unchanged and cached), and a last round 3 with the regress and unchanged lenses focused on 10b9c59..run4. Resumed as task wb7spwoq3. After it: audit, push, dispatch set=full, wait for green, give fresh-session PR commands, disable the check-in trigger, stop.
+
+PAUSED AGAIN at 20:02 UTC Dec 1, until further notice (owner: "finish what you are working on right now, and then pause"). fix:r2 finished and is cached in the journal: all 9 fixable round 2 findings fixed (r2-6 and r2-10 were Design items, deferred), plus c3e81f7 for a regression in 807f1d6 that it found itself. Gate on ce7ca05: suite 0 fail 0 warn 1 skip 6736 pass, harness 13 identical 2 allowed, check 1 NOTE, audit 117 clean. run4 ce7ca05 pushed. Round 3 reviews (regress, unchanged) had just started and were stopped; they rerun on resume. Workflow task wb7spwoq3 stopped. Check-in trigger disabled. No CI covers fee2701..ce7ca05.
+To resume run 4: identity and bootstrap check; Workflow({scriptPath: run4-final-check script, resumeFromRunId: "wf_d133f2ab-a52"}) replays everything through fix:r2 and runs round 3 (regress and unchanged lenses, verify, fix); then audit, push, dispatch set=full, give PR commands, stop (owner said no run 5 without asking).
