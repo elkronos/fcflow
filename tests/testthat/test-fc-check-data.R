@@ -717,6 +717,33 @@ test_that("fc_check_data() stops with clear messages on bad input", {
     expect_error(fc_check_data(hist, date, id, value, new_data = future), "class")
 })
 
+test_that("fc_check_data() names itself in errors and resolves renaming selections", {
+    hist   <- cd_history()
+    errors <- list(
+        tryCatch(fc_check_data(hist, value), error = identity),
+        tryCatch(fc_check_data(hist, datee), error = identity),
+        tryCatch(fc_check_data(hist, date, c(id, x)), error = identity),
+        tryCatch(fc_check_data(dplyr::mutate(hist, v = "a"), date, id, v), error = identity),
+        tryCatch(fc_check_data(hist, date, id, date), error = identity),
+        tryCatch(fc_check_data(hist, date, id, value, .xregs = c(x, date)), error = identity),
+        tryCatch(fc_check_data(hist, date, id, value, new_data = dplyr::select(cd_future(), -id)), error = identity),
+        tryCatch(fc_check_data(dplyr::group_by(hist, id, x), date), error = identity),
+        tryCatch(fc_check_data(cd_nested(), date, .id_var = value), error = identity)
+    )
+    for (i in seq_along(errors)) {
+        expect_s3_class(errors[[i]], "error")
+        expect_identical(rlang::call_name(conditionCall(errors[[i]])), "fc_check_data", info = i)
+    }
+
+    # Renaming selections select the columns they name
+    expect_identical(
+        fc_check_data(hist, c(d = date), c(key = id), c(v = value)),
+        fc_check_data(hist, date, id, value)
+    )
+    y <- fc_check_data(hist, date, id, value, new_data = cd_future(), .xregs = c(reg = x))
+    expect_identical(attr(y, "xregs"), "x")
+    expect_identical(y$xregs_missing, c("", "", "x", ""))
+})
 
 # PRINT ----
 

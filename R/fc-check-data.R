@@ -143,6 +143,8 @@ fc_check_data <- function(.data, .date_var, .id_var = NULL, .value = NULL,
     id_quo    <- rlang::enquo(.id_var)
     value_quo <- rlang::enquo(.value)
     xregs_quo <- rlang::enquo(.xregs)
+    # Errors from the helpers name fc_check_data()
+    call <- rlang::current_env()
 
     if (!is.data.frame(.data)) {
         cli::cli_abort("{.arg .data} must be a data frame, not {.cls {class(.data)[1]}}.")
@@ -156,9 +158,9 @@ fc_check_data <- function(.data, .date_var, .id_var = NULL, .value = NULL,
     }
 
     parts <- if (check_data_is_nested(.data)) {
-        check_data_nested_parts(.data, date_quo, id_quo, value_quo, xregs_quo, new_data)
+        check_data_nested_parts(.data, date_quo, id_quo, value_quo, xregs_quo, new_data, call)
     } else {
-        check_data_flat_parts(.data, date_quo, id_quo, value_quo, xregs_quo, new_data)
+        check_data_flat_parts(.data, date_quo, id_quo, value_quo, xregs_quo, new_data, call)
     }
     if (length(parts$idx) == 0) {
         cli::cli_abort("{.arg .data} has no rows.")
@@ -218,35 +220,45 @@ check_data_is_nested <- function(.data) {
     ".actual_data" %in% names(.data) && is.list(.data[[".actual_data"]])
 }
 
+#' The names of the columns that a tidyselect argument selects
+#'
+#' The names of `template`, so a renaming selection such as `c(d = date)`
+#' gives the column it selects.
+#' @noRd
+check_data_select <- function(quo, template, call) {
+    pos <- tidyselect::eval_select(quo, template, error_call = call)
+    names(template)[pos]
+}
+
 #' The name of the one column that a tidyselect argument selects
 #' @noRd
-check_data_column <- function(quo, template, arg) {
-    cols <- names(dplyr::select(template, !!quo))
+check_data_column <- function(quo, template, arg, call) {
+    cols <- check_data_select(quo, template, call)
     if (length(cols) != 1) {
-        cli::cli_abort("{.arg {arg}} must select one column, not {length(cols)}.")
+        cli::cli_abort("{.arg {arg}} must select one column, not {length(cols)}.", call = call)
     }
     cols
 }
 
 #' Columns of the date, id and value, checked against each other
 #' @noRd
-check_data_names <- function(date_name, id_name, value_name) {
+check_data_names <- function(date_name, id_name, value_name, call) {
     used <- c(date_name, id_name, value_name)
     if (anyDuplicated(used) > 0) {
-        cli::cli_abort("{.arg .date_var}, {.arg .id_var} and {.arg .value} must name different columns.")
+        cli::cli_abort("{.arg .date_var}, {.arg .id_var} and {.arg .value} must name different columns.", call = call)
     }
     if (!is.null(id_name) && id_name %in% check_data_columns()) {
         cli::cli_abort(c(
             "The id column cannot be named {.val {id_name}}: the report has a column of that name.",
             i = "Rename the id column first."
-        ))
+        ), call = call)
     }
     invisible(used)
 }
 
 #' Regressors to look for in the future rows
 #' @noRd
-check_data_xregs <- function(xregs_quo, template, date_name, id_name, value_name) {
+check_data_xregs <- function(xregs_quo, template, date_name, id_name, value_name, call) {
     used <- c(date_name, id_name, value_name)
     if (rlang::quo_is_null(xregs_quo)) {
         if (is.null(value_name)) {
@@ -254,88 +266,90 @@ check_data_xregs <- function(xregs_quo, template, date_name, id_name, value_name
         }
         return(setdiff(names(template), used))
     }
-    xregs <- names(dplyr::select(template, !!xregs_quo))
+    xregs <- check_data_select(xregs_quo, template, call)
     clash <- intersect(xregs, used)
     if (length(clash) > 0) {
-        cli::cli_abort("{.arg .xregs} must not include the date, id or value column: {.val {clash}}.")
+        cli::cli_abort("{.arg .xregs} must not include the date, id or value column: {.val {clash}}.", call = call)
     }
     xregs
 }
 
-check_data_dates <- function(x, name, where = ".data") {
+check_data_dates <- function(x, name, where = ".data", call) {
     if (inherits(x, "POSIXlt")) {
         x <- as.POSIXct(x)
     }
     if (!inherits(x, c("Date", "POSIXct"))) {
         cli::cli_abort(
-            "The date column {.field {name}} of {.arg {where}} must be of class Date or POSIXct, not {.cls {class(x)[1]}}."
+            "The date column {.field {name}} of {.arg {where}} must be of class Date or POSIXct, not {.cls {class(x)[1]}}.",
+            call = call
         )
     }
     x
 }
 
-check_data_ids <- function(x, name) {
+check_data_ids <- function(x, name, call) {
     if (!is.atomic(x) || is.null(x)) {
-        cli::cli_abort("The id column {.field {name}} must be an atomic vector, not {.cls {class(x)[1]}}.")
+        cli::cli_abort("The id column {.field {name}} must be an atomic vector, not {.cls {class(x)[1]}}.", call = call)
     }
     x
 }
 
-check_data_values <- function(x, name) {
+check_data_values <- function(x, name, call) {
     if (!is.numeric(x)) {
-        cli::cli_abort("The value column {.field {name}} must be numeric, not {.cls {class(x)[1]}}.")
+        cli::cli_abort("The value column {.field {name}} must be numeric, not {.cls {class(x)[1]}}.", call = call)
     }
     x
 }
 
 #' Future rows: dates, ids and regressors
 #' @noRd
-check_data_future <- function(f_idx, f_id, f_xregs, idx, where) {
-    f_idx <- check_data_dates(f_idx, "date", where)
+check_data_future <- function(f_idx, f_id, f_xregs, idx, where, call) {
+    f_idx <- check_data_dates(f_idx, "date", where, call = call)
     if (inherits(idx, "Date") != inherits(f_idx, "Date")) {
         cli::cli_abort(
-            "The dates of {.arg {where}} must have the class of the dates of {.arg .data} ({.cls {class(idx)[1]}}), not {.cls {class(f_idx)[1]}}."
+            "The dates of {.arg {where}} must have the class of the dates of {.arg .data} ({.cls {class(idx)[1]}}), not {.cls {class(f_idx)[1]}}.",
+            call = call
         )
     }
     list(idx = f_idx, id = f_id, xregs = f_xregs)
 }
 
-check_data_flat_parts <- function(.data, date_quo, id_quo, value_quo, xregs_quo, new_data) {
+check_data_flat_parts <- function(.data, date_quo, id_quo, value_quo, xregs_quo, new_data, call) {
     groups   <- dplyr::group_vars(.data)
     data     <- dplyr::ungroup(.data)
     template <- data[0, , drop = FALSE]
 
-    date_name <- check_data_column(date_quo, template, ".date_var")
+    date_name <- check_data_column(date_quo, template, ".date_var", call)
     id_name   <- if (rlang::quo_is_null(id_quo)) {
         if (length(groups) > 1) {
             cli::cli_abort(c(
                 "{.arg .data} is grouped by {length(groups)} columns, and the id must be one grouping column.",
                 i = "Pass the id column to {.arg .id_var}, or combine the keys into one column first."
-            ))
+            ), call = call)
         }
         if (length(groups) == 1) groups else NULL
     } else {
-        check_data_column(id_quo, template, ".id_var")
+        check_data_column(id_quo, template, ".id_var", call)
     }
-    value_name <- if (rlang::quo_is_null(value_quo)) NULL else check_data_column(value_quo, template, ".value")
-    check_data_names(date_name, id_name, value_name)
-    xregs <- check_data_xregs(xregs_quo, template, date_name, id_name, value_name)
+    value_name <- if (rlang::quo_is_null(value_quo)) NULL else check_data_column(value_quo, template, ".value", call)
+    check_data_names(date_name, id_name, value_name, call)
+    xregs <- check_data_xregs(xregs_quo, template, date_name, id_name, value_name, call)
 
-    idx   <- check_data_dates(data[[date_name]], date_name)
-    id    <- if (is.null(id_name)) NULL else check_data_ids(data[[id_name]], id_name)
-    value <- if (is.null(value_name)) NULL else check_data_values(data[[value_name]], value_name)
+    idx   <- check_data_dates(data[[date_name]], date_name, call = call)
+    id    <- if (is.null(id_name)) NULL else check_data_ids(data[[id_name]], id_name, call)
+    value <- if (is.null(value_name)) NULL else check_data_values(data[[value_name]], value_name, call)
 
     future <- NULL
     if (!is.null(new_data)) {
         if (!is.data.frame(new_data)) {
-            cli::cli_abort("{.arg new_data} must be a data frame or NULL, not {.cls {class(new_data)[1]}}.")
+            cli::cli_abort("{.arg new_data} must be a data frame or NULL, not {.cls {class(new_data)[1]}}.", call = call)
         }
         new_data <- dplyr::ungroup(new_data)
         if (!date_name %in% names(new_data)) {
-            cli::cli_abort("{.arg new_data} must have the date column {.field {date_name}}.")
+            cli::cli_abort("{.arg new_data} must have the date column {.field {date_name}}.", call = call)
         }
         if (!is.null(id_name) && !id_name %in% names(new_data)) {
-            cli::cli_abort("{.arg new_data} must have the id column {.field {id_name}}.")
+            cli::cli_abort("{.arg new_data} must have the id column {.field {id_name}}.", call = call)
         }
         present <- intersect(xregs, names(new_data))
         future  <- check_data_future(
@@ -343,7 +357,8 @@ check_data_flat_parts <- function(.data, date_quo, id_quo, value_quo, xregs_quo,
             f_id    = if (is.null(id_name)) NULL else new_data[[id_name]],
             f_xregs = as.list(new_data)[present],
             idx     = idx,
-            where   = "new_data"
+            where   = "new_data",
+            call    = call
         )
     }
 
@@ -354,37 +369,37 @@ check_data_flat_parts <- function(.data, date_quo, id_quo, value_quo, xregs_quo,
     )
 }
 
-check_data_nested_parts <- function(.data, date_quo, id_quo, value_quo, xregs_quo, new_data) {
+check_data_nested_parts <- function(.data, date_quo, id_quo, value_quo, xregs_quo, new_data, call) {
     if (!is.null(new_data)) {
         cli::cli_abort(c(
             "{.arg new_data} must be NULL for nested data.",
             i = "The future rows of nested data come from its {.field .future_data} column."
-        ))
+        ), call = call)
     }
     id_name <- nested_id_text(.data)
     if (!rlang::quo_is_null(id_quo)) {
-        sel <- tryCatch(names(dplyr::select(.data[0, , drop = FALSE], !!id_quo)), error = function(e) NULL)
+        sel <- tryCatch(check_data_select(id_quo, .data[0, , drop = FALSE], call), error = function(e) NULL)
         if (!identical(sel, id_name)) {
-            cli::cli_abort("For nested data, {.arg .id_var} must be NULL or the nested id column {.field {id_name}}.")
+            cli::cli_abort("For nested data, {.arg .id_var} must be NULL or the nested id column {.field {id_name}}.", call = call)
         }
     }
 
     actual <- .data[[".actual_data"]]
     filled <- which(!vapply(actual, is.null, logical(1)))
     if (length(filled) == 0) {
-        cli::cli_abort("{.arg .data} has no rows.")
+        cli::cli_abort("{.arg .data} has no rows.", call = call)
     }
     template <- actual[[filled[1]]][0, , drop = FALSE]
 
-    date_name  <- check_data_column(date_quo, template, ".date_var")
-    value_name <- if (rlang::quo_is_null(value_quo)) NULL else check_data_column(value_quo, template, ".value")
-    check_data_names(date_name, id_name, value_name)
-    xregs <- check_data_xregs(xregs_quo, template, date_name, id_name, value_name)
+    date_name  <- check_data_column(date_quo, template, ".date_var", call)
+    value_name <- if (rlang::quo_is_null(value_quo)) NULL else check_data_column(value_quo, template, ".value", call)
+    check_data_names(date_name, id_name, value_name, call)
+    xregs <- check_data_xregs(xregs_quo, template, date_name, id_name, value_name, call)
 
-    ids   <- check_data_ids(.data[[id_name]], id_name)
+    ids   <- check_data_ids(.data[[id_name]], id_name, call)
     a     <- check_data_unnest(actual, c(date_name, value_name))
-    idx   <- check_data_dates(a$cols[[date_name]], date_name)
-    value <- if (is.null(value_name)) NULL else check_data_values(a$cols[[value_name]], value_name)
+    idx   <- check_data_dates(a$cols[[date_name]], date_name, call = call)
+    value <- if (is.null(value_name)) NULL else check_data_values(a$cols[[value_name]], value_name, call)
 
     future <- NULL
     if (".future_data" %in% names(.data)) {
@@ -392,7 +407,7 @@ check_data_nested_parts <- function(.data, date_quo, id_quo, value_quo, xregs_qu
         f_idx <- f$cols[[date_name]]
         if (is.null(f_idx)) {
             if (sum(f$n) > 0) {
-                cli::cli_abort("{.field .future_data} must have the date column {.field {date_name}}.")
+                cli::cli_abort("{.field .future_data} must have the date column {.field {date_name}}.", call = call)
             }
             f_idx <- idx[0]
         }
@@ -401,7 +416,8 @@ check_data_nested_parts <- function(.data, date_quo, id_quo, value_quo, xregs_qu
             f_id    = vctrs::vec_rep_each(ids, f$n),
             f_xregs = f$cols[intersect(xregs, names(Filter(Negate(is.null), f$cols)))],
             idx     = idx,
-            where   = ".future_data"
+            where   = ".future_data",
+            call    = call
         )
     }
 
