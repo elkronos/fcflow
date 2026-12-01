@@ -31,7 +31,9 @@
 #'   outcome cannot then be told apart from the regressors. A selection picks
 #'   among the columns other than the date, id and value columns, so
 #'   `.xregs = -promo`, `everything()` and `where(is.numeric)` leave those out;
-#'   a selection that includes one of them is an error.
+#'   a selection that names one of them is an error. Positions count every
+#'   column of `.data`, so the position of the date, id or value column is an
+#'   error too.
 #' @param min_n A series with fewer distinct dates that have a value (any date
 #'   when `.value` is `NULL`) is `short`. The default, 10, flags series too short
 #'   for most models. Raise it to two seasonal cycles (24 for monthly data) when
@@ -279,12 +281,15 @@ check_data_names <- function(date_name, id_name, value_name, call) {
 
 #' Regressors to look for in the future rows
 #'
-#' `.xregs` selects among the columns other than the date, id and value
-#' columns, so that `-promo`, `everything()` and `where(is.numeric)` leave
-#' those out, as `dplyr::across()` leaves out grouping columns. A selection
-#' that names one of them fails there and is made again on all columns: it
-#' aborts with the message below when it includes one of them, and is kept
-#' otherwise, so `-c(date, id, value)` and `c(promo, -date)` work.
+#' `.xregs` is evaluated on all columns, so positions count every column. A
+#' selection without the date, id and value columns is kept as it is
+#' (`promo`, `-c(date, id, value)`, `c(promo, -date)`, a position). One that
+#' includes them only because it starts from every column (`-promo`,
+#' `everything()`, `where(is.numeric)`) gives the same columns, without
+#' them, when it is evaluated on the other columns, and those are kept, as
+#' `dplyr::across()` leaves out grouping columns. Any other selection that
+#' includes one of them (`c(promo, date)`, the position of the id column)
+#' aborts with the message below.
 #' @noRd
 check_data_xregs <- function(xregs_quo, template, date_name, id_name, value_name, call) {
     used <- c(date_name, id_name, value_name)
@@ -294,14 +299,14 @@ check_data_xregs <- function(xregs_quo, template, date_name, id_name, value_name
         }
         return(setdiff(names(template), used))
     }
+    all_cols <- check_data_select(xregs_quo, template, call)
+    clash    <- intersect(all_cols, used)
+    if (length(clash) == 0) {
+        return(all_cols)
+    }
     others <- template[setdiff(names(template), used)]
     xregs  <- tryCatch(check_data_select(xregs_quo, others, call), error = identity)
-    if (!inherits(xregs, "error")) {
-        return(xregs)
-    }
-    xregs <- check_data_select(xregs_quo, template, call)
-    clash <- intersect(xregs, used)
-    if (length(clash) > 0) {
+    if (inherits(xregs, "error") || !setequal(xregs, setdiff(all_cols, used))) {
         cli::cli_abort("{.arg .xregs} must not include the date, id or value column: {.val {clash}}.", call = call)
     }
     xregs

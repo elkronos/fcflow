@@ -843,6 +843,20 @@ test_that("fc_check_data() selects .xregs among the columns other than the date,
         expect_identical(rlang::call_name(conditionCall(err)), "fc_check_data")
     }
 
+    # Positions count every column of the data (id, date, value, x, x2,
+    # label): the first is the id column, the fourth is x
+    for (sel in rlang::quos(1, c(1, 4), 2:3, -6)) {
+        err <- tryCatch(
+            fc_check_data(hist, date, id, value, new_data = fut, .xregs = !!sel),
+            error = identity
+        )
+        expect_s3_class(err, "error")
+        expect_match(conditionMessage(err), "must not include the date, id or value column", info = rlang::as_label(sel))
+    }
+    expect_identical(xregs_of(.xregs = 4)$xregs, "x")
+    expect_identical(xregs_of(.xregs = 4:5)$xregs, c("x", "x2"))
+    expect_identical(xregs_of(.xregs = c(-1, -2, -3)), xregs_of())
+
     # A column that does not exist is named in the error
     err <- tryCatch(fc_check_data(hist, date, id, value, .xregs = c(x, xx)), error = identity)
     expect_match(conditionMessage(err), "xx")
