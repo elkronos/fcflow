@@ -82,7 +82,9 @@
 #'   time stamps with some jitter step by 1 minute, not 59.99 seconds. A
 #'   spacing within 5% of a whole number of steps is on the calendar; a
 #'   spacing of less than half a step, such as two rows for one month, is
-#'   not. Steps of about a day or more follow
+#'   not. Missing periods are counted on a grid of steps through a date in
+#'   the middle of the series: each date takes its nearest step, the later
+#'   one when it is half a step off. Steps of about a day or more follow
 #'   the wall clock of the time zone. Shorter steps follow elapsed time, so
 #'   that a clock change is neither a gap nor a duplicate, unless the wall
 #'   clock puts fewer spacings off the step, as for rows at fixed local times
@@ -91,8 +93,8 @@
 #'   (weekday and time of day) that the series never uses and that gaps of up
 #'   to a week skip at least twice is closed, not missing. A median step a
 #'   little off a divisor of the week, as with time stamps that have some
-#'   jitter, is taken as that divisor, and each date is placed on its nearest
-#'   step. For steps that divide a day, a time of day that the series never
+#'   jitter, is taken as that divisor. For steps that divide a day, a time of
+#'   day that the series never
 #'   uses and that two such gaps skip is closed on every day; one gap counts
 #'   once, however many days it spans. Weekends of business days, nights of
 #'   intraday sessions and Sundays of a 6-day week are closures; a holiday on
@@ -749,12 +751,16 @@ check_data_grid <- function(cal, grid, gd, sb, wd, ud, pi1, sg, first, last, n_o
     size <- cal$size
     gr   <- which(grid)
 
-    # Position of each date on the grid of its series
-    rows     <- grid[gd]
-    sb_first <- rep(NA_real_, K)
-    sb_first[gr] <- sb[first[gr]]
+    # Position of each date on the grid of its series. The grid goes through
+    # a date in the middle of the series, so that a stray first row off the
+    # grid does not move the others by half a step. Half a step rounds up
+    # (round() rounds half to even), so that dates half a step off the
+    # anchor all move the same way.
+    rows   <- grid[gd]
+    anchor <- rep(NA_real_, K)
+    anchor[gr] <- sb[(first[gr] + last[gr]) %/% 2]
     pos <- rep(NA_real_, length(gd))
-    pos[rows] <- round((sb[rows] - sb_first[gd[rows]]) / size[gd[rows]])
+    pos[rows] <- check_data_grid_pos(sb[rows], anchor[gd[rows]], size[gd[rows]])
     # Offset of the wall clock from the steps: zero for steps on the wall
     # clock, the time zone's offset for steps of elapsed time
     off <- wd - ud
@@ -770,7 +776,7 @@ check_data_grid <- function(cal, grid, gd, sb, wd, ud, pi1, sg, first, last, n_o
     per_week  <- round(per_week)
     cal$size       <- size
     cal$per_week   <- per_week
-    cal$grid_first <- sb_first
+    cal$grid_anchor <- anchor
 
     closed   <- NULL
     n_closed <- rep(0, K)
@@ -819,6 +825,13 @@ check_data_grid <- function(cal, grid, gd, sb, wd, ud, pi1, sg, first, last, n_o
     cal
 }
 
+#' Grid position of times `x` on a grid of steps `size` through `anchor`:
+#' the nearest step, and the later one at half a step
+#' @noRd
+check_data_grid_pos <- function(x, anchor, size) {
+    floor((x - anchor) / size + 0.5)
+}
+
 #' Runs of skipped steps that share the offset of the wall clock
 #'
 #' A gap of `J` skipped steps after grid position `n0` covers `J %/% per_week`
@@ -848,7 +861,7 @@ check_data_gap_runs <- function(cal, gaps) {
     }
     # Offsets of the wall clock at step k of gap i
     at <- function(i, k) {
-        t <- cal$grid_first[g[i]] + cal$size[g[i]] * (gaps$n0[i] + k)
+        t <- cal$grid_anchor[g[i]] + cal$size[g[i]] * (gaps$n0[i] + k)
         check_data_wall(t, cal$tz) - t
     }
     si   <- has[shift]
@@ -1268,7 +1281,7 @@ check_data_future_gap <- function(cal, f1, tz, is_date, K) {
     gr <- todo[cal$kind[todo] == "grid"]
     if (length(gr) > 0) {
         base <- ifelse(cal$use_wall[gr], f1_w[gr], f1[gr])
-        J    <- round((base - cal$grid_first[gr]) / cal$size[gr]) - cal$grid_last[gr] - 1
+        J    <- check_data_grid_pos(base, cal$grid_anchor[gr], cal$size[gr]) - cal$grid_last[gr] - 1
         J    <- pmax(J, 0)
         out[gr] <- J > 0
         close <- which(J > 0 & cal$n_closed[gr] > 0)

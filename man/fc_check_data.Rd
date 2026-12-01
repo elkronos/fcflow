@@ -103,7 +103,9 @@ ends are regular.
 time stamps with some jitter step by 1 minute, not 59.99 seconds. A
 spacing within 5\% of a whole number of steps is on the calendar; a
 spacing of less than half a step, such as two rows for one month, is
-not. Steps of about a day or more follow
+not. Missing periods are counted on a grid of steps through a date in
+the middle of the series: each date takes its nearest step, the later
+one when it is half a step off. Steps of about a day or more follow
 the wall clock of the time zone. Shorter steps follow elapsed time, so
 that a clock change is neither a gap nor a duplicate, unless the wall
 clock puts fewer spacings off the step, as for rows at fixed local times
@@ -112,8 +114,8 @@ every two or six hours.
 (weekday and time of day) that the series never uses and that gaps of up
 to a week skip at least twice is closed, not missing. A median step a
 little off a divisor of the week, as with time stamps that have some
-jitter, is taken as that divisor, and each date is placed on its nearest
-step. For steps that divide a day, a time of day that the series never
+jitter, is taken as that divisor. For steps that divide a day, a time of
+day that the series never
 uses and that two such gaps skip is closed on every day; one gap counts
 once, however many days it spans. Weekends of business days, nights of
 intraday sessions and Sundays of a 6-day week are closures; a holiday on

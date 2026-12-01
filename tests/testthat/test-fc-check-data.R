@@ -452,6 +452,53 @@ test_that("fc_check_data() takes a jittered step under a day as the divisor of t
                      c(60, 1800, 3600, 101, 1500, 0.5, 86400, NA))
 })
 
+test_that("fc_check_data() moves dates half a step off the grid all the same way", {
+    # Daily rows with an extra row 12 hours before the first: every other
+    # row is half a step off that first row, and no day is missing
+    d   <- seq(as.POSIXct("2024-01-01", tz = "UTC"), by = "day", length.out = 200)
+    odd <- c(d[1] - 43200, d)
+    x   <- fc_check_data(tibble::tibble(date = odd), date, new_data = tibble::tibble(date = d[200] + 86400))
+    expect_identical(x$step, "1 day")
+    expect_identical(x$calendar, "regular")
+    expect_identical(x$n_missing_periods, 0L)
+    expect_identical(x$future_gap, FALSE)
+    expect_identical(x$issues, "irregular steps")
+    panel <- dplyr::bind_rows(tibble::tibble(id = "a", date = d), tibble::tibble(id = "b", date = odd))
+    expect_identical(fc_check_data(panel, date, id)$n_missing_periods, c(0L, 0L))
+
+    # Daily rows at midnight, then at noon: the day and a half between them
+    # skips one step, not every second day
+    noon <- c(d[1:100], d[101:200] + 43200)
+    expect_identical(fc_check_data(tibble::tibble(date = noon), date)$n_missing_periods, 1L)
+
+    # Hourly rows with an extra row 30 minutes before the first: dropped rows
+    # are missing periods, not closures
+    h <- seq(as.POSIXct("2024-01-01", tz = "UTC"), by = "hour", length.out = 500)
+    h <- c(h[1] - 1800, h)
+    x <- fc_check_data(tibble::tibble(date = h), date)
+    expect_identical(x$calendar, "regular")
+    expect_identical(x$n_missing_periods, 0L)
+    x <- fc_check_data(tibble::tibble(date = h[-c(101, 201, 302)]), date)
+    expect_identical(x$calendar, "regular")
+    expect_identical(x$n_missing_periods, 3L)
+
+    # 15-minute sessions with a stray first bar 7.5 minutes early: the grid
+    # goes through a later bar, so the closures stay and dropped bars count
+    days <- cd_days("2024-01-01", 91)
+    days <- days[!cd_wday(days) %in% c(0, 6)]
+    s    <- as.POSIXct(rep(paste(days, "00:00:00"), each = 26), tz = "UTC") + rep(9.5 * 3600 + 900 * 0:25, length(days))
+    s    <- c(s[1] - 450, s)
+    x    <- fc_check_data(tibble::tibble(date = s), date)
+    expect_identical(x$calendar, "weekly closures")
+    expect_identical(x$n_missing_periods, 0L)
+    x    <- fc_check_data(tibble::tibble(date = s[-c(101, 901)]), date)
+    expect_identical(x$calendar, "weekly closures")
+    expect_identical(x$n_missing_periods, 2L)
+
+    # Positions round half up
+    expect_identical(check_data_grid_pos(c(-1.5, -0.5, 0.5, 1.5, 2.49), 0, 1), c(-1, 0, 1, 2, 2))
+})
+
 test_that("fc_check_data() follows the wall clock for rows at fixed local times every few hours", {
     ny   <- "America/New_York"
     days <- seq(as.Date("2024-01-01"), as.Date("2024-12-31"), by = "day")
