@@ -1260,6 +1260,27 @@ test_that("snaive finds the auto period on the complete calendar of its step", {
     expect_equal(model_fit$fit$extras$period, 3)
 })
 
+test_that("snaive keeps date positions for a six-day week with rows missing at random", {
+
+    # Monday to Saturday over 400 days, with one in ten rows removed at
+    # random: the period on the complete calendar is a week, and the dates
+    # keep their positions in it
+    dates <- seq(as.Date("2023-01-02"), by = "day", length.out = 400)
+    six   <- dates[format(dates, "%u") != "7"]
+    set.seed(1)
+    n     <- length(six)
+    kept  <- six[sort(c(1, n, sample(2:(n - 1), n - 2 - round(0.1 * (n - 2)))))]
+    train <- tibble::tibble(date = kept, value = as.numeric(format(kept, "%u")) * 10)
+    model_fit <- suppressWarnings(
+        naive_reg() %>% parsnip::set_engine("snaive") %>% parsnip::fit(value ~ date, data = train)
+    )
+    expect_equal(model_fit$fit$extras$period, 7)
+    expect_identical(model_fit$fit$extras$step$unit, "secs")
+    future <- max(kept) + 1:14
+    future <- tibble::tibble(date = future[format(future, "%u") != "7"][1:12])
+    expect_equal(predict(model_fit, future)$.pred, as.numeric(format(future$date, "%u")) * 10)
+})
+
 test_that("snaive forecasts NA where a short series has no history", {
 
     # January to August only

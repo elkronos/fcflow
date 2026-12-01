@@ -639,8 +639,10 @@ snaive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
 # daily series with one in ten days missing would get a period of 6 days.
 # Series placed by row order keep the period of their dates (5 for business
 # days), and so do numeric periods, "none", and calendars more than 20
-# times as long as the dates (mostly missing). The step is found again with
-# the new period, which it uses to recognise calendars with recurring gaps.
+# times as long as the dates (mostly missing). The step found with the
+# period of the dates stays: it places the dates by date, and a step found
+# again with the longer period could take rows missing at random from a
+# six-day week for closures and count a week of six rows as seven.
 snaive_period_step <- function(index_tbl, seasonal_period, group = NULL) {
     idx  <- timetk::tk_index(index_tbl)
     auto <- is.character(seasonal_period) && length(seasonal_period) == 1 &&
@@ -663,8 +665,9 @@ snaive_period_step <- function(index_tbl, seasonal_period, group = NULL) {
     if (!is.null(full)) {
         full_period <- parse_period_from_index(tibble::tibble(date = full), seasonal_period)
         if (!isTRUE(all.equal(full_period, period))) {
+            # The step stays: it places the dates by date, so the period
+            # counts every step of the calendar
             period <- full_period
-            step   <- baseline_time_step(idx, group = group, period = period)
         }
         return(list(period = period, step = step))
     }
