@@ -808,6 +808,13 @@ test_that("fc_check_data() selects .xregs among the columns other than the date,
     expect_identical(xregs_of(.xregs = where(is.numeric)), xregs_of(.xregs = c(x, x2)))
     expect_identical(xregs_of(.xregs = c(-x, -label))$xregs, "x2")
 
+    # Leaving the date, id or value column out by name works too
+    expect_identical(xregs_of(.xregs = -c(id, date, value)), xregs_of())
+    expect_identical(xregs_of(.xregs = !c(date, id, value))$xregs, c("x", "x2", "label"))
+    expect_identical(xregs_of(.xregs = -all_of(c("date", "id", "value")))$xregs, c("x", "x2", "label"))
+    expect_identical(xregs_of(.xregs = -c(id, date, value, label)), xregs_of(.xregs = -label))
+    expect_identical(xregs_of(.xregs = c(x, -date))$xregs, "x")
+
     # Without .value the value column is one of the others
     y <- fc_check_data(hist, date, id, new_data = fut, .xregs = where(is.numeric))
     expect_identical(attr(y, "xregs"), c("value", "x", "x2"))

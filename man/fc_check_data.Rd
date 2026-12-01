@@ -41,7 +41,7 @@ columns when \code{.value} is given, and none when it is not, because the
 outcome cannot then be told apart from the regressors. A selection picks
 among the columns other than the date, id and value columns, so
 \code{.xregs = -promo}, \code{everything()} and \code{where(is.numeric)} leave those out;
-naming one of them is an error.}
+a selection that includes one of them is an error.}
 
 \item{min_n}{A series with fewer distinct dates that have a value (any date
 when \code{.value} is \code{NULL}) is \code{short}. The default, 10, flags series too short
