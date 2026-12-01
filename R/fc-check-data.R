@@ -90,8 +90,11 @@
 #'   the wall clock of the time zone. Shorter steps follow elapsed time, so
 #'   that a clock change is neither a gap nor a duplicate, unless the wall
 #'   clock puts fewer spacings off the step, as for rows at fixed local times
-#'   every two or six hours. Dates whole days apart at uneven spacings
-#'   that leave a weekday unused (Mon/Wed/Fri, Tue/Thu) step by one day.
+#'   every two or six hours. Dates whole days apart at uneven spacings of
+#'   less than a week that leave a weekday unused and use each other
+#'   weekday in at least half of the weeks (Mon/Wed/Fri, Tue/Thu) step by
+#'   one day. Weekly dates keep the week, also when holidays move some of
+#'   them to another weekday (irregular steps).
 #' - "weekly closures": for steps shorter than a week, a time of the week
 #'   (weekday and time of day) that the series never uses and that gaps of up
 #'   to a week skip at least twice is closed, not missing. A median step a
@@ -727,10 +730,11 @@ check_data_calendar <- function(gd, ud, wd, n_dates, first, last, K, tz) {
     off   <- abs(ratio - round(ratio)) > 0.05 | ratio < 0.5
     n_off <- tabulate(sg[off], K)
     grid  <- rest & n_off <= 0.1 * (n_dates - 1)
-    # Whole days at uneven spacings that leave a weekday unused (Mon/Wed/Fri,
-    # Tue/Thu) step by one day, as time_future_index() continues them, so
-    # that the unused weekdays are weekly closures
-    by_day <- rest & !grid & use_wall
+    # Whole days at uneven spacings of less than a week that leave a weekday
+    # unused (Mon/Wed/Fri, Tue/Thu) step by one day, as time_future_index()
+    # continues them, so that the unused weekdays are weekly closures.
+    # Weekly data with dates moved to another weekday keep the week.
+    by_day <- rest & !grid & use_wall & size < 7 * 86400
     if (any(by_day)) {
         by_day <- check_data_weekdays(by_day, ds, sg, gd, wd, K)
         size[by_day]     <- 86400
@@ -755,8 +759,11 @@ check_data_calendar <- function(gd, ud, wd, n_dates, first, last, K, tz) {
 #' Of the series in `cand` (dates on the wall clock), those whose spacings
 #' are all whole days, whose spacings of at most a week have a greatest
 #' common divisor of one day, and whose dates leave a weekday unused and use
-#' each other weekday at least twice, as in Mon/Wed/Fri or Tue/Thu data. Spacings `ds` belong to the series `sg`,
-#' wall-clock dates `wd` to the series `gd`.
+#' each other weekday at least twice and in at least half of the weeks that
+#' they span, as in Mon/Wed/Fri or Tue/Thu data. A weekday used less often
+#' holds dates moved off their weekday (holidays in Mon/Thu data), which
+#' are irregular steps, not an open weekday. Spacings `ds` belong to the
+#' series `sg`, wall-clock dates `wd` to the series `gd`.
 #' @noRd
 check_data_weekdays <- function(cand, ds, sg, gd, wd, K) {
     days  <- ds / 86400
@@ -773,12 +780,20 @@ check_data_weekdays <- function(cand, ds, sg, gd, wd, K) {
         return(cand)
     }
     # Weekdays used by each series: fewer than seven, each at least twice
+    # and in at least half of the weeks spanned (dates of a series are in
+    # date order)
     rows <- which(cand[gd])
-    wday <- (floor(wd[rows] / 86400) + 4) %% 7  # 1970-01-01 was a Thursday
-    key  <- gd[rows] * 7 + wday
+    day  <- floor(wd[rows] / 86400) + 4  # 1970-01-01 was a Thursday
+    wday <- day %% 7
+    week <- (day - wday) / 7
+    gr   <- gd[rows]
+    n_week <- rep(NA_real_, K)
+    n_week[gr[!duplicated(gr)]] <- week[!duplicated(gr, fromLast = TRUE)] - week[!duplicated(gr)] + 1
+    key  <- gr * 7 + wday
     used <- unique(key)
-    once <- used[tabulate(match(key, used), length(used)) < 2]
-    cand & tabulate((used - used %% 7) / 7, K) < 7 & tabulate((once - once %% 7) / 7, K) == 0
+    n_at <- tabulate(match(key, used), length(used))
+    rare <- used[n_at < 2 | n_at < n_week[(used - used %% 7) / 7] / 2]
+    cand & tabulate((used - used %% 7) / 7, K) < 7 & tabulate((rare - rare %% 7) / 7, K) == 0
 }
 
 #' Median steps under a day, snapped to a whole divisor of the day

@@ -673,6 +673,49 @@ test_that("fc_check_data() steps by one day only for weekdays that recur", {
     expect_identical(x$n_missing_periods, 1L)
 })
 
+test_that("fc_check_data() keeps the week of weekly data with dates moved for holidays", {
+    # Martin Luther King Jr. Day, Presidents' Day, Memorial Day, Labor Day
+    # and Columbus Day
+    monday_holidays <- function(d) {
+        lt  <- as.POSIXlt(d)
+        nth <- (lt$mday - 1) %/% 7 + 1
+        d[lt$wday == 1 & ((lt$mon %in% c(0, 1) & nth == 3) | (lt$mon == 4 & lt$mday > 24) |
+                              (lt$mon == 8 & nth == 1) | (lt$mon == 9 & nth == 2))]
+    }
+    mon <- as.Date("2022-01-03") + 7 * (0:149)
+
+    # Two Mondays moved to Tuesday: a weekly calendar with irregular steps
+    x <- fc_check_data(tibble::tibble(date = mon + (mon %in% as.Date(c("2022-09-05", "2023-09-04")))), date)
+    expect_identical(x$step, "1 week")
+    expect_identical(x$calendar, "regular")
+    expect_identical(x$n_missing_periods, 0L)
+    expect_identical(x$issues, "irregular steps")
+
+    # 15 moved: too many spacings off the week for a calendar, and no
+    # Monday and Tuesday calendar with weekly closures
+    x <- fc_check_data(tibble::tibble(date = mon + (mon %in% monday_holidays(mon))), date)
+    expect_identical(x$step, "1 week")
+    expect_identical(x$calendar, NA_character_)
+    expect_identical(x$n_missing_periods, NA_integer_)
+    expect_identical(x$issues, "irregular steps")
+
+    # Mon/Thu data with 15 Mondays moved: Tuesday is no open weekday, so the
+    # Tuesdays of the other weeks are not missing periods
+    d <- cd_days("2022-01-03", 1094)
+    d <- d[cd_wday(d) %in% c(1, 4)]
+    moved <- d %in% monday_holidays(d)
+    d[moved] <- d[moved] + 1
+    x <- fc_check_data(tibble::tibble(date = d), date)
+    expect_identical(x$calendar, NA_character_)
+    expect_identical(x$n_missing_periods, NA_integer_)
+    expect_identical(x$issues, "irregular steps")
+    # Without the moved dates it is a calendar of one-day steps
+    x <- fc_check_data(tibble::tibble(date = d[!moved]), date)
+    expect_identical(x$calendar, "weekly closures")
+    expect_identical(x$step, "1 day")
+    expect_identical(x$n_missing_periods, 15L)
+})
+
 test_that("fc_check_data() flags two dates less than half a step apart", {
     # A second row for one month, quarter or day is not on the calendar
     months   <- seq(as.Date("2024-01-01"), by = "month", length.out = 12)

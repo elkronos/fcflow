@@ -467,8 +467,9 @@ time_holdout_split <- function(idx, prop = 0.2, group = NULL) {
 #'   never use and that gaps of at most a week skip at least twice (see
 #'   `time_week_closures()`), when those positions account for at least
 #'   half of the steps that such gaps skip. The step is the median spacing,
-#'   or one day for dates whole days apart at uneven spacings (Mon/Wed/Fri,
-#'   Tue/Thu).
+#'   or one day for dates whole days apart at uneven spacings of less than
+#'   a week (Mon/Wed/Fri, Tue/Thu; see `future_uneven_days()`). Weekly data
+#'   keep the week, also with dates moved to another weekday.
 #'
 #' @param idx A Date or POSIXct vector; the future starts after its last date.
 #' @param h The number of future dates, a whole number.
@@ -517,17 +518,12 @@ time_future_index <- function(idx, h, history = NULL) {
     }
     # Whole days at uneven spacings (Mon/Wed/Fri, Tue/Thu): the median
     # spacing is no step of such a calendar, but the greatest common divisor
-    # of the spacings of at most a week (one day) is. Each weekday used must
-    # recur, so that one row off the weekday of weekly data is no calendar.
+    # of the spacings of at most a week (one day) is. Data with one date a
+    # week keep the week as their step, also when holidays move some dates
+    # to another weekday.
     days <- ds / 86400
-    if (is.null(future) && all(abs(days - round(days)) < 1e-8)) {
-        step <- time_gcd(round(days[days <= 7]))
-        if (!is.na(step) && step < size / 86400) {
-            used <- time_week_pos(s, tz)
-            if (all(tabulate(match(used, unique(used))) >= 2)) {
-                future <- future_weekly_gaps(s, last, h, step * 86400, tz)
-            }
-        }
+    if (is.null(future) && size < 7 * 86400 && all(abs(days - round(days)) < 1e-8)) {
+        future <- future_uneven_days(s, last, h, size, tz)
     }
     if (is.null(future)) {
         return(NULL)
@@ -627,6 +623,42 @@ future_days_of_month <- function(s, last, h, tz) {
     }
     clock <- sprintf("%02d:%02d:%02d", tod[1] %/% 3600, tod[1] %% 3600 %/% 60, tod[1] %% 60)
     as.numeric(as.POSIXct(paste(format(date), clock), tz = tz))
+}
+
+#' Future dates of whole days at uneven spacings
+#'
+#' The part of `time_future_index()` for dates whole days apart at uneven
+#' spacings of less than a week (Mon/Wed/Fri, Tue/Thu, Mon/Thu): the dates
+#' step by the greatest common divisor of their spacings of at most a week
+#' (one day) and skip the weekdays that they never use. A weekday used in
+#' fewer than half of the weeks that the dates span holds dates moved off
+#' their weekday, as holidays move them: when such dates are at most one in
+#' ten, the calendar is learned without them, so Mon/Thu data with some
+#' Mondays moved to Tuesday continue on Mondays and Thursdays. Otherwise
+#' each weekday used must recur.
+#'
+#' @inheritParams future_days_of_month
+#' @param size The median spacing in seconds.
+#' @return `h` future dates in seconds, or `NULL`.
+#' @noRd
+future_uneven_days <- function(s, last, h, size, tz) {
+    used   <- time_week_pos(s, tz)
+    week   <- round((s - used) / (7 * 86400))  # week of each date
+    n_week <- max(week) - min(week) + 1
+    at     <- unique(used)
+    n_at   <- tabulate(match(used, at), length(at))
+    moved  <- used %in% at[n_at < n_week / 2]
+    if (any(moved) && sum(moved) <= 0.1 * length(s)) {
+        s <- s[!moved]
+    } else if (any(n_at < 2)) {
+        return(NULL)
+    }
+    days <- diff(s) / 86400
+    step <- time_gcd(round(days[days <= 7]))
+    if (is.na(step) || step >= size / 86400) {
+        return(NULL)
+    }
+    future_weekly_gaps(s, last, h, step * 86400, tz)
 }
 
 #' Future dates that skip recurring gaps in the week

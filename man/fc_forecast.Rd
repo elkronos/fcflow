@@ -173,6 +173,8 @@ are short: a weekday or hour counts as closed only when the data
 never use it and skip it at least twice, and the closed weekdays and
 hours must account for at least half of the periods that gaps of at
 most a week skip, so rows missing at random give no calendar.
+Weekly data keep weekly dates when holidays move some of them to
+another weekday.
 Arguments in \code{...} turn this off and are passed to
 \code{timetk::future_frame()}.
 \item \strong{Xregs}: Cannot be used because future data must include new xregs.

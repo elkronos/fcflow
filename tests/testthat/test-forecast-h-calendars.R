@@ -238,6 +238,40 @@ test_that("time_future_index() steps by one day for dates at uneven whole-day sp
     )
 })
 
+# Monday holidays that move a weekly date to Tuesday: Martin Luther King Jr.
+# Day, Presidents' Day, Memorial Day, Labor Day and Columbus Day
+hcal_monday_holidays <- function(d) {
+    lt  <- as.POSIXlt(d)
+    nth <- (lt$mday - 1) %/% 7 + 1
+    d[lt$wday == 1 & ((lt$mon %in% c(0, 1) & nth == 3) | (lt$mon == 4 & lt$mday > 24) |
+                          (lt$mon == 8 & nth == 1) | (lt$mon == 9 & nth == 2))]
+}
+
+test_that("weekly data with dates moved for holidays keep the week", {
+    mon <- as.Date("2022-01-03") + 7 * (0:149)
+    expect_identical(sum(mon %in% hcal_monday_holidays(mon)), 15L)
+    for (holidays in list(as.Date(c("2022-09-05", "2023-09-04")), hcal_monday_holidays(mon))) {
+        d <- mon + (mon %in% holidays)
+        expect_null(time_future_index(d, 6))
+        data <- tibble::tibble(date = d, value = round(50 + 0.5 * seq_along(d), 2))
+        fc   <- fc_forecast(hcal_refit(data), h = 4, actual_data = data)
+        expect_equal(hcal_future(fc), as.Date("2024-11-11") + 7 * (1:4))
+    }
+})
+
+test_that("Mon/Thu data continue Mondays and Thursdays when holidays move some Mondays", {
+    d <- hcal_days("2022-01-03", 1094)
+    d <- d[hcal_wday(d) %in% c(1, 4)]
+    moved <- d %in% hcal_monday_holidays(d)
+    expect_identical(sum(moved), 15L)
+    d[moved] <- d[moved] + 1
+    expected <- as.Date(c("2025-01-02", "2025-01-06", "2025-01-09", "2025-01-13"))
+    expect_identical(time_future_index(d, 4), expected)
+    # Also when the last date is a moved one
+    last_moved <- c(d[d < as.Date("2024-12-30")], as.Date("2024-12-31"))
+    expect_identical(time_future_index(last_moved, 4), expected)
+})
+
 test_that("time_future_index() learns the calendar from history", {
     idx  <- hcal_index("business_day")
     tail <- idx[81:90]
