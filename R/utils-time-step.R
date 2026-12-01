@@ -162,9 +162,11 @@ time_base_spacings <- function(ds, g, k, size) {
 #' A series with no more than `period` rows uses row order when more than 10%
 #' of its spacings exceed 1.5 steps.
 #'
-#' A series of a panel with no two dates one step apart (a monthly series in
-#' a daily panel) uses row order when one of these rules holds; its gaps
-#' need no closures.
+#' A series of a panel with no two dates one step apart uses row order when
+#' one of these rules holds and it is regular on its own: its spacings are
+#' whole multiples of its smallest spacing (within 5%), or whole multiples
+#' of its smallest number of calendar months (a monthly series, or one
+#' every two days, in a daily panel). Its gaps then need no closures.
 #'
 #' The last three rules also need gaps that come from closures in the week
 #' (see `time_week_closures()`): positions in the week that the dates never
@@ -218,11 +220,19 @@ snaive_gap_calendar <- function(d, size, period = NULL) {
     if (!recurring) {
         return(FALSE)
     }
-    # A series without two dates one step apart is regular at a multiple of
-    # the step of its panel (a monthly series in a daily panel): its gaps
-    # are neither closures nor rows missing at random
+    # A series without two dates one step apart that is regular on its own
+    # (a monthly series, or one every two days, in a daily panel): its gaps
+    # are neither closures nor rows missing at random. Its spacings are
+    # whole multiples of its smallest one, or whole calendar months. One
+    # sold every 2 to 4 days has no such step and keeps date positions
+    # unless its gaps are closures.
     if (all(round(ratio) >= 2)) {
-        return(TRUE)
+        sp <- diff(s) / min(diff(s))
+        lt <- as.POSIXlt(d)
+        dm <- diff(lt$year * 12 + lt$mon)
+        if (all(abs(sp - round(sp)) <= 0.05) || (all(dm >= 1) && all(dm %% min(dm) == 0))) {
+            return(TRUE)
+        }
     }
     # The gaps must come from closures in the week (weekends, nights,
     # Sundays), not from rows missing at random. Time stamps with some

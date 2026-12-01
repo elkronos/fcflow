@@ -84,8 +84,11 @@
 #'   a whole number of such periods, and at least one in ten is one
 #'   period. In a panel, that spacing must be the step of every series on
 #'   its own, so a panel that mixes frequencies (weekly and daily series)
-#'   keeps the median spacing, and a series with no two dates one step
-#'   apart (a monthly series in a daily panel) follows row order. Time
+#'   keeps the median spacing. A series with no two dates one step apart
+#'   that is regular on its own (a monthly series, or one every two days,
+#'   in a daily panel) follows row order, so give its future dates at its
+#'   own step; one at uneven spacings, such as every 2 to 4 days, keeps
+#'   date positions. Time
 #'   stamps with some jitter, such as bars a second off the hour, are put
 #'   on the grid of their step first. Each series of a panel is checked on
 #'   its own. The earliest

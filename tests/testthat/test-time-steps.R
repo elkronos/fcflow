@@ -222,6 +222,37 @@ test_that("a series coarser than the step of its panel keeps row order", {
     expect_identical(sum(is.na(fit$fit$data$.fitted[data$id == "m1"])), 7L)
 })
 
+test_that("a sparse series at uneven spacings keeps date positions in a daily panel", {
+    # Sold every 2 to 4 days, never two days running: no step of its own
+    # orders its rows, so SNAIVE places each date by its weekday
+    sparse <- as.Date("2023-01-02") + cumsum(c(0, rep(c(2, 3, 4, 3, 2, 4), length.out = 45)))
+    data   <- tibble::tibble(
+        id   = rep(c("a", "b", "c", "s"), c(140, 140, 140, 46)),
+        date = c(rep(ts_days("2023-01-02", 140), 3), sparse)
+    )
+    data$value <- ts_wday(data$date) * 10 + match(data$id, c("a", "b", "c", "s"))
+    step <- baseline_time_step(data$date, group = data$id, period = 7)
+    expect_identical(step, list(unit = "secs", size = 86400))
+
+    # Its last week lacks some weekdays, which come from earlier weeks
+    expect_warning(
+        fit <- naive_reg(id = "id") %>%
+            parsnip::set_engine("snaive") %>%
+            fit(value ~ date + id, data = data),
+        "last season"
+    )
+    future <- tibble::tibble(id = "s", date = max(sparse) + 1:14)
+    expect_equal(predict(fit, future)$.pred, ts_wday(future$date) * 10 + 4)
+
+    # A series every two days is regular on its own and keeps row order
+    every2 <- seq(as.Date("2023-01-02"), by = "2 days", length.out = 70)
+    step   <- baseline_time_step(
+        c(rep(ts_days("2023-01-02", 140), 3), every2),
+        group = rep(c("a", "b", "c", "s"), c(140, 140, 140, 70)), period = 7
+    )
+    expect_identical(step$rows_ids, "s")
+})
+
 test_that("time_base_spacing() keeps the median of calendars with uneven spacings", {
     day <- 86400
     # Mon/Wed/Fri, Tue/Thu, Mon/Thu and semi-monthly spacings are not whole
