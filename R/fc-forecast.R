@@ -2424,11 +2424,15 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
         problems <- c(problems, "Dates repeat.")
     }
 
+    # fc_check_data() reports a gap after the training data, not gaps
+    # between the rows of new data
+    skips_after <- FALSE
     if (!order_problem && n_inside == 0 && !date_use$uses_spacing && !date_use$constant) {
         # Largest spacing in the training dates, so that weekends in business
         # day data do not count as gaps
-        step_max <- max(diff(as.numeric(sort(idx_train))))
-        gaps     <- diff(as.numeric(c(train_end, sort(idx_new))))
+        step_max    <- max(diff(as.numeric(sort(idx_train))))
+        gaps        <- diff(as.numeric(c(train_end, sort(idx_new))))
+        skips_after <- gaps[1] > 1.5 * step_max
         if (any(gaps > 1.5 * step_max)) {
             problems <- c(problems, "The dates skip periods after the training data, or between rows.")
         }
@@ -2467,10 +2471,14 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
                 "the training data, in date order and without gaps, or refit the model with fc_refit()."
             )
         }
+        check_hint <- if (n_inside > 0 || skips_after) {
+            c(i = "fc_check_data() with `new_data` reports future rows that overlap the training data or leave a gap, by series.")
+        }
         rlang::warn(c(
             headline,
             stats::setNames(problems, rep("x", length(problems))),
-            i = hint
+            i = hint,
+            check_hint
         ))
     }
 
