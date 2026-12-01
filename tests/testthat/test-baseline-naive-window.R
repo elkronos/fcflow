@@ -115,3 +115,29 @@ test_that("P4-20: naive, snaive, drift and window models read their elements by 
         expect_false(anyNA(fcast$.value), info = engine)
     }
 })
+
+
+# P4-21: PREDICT METHODS AND THEIR IMPL FUNCTIONS ----
+
+test_that("P4-21: the predict methods of the naive, snaive and window bridges accept extra arguments", {
+
+    train <- rsample::training(bl_splits)
+    test  <- rsample::testing(bl_splits)
+
+    fits <- list(
+        naive  = naive_reg() %>% parsnip::set_engine("naive") %>% fit(value ~ date, data = train),
+        snaive = naive_reg(seasonal_period = 12) %>% parsnip::set_engine("snaive") %>% fit(value ~ date, data = train),
+        window = window_reg(window_size = 12) %>%
+            parsnip::set_engine("window_function", window_function = mean) %>%
+            fit(value ~ date, data = train)
+    )
+    impls <- list(naive = naive_predict_impl, snaive = snaive_predict_impl, window = window_function_predict_impl)
+
+    for (engine in names(fits)) {
+        bridge <- fits[[engine]]$fit
+        ref    <- stats::predict(bridge, test)
+        expect_equal(stats::predict(bridge, test, unused = TRUE), ref, info = engine)
+        expect_equal(impls[[engine]](bridge, test, unused = TRUE), ref, info = engine)
+        expect_true("..." %in% names(formals(impls[[engine]])), info = engine)
+    }
+})

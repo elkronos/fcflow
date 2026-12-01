@@ -351,13 +351,11 @@ naive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
     # X & Y
     # Expect outcomes  = vector
     # Expect predictor = data.frame
-    outcome    <- y
     predictor  <- x
 
-    # INDEX & PERIOD
-    # Determine Period, Index Col, and Index
+    # INDEX
+    # Determine Index Col and Index
     index_tbl <- parse_index_from_data(predictor)
-    # period    <- parse_period_from_index(index_tbl, seasonal_period)
     idx_col   <- names(index_tbl)
     idx       <- timetk::tk_index(index_tbl)
 
@@ -453,10 +451,11 @@ print.naive_fit_impl <- function(x, ...) {
 #' Bridge prediction function for NAIVE Models
 #'
 #' @inheritParams parsnip::predict.model_fit
+#' @param ... Not used.
 #'
 #' @keywords internal
 #' @export
-naive_predict_impl <- function(object, new_data) {
+naive_predict_impl <- function(object, new_data, ...) {
 
     # PREPARE INPUTS
     model           <- object$models$model_1
@@ -505,7 +504,6 @@ snaive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
     # X & Y
     # Expect outcomes  = vector
     # Expect predictor = data.frame
-    outcome    <- y
     predictor  <- x
 
     # INDEX & PERIOD
@@ -600,10 +598,11 @@ print.snaive_fit_impl <- function(x, ...) {
 #' Bridge prediction function for SNAIVE Models
 #'
 #' @inheritParams parsnip::predict.model_fit
+#' @param ... Not used.
 #'
 #' @keywords internal
 #' @export
-snaive_predict_impl <- function(object, new_data) {
+snaive_predict_impl <- function(object, new_data, ...) {
 
     # PREPARE INPUTS
     model           <- object$models$model_1

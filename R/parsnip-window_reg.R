@@ -344,7 +344,6 @@ window_function_fit_impl <- function(x, y, id = NULL,
     # X & Y
     # Expect outcomes  = vector
     # Expect predictor = data.frame
-    outcome    <- y
     predictor  <- x
 
     # WINDOW FUNCTION
@@ -416,8 +415,6 @@ window_function_fit_impl <- function(x, y, id = NULL,
             dplyr::across(value, .fns = function(.x) .env$window_function(.x, ...)),
             )
 
-    # return(window_model)
-
     # RETURN A NEW FCFLOW BRIDGE
 
     # Class - Add a class for the model
@@ -478,10 +475,11 @@ print.window_function_fit_impl <- function(x, ...) {
 #' Bridge prediction function for window Models
 #'
 #' @inheritParams parsnip::predict.model_fit
+#' @param ... Not used.
 #'
 #' @keywords internal
 #' @export
-window_function_predict_impl <- function(object, new_data) {
+window_function_predict_impl <- function(object, new_data, ...) {
 
     # PREPARE INPUTS
     model           <- object$models$model_1
