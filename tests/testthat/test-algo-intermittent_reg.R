@@ -456,6 +456,30 @@ test_that("rows only for the periods with a demand abort at any frequency", {
     # Three months with a gap of two
     three <- tibble::tibble(date = as.Date(c("2020-01-01", "2020-02-01", "2020-05-01")), value = c(1, 0, 2))
     expect_error(im_fit("croston", three), "skip 2 periods")
+
+    # Rows only in the months with a demand, 3 or 4 months apart: 4 months
+    # is less than 1.5 times 3, but not a whole number of 3-month steps.
+    # Alone and next to a complete monthly series.
+    months <- seq(as.Date("2015-01-01"), by = "month", length.out = 48)
+    txn    <- tibble::tibble(date = months[cumsum(rep(c(3, 4), 6))], value = c(5, 4, 6, 5, 4, 5, 6, 4, 5, 5, 4, 6))
+    for (engine in c("croston", "sba", "tsb", "adida")) {
+        expect_error(im_fit(engine, txn), class = "fc_intermittent_missing_periods", info = engine)
+    }
+    panel <- dplyr::bind_rows(
+        dplyr::mutate(full$monthly, id = "full"),
+        dplyr::mutate(txn, id = "txn")
+    )
+    err <- expect_error(
+        im_spec("croston", id = "id") %>% fit(value ~ date + id, data = panel),
+        class = "fc_intermittent_missing_periods"
+    )
+    expect_match(conditionMessage(err), "skip 28 periods")
+    expect_match(conditionMessage(err), "series txn")
+    # Quarterly data with a missing quarter still find the gap, and
+    # complete quarterly data fit
+    quarters <- tibble::tibble(date = seq(as.Date("2015-01-01"), by = "quarter", length.out = 12), value = demand(12))
+    expect_no_error(im_fit("croston", quarters))
+    expect_error(im_fit("croston", quarters[-5, ]), "skip 1 period")
 })
 
 test_that("calendars with closed periods fit, and so do short series next to them", {

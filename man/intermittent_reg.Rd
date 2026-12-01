@@ -69,13 +69,21 @@ given.
 missing: such values abort the fit.
 \item Each series needs one row per period, with zeros for the periods
 without demand. Dates that skip periods abort the fit (pad them with
-zeros first, for example with \code{timetk::pad_by_time(.pad_value = 0)}), and
-so do rows only for the periods with a demand. Each series steps by the
-smallest spacing of its dates (in calendar months for monthly, quarterly
-and yearly data), and a spacing of two or more steps is a gap. The
-formula interface of \code{fit()} drops rows with a missing value, which
-leaves gaps; \code{fit_xy()} and a workflow with a recipe keep them and abort
-on the missing values instead.
+zeros first, for example with \code{timetk::pad_by_time(.pad_value = 0)}).
+Each series steps by the smallest spacing of its dates (in calendar
+months for monthly, quarterly and yearly data, or one month when the
+spacings in months are not all whole multiples of the smallest one),
+and a spacing of 1.5 steps or more is a gap. The formula interface of
+\code{fit()} drops rows with a missing value, which leaves gaps; \code{fit_xy()}
+and a workflow with a recipe keep them and abort on the missing values
+instead.
+\item Rows only for the periods with a demand abort the fit only when their
+spacings show the gaps. Rows that are evenly spaced, or whose spacings
+in days or seconds are all less than 1.5 times the smallest one, are
+taken as one row per period at the smallest spacing: rows every 7 days
+count as weekly data, also next to daily series, and rows 5 to 7 days
+apart count as one period each. Pad transaction data with zeros before
+fitting.
 \item Calendars with periods closed in every week or month (business days,
 6-day weeks, intraday sessions, semi-monthly and dekadal data) follow the
 order of their rows: their closed periods are not gaps. A series shows
