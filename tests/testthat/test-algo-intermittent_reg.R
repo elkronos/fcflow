@@ -642,6 +642,17 @@ test_that("calendars whose dates are a little off their periods do not skip peri
         dplyr::select(im_bridge(im_fit("croston", dplyr::mutate(data, date = date + moved)))$models$model_1, -date),
         dplyr::select(im_bridge(im_fit("croston", data))$models$model_1, -date)
     )
+    # Also when the first date is a moved one: the calendar continues from
+    # that Tuesday, and a later moved Monday is still within half a step of
+    # its period
+    first_moved <- mt %in% mt[c(1, 41)]
+    for (engine in c("croston", "tsb")) {
+        expect_equal(
+            dplyr::select(im_bridge(im_fit(engine, dplyr::mutate(data, date = date + first_moved)))$models$model_1, -date),
+            dplyr::select(im_bridge(im_fit(engine, data))$models$model_1, -date),
+            info = engine
+        )
+    }
     # A Tuesday next to its Monday is a second row for that period
     extra <- dplyr::bind_rows(data, tibble::tibble(date = as.Date("2022-05-31"), value = 1))
     expect_error(im_fit("croston", extra), class = "fc_intermittent_missing_periods")

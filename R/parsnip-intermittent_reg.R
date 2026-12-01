@@ -1147,9 +1147,12 @@ intermittent_calendar_shown <- function(d) {
 
 # Half the step of a calendar that time_future_index() continues from the
 # date `s1` (in seconds) with the dates `cs`: half the smallest spacing of
-# its open periods
+# its open periods. The spacing from `s1` counts only when `cs` holds one
+# date: `s1` can be a date moved off its period (a Monday moved to Tuesday
+# in Mon/Thu data), whose spacing to the next period is no step of the
+# calendar
 intermittent_half_step <- function(s1, cs) {
-    min(diff(c(s1, cs))) / 2
+    if (length(cs) > 1) min(diff(cs)) / 2 else (cs[1] - s1) / 2
 }
 
 # Whether the dates of each series are equally spaced: the same number of
