@@ -427,6 +427,16 @@ test_that("brown engine arguments are validated", {
     expect_error(fit_eng(lead = 1.5), class = "fc_brown_args")
     expect_error(fit_eng(lead = NA), class = "fc_brown_args")
 
+    # Infinite values and values beyond the integer range abort the same way,
+    # without a coercion warning
+    for (value in list(Inf, -Inf, NaN, 1e10, .Machine$integer.max + 1)) {
+        info <- format(value)
+        expect_no_warning(expect_error(fit_eng(init_k = value), class = "fc_brown_args", info = info))
+        expect_no_warning(expect_error(fit_eng(lead = value), class = "fc_brown_args", info = info))
+    }
+    expect_error(fit_eng(init_k = Inf), "init_k", fixed = TRUE)
+    expect_identical(fit_eng(init_k = .Machine$integer.max)$fit$models$model_1$init_k, .Machine$integer.max)
+
     model_fit <- fit_eng(init = "first", init_k = 5, lead = 2)
     model     <- model_fit$fit$models$model_1
     expect_identical(model$init, "first")

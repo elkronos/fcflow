@@ -50,10 +50,11 @@
 #' @param init How to set the level and slope at the first observation:
 #'  "regression" or "first" (see Details).
 #' @param init_k The number of first observations the "regression" start uses,
-#'  a whole number of at least 2.
+#'  a whole number of at least 2 (and at most `.Machine$integer.max`).
 #' @param lead The forecast horizon, in steps, of the in-sample errors that the
-#'  search of `alpha` minimises, a whole number of at least 1. The stored
-#'  fitted values are one step ahead whatever `lead` is.
+#'  search of `alpha` minimises, a whole number of at least 1 (and at most
+#'  `.Machine$integer.max`). The stored fitted values are one step ahead
+#'  whatever `lead` is.
 #' @param ... Not used.
 #'
 #' @return A `brown_fit_impl` bridge (see [new_fc_bridge()]). Its model holds
@@ -319,12 +320,13 @@ brown_check_alpha <- function(alpha, call = rlang::caller_env()) {
 }
 
 brown_check_count <- function(value, arg, min, call = rlang::caller_env()) {
-    valid <- is.numeric(value) && length(value) == 1 && !is.na(value) &&
-        value == round(value) && value >= min
+    max   <- .Machine$integer.max
+    valid <- is.numeric(value) && length(value) == 1 && is.finite(value) &&
+        value == round(value) && value >= min && value <= max
     if (!valid) {
         cli::cli_abort(
             c(
-                "The {.val brown} engine argument {.arg {arg}} must be a whole number of at least {min}.",
+                "The {.val brown} engine argument {.arg {arg}} must be a whole number from {min} to {max}.",
                 x = "It is {.code {deparse1(value)}}."
             ),
             class = "fc_brown_args",

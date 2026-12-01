@@ -35,11 +35,12 @@ or \code{NULL} to search it.}
 "regression" or "first" (see Details).}
 
 \item{init_k}{The number of first observations the "regression" start uses,
-a whole number of at least 2.}
+a whole number of at least 2 (and at most \code{.Machine$integer.max}).}
 
 \item{lead}{The forecast horizon, in steps, of the in-sample errors that the
-search of \code{alpha} minimises, a whole number of at least 1. The stored
-fitted values are one step ahead whatever \code{lead} is.}
+search of \code{alpha} minimises, a whole number of at least 1 (and at most
+\code{.Machine$integer.max}). The stored fitted values are one step ahead
+whatever \code{lead} is.}
 
 \item{...}{Not used.}
 }
