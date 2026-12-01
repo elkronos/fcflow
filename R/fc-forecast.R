@@ -134,14 +134,18 @@
 #'      is found from the data.
 #'    - __Calendars with gaps__: When a whole number `h` extends dates on
 #'      fixed days of the month (semi-monthly or dekadal data) or dates with
-#'      gaps that recur every week (business days, a 6-day week, intraday
-#'      sessions), the future dates continue that calendar instead: the same
-#'      days of the month, or the same step without the weekdays and hours
-#'      that the data skip. The calendar is learned from the calibration data
-#'      together with `actual_data`, so pass `actual_data` when the
-#'      calibration data are short: a weekday or hour counts as closed only
-#'      when the data never use it and skip it at least twice. Arguments in
-#'      `...` turn this off and are passed to `timetk::future_frame()`.
+#'      gaps that recur every week (business days, a 6-day week, Mon/Wed/Fri
+#'      or Tue/Thu data, intraday sessions), the future dates continue that
+#'      calendar instead: the same days of the month, or the same step (one
+#'      day for Mon/Wed/Fri) without the weekdays and hours that the data
+#'      skip. The calendar is learned from the calibration data together
+#'      with `actual_data`, so pass `actual_data` when the calibration data
+#'      are short: a weekday or hour counts as closed only when the data
+#'      never use it and skip it at least twice, and the closed weekdays and
+#'      hours must account for at least half of the periods that gaps of at
+#'      most a week skip, so rows missing at random give no calendar.
+#'      Arguments in `...` turn this off and are passed to
+#'      `timetk::future_frame()`.
 #'    - __Xregs__: Cannot be used because future data must include new xregs.
 #'      If xregs are desired, build a future data frame and use `new_data`.
 #'
