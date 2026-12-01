@@ -463,7 +463,9 @@ test_that("calendars with closed periods fit, and so do short series next to the
     set.seed(5)
     demand <- function(dates) tibble::tibble(date = dates, value = ifelse(stats::runif(length(dates)) < 0.3, 2, 0))
     days  <- seq(as.Date("2023-01-02"), by = "day", length.out = 120)
-    month_days <- function(...) sort(do.call(c, lapply(list(...), function(d) seq(as.Date(d), by = "month", length.out = 12))))
+    month_days <- function(...) {
+        sort(do.call(c, lapply(list(...), function(d) seq(as.Date(d), by = "month", length.out = 12))))
+    }
     hours <- seq(as.POSIXct("2023-03-06 09:00", tz = "America/New_York"), by = "hour", length.out = 24 * 21)
 
     calendars <- list(

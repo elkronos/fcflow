@@ -106,11 +106,12 @@ series of another frequency.
 \item Time steps come from the dates of each series. Series whose dates fall
 in different calendar months, a median of at least 27 days apart
 (monthly, quarterly and yearly data), count calendar months, so their
-drift is per month and any number of missing months leaves it unchanged. Other series step by the median spacing of
-their dates, or follow the order of their dates in calendars that are
-regular in rows but not in calendar time (business days, 6-day weeks,
-intraday sessions, semi-monthly and dekadal data), as in the snaive
-engine; there, occasional missing rows do not change the drift. Each
+drift is per month and any number of missing months leaves it
+unchanged. Other series step by the median spacing of their dates, or
+follow the order of their dates in calendars that are regular in rows
+but not in calendar time (business days, 6-day weeks, intraday sessions,
+semi-monthly and dekadal data), as in the snaive engine; there,
+occasional missing rows do not change the drift. Each
 forecast is placed by its own date, so \code{new_data} with gaps or rows out
 of date order gets the right values. In a calendar placed by row order,
 the earliest \code{new_data} date of a series is one step after its last

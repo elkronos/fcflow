@@ -97,11 +97,12 @@
 #' - Time steps come from the dates of each series. Series whose dates fall
 #'   in different calendar months, a median of at least 27 days apart
 #'   (monthly, quarterly and yearly data), count calendar months, so their
-#'   drift is per month and any number of missing months leaves it unchanged. Other series step by the median spacing of
-#'   their dates, or follow the order of their dates in calendars that are
-#'   regular in rows but not in calendar time (business days, 6-day weeks,
-#'   intraday sessions, semi-monthly and dekadal data), as in the snaive
-#'   engine; there, occasional missing rows do not change the drift. Each
+#'   drift is per month and any number of missing months leaves it
+#'   unchanged. Other series step by the median spacing of their dates, or
+#'   follow the order of their dates in calendars that are regular in rows
+#'   but not in calendar time (business days, 6-day weeks, intraday sessions,
+#'   semi-monthly and dekadal data), as in the snaive engine; there,
+#'   occasional missing rows do not change the drift. Each
 #'   forecast is placed by its own date, so `new_data` with gaps or rows out
 #'   of date order gets the right values. In a calendar placed by row order,
 #'   the earliest `new_data` date of a series is one step after its last
@@ -656,14 +657,14 @@ predict.snaive_fit_impl <- function(object, new_data, ...) {
 #' The time step of each series comes from its own dates: one calendar month
 #' when its dates fall in different months, a median of at least 27 days
 #' apart (monthly, quarterly and yearly data), else the step that the
-#' "snaive" engine uses: the median spacing of
-#' the dates, or their order for calendars that are regular in rows but not
-#' in calendar time (business days, 6-day weeks, intraday sessions,
-#' semi-monthly and dekadal data). With the first value `y[1]` at step `t[1]`
-#' and the last value `y[n]` at step `t[n]` (missing values left out), the
-#' drift is `b = (y[n] - y[1]) / (t[n] - t[1])`. The forecast for a date `h`
-#' steps after `t[n]` is `y[n] + h * b`. With `s` the smallest number of
-#' steps between two dates of the series (3 in quarterly data), the in-sample
+#' "snaive" engine uses: the median spacing of the dates, or their order for
+#' calendars that are regular in rows but not in calendar time (business
+#' days, 6-day weeks, intraday sessions, semi-monthly and dekadal data).
+#' With the first value `y[1]` at step `t[1]` and the last value `y[n]` at
+#' step `t[n]` (missing values left out), the drift is
+#' `b = (y[n] - y[1]) / (t[n] - t[1])`. The forecast for a date `h` steps
+#' after `t[n]` is `y[n] + h * b`. With `s` the smallest number of steps
+#' between two dates of the series (3 in quarterly data), the in-sample
 #' fitted value of a row is the value `s` steps earlier plus `s * b` (`NA`
 #' when that row or its value is missing). On a complete series this is
 #' `forecast::rwf(drift = TRUE)`.
@@ -684,9 +685,10 @@ predict.snaive_fit_impl <- function(object, new_data, ...) {
 #'  (`value`), the steps from the last training date back to that value's date
 #'  (`offset`, 0 when the series ends with a value, negative otherwise) and the
 #'  drift per step (`slope`, per month for a series stepped in months, `NA`
-#'  for a series with fewer than two dates with a value). A state column whose name the id or date column already has
-#'  gets a leading dot (`.value` for an id column named `value`). Its data
-#'  hold the one-step fitted values.
+#'  for a series with fewer than two dates with a value). A state column
+#'  whose name the id or date column already has gets a leading dot
+#'  (`.value` for an id column named `value`). Its data hold the one-step
+#'  fitted values.
 #'
 #' @references Hyndman, R. J. and Athanasopoulos, G. (2021). Forecasting:
 #'  Principles and Practice, 3rd edition, section 5.2. OTexts.
@@ -829,13 +831,13 @@ drift_period <- function(idx, period = "auto") {
 # calendar months, a median of at least 27 days apart (monthly, quarterly
 # and yearly data), step by one calendar month: the drift is per month, any
 # number of missing months leaves it unchanged, and every date is a whole
-# number of steps from the last one.
-# Other series take the step that baseline_time_step() finds, computed once
-# for the series that share a median spacing (so a daily series next to a
-# weekly one keeps its own step). Series with fewer than two dates step by
-# rows. Returns the position of each row on its series' step (0 at its last
-# date, see time_horizon_index()), the list of steps, and the step of each
-# series in order of first appearance in `group`.
+# number of steps from the last one. Other series take the step that
+# baseline_time_step() finds, computed once for the series that share a
+# median spacing (so a daily series next to a weekly one keeps its own
+# step). Series with fewer than two dates step by rows. Returns the position
+# of each row on its series' step (0 at its last date, see
+# time_horizon_index()), the list of steps, and the step of each series in
+# order of first appearance in `group`.
 drift_time_steps <- function(idx, group = NULL, period = "auto") {
 
     n <- length(idx)
