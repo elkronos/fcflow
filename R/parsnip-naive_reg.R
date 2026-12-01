@@ -82,9 +82,11 @@
 #'   row order. The step is the median spacing, or the spacing of one
 #'   period when rows missing at random raise the median: every spacing is
 #'   a whole number of such periods, and at least one in ten is one
-#'   period. In a panel, that spacing must be the step of every series on
-#'   its own, so a panel that mixes frequencies (weekly and daily series)
-#'   keeps the median spacing. A series with no two dates one step apart
+#'   period. In a panel, the series whose own step is that spacing must
+#'   hold at least half of the spacings, so a panel that mixes frequencies
+#'   (weekly series with a daily one) keeps the median spacing, while a
+#'   new series with two or three dates does not change the step of daily
+#'   series that lack rows at random. A series with no two dates one step apart
 #'   that is regular on its own (a monthly series, or one every two days,
 #'   in a daily panel) follows row order, so give its future dates at its
 #'   own step; one at uneven spacings, such as every 2 to 4 days, keeps

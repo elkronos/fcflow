@@ -198,6 +198,42 @@ test_that("a panel that mixes frequencies keeps the step of its coarser series",
     expect_identical(step, list(unit = "secs", size = 86400))
 })
 
+test_that("a short series keeps the step of one day in a sparse daily panel", {
+    # Three daily series that each lack 60% of their days at random, and a
+    # new series with two or three dates: the series that step by one day
+    # hold most spacings, so the panel keeps that step
+    days <- ts_days("2023-01-02", 140)
+    set.seed(1)
+    keep  <- lapply(1:3, function(i) sort(c(1, 140, sample(2:139, 55))))
+    base3 <- lapply(keep, function(k) days[k])
+    for (new in list(as.Date(c("2023-05-10", "2023-05-13")), as.Date(c("2023-05-10", "2023-05-12", "2023-05-15")))) {
+        parts <- c(base3, list(new))
+        data  <- tibble::tibble(
+            id   = rep(c("a", "b", "c", "new"), lengths(parts)),
+            date = do.call(c, parts)
+        )
+        data$value <- ts_wday(data$date) * 10 + match(data$id, c("a", "b", "c", "new"))
+        step <- baseline_time_step(data$date, group = data$id, period = 7)
+        expect_identical(step[c("unit", "size")], list(unit = "secs", size = 86400))
+
+        fit <- suppressWarnings(
+            naive_reg(id = "id") %>%
+                parsnip::set_engine("snaive") %>%
+                fit(value ~ date + id, data = data)
+        )
+        expect_equal(fit$fit$extras$period, 7)
+        future <- tibble::tibble(
+            id   = rep(c("a", "b", "c"), each = 7),
+            date = rep(vapply(base3, function(d) as.numeric(max(d)), numeric(1)), each = 7) + rep(1:7, 3)
+        )
+        future$date <- as.Date(future$date, origin = "1970-01-01")
+        expect_equal(
+            predict(fit, future)$.pred,
+            ts_wday(future$date) * 10 + match(future$id, c("a", "b", "c"))
+        )
+    }
+})
+
 test_that("a series coarser than the step of its panel keeps row order", {
     # A monthly series in a daily panel: its gaps are neither closures nor
     # rows missing at random, so SNAIVE over 7 periods repeats its own last

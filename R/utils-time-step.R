@@ -12,7 +12,8 @@
 #' calendar months (their length in days varies); other data by the median
 #' spacing in seconds. Rows missing at random raise the median above the
 #' step, so the step is the spacing of one period when the spacings show it
-#' and it is the step of every series alone (see `time_panel_base()`).
+#' and the series whose own step it is hold at least half of the spacings
+#' (see `time_panel_base()`).
 #' Series whose dates are regular in rows but
 #' not in calendar time (see `snaive_gap_calendar()`) place positions by the
 #' order of their dates: the step is "rows" when every series does, and
@@ -95,11 +96,14 @@ time_base_spacing <- function(ds) {
 #' Step of the spacings of a panel
 #'
 #' `time_base_spacing()` of the spacings of all series together, when the
-#' spacing of one period that it finds is the step of every series on its
-#' own (within 5%), and the median spacing otherwise. In a panel that mixes
-#' frequencies (daily and weekly series, quarterly and yearly ones) the
-#' spacings of a finer series are no periods of the coarser ones missing
-#' at random. A single series gives `time_base_spacing()`.
+#' series whose own step (within 5%) is the spacing of one period that it
+#' finds hold at least half of the spacings, and the median spacing
+#' otherwise. In a panel that mixes frequencies (a few daily series with
+#' weekly ones, quarterly and yearly ones) the spacings of a finer series
+#' are no periods of the coarser ones missing at random. A series with
+#' too few dates to show a step of its own does not change the step of a
+#' panel of daily series that lack rows at random. A single series gives
+#' `time_base_spacing()`.
 #'
 #' @param ds Spacings of all series (positive), in seconds or calendar
 #'   months.
@@ -112,9 +116,13 @@ time_panel_base <- function(ds, g) {
     if (is.na(base) || base >= size) {
         return(base)
     }
-    k   <- max(g)
-    own <- time_base_spacings(ds, g, k, drift_group_median(ds, g, k))
-    if (any(abs(own / base - 1) > 0.05)) size else base
+    k     <- max(g)
+    own   <- time_base_spacings(ds, g, k, drift_group_median(ds, g, k))
+    agree <- abs(own / base - 1) <= 0.05
+    # The series whose own step it is must hold at least half of the
+    # spacings: a short series (a new product with two or three dates)
+    # shows no step of its own
+    if (sum(tabulate(g, nbins = k)[agree]) >= length(ds) / 2) base else size
 }
 
 #' Step of the spacings of each series
