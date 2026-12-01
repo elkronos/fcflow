@@ -214,6 +214,41 @@ test_that("time_future_index() keeps the time of day of jittered dates across a 
     )
 })
 
+test_that("daily and 2-hour steps continue on the wall clock across a clock change", {
+    # Business days at midnight in New York up to Friday 2023-10-27: the
+    # future crosses the change of 2023-11-05
+    d    <- hcal_days("2023-08-01", 88)
+    d    <- d[!hcal_wday(d) %in% c(0, 6)]
+    days <- c("2023-10-30", "2023-10-31", "2023-11-01", "2023-11-02", "2023-11-03",
+              "2023-11-06", "2023-11-07", "2023-11-08")
+    idx  <- as.POSIXct(format(d), tz = "America/New_York")
+    expect_identical(format(time_future_index(idx, 8), "%Y-%m-%d %H:%M"), paste(days, "00:00"))
+
+    data <- tibble::tibble(date = idx, value = round(50 + 0.5 * seq_along(idx), 2))
+    fit  <- naive_reg() %>% parsnip::set_engine("naive") %>% parsnip::fit(value ~ date, data = data)
+    fc   <- fc_forecast(fc_table(fit), h = 8, actual_data = data)
+    expect_identical(format(hcal_future(fc), "%Y-%m-%d %H:%M"), paste(days, "00:00"))
+
+    # The same days at 09:00, each time stamp up to a second off
+    set.seed(2)
+    open <- as.POSIXct(paste(format(d), "09:00:00"), tz = "America/New_York")
+    open <- open + round(stats::runif(length(open), -1, 1), 2)
+    expect_identical(format(time_future_index(open, 8)), paste(days, "09:00:00"))
+
+    # Bars at 9, 11, 13 and 15 up to Thursday 2023-03-09: the clocks move
+    # forward on 2023-03-12
+    d    <- hcal_days("2023-02-20", 18)
+    d    <- d[!hcal_wday(d) %in% c(0, 6)]
+    bars <- as.POSIXct(
+        paste(rep(format(d), each = 4), sprintf("%02d:00:00", c(9, 11, 13, 15))),
+        tz = "America/New_York"
+    )
+    expect_identical(
+        format(time_future_index(bars, 8)),
+        paste(rep(c("2023-03-10", "2023-03-13"), each = 4), sprintf("%02d:00:00", c(9, 11, 13, 15)))
+    )
+})
+
 test_that("time_future_index() leaves regular calendars and other inputs to timetk", {
     expect_null(time_future_index(hcal_index("daily"), 5))
     expect_null(time_future_index(hcal_index("weekly"), 5))

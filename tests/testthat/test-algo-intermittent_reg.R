@@ -538,6 +538,19 @@ test_that("calendars with closed periods fit, and so do short series next to the
         im_bridge(model_fit)$models$model_1$forecast[2],
         im_bridge(im_fit("croston", im_monthly(short$value)))$models$model_1$forecast
     )
+
+    # Business days at midnight in New York across the clock change of
+    # 2023-11-05 give the same fit as the same days as dates
+    bdays <- seq(as.Date("2023-09-01"), as.Date("2023-12-15"), by = "day")
+    dated <- demand(bdays[!format(bdays, "%u") %in% c("6", "7")])
+    local <- dplyr::mutate(dated, date = as.POSIXct(format(date), tz = "America/New_York"))
+    for (engine in c("croston", "tsb")) {
+        expect_equal(
+            dplyr::select(im_bridge(im_fit(engine, local))$models$model_1, -date),
+            dplyr::select(im_bridge(im_fit(engine, dated))$models$model_1, -date),
+            info = engine
+        )
+    }
 })
 
 test_that("gaps that the closures of a calendar do not explain abort", {

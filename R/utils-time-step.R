@@ -678,6 +678,34 @@ time_parts <- function(s, tz) {
     as.POSIXlt(.POSIXct(s, tz = "UTC"), tz = tz)
 }
 
+#' Wall-clock time as seconds, and back
+#'
+#' `time_wall_seconds()` gives the wall-clock time of `s` in `tz` as the
+#' seconds of that time on the UTC clock, so that steps of whole days or
+#' hours keep the time of day across a clock change. `time_from_wall()`
+#' turns such seconds back into times in `tz`, with `NA` for a time that
+#' the wall clock skips when the clocks move forward.
+#'
+#' @param s,w Seconds since 1970-01-01 UTC.
+#' @param tz A time zone.
+#' @return Seconds since 1970-01-01 UTC.
+#' @noRd
+time_wall_seconds <- function(s, tz) {
+    whole <- floor(s)
+    clock <- format(time_parts(whole, tz), "%Y-%m-%d %H:%M:%S")
+    as.numeric(as.POSIXct(clock, tz = "UTC", format = "%Y-%m-%d %H:%M:%S")) + (s - whole)
+}
+
+# The inverse of time_wall_seconds() (see there)
+time_from_wall <- function(w, tz) {
+    whole <- floor(w)
+    clock <- format(.POSIXct(whole, tz = "UTC"), "%Y-%m-%d %H:%M:%S")
+    out   <- as.numeric(as.POSIXct(clock, tz = tz, format = "%Y-%m-%d %H:%M:%S"))
+    # Depending on the platform, a skipped time gives NA or another time
+    out[!is.na(out) & time_wall_seconds(out, tz) != whole] <- NA
+    out + (w - whole)
+}
+
 #' Days in the month of each date
 #'
 #' @param lt A POSIXlt vector.
@@ -824,13 +852,24 @@ future_weekly_gaps <- function(s, last, h, size, tz) {
     closed   <- closures$closed
     open     <- max(1, per_week - length(closed))
 
+    # Steps that a clock change of an hour is no whole number of (a day, two
+    # hours) continue on the wall clock of the time zone, so that the dates
+    # keep their time of day across a change; times that the wall clock
+    # skips are left out. Shorter steps continue in elapsed time.
+    wall <- !tz %in% c("UTC", "GMT") && 3600 %% size != 0
+    base <- if (wall) time_wall_seconds(last, tz) else last
+
     # Each week has an open position (one that the dates use), so batches of
     # whole weeks always add dates: enough weeks for the dates still needed
     out  <- numeric()
     from <- 0
     while (length(out) < h) {
-        cand <- last + size * (from + seq_len(per_week * (ceiling((h - length(out)) / open) + 1)))
+        cand <- base + size * (from + seq_len(per_week * (ceiling((h - length(out)) / open) + 1)))
         from <- from + length(cand)
+        if (wall) {
+            cand <- time_from_wall(cand, tz)
+            cand <- cand[!is.na(cand)]
+        }
         out  <- c(out, cand[!time_week_pos(cand, tz) %in% closed])
     }
     out[seq_len(h)]
