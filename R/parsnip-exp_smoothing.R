@@ -192,13 +192,13 @@
 #' - `xreg` - This model is not set up to use exogenous regressors. They are
 #'   ignored without a message, as with the ets engine.
 #' - The outcome must not have missing values, and the dates must have one row
-#'   per period, in date order: both abort. Rows out of date order and repeated
-#'   dates abort too, so a panel needs one model per series (for example
-#'   [fc_nested_fit()]). Rows that the formula interface drops for a
-#'   missing outcome leave missing periods. Calendars that are regular in rows
-#'   but not in calendar time (business days, 6-day weeks, intraday sessions,
-#'   semi-monthly and dekadal data) are not taken for missing periods, but a
-#'   missing row in them cannot be detected.
+#'   per period, in date order: both abort. Rows without a date abort too, and
+#'   so do rows out of date order and repeated dates, so a panel needs one
+#'   model per series (for example [fc_nested_fit()]). Rows that the formula
+#'   interface drops for a missing outcome leave missing periods. Calendars
+#'   that are regular in rows but not in calendar time (business days, 6-day
+#'   weeks, intraday sessions, semi-monthly and dekadal data) are not taken
+#'   for missing periods, but a missing row in them cannot be detected.
 #'
 #' @section Fit Details:
 #'

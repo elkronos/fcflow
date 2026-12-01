@@ -3,9 +3,9 @@
 # Brown's method needs one observation per period, in date order. A missing
 # outcome aborts in the engine (it gets there through fit_xy() and recipe
 # workflows); the formula interface drops such rows first, and the missing
-# periods they leave abort too. Rows out of date order and repeated dates
-# abort. Calendars that are regular in rows but not in calendar time are not
-# missing periods.
+# periods they leave abort too. Rows without a date, rows out of date order
+# and repeated dates abort. Calendars that are regular in rows but not in
+# calendar time are not missing periods.
 
 brown_in_data <- function(n = 36, start = "2015-01-01", by = "month", seed = 3) {
     set.seed(seed)
@@ -110,6 +110,42 @@ test_that("brown aborts on rows out of date order and on repeated dates", {
     expect_identical(fit(spec, value ~ date, data = hourly)$fit$models$model_1$n, 48L)
     expect_error(brown_in_fit(spec, hourly[c(1:10, 12, 11, 13:48), ], "fit"), class = "fc_brown_dates")
     expect_error(brown_in_fit(spec, hourly[c(1:10, 10, 11:48), ], "fit"), class = "fc_brown_dates")
+})
+
+test_that("brown aborts on rows without a date through fit_xy() and a recipe workflow", {
+
+    spec    <- exp_smoothing(smooth_level = 0.3) %>% parsnip::set_engine("brown")
+    monthly <- brown_in_data(36)
+
+    # A spreadsheet total row at the bottom: no date, the column sum as value
+    total <- dplyr::bind_rows(monthly, tibble::tibble(date = as.Date(NA), value = sum(monthly$value)))
+    for (path in c("fit_xy", "recipe_workflow")) {
+        expect_error(brown_in_fit(spec, total, path), class = "fc_brown_dates", info = path)
+    }
+    expect_error(brown_in_fit(spec, total, "fit_xy"), class = "fc_brown_data")
+    expect_error(brown_in_fit(spec, total, "fit_xy"), "1\\s+of\\s+37\\s+dates\\s+is\\s+missing")
+
+    # The formula interface drops the row before the engine
+    expect_identical(brown_in_fit(spec, total, "fit")$fit$models$model_1$n, 36L)
+
+    # An extra row without a date in the middle, and periods whose dates are
+    # missing (not reported as skipped periods)
+    extra <- monthly[c(1:20, 20, 21:36), ]
+    extra$date[21] <- NA
+    expect_error(brown_in_fit(spec, extra, "fit_xy"), class = "fc_brown_dates")
+    expect_error(brown_in_fit(spec, extra, "recipe_workflow"), class = "fc_brown_dates")
+    lost <- monthly
+    lost$date[c(1, 12)] <- NA
+    expect_error(brown_in_fit(spec, lost, "fit_xy"), class = "fc_brown_dates")
+    expect_error(brown_in_fit(spec, lost, "fit_xy"), "2\\s+of\\s+36\\s+dates\\s+are\\s+missing")
+
+    # Date-times too
+    hourly <- tibble::tibble(
+        date  = as.POSIXct("2024-01-01 00:00:00", tz = "UTC") + 3600 * (0:47),
+        value = 10 + 0.2 * (1:48)
+    )
+    hourly$date[48] <- NA
+    expect_error(brown_in_fit(spec, hourly, "fit_xy"), class = "fc_brown_dates")
 })
 
 test_that("brown accepts calendars that are regular in rows", {

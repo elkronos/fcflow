@@ -37,8 +37,8 @@
 #' `init = "first"` or a line through two points), alpha is 0.5.
 #'
 #' @param x A data frame of predictors. Only its date or date-time column is
-#'  used; its dates must increase from row to row, without repeats. Other
-#'  columns (external regressors) are ignored.
+#'  used; every row needs a date, and the dates must increase from row to row,
+#'  without repeats. Other columns (external regressors) are ignored.
 #' @param y A numeric vector of values to fit, in date order, without missing
 #'  values.
 #' @param period Seasonal period used only to tell calendars whose gaps recur
@@ -375,12 +375,26 @@ brown_check_outcome <- function(y, call = rlang::caller_env()) {
     invisible(NULL)
 }
 
-# The recursion runs in row order, so the dates must increase from row to
-# row. Abort rather than sort: repeated dates (a panel stacked without an id,
-# a duplicated row) have no correct order, and in-sample calibration joins the
+# The recursion runs in row order, so every row needs a date and the dates
+# must increase from row to row. Abort rather than drop or sort: a row without
+# a date (a total row of a spreadsheet, a date that failed to parse) would
+# still enter the recursion, repeated dates (a panel stacked without an id, a
+# duplicated row) have no correct order, and in-sample calibration joins the
 # stored fitted values by date.
 brown_check_order <- function(idx, call = rlang::caller_env()) {
-    dates    <- idx[!is.na(idx)]
+    n    <- length(idx)
+    n_na <- sum(is.na(idx))
+    if (n_na > 0) {
+        cli::cli_abort(
+            c(
+                "The {.val brown} engine needs a date for every row, but {n_na} of {n} date{?s} {cli::qty(n_na)}{?is/are} missing.",
+                i = "Remove the rows that have no date, or fill in their dates."
+            ),
+            class = c("fc_brown_dates", "fc_brown_data"),
+            call  = call
+        )
+    }
+    dates    <- idx
     repeated <- anyDuplicated(dates)
     back     <- which(diff(as.numeric(dates)) < 0)[1]
     if (repeated == 0 && is.na(back)) {
