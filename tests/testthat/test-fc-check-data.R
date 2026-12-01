@@ -967,6 +967,11 @@ test_that("print.fc_data_check() summarises the issues and returns the object", 
     data <- tibble::tibble(date = cd_days("2023-01-01", 30), value = as.numeric(1:30))
     out  <- utils::capture.output(print(fc_check_data(data, date, .value = value)))
     expect_match(out, "1 series without issues", all = FALSE)
+    expect_match(out, "1 series, 30 rows (date: date, value: value)", fixed = TRUE, all = FALSE)
+
+    # One row
+    out <- utils::capture.output(print(fc_check_data(tibble::tibble(date = as.Date("2024-01-01")), date)))
+    expect_match(out, "1 series, 1 row (date: date)", fixed = TRUE, all = FALSE)
 })
 
 test_that("print.fc_data_check() summarises many series quickly", {

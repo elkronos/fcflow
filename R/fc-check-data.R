@@ -1518,7 +1518,7 @@ check_data_summary <- function(x) {
     vars <- c(date = attr(x, "date_var"), id = id_var, value = attr(x, "value_var"))
     vars_txt <- paste(paste0(names(vars), ": ", vars), collapse = ", ")
     n_rows <- sum(x$n_obs)
-    cli::cli_text("{n} series, {n_rows} rows ({vars_txt})")
+    cli::cli_text("{n} series, {n_rows} row{?s} ({vars_txt})")
 
     if (n > 0) {
         cal <- x$calendar
