@@ -445,7 +445,7 @@ check_data_series <- function(p, min_n) {
         K    <- 1L
         g    <- rep(1L, n)
     } else {
-        keys <- unique(vctrs::vec_c(p$all_ids, p$id))
+        keys <- unique(if (is.null(p$all_ids)) p$id else vctrs::vec_c(p$all_ids, p$id))
         keys <- keys[order(keys, method = "radix", na.last = TRUE)]
         K    <- length(keys)
         g    <- match(p$id, keys)
@@ -498,7 +498,7 @@ check_data_series <- function(p, min_n) {
         n_diff   <- tabulate(gv[vv != first_v[gv]], K)
         constant <- ifelse(n_val >= 2, n_diff == 0, NA)
         sel      <- ok & !na_v
-        n_used   <- check_data_n_distinct(g[sel], u[sel], K)
+        n_used   <- if (all(sel)) n_dates else check_data_n_distinct(g[sel], u[sel], K)
     }
     short <- n_used < min_n
 
@@ -686,7 +686,8 @@ check_data_grid <- function(cal, grid, gd, sb, wd, ud, pi1, sg, first, last, n_o
 
     sp   <- which(grid[sg])
     gsp  <- sg[sp]
-    jump <- pmax(pos[pi1[sp] + 1] - pos[pi1[sp]] - 1, 0)
+    jump <- pos[pi1[sp] + 1] - pos[pi1[sp]] - 1
+    jump[jump < 0] <- 0
 
     per_week  <- week / size
     can_close <- grid & size < week & abs(per_week - round(per_week)) < 1e-8
@@ -708,7 +709,8 @@ check_data_grid <- function(cal, grid, gd, sb, wd, ud, pi1, sg, first, last, n_o
         closed <- check_data_closures(cal, gaps, per_week, gd, wd, can_close, K)
         if (!is.null(closed)) {
             n_closed <- closed$n
-            skipped[gap] <- gaps$J - check_data_closed_count(closed, gaps, per_week, cal)
+            skipped[gap] <- gaps$J - check_data_closed_count(closed, gaps, per_week, cal, closed$listed)
+            closed$listed <- NULL
         }
     }
 
@@ -741,24 +743,31 @@ check_data_grid <- function(cal, grid, gd, sb, wd, ud, pi1, sg, first, last, n_o
 #' shorter than a week are listed whole.
 #'
 #' @return A list with `gap` (index of the gap) and `wp` (position in the
-#'   week on the wall clock, in seconds from Sunday 00:00).
+#'   week on the wall clock, from `check_data_week_pos()`).
 #' @noRd
 check_data_gap_positions <- function(cal, gaps, per_week) {
-    g     <- gaps$g
-    full  <- gaps$J %/% per_week[g]
-    e     <- gaps$J - full * per_week[g]
-    gi    <- rep(seq_along(g), e)
+    g    <- gaps$g
+    pw   <- per_week[g]
+    full <- gaps$J %/% pw
+    e    <- gaps$J - full * pw
+    gi   <- rep.int(seq_along(g), e)
     if (length(gi) == 0) {
-        return(list(gap = integer(), wp = numeric()))
+        return(list(gap = integer(), wp = integer()))
     }
-    k     <- full[gi] * per_week[g[gi]] + sequence(e)
-    inst  <- gaps$b0[gi] + cal$size[g[gi]] * k
-    wall  <- inst
-    utc   <- !cal$use_wall[g[gi]]
-    wall[utc] <- inst[utc] + gaps$off_from[gi][utc]
-    shift <- utc & gaps$off_from[gi] != gaps$off_to[gi]
+    # Step k of a gap is at b0 + size * k. The listed steps follow the whole
+    # weeks of the gap, from one start per gap. Steps on the wall clock need
+    # no offset; elapsed-time steps take the offset of the date before the
+    # gap, or the time zone's when the offset changes in the gap.
+    size  <- cal$size[g]
+    utc   <- !cal$use_wall[g]
+    first <- gaps$b0 + size * (full * pw)
+    off   <- ifelse(utc, gaps$off_from, 0)
+    k     <- sequence(e)
+    wall  <- (first + off)[gi] + size[gi] * k
+    shift <- utc & gaps$off_from != gaps$off_to
     if (any(shift)) {
-        wall[shift] <- check_data_wall(inst[shift], cal$tz)
+        rows <- which(shift[gi])
+        wall[rows] <- check_data_wall(first[gi[rows]] + size[gi[rows]] * k[rows], cal$tz)
     }
     list(gap = gi, wp = check_data_week_pos(wall))
 }
@@ -771,14 +780,17 @@ check_data_gap_positions <- function(cal, gaps, per_week) {
 #' series never uses and that such gaps skip at least twice is closed on every
 #' day, so the nights of intraday sessions are closures after two nights.
 #'
-#' @return `NULL` when nothing is closed, else a list with `week` (data frame
-#'   of `g` and `wp`: positions closed in the week only), `day` (data frame of
-#'   `g` and `tod`: times closed on every day) and `n` (closed positions in a
-#'   week, per series).
+#' The skipped and the observed positions are counted together for each
+#' pair of series and position, by `check_data_closed_pairs()`.
+#'
+#' @return `NULL` when nothing is closed, else a list with `week` (series `g`
+#'   and position `x` of the positions closed in the week only), `day` (series
+#'   `g` and time of day `x` of the times closed on every day), `n` (closed
+#'   positions in a week, per series) and `listed` (closed steps among the
+#'   steps listed for each gap).
 #' @noRd
 check_data_closures <- function(cal, gaps, per_week, gd, wd, can_close, K) {
-    learn <- which(gaps$learn)
-    if (length(learn) == 0) {
+    if (!any(gaps$learn)) {
         return(NULL)
     }
     # Each gap lists at most a week of steps; very fine steps with long gaps
@@ -791,50 +803,129 @@ check_data_closures <- function(cal, gaps, per_week, gd, wd, can_close, K) {
         ))
         return(NULL)
     }
-    sub <- lapply(gaps, `[`, learn)
-    pos <- check_data_gap_positions(cal, sub, per_week)
-    if (length(pos$gap) == 0) {
+    pos <- check_data_gap_positions(cal, gaps, per_week)
+    if (!any(gaps$learn[pos$gap])) {
         return(NULL)
     }
-    skipped  <- data.frame(g = sub$g[pos$gap], wp = pos$wp)
-    rows     <- can_close[gd]
-    observed <- vctrs::vec_unique(data.frame(g = gd[rows], wp = check_data_week_pos(wd[rows])))
+    rows  <- can_close[gd]
+    n_sk  <- length(pos$gap)
+    n_ob  <- sum(rows)
+    g     <- c(gaps$g[pos$gap], gd[rows])
+    wp    <- c(pos$wp, check_data_week_pos(wd[rows]))
+    learn <- c(gaps$learn[pos$gap], rep(FALSE, n_ob))
+    seen  <- rep(c(FALSE, TRUE), c(n_sk, n_ob))
 
-    # Times of day, for steps that divide a day
-    daily <- abs(86400 / cal$size - round(86400 / cal$size)) < 1e-8
-    sk_d  <- daily[skipped$g]
-    day   <- check_data_closed_set(
-        data.frame(g = skipped$g[sk_d], tod = skipped$wp[sk_d] %% 86400),
-        data.frame(g = observed$g, tod = observed$wp %% 86400)
-    )
-    # Positions in the week, other than those closed every day
-    week <- check_data_closed_set(skipped, observed)
-    week <- week[!vctrs::vec_in(data.frame(g = week$g, tod = week$wp %% 86400), day), , drop = FALSE]
+    # Times of day closed on every day, for steps shorter than a day that
+    # divide it (with a step of a day, every date of a series has the same
+    # time of day, which is never closed)
+    daily <- cal$size < 86400 & abs(86400 / cal$size - round(86400 / cal$size)) < 1e-8
+    dl    <- which(daily[g])
+    day   <- rep(FALSE, length(g))
+    day_set <- list(g = integer(), x = integer())
+    if (length(dl) == length(g)) {
+        d <- check_data_closed_pairs(g, wp %% 86400000L, learn, seen, K)
+        day     <- d$closed
+        day_set <- d$set
+    } else if (length(dl) > 0) {
+        d <- check_data_closed_pairs(g[dl], wp[dl] %% 86400000L, learn[dl], seen[dl], K)
+        day[dl] <- d$closed
+        day_set <- d$set
+    }
+    # Positions closed in the week, among those not closed every day (all
+    # rows of a position share its time of day)
+    if (length(day_set$g) > 0) {
+        open <- which(!day)
+        w    <- check_data_closed_pairs(g[open], wp[open], learn[open], seen[open], K)
+    } else {
+        open <- seq_along(g)
+        w    <- check_data_closed_pairs(g, wp, learn, seen, K)
+    }
 
-    n <- tabulate(week$g, K) + 7L * tabulate(day$g, K)
+    n <- tabulate(w$set$g, K) + 7L * tabulate(day_set$g, K)
     if (all(n == 0)) {
         return(NULL)
     }
-    list(week = week, day = day, n = n)
+    hit <- day
+    hit[open] <- w$closed
+    hit <- hit[seq_len(n_sk)]
+    list(
+        week   = w$set,
+        day    = day_set,
+        n      = n,
+        listed = tabulate(pos$gap[hit], length(gaps$g))
+    )
 }
 
-#' Keys skipped at least twice and never observed
+#' Pairs of series and position that are closed: at least two `learn` rows
+#' and no `seen` row
+#'
+#' With few distinct positions, each pair of series and position has a bin
+#' and `tabulate()` counts the rows; otherwise the rows are sorted by series
+#' and position, and each pair is a run of rows. Both give the same result.
+#'
+#' @param g,x Series (1 to `K`) and position (integer) of each row.
+#' @param learn,seen Logical along the rows.
+#' @param dense `NULL` to choose by the number of bins, or `TRUE` or `FALSE`.
+#' @return A list with `closed` (logical along the rows: the row's pair is
+#'   closed) and `set` (`g` and `x` of the closed pairs).
 #' @noRd
-check_data_closed_set <- function(skipped, observed) {
-    counts <- vctrs::vec_count(skipped, sort = "none")
-    cand   <- counts$key[counts$count >= 2, , drop = FALSE]
-    cand[!vctrs::vec_in(cand, vctrs::vec_unique(observed)), , drop = FALSE]
+check_data_closed_pairs <- function(g, x, learn, seen, K, dense = NULL) {
+    ux <- unique(x)
+    nb <- as.numeric(K) * length(ux)
+    if (is.null(dense)) {
+        dense <- nb <= 4 * length(g) && nb < .Machine$integer.max
+    }
+    if (dense) {
+        L    <- length(ux)
+        key  <- (g - 1L) * L + match(x, ux)
+        shut <- tabulate(key[learn], nb) >= 2 & tabulate(key[seen], nb) == 0
+        k    <- which(shut) - 1L
+        return(list(closed = shut[key], set = list(g = k %/% L + 1L, x = ux[k %% L + 1L])))
+    }
+    o     <- order(g, x, method = "radix")
+    start <- !check_data_repeat(g[o], x[o])
+    run   <- cumsum(start)
+    n_run <- run[length(run)]
+    shut  <- tabulate(run[learn[o]], n_run) >= 2 & tabulate(run[seen[o]], n_run) == 0
+    closed <- logical(length(g))
+    closed[o] <- shut[run]
+    r <- o[start][shut]
+    list(closed = closed, set = list(g = g[r], x = x[r]))
+}
+
+#' Whether pairs of series and position are in a set of such pairs
+#' @noRd
+check_data_pair_in <- function(g, x, set) {
+    m <- length(g)
+    k <- length(set$g)
+    if (m == 0 || k == 0) {
+        return(rep(FALSE, m))
+    }
+    G   <- c(set$g, g)
+    X   <- c(set$x, x)
+    o   <- order(G, X, method = "radix")
+    run <- cumsum(!check_data_repeat(G[o], X[o]))
+    has <- tabulate(run[o <= k], run[length(run)]) > 0
+    out <- logical(k + m)
+    out[o] <- has[run]
+    out[k + seq_len(m)]
 }
 
 #' Closed steps in each gap
+#'
+#' @param listed Closed steps among the steps listed for each gap, when
+#'   already counted.
 #' @noRd
-check_data_closed_count <- function(closed, gaps, per_week, cal) {
-    pos <- check_data_gap_positions(cal, gaps, per_week)
-    g   <- gaps$g[pos$gap]
-    hit <- vctrs::vec_in(data.frame(g = g, wp = pos$wp), closed$week) |
-        vctrs::vec_in(data.frame(g = g, tod = pos$wp %% 86400), closed$day)
+check_data_closed_count <- function(closed, gaps, per_week, cal, listed = NULL) {
+    if (is.null(listed)) {
+        pos    <- check_data_gap_positions(cal, gaps, per_week)
+        g      <- gaps$g[pos$gap]
+        hit    <- check_data_pair_in(g, pos$wp, closed$week) |
+            check_data_pair_in(g, pos$wp %% 86400000L, closed$day)
+        listed <- tabulate(pos$gap[hit], length(gaps$g))
+    }
     full <- gaps$J %/% per_week[gaps$g]
-    full * closed$n[gaps$g] + tabulate(pos$gap[hit], length(gaps$g))
+    full * closed$n[gaps$g] + listed
 }
 
 #' Calendars on fixed days of the month
@@ -844,17 +935,23 @@ check_data_dom <- function(cal, dom, gd, wd, n_dates, K) {
     g    <- gd[rows]
     day  <- floor(wd[rows] / 86400)
     tod  <- wd[rows] - day * 86400
-    mk   <- check_data_month_key(day)
-    ms   <- check_data_month_start(mk)
-    mday <- day - ms + 1
-    mlen <- check_data_month_start(mk + 1) - ms
+    # Month, day of the month and month length of each distinct day
+    du   <- unique(day)
+    at   <- match(day, du)
+    mk_u <- check_data_month_key(du)
+    ms_u <- check_data_month_start(mk_u)
+    mk   <- mk_u[at]
+    mday <- (du - ms_u + 1)[at]
+    mlen <- (check_data_month_start(mk_u + 1) - ms_u)[at]
     eom  <- mday == mlen
 
-    # First and last month, first time of day (dates are sorted in a series)
+    # First and last month, first time of day (series are sorted, and so are
+    # the dates in a series)
+    fi <- which(c(TRUE, g[-1L] != g[-length(g)]))
     mk_first <- mk_last <- tod_first <- day_first <- day_last <- rep(NA_real_, K)
-    mk_first[rev(g)]  <- rev(mk)
-    tod_first[rev(g)] <- rev(tod)
-    day_first[rev(g)] <- rev(day)
+    mk_first[g[fi]]  <- mk[fi]
+    tod_first[g[fi]] <- tod[fi]
+    day_first[g[fi]] <- day[fi]
     mk_last[g]  <- mk
     day_last[g] <- day
     span   <- mk_last - mk_first + 1
@@ -919,18 +1016,25 @@ check_data_dom_count <- function(pg, lo, hi, slot_g, slot_day, K) {
     nm    <- pmax(mk_hi - mk_lo + 1, 0)
     nm[is.na(nm)] <- 0
     cnt   <- nm * ns[pg]
-    pi    <- rep(seq_len(np), cnt)
+    pi    <- rep.int(seq_len(np), cnt)
     j     <- sequence(cnt) - 1
     gs    <- pg[pi]
     month <- mk_lo[pi] + j %/% ns[gs]
     sd    <- slot_day[s_first[gs] + j %% ns[gs]]
-    start <- check_data_month_start(month)
-    mlen  <- check_data_month_start(month + 1) - start
-    day   <- ifelse(sd == 32, mlen, sd)
+    um    <- unique(month)
+    at    <- match(month, um)
+    st_u  <- check_data_month_start(um)
+    start <- st_u[at]
+    mlen  <- (check_data_month_start(um + 1) - st_u)[at]
+    day   <- sd
+    eom   <- sd == 32
+    day[eom] <- mlen[eom]
     date  <- start + day - 1
     keep  <- day <= mlen & date >= lo[pi] & date <= hi[pi]
-    dates <- vctrs::vec_unique(data.frame(p = pi[keep], d = date[keep]))
-    tabulate(dates$p, np)
+    # Dates of a pair are listed in order, so the month end and a day of the
+    # month on the same date are next to each other
+    p <- pi[keep]
+    tabulate(p[!check_data_repeat(p, date[keep])], np)
 }
 
 #' Whether future rows skip steps after the end of each series
@@ -994,7 +1098,8 @@ check_data_repeat <- function(g, x) {
         return(rep(FALSE, m))
     }
     i <- seq_len(m - 1L)
-    c(FALSE, g[i + 1L] == g[i] & x[i + 1L] == x[i])
+    j <- i + 1L
+    c(FALSE, g[j] == g[i] & x[j] == x[i])
 }
 
 check_data_n_distinct <- function(g, x, K) {
@@ -1048,29 +1153,52 @@ check_data_wall <- function(u, tz) {
     if (tz %in% c("UTC", "GMT", "Etc/UTC", "Etc/GMT", "UCT", "Etc/UCT", "Zulu", "Etc/Zulu")) {
         return(u)
     }
-    lt <- as.POSIXlt(.POSIXct(u, tz = tz))
-    y  <- lt$year + 1900
-    days <- 365 * (y - 1970) + (y - 1969) %/% 4 - (y - 1901) %/% 100 + (y - 1601) %/% 400 + lt$yday
-    days * 86400 + lt$hour * 3600 + lt$min * 60 + lt$sec
+    check_data_once(u, function(u) {
+        lt <- as.POSIXlt(.POSIXct(u, tz = tz))
+        y  <- lt$year + 1900
+        days <- 365 * (y - 1970) + (y - 1969) %/% 4 - (y - 1901) %/% 100 + (y - 1601) %/% 400 + lt$yday
+        days * 86400 + lt$hour * 3600 + lt$min * 60 + lt$sec
+    })
 }
 
-#' Position in the week, in seconds from Sunday 00:00 (1970-01-01 was a
-#' Thursday)
+#' Apply an elementwise function once per distinct value
+#'
+#' The series of a panel usually share their dates, so long vectors repeat a
+#' few values.
+#' @noRd
+check_data_once <- function(x, f) {
+    if (length(x) > 1000) {
+        ux <- unique(x)
+        if (length(ux) <= length(x) / 2) {
+            return(f(ux)[match(x, ux)])
+        }
+    }
+    f(x)
+}
+
+#' Position in the week, in whole milliseconds from Sunday 00:00, as an
+#' integer (1970-01-01 was a Thursday, 4 days or 345600000 ms after Sunday)
 #' @noRd
 check_data_week_pos <- function(wall) {
-    round((wall + 4 * 86400) %% 604800, 3)
+    as.integer(round(wall * 1000 + 345600000) %% 604800000)
 }
 
 #' Months since year 0 of days since 1970-01-01
 #' @noRd
 check_data_month_key <- function(days) {
-    lt <- as.POSIXlt(structure(as.numeric(days), class = "Date"))
-    (lt$year + 1900) * 12 + lt$mon
+    check_data_once(days, function(days) {
+        lt <- as.POSIXlt(structure(as.numeric(days), class = "Date"))
+        (lt$year + 1900) * 12 + lt$mon
+    })
 }
 
 #' First day (days since 1970-01-01) of a month key
 #' @noRd
 check_data_month_start <- function(mk) {
+    check_data_once(mk, check_data_month_start_of)
+}
+
+check_data_month_start_of <- function(mk) {
     y    <- mk %/% 12
     mon  <- mk %% 12
     leap <- (y %% 4 == 0 & y %% 100 != 0) | y %% 400 == 0

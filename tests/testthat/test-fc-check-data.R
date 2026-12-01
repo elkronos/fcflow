@@ -575,6 +575,72 @@ test_that("print.fc_data_check() summarises the issues and returns the object", 
 })
 
 
+# PANELS AND SINGLE SERIES ----
+
+# Copies of each calendar with different damage: missing rows, a duplicated
+# date and a missing value
+cd_damaged_panel <- function(kinds, copies = 4) {
+    dplyr::bind_rows(lapply(kinds, function(k) {
+        dplyr::bind_rows(lapply(seq_len(copies), function(j) {
+            s <- cd_series(k)
+            if (j > 1) s <- s[-seq(j + 2, nrow(s), by = 15 + j), ]
+            if (j == 3) s <- dplyr::bind_rows(s, s[5, ])
+            if (j == 4) s$value[7] <- NA
+            dplyr::mutate(s, id = paste(k, j))
+        }))
+    }))
+}
+
+test_that("fc_check_data() gives each series of a large panel its report as a single series", {
+    panels <- list(
+        dates = c("business_day", "six_day_week", "semi_monthly", "dekadal", "month_end", "daily", "weekly"),
+        ny    = c("intraday_ny", "daily_ny", "business_day_ny", "hourly_ny", "hourly_ny_fall")
+    )
+    for (nm in names(panels)) {
+        data <- cd_damaged_panel(panels[[nm]])
+        expect_gt(nrow(data), 1000)
+        set.seed(5)
+        x <- fc_check_data(data[sample(nrow(data)), ], date, id, value)
+        for (i in seq_len(nrow(x))) {
+            one  <- data[data$id == x$id[i], c("date", "value")]
+            want <- fc_check_data(one, date, .value = value)
+            got  <- lapply(stats::setNames(nm = names(want)), function(col) x[[col]][i])
+            expect_identical(got, as.list(unclass(want))[names(want)], info = x$id[i])
+        }
+    }
+})
+
+test_that("closed positions are the same when counted in bins or by sorting", {
+    set.seed(11)
+    for (rep in 1:20) {
+        K     <- sample(1:30, 1)
+        n     <- sample(1:400, 1)
+        g     <- sample.int(K, n, replace = TRUE)
+        x     <- sample(c(0L, 3600000L, 7200000L, sample.int(1e8, 5)), n, replace = TRUE)
+        learn <- runif(n) < 0.6
+        seen  <- !learn & runif(n) < 0.5
+        dense  <- check_data_closed_pairs(g, x, learn, seen, K, dense = TRUE)
+        sorted <- check_data_closed_pairs(g, x, learn, seen, K, dense = FALSE)
+        expect_identical(dense$closed, sorted$closed)
+        key <- function(s) sort(paste(s$g, s$x))
+        expect_identical(key(dense$set), key(sorted$set))
+
+        # The rule: at least two learn rows and no seen row
+        pair   <- paste(g, x)
+        n_l    <- tapply(learn, pair, sum)
+        n_s    <- tapply(seen, pair, sum)
+        closed <- names(n_l)[n_l >= 2 & n_s == 0]
+        expect_identical(dense$closed, pair %in% closed)
+        expect_identical(key(dense$set), sort(closed))
+
+        set <- list(g = g[1:min(5, n)], x = x[1:min(5, n)])
+        qg  <- sample.int(K, 50, replace = TRUE)
+        qx  <- sample(x, 50, replace = TRUE)
+        expect_identical(check_data_pair_in(qg, qx, set), paste(qg, qx) %in% paste(set$g, set$x))
+    }
+})
+
+
 # SPEED ----
 
 test_that("fc_check_data() checks 10,000 series of 100 rows in a few seconds", {
