@@ -145,8 +145,9 @@
 #'      hours must account for at least half of the periods that gaps of at
 #'      most a week skip, so rows missing at random give no calendar.
 #'      Weekly data keep weekly dates when holidays move some of them to
-#'      another weekday. Time stamps with some jitter continue on the grid
-#'      of their step.
+#'      another weekday, and continue on the weekday that most weeks use
+#'      when the last date is a moved one. Time stamps with some jitter
+#'      continue on the grid of their step.
 #'      Arguments in `...` turn this off and are passed to
 #'      `timetk::future_frame()`.
 #'    - __Xregs__: Cannot be used because future data must include new xregs.
@@ -1220,7 +1221,8 @@ future_frame_cache <- new.env(parent = emptyenv())
 # calendar that timetk::future_frame() cannot continue (fixed days of the
 # month, or recurring gaps such as weekends and nights) is continued with
 # time_future_index(), which also learns the calendar from the dates of
-# `history` (the actual data) when they hold one series. Other data, data
+# `history` (the actual data) when they hold one series, and so are weekly
+# data whose last date was moved to another weekday (time_future_weeks()). Other data, data
 # grouped with dplyr, and any future_frame() argument in `...` use
 # timetk::future_frame() with its date column message suppressed. For an
 # ungrouped data frame, the result depends only on the date column (and the
@@ -1248,7 +1250,8 @@ future_frame_h <- function(data, h, history = NULL, ...) {
     # the warning still reaches the caller.
     warned <- FALSE
     value <- withCallingHandlers({
-        future <- time_future_index(data[[date_col]], h, history = history_dates)
+        future <- time_future_index(data[[date_col]], h, history = history_dates) %||%
+            time_future_weeks(data[[date_col]], h, history = history_dates)
         if (is.null(future)) {
             suppressMessages(timetk::future_frame(data, .length_out = h))
         } else {

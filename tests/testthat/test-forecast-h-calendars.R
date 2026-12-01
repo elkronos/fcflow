@@ -335,6 +335,25 @@ test_that("weekly data with dates moved for holidays keep the week", {
     }
 })
 
+test_that("weekly data whose last date was moved continue on the usual weekday", {
+    mon <- as.Date("2022-01-03") + 7 * (0:149)
+    # The last Monday moved to Tuesday, or to the Friday before, next to
+    # another moved Monday
+    for (shift in c(1, -3)) {
+        d    <- mon + shift * (seq_along(mon) %in% c(100, 150))
+        data <- tibble::tibble(date = d, value = round(50 + 0.5 * seq_along(d), 2))
+        fc   <- fc_forecast(hcal_refit(data), h = 4, actual_data = data)
+        expect_equal(hcal_future(fc), max(mon) + 7 * (1:4), info = shift)
+        expect_null(time_future_index(d, 4))
+    }
+    # Data that move to another weekday for good keep the weekday of their
+    # last date
+    d    <- mon + (seq_along(mon) > 120)
+    data <- tibble::tibble(date = d, value = round(50 + 0.5 * seq_along(d), 2))
+    fc   <- fc_forecast(hcal_refit(data), h = 4, actual_data = data)
+    expect_equal(hcal_future(fc), max(d) + 7 * (1:4))
+})
+
 test_that("Mon/Thu data continue Mondays and Thursdays when holidays move some Mondays", {
     d <- hcal_days("2022-01-03", 1094)
     d <- d[hcal_wday(d) %in% c(1, 4)]

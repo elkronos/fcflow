@@ -710,6 +710,80 @@ time_future_index <- function(idx, h, history = NULL) {
     }
 }
 
+#' Future dates of weekly data whose last date was moved
+#'
+#' `timetk::future_frame()` steps 7 days from the last date, so weekly data
+#' whose last date a holiday moved to another weekday would continue on
+#' that weekday. When the dates are whole days apart with a median of 7
+#' days and the last date falls on a weekday used in fewer than half of the
+#' weeks, with at most one in ten dates on such weekdays (the rule of
+#' `future_uneven_days()`), the future continues the week from the date on
+#' the weekday used in most weeks that is nearest to the last date (at
+#' most three days away). Dates in a time zone with clock changes are
+#' compared on the wall clock.
+#'
+#' @inheritParams time_future_index
+#' @return A vector of `h` dates of the class (and time zone) of `idx`, or
+#'   `NULL` for any other data, when the last date is on a usual weekday,
+#'   or when `h` is not a whole number.
+#' @noRd
+time_future_weeks <- function(idx, h, history = NULL) {
+    is_date <- inherits(idx, "Date")
+    if (!is_date && !inherits(idx, "POSIXct")) {
+        return(NULL)
+    }
+    if (!(is.numeric(h) && length(h) == 1 && is.finite(h) && h >= 1 && h == round(h))) {
+        return(NULL)
+    }
+    idx <- idx[!is.na(idx)]
+    if (length(idx) == 0) {
+        return(NULL)
+    }
+    tz <- if (is_date) "UTC" else (attr(idx, "tzone") %||% "")[1]
+
+    d <- idx
+    if (!is.null(history) && inherits(history, if (is_date) "Date" else "POSIXct")) {
+        d <- c(baseline_seconds(d), baseline_seconds(history[!is.na(history)]))
+    }
+    s <- sort(unique(baseline_seconds(d)))
+    if (length(s) < 3) {
+        return(NULL)
+    }
+    local <- !tz %in% c("UTC", "GMT")
+    wall  <- if (local) time_wall_seconds(s, tz) else s
+    last  <- max(baseline_seconds(idx))
+    last  <- if (local) time_wall_seconds(last, tz) else last
+    days  <- diff(wall) / 86400
+    if (any(abs(days - round(days)) > 1e-8) || abs(stats::median(days) - 7) > 1e-8) {
+        return(NULL)
+    }
+
+    week   <- 7 * 86400
+    used   <- time_week_pos(wall, "UTC")
+    n_week <- diff(range(round((wall - used) / week))) + 1
+    at     <- unique(used)
+    n_at   <- tabulate(match(used, at), length(at))
+    rare   <- at[n_at < n_week / 2]
+    if (!time_week_pos(last, "UTC") %in% rare || sum(used %in% rare) > 0.1 * length(wall)) {
+        return(NULL)
+    }
+    # Days to the nearest date on the usual weekday: -3 to 3
+    shift  <- (at[which.max(n_at)] - time_week_pos(last, "UTC")) %% week
+    shift  <- if (shift > week / 2) shift - week else shift
+    future <- last + shift + week * seq_len(h)
+    if (local) {
+        future <- time_from_wall(future, tz)
+        if (anyNA(future)) {
+            return(NULL)
+        }
+    }
+    if (is_date) {
+        as.Date(round(future / 86400), origin = "1970-01-01")
+    } else {
+        .POSIXct(future, tz = attr(idx, "tzone"))
+    }
+}
+
 #' Wall-clock parts of times given in seconds
 #'
 #' @param s Seconds since 1970-01-01 UTC.
