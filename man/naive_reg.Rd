@@ -96,21 +96,27 @@ difference between the last and the first value divided by the number
 of time steps between them, and the forecast \code{h} steps after the last
 date is the last value plus \code{h} times the drift. On a complete series it
 matches \code{forecast::rwf(drift = TRUE)}. The in-sample fitted value of a
-row is the value one step earlier plus the drift.
+row is the value of its series one step earlier plus the drift over that
+step, where the step of a series is the smallest spacing of its dates (a
+quarter in quarterly data), or \code{NA} when that row is missing.
 \item The \code{id} can be used to distinguish multiple time series contained in
-the data. Each series gets its own drift.
-\item Time steps come from the dates of each series, as in the snaive engine:
-calendar months for monthly, quarterly and yearly data, the median
-spacing otherwise, and the order of the dates for calendars that are
+the data. Each series gets its own drift and its own time step, so in a
+panel it gets the drift and forecasts that it gets alone, also next to
+series of another frequency.
+\item Time steps come from the dates of each series. Series whose dates fall
+in different calendar months (monthly, quarterly and yearly data) count
+calendar months, so their drift is per month and any number of missing
+months leaves it unchanged. Other series step by the median spacing of
+their dates, or follow the order of their dates in calendars that are
 regular in rows but not in calendar time (business days, 6-day weeks,
-intraday sessions, semi-monthly and dekadal data). A row missing from the
-data does not change the drift, and each forecast is placed by its own
-date, so \code{new_data} with gaps or rows out of date order gets the right
-values. In a calendar placed by row order, the earliest \code{new_data} date
-of a series is one step after its last training date. The engine
-argument \code{period} (default "auto", the frequency that
-\code{\link[timetk:tk_get_frequency]{timetk::tk_get_frequency()}} finds) only helps tell such calendars from
-occasional missing rows.
+intraday sessions, semi-monthly and dekadal data), as in the snaive
+engine; there, occasional missing rows do not change the drift. Each
+forecast is placed by its own date, so \code{new_data} with gaps or rows out
+of date order gets the right values. In a calendar placed by row order,
+the earliest \code{new_data} date of a series is one step after its last
+training date. The engine argument \code{period} (default "auto", the
+frequency that \code{\link[timetk:tk_get_frequency]{timetk::tk_get_frequency()}} finds) only helps tell such
+calendars from occasional missing rows.
 \item Missing values are left out: the drift uses the first and the last
 non-missing value. A series that ends with missing values is forecast
 from its last non-missing value, counting the steps from its date, with

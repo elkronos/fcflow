@@ -87,21 +87,27 @@
 #'   of time steps between them, and the forecast `h` steps after the last
 #'   date is the last value plus `h` times the drift. On a complete series it
 #'   matches `forecast::rwf(drift = TRUE)`. The in-sample fitted value of a
-#'   row is the value one step earlier plus the drift.
+#'   row is the value of its series one step earlier plus the drift over that
+#'   step, where the step of a series is the smallest spacing of its dates (a
+#'   quarter in quarterly data), or `NA` when that row is missing.
 #' - The `id` can be used to distinguish multiple time series contained in
-#'   the data. Each series gets its own drift.
-#' - Time steps come from the dates of each series, as in the snaive engine:
-#'   calendar months for monthly, quarterly and yearly data, the median
-#'   spacing otherwise, and the order of the dates for calendars that are
+#'   the data. Each series gets its own drift and its own time step, so in a
+#'   panel it gets the drift and forecasts that it gets alone, also next to
+#'   series of another frequency.
+#' - Time steps come from the dates of each series. Series whose dates fall
+#'   in different calendar months (monthly, quarterly and yearly data) count
+#'   calendar months, so their drift is per month and any number of missing
+#'   months leaves it unchanged. Other series step by the median spacing of
+#'   their dates, or follow the order of their dates in calendars that are
 #'   regular in rows but not in calendar time (business days, 6-day weeks,
-#'   intraday sessions, semi-monthly and dekadal data). A row missing from the
-#'   data does not change the drift, and each forecast is placed by its own
-#'   date, so `new_data` with gaps or rows out of date order gets the right
-#'   values. In a calendar placed by row order, the earliest `new_data` date
-#'   of a series is one step after its last training date. The engine
-#'   argument `period` (default "auto", the frequency that
-#'   [timetk::tk_get_frequency()] finds) only helps tell such calendars from
-#'   occasional missing rows.
+#'   intraday sessions, semi-monthly and dekadal data), as in the snaive
+#'   engine; there, occasional missing rows do not change the drift. Each
+#'   forecast is placed by its own date, so `new_data` with gaps or rows out
+#'   of date order gets the right values. In a calendar placed by row order,
+#'   the earliest `new_data` date of a series is one step after its last
+#'   training date. The engine argument `period` (default "auto", the
+#'   frequency that [timetk::tk_get_frequency()] finds) only helps tell such
+#'   calendars from occasional missing rows.
 #' - Missing values are left out: the drift uses the first and the last
 #'   non-missing value. A series that ends with missing values is forecast
 #'   from its last non-missing value, counting the steps from its date, with
@@ -647,17 +653,19 @@ predict.snaive_fit_impl <- function(object, new_data, ...) {
 #' [naive_reg()]. Each series is forecast from its last value along the
 #' average change per time step between its first and last values.
 #'
-#' The time step of each series comes from its dates, as in the "snaive"
-#' engine: calendar months for monthly, quarterly and yearly data, the median
-#' spacing of the dates otherwise, and the order of the dates for calendars
-#' that are regular in rows but not in calendar time (business days, 6-day
-#' weeks, intraday sessions, semi-monthly and dekadal data). With the first
-#' value `y[1]` at step `t[1]` and the last value `y[n]` at step `t[n]`
-#' (missing values left out), the drift is
-#' `b = (y[n] - y[1]) / (t[n] - t[1])`. The forecast for a date `h` steps
-#' after `t[n]` is `y[n] + h * b`, and the in-sample fitted value of a row is
-#' the value one step earlier plus `b` (`NA` when that row or its value is
-#' missing). On a complete series this is `forecast::rwf(drift = TRUE)`.
+#' The time step of each series comes from its own dates: one calendar month
+#' when its dates fall in different months (monthly, quarterly and yearly
+#' data), else the step that the "snaive" engine uses: the median spacing of
+#' the dates, or their order for calendars that are regular in rows but not
+#' in calendar time (business days, 6-day weeks, intraday sessions,
+#' semi-monthly and dekadal data). With the first value `y[1]` at step `t[1]`
+#' and the last value `y[n]` at step `t[n]` (missing values left out), the
+#' drift is `b = (y[n] - y[1]) / (t[n] - t[1])`. The forecast for a date `h`
+#' steps after `t[n]` is `y[n] + h * b`. With `s` the smallest number of
+#' steps between two dates of the series (3 in quarterly data), the in-sample
+#' fitted value of a row is the value `s` steps earlier plus `s * b` (`NA`
+#' when that row or its value is missing). On a complete series this is
+#' `forecast::rwf(drift = TRUE)`.
 #'
 #' @param x A data frame of predictors: a date or date-time column, and the
 #'  `id` column for a panel. Other columns (external regressors) are ignored.
@@ -674,8 +682,8 @@ predict.snaive_fit_impl <- function(object, new_data, ...) {
 #'  one row per series: the last training date, the last non-missing value
 #'  (`value`), the steps from the last training date back to that value's date
 #'  (`offset`, 0 when the series ends with a value, negative otherwise) and the
-#'  drift per step (`slope`, `NA` for a series with fewer than two dates with
-#'  a value). A state column whose name the id or date column already has
+#'  drift per step (`slope`, per month for a series stepped in months, `NA`
+#'  for a series with fewer than two dates with a value). A state column whose name the id or date column already has
 #'  gets a leading dot (`.value` for an id column named `value`). Its data
 #'  hold the one-step fitted values.
 #'
@@ -698,8 +706,8 @@ drift_fit_impl <- function(x, y, id = NULL, period = "auto", ...) {
 
     # TIME STEP of each series, and the position of each row on it: 0 for the
     # last date of its series, negative before it (see time_horizon_index())
-    step   <- baseline_time_step(idx, group = group, period = drift_period(idx, period))
-    offset <- time_horizon_index(idx, step, group = group)
+    steps  <- drift_time_steps(idx, group = group, period = period)
+    offset <- steps$offset
 
     fit <- drift_series(y, idx, group, offset)
 
@@ -726,7 +734,8 @@ drift_fit_impl <- function(x, y, id = NULL, period = "auto", ...) {
         value_column = "value",
         id_values    = if (is_grouped) group else NULL,  # matches stored rows to ids in calibration
         is_grouped   = is_grouped,
-        step         = step                               # time step used to place dates
+        steps        = steps$steps,                       # time steps used to place dates
+        step_of      = steps$step_of                      # the step of each series (model row)
     )
 
     new_fc_bridge(
@@ -774,15 +783,22 @@ drift_predict_impl <- function(object, new_data, ...) {
     offset  <- model[[bridge_state_col("offset", extras)]]
     slope   <- model[[bridge_state_col("slope", extras)]]
 
-    if (!isTRUE(extras$is_grouped)) {
-        h <- time_horizon_index(idx, extras$step, ref = model[[idx_col]])
-        return(value + slope * (h - offset))
+    # Model row of the series of each row: NA for an id without training data
+    k <- if (isTRUE(extras$is_grouped)) {
+        match(dplyr::pull(new_data, dplyr::all_of(extras$id)), model[[extras$id]])
+    } else {
+        rep(1L, length(idx))
     }
 
-    id  <- extras$id
-    ids <- dplyr::pull(new_data, dplyr::all_of(id))
-    k   <- match(ids, model[[id]])  # NA for an id without training data
-    h   <- time_horizon_index(idx, extras$step, ref = model[[idx_col]][k], group = ids)
+    # Steps from the last training date of each row's series, on its step
+    h <- rep(NA_integer_, length(idx))
+    j <- extras$step_of[k]
+    for (step_j in unique(j[!is.na(j)])) {
+        rows    <- which(j == step_j)
+        h[rows] <- time_horizon_index(
+            idx[rows], extras$steps[[step_j]], ref = model[[idx_col]][k[rows]], group = k[rows]
+        )
+    }
     value[k] + slope[k] * (h - offset[k])
 }
 
@@ -805,6 +821,85 @@ drift_period <- function(idx, period = "auto") {
         timetk::tk_get_frequency(dates, period = period, message = FALSE),
         error = function(e) NULL
     )
+}
+
+# Time step of each series for the drift, so that each series of a panel
+# gets the step it gets alone. Series whose dates all fall in different
+# calendar months (monthly, quarterly and yearly data) step by one calendar
+# month: the drift is per month, any number of missing months leaves it
+# unchanged, and every date is a whole number of steps from the last one.
+# Other series take the step that baseline_time_step() finds, computed once
+# for the series that share a median spacing (so a daily series next to a
+# weekly one keeps its own step). Series with fewer than two dates step by
+# rows. Returns the position of each row on its series' step (0 at its last
+# date, see time_horizon_index()), the list of steps, and the step of each
+# series in order of first appearance in `group`.
+drift_time_steps <- function(idx, group = NULL, period = "auto") {
+
+    n <- length(idx)
+    if (is.null(group)) {
+        group <- rep(1L, n)
+    }
+    keys <- unique(group)
+    k    <- length(keys)
+    g    <- match(group, keys)  # NA ids form one series
+
+    # Distinct dates of each series in date order, and their spacings
+    dated <- which(!is.na(idx))
+    dated <- dated[order(g[dated], idx[dated])]
+    gd    <- g[dated]
+    sec   <- baseline_seconds(idx[dated])
+    m     <- length(dated)
+    if (m > 1) {
+        new   <- c(TRUE, gd[-1] != gd[-m] | sec[-1] != sec[-m])
+        dated <- dated[new]
+        gd    <- gd[new]
+        sec   <- sec[new]
+        m     <- length(dated)
+    }
+    n_dates <- tabulate(gd, nbins = k)
+    pair    <- if (m > 1) which(gd[-1] == gd[-m]) else integer()  # date i and i + 1 of a series
+    pg      <- gd[pair]
+
+    lt      <- as.POSIXlt(idx[dated])
+    month   <- lt$year * 12 + lt$mon
+    months  <- n_dates >= 2 & tabulate(pg[month[pair + 1] - month[pair] < 1], nbins = k) == 0
+    spacing <- drift_group_median(sec[pair + 1] - sec[pair], pg, k)
+
+    kind <- ifelse(months, "months", ifelse(n_dates >= 2, sprintf("%.6f", spacing), "none"))
+    kinds   <- unique(kind)
+    step_of <- match(kind, kinds)
+    steps   <- vector("list", length(kinds))
+    offset  <- rep(NA_integer_, n)
+    for (j in seq_along(kinds)) {
+        rows <- which(step_of[g] == j)
+        steps[[j]] <- switch(kinds[j],
+            months = list(unit = "months", size = 1),
+            none   = list(unit = "rows", size = 1),
+            baseline_time_step(idx[rows], group = g[rows], period = drift_period(idx[rows], period))
+        )
+        offset[rows] <- time_horizon_index(idx[rows], steps[[j]], group = g[rows])
+    }
+
+    list(offset = offset, steps = steps, step_of = step_of)
+}
+
+# Median of `x` within each group `g` (groups 1 to k), for all groups at
+# once: NA for a group without values
+drift_group_median <- function(x, g, k) {
+    out <- rep(NA_real_, k)
+    if (length(x) == 0) {
+        return(out)
+    }
+    o  <- order(g, x)
+    x  <- x[o]
+    nk <- tabulate(g, nbins = k)
+    at <- cumsum(nk) - nk  # values before each group
+    has <- nk > 0
+    lo  <- at + (nk + 1) %/% 2
+    hi  <- at + nk %/% 2 + 1
+    out[has] <- (x[lo[has]] + x[hi[has]]) / 2
+    out
 }
 
 # The drift of each series, computed for all series at once. `offset` is the
@@ -842,13 +937,29 @@ drift_series <- function(y, idx, group, offset) {
     slope <- (y[last] - y[first]) / span
     slope[is.na(span) | span <= 0] <- NA_real_
 
-    # One-step fitted value: the value of the same series one step earlier
+    # One-step fitted value: the value of the same series one of its own
+    # steps earlier, plus the drift over that step. Its own step is the
+    # smallest spacing between its dates (3 months in quarterly data).
+    dated <- which(!is.na(offset))
+    dated <- dated[order(g[dated], offset[dated])]
+    m     <- length(dated)
+    own   <- rep(1L, k)
+    if (m > 1) {
+        gap   <- offset[dated][-1] - offset[dated][-m]
+        pg    <- g[dated][-1]
+        apart <- pg == g[dated][-m] & gap > 0
+        if (any(apart)) {
+            o <- order(pg[apart], gap[apart])
+            first_gap <- !duplicated(pg[apart][o])
+            own[pg[apart][o][first_gap]] <- as.integer(gap[apart][o][first_gap])
+        }
+    }
     prev <- vctrs::vec_match(
-        data.frame(g = g, offset = offset - 1L),
+        data.frame(g = g, offset = offset - own[g]),
         data.frame(g = g, offset = offset)
     )
     prev[is.na(offset)] <- NA_integer_
-    fitted <- y[prev] + slope[g]
+    fitted <- y[prev] + own[g] * slope[g]
 
     # Series without a drift, with or without a value
     n_short  <- sum(is.na(slope))

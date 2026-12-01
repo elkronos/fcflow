@@ -27,8 +27,8 @@ A \code{drift_fit_impl} bridge (see \code{\link[=new_fc_bridge]{new_fc_bridge()}
 one row per series: the last training date, the last non-missing value
 (\code{value}), the steps from the last training date back to that value's date
 (\code{offset}, 0 when the series ends with a value, negative otherwise) and the
-drift per step (\code{slope}, \code{NA} for a series with fewer than two dates with
-a value). A state column whose name the id or date column already has
+drift per step (\code{slope}, per month for a series stepped in months, \code{NA}
+for a series with fewer than two dates with a value). A state column whose name the id or date column already has
 gets a leading dot (\code{.value} for an id column named \code{value}). Its data
 hold the one-step fitted values.
 }
@@ -38,17 +38,19 @@ Fits the drift method (a random walk with drift) for the "drift" engine of
 average change per time step between its first and last values.
 }
 \details{
-The time step of each series comes from its dates, as in the "snaive"
-engine: calendar months for monthly, quarterly and yearly data, the median
-spacing of the dates otherwise, and the order of the dates for calendars
-that are regular in rows but not in calendar time (business days, 6-day
-weeks, intraday sessions, semi-monthly and dekadal data). With the first
-value \code{y[1]} at step \code{t[1]} and the last value \code{y[n]} at step \code{t[n]}
-(missing values left out), the drift is
-\code{b = (y[n] - y[1]) / (t[n] - t[1])}. The forecast for a date \code{h} steps
-after \code{t[n]} is \code{y[n] + h * b}, and the in-sample fitted value of a row is
-the value one step earlier plus \code{b} (\code{NA} when that row or its value is
-missing). On a complete series this is \code{forecast::rwf(drift = TRUE)}.
+The time step of each series comes from its own dates: one calendar month
+when its dates fall in different months (monthly, quarterly and yearly
+data), else the step that the "snaive" engine uses: the median spacing of
+the dates, or their order for calendars that are regular in rows but not
+in calendar time (business days, 6-day weeks, intraday sessions,
+semi-monthly and dekadal data). With the first value \code{y[1]} at step \code{t[1]}
+and the last value \code{y[n]} at step \code{t[n]} (missing values left out), the
+drift is \code{b = (y[n] - y[1]) / (t[n] - t[1])}. The forecast for a date \code{h}
+steps after \code{t[n]} is \code{y[n] + h * b}. With \code{s} the smallest number of
+steps between two dates of the series (3 in quarterly data), the in-sample
+fitted value of a row is the value \code{s} steps earlier plus \code{s * b} (\code{NA}
+when that row or its value is missing). On a complete series this is
+\code{forecast::rwf(drift = TRUE)}.
 }
 \references{
 Hyndman, R. J. and Athanasopoulos, G. (2021). Forecasting:

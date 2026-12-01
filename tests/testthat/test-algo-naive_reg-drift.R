@@ -33,6 +33,24 @@ drift_bridge <- function(model_fit) {
     if (inherits(model_fit, "workflow")) model_fit$fit$fit$fit else model_fit$fit
 }
 
+# The time step of one series of a drift fit (by its row in the model)
+drift_step <- function(model_fit, series = 1) {
+    extras <- drift_bridge(model_fit)$extras
+    extras$steps[[extras$step_of[series]]]
+}
+
+# One series fitted on its own: drift, fitted values and forecasts for
+# the dates in `future`
+drift_alone <- function(data, future) {
+    model_fit <- drift_spec() %>% fit(value ~ date, data = data)
+    bridge    <- drift_bridge(model_fit)
+    list(
+        slope  = bridge$models$model_1$slope,
+        fitted = bridge$data$.fitted,
+        pred   = predict(model_fit, future)$.pred
+    )
+}
+
 # A daily or business-day series with a linear trend and noise
 drift_days <- function(n = 90, start = "2023-01-02", business = FALSE, seed = 7) {
     set.seed(seed)
@@ -299,6 +317,88 @@ test_that("the drift of a business-day series follows the order of its dates", {
     expect_equal(slopes, c(base$slope, drift_base(daily$value, 1)$slope), tolerance = 1e-10)
 })
 
+test_that("each series of a panel steps by its own spacing, as when fitted alone", {
+
+    set.seed(11)
+    monthly <- tibble::tibble(
+        date  = seq(as.Date("2015-01-01"), by = "month", length.out = 48),
+        value = 100 + cumsum(stats::rnorm(48, mean = 1))
+    )
+    series <- list(
+        monthly   = monthly,
+        quarterly = tibble::tibble(
+            date  = seq(as.Date("2012-01-01"), by = "quarter", length.out = 32),
+            value = 50 + cumsum(stats::rnorm(32, mean = 2))
+        ),
+        yearly    = tibble::tibble(
+            date  = seq(as.Date("1995-01-01"), by = "year", length.out = 25),
+            value = 10 + cumsum(stats::rnorm(25, mean = 5))
+        ),
+        daily     = drift_days(120, start = "2018-06-01"),
+        # Three months missing, as the formula interface drops missing values
+        gapped    = monthly[-c(10, 25, 26), ]
+    )
+    after <- function(data, by, n) {
+        tibble::tibble(date = seq(max(data$date), by = by, length.out = n + 1)[-1])
+    }
+    futures <- list(
+        monthly   = after(monthly, "month", 6),
+        quarterly = after(series$quarterly, "quarter", 4),
+        yearly    = after(series$yearly, "year", 3),
+        daily     = after(series$daily, "day", 5),
+        gapped    = after(monthly, "month", 6)
+    )
+
+    # Fitted alone, the complete series match forecast::rwf(drift = TRUE),
+    # and the gapped one has the drift per month of the complete one
+    for (nm in c("monthly", "quarterly", "yearly", "daily")) {
+        alone <- drift_alone(series[[nm]], futures[[nm]])
+        ref   <- drift_rwf(series[[nm]]$value, nrow(futures[[nm]]))
+        expect_equal(alone$fitted, ref$fitted, tolerance = 1e-10, info = nm)
+        expect_equal(alone$pred, ref$mean, tolerance = 1e-10, info = nm)
+    }
+    alone <- drift_alone(series$gapped, futures$gapped)
+    expect_equal(alone$pred, drift_rwf(monthly$value, 6)$mean, tolerance = 1e-10)
+
+    # In a panel, each series gets the fitted values, drift and forecasts
+    # it gets alone
+    panels <- list(
+        c("monthly", "quarterly"),
+        c("monthly", "yearly"),
+        c("gapped", "daily"),
+        c("quarterly", "daily", "yearly", "monthly")
+    )
+    for (members in panels) {
+        panel  <- dplyr::bind_rows(lapply(members, function(nm) dplyr::mutate(series[[nm]], id = nm)))
+        future <- dplyr::bind_rows(lapply(members, function(nm) dplyr::mutate(futures[[nm]], id = nm)))
+        panel_fit <- drift_spec(id = "id") %>% fit(value ~ date + id, data = panel)
+        bridge    <- drift_bridge(panel_fit)
+        pred      <- predict(panel_fit, future)$.pred
+        for (nm in members) {
+            info  <- paste(paste(members, collapse = " + "), nm, sep = ": ")
+            alone <- drift_alone(series[[nm]], futures[[nm]])
+            model <- bridge$models$model_1
+            expect_equal(bridge$data$.fitted[panel$id == nm], alone$fitted, tolerance = 1e-10, info = info)
+            expect_equal(model$slope[model$id == nm], alone$slope, tolerance = 1e-10, info = info)
+            expect_equal(pred[future$id == nm], alone$pred, tolerance = 1e-10, info = info)
+        }
+    }
+
+    # Calibrated on its training rows, only the first row of each series has
+    # no fitted value
+    panel <- dplyr::bind_rows(
+        dplyr::mutate(series$monthly, id = "monthly"),
+        dplyr::mutate(series$quarterly, id = "quarterly")
+    )
+    calib <- fc_table(drift_spec(id = "id") %>% fit(value ~ date + id, data = panel)) %>%
+        fc_calibrate(panel, id = "id")
+    cal_data <- calib$.calibration_data[[1]]
+    expect_identical(sum(is.na(cal_data$.prediction[cal_data$id == "quarterly"])), 1L)
+    acc <- fc_accuracy(calib, acc_by_id = TRUE)
+    expect_false(anyNA(acc$mae))
+    expect_false(anyNA(acc$rmse))
+})
+
 
 # MISSING AND SHORT SERIES ----
 
@@ -329,6 +429,46 @@ test_that("missing values are left out and a series that ends with them warns", 
     )
     slope <- (y[58] - y[1]) / 57
     expect_equal(predict(fit_end, future)$.pred, y[58] + slope * (1:5 + 2), tolerance = 1e-10)
+})
+
+test_that("monthly data with many missing months keep a drift per calendar month", {
+
+    data <- tibble::tibble(
+        date  = seq(as.Date("2018-01-01"), by = "month", length.out = 48),
+        value = as.numeric(1:48)
+    )
+    future <- tibble::tibble(date = seq(as.Date("2022-01-01"), by = "month", length.out = 4))
+
+    # The formula interface drops the rows with a missing value: 16 of 48
+    # months are left, 2 or 4 months apart
+    gappy <- data
+    gappy$value[seq_len(48) %% 2 == 0 | seq_len(48) %% 3 == 0] <- NA
+    model_fit <- drift_spec() %>% fit(value ~ date, data = gappy)
+    bridge    <- drift_bridge(model_fit)
+    kept      <- gappy$value[!is.na(gappy$value)]
+    expect_length(kept, 16)
+    expect_identical(drift_step(model_fit)$unit, "months")
+    expect_equal(bridge$models$model_1$slope, 1, tolerance = 1e-10)
+    expect_equal(predict(model_fit, future)$.pred, 49:52, tolerance = 1e-10)
+
+    # A fitted value is the value 2 months earlier (the smallest spacing)
+    # plus two months of drift, and NA when that month is missing
+    expect_equal(bridge$data$.fitted, ifelse((kept - 2) %in% kept, kept, NA), tolerance = 1e-10)
+
+    # fit_xy() keeps the rows with a missing value (the last month too) and
+    # gives the same drift
+    expect_warning(
+        xy_fit <- parsnip::fit_xy(drift_spec(), x = gappy[, "date"], y = gappy$value),
+        "1 series ends with missing values"
+    )
+    expect_equal(predict(xy_fit, future)$.pred, 49:52, tolerance = 1e-10)
+
+    # A random 20 of the 48 months
+    set.seed(3)
+    some     <- data[sort(sample(48, 20)), ]
+    some_fit <- drift_spec() %>% fit(value ~ date, data = some)
+    expect_equal(drift_bridge(some_fit)$models$model_1$slope, 1, tolerance = 1e-10)
+    expect_equal(predict(some_fit, future)$.pred, 49:52, tolerance = 1e-10)
 })
 
 test_that("a series with fewer than two dates with a value forecasts NA with a warning", {
@@ -464,9 +604,9 @@ test_that("the drift fit prints its slope and the period engine argument is used
     set.seed(5)
     data <- data[-sample(2:119, 18), ]
     auto_fit <- drift_spec() %>% fit(value ~ date, data = data)
-    expect_identical(drift_bridge(auto_fit)$extras$step$unit, "secs")
+    expect_identical(drift_step(auto_fit)$unit, "secs")
     rows_fit <- naive_reg() %>% parsnip::set_engine("drift", period = 1) %>% fit(value ~ date, data = data)
-    expect_identical(drift_bridge(rows_fit)$extras$step$unit, "rows")
+    expect_identical(drift_step(rows_fit)$unit, "rows")
 })
 
 test_that("id and date columns may be named value, offset or slope", {

@@ -2371,7 +2371,11 @@ positional_bridge_classes <- c(
 # and window models with a single stored value forecast the same value for
 # every row, so neither row order nor gaps change a forecast.
 bridge_date_use <- function(bridge) {
-    step <- if (inherits(bridge, c("snaive_fit_impl", "drift_fit_impl"))) bridge$extras$step else NULL
+    step <- if (inherits(bridge, "snaive_fit_impl")) {
+        bridge$extras$step
+    } else if (inherits(bridge, "drift_fit_impl")) {
+        bridge$extras$steps[[bridge$extras$step_of[1]]]  # one series
+    }
     list(
         sorts_by_date    = inherits(bridge, c("snaive_fit_impl", "drift_fit_impl", "window_function_fit_impl")),
         ties_share_value = !is.null(step),
