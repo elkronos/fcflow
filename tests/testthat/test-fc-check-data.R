@@ -758,36 +758,96 @@ test_that("fc_check_data() gives each series of a large panel its report as a si
     }
 })
 
-test_that("closed positions are the same when counted in bins or by sorting", {
+test_that("closed positions counted as intervals match a count of each position", {
     set.seed(11)
+    covered <- function(z, s, e) vapply(z, function(v) sum(s <= v & v < e), numeric(1))
+    for (rep in 1:40) {
+        n_p  <- sample(0:12, 1)
+        n_b  <- sample(0:6, 1)
+        ps   <- sample(0:39, n_p, replace = TRUE)
+        pe   <- ps + sample(1:15, n_p, replace = TRUE)
+        bs   <- sample(0:39, n_b, replace = TRUE)
+        be   <- bs + sample(1:3, n_b, replace = TRUE)
+        need <- sample(1:3, 1)
+        res  <- check_data_cover(as.numeric(ps), as.numeric(pe), as.numeric(bs), as.numeric(be), need)
+
+        # The rule, position by position
+        z    <- 0:60
+        want <- z[covered(z, ps, pe) >= need & covered(z, bs, be) == 0]
+        got  <- unlist(Map(function(a, b) seq(a, b - 1), res$s, res$e))
+        expect_identical(as.numeric(sort(got)), as.numeric(want))
+        expect_false(is.unsorted(res$s, strictly = TRUE))
+
+        # Closed positions in runs on a cycle of 10 positions, for two series
+        if (length(res$s) == 0) next
+        closed <- list(s = res$s, e = res$e, len = res$e - res$s, cum = cumsum(res$e - res$s), base = c(0, 70))
+        key <- sample(1:2, 20, replace = TRUE)
+        q   <- sample(0:30, 20, replace = TRUE)
+        len <- sample(1:10, 20, replace = TRUE)
+        got <- check_data_closed_in(closed, key, q, len, period = rep(10, 20))
+        want <- mapply(function(k, a, n) {
+            p <- closed$base[k] + (a + seq_len(n) - 1) %% 10
+            sum(covered(p, closed$s, closed$e) > 0)
+        }, key, q, len)
+        expect_identical(got, as.numeric(want))
+    }
+
+    # The union of the intervals of each group
     for (rep in 1:20) {
-        K     <- sample(1:30, 1)
-        n     <- sample(1:400, 1)
-        g     <- sample.int(K, n, replace = TRUE)
-        x     <- sample(c(0L, 3600000L, 7200000L, sample.int(1e8, 5)), n, replace = TRUE)
-        learn <- runif(n) < 0.6
-        seen  <- !learn & runif(n) < 0.5
-        dense  <- check_data_closed_pairs(g, x, learn, seen, K, dense = TRUE)
-        sorted <- check_data_closed_pairs(g, x, learn, seen, K, dense = FALSE)
-        expect_identical(dense$closed, sorted$closed)
-        key <- function(s) sort(paste(s$g, s$x))
-        expect_identical(key(dense$set), key(sorted$set))
-
-        # The rule: at least two learn rows and no seen row
-        pair   <- paste(g, x)
-        n_l    <- tapply(learn, pair, sum)
-        n_s    <- tapply(seen, pair, sum)
-        closed <- names(n_l)[n_l >= 2 & n_s == 0]
-        expect_identical(dense$closed, pair %in% closed)
-        expect_identical(key(dense$set), sort(closed))
-
-        set <- list(g = g[1:min(5, n)], x = x[1:min(5, n)])
-        qg  <- sample.int(K, 50, replace = TRUE)
-        qx  <- sample(x, 50, replace = TRUE)
-        expect_identical(check_data_pair_in(qg, qx, set), paste(qg, qx) %in% paste(set$g, set$x))
+        n   <- sample(1:15, 1)
+        grp <- sample(1:4, n, replace = TRUE)
+        s   <- as.numeric(sample(0:30, n, replace = TRUE))
+        e   <- s + sample(1:8, n, replace = TRUE)
+        u   <- check_data_union(grp, s, e)
+        expect_false(any(u$e <= u$s))
+        for (k in unique(grp)) {
+            z    <- 0:45
+            want <- z[covered(z, s[grp == k], e[grp == k]) > 0]
+            # The union keeps every position of the group, and its total
+            # length below counts each position of a group once
+            expect_true(all(covered(want, u$s, u$e) > 0))
+        }
+        expect_identical(sum(u$e - u$s), sum(vapply(unique(grp), function(k) {
+            sum(covered(0:45, s[grp == k], e[grp == k]) > 0)
+        }, numeric(1))))
     }
 })
 
+test_that("fc_check_data() counts a gap across the fall clock change once for each position", {
+    # Hourly rows in New York with two outages; the first skips 01:00 twice
+    # on the Sunday of the change. One gap does not close that hour.
+    ny  <- "America/New_York"
+    idx <- seq(as.POSIXct("2023-11-02 00:00:00", tz = ny), as.POSIXct("2023-11-07 00:00:00", tz = ny), by = "hour")
+    out <- (idx > as.POSIXct("2023-11-04 21:00:00", tz = ny) & idx < as.POSIXct("2023-11-05 04:00:00", tz = ny)) |
+        (idx > as.POSIXct("2023-11-06 09:00:00", tz = ny) & idx < as.POSIXct("2023-11-06 12:00:00", tz = ny))
+    expect_identical(sum(out), 9L)
+    x <- fc_check_data(tibble::tibble(date = idx[!out]), date)
+    expect_identical(x$calendar, "regular")
+    expect_identical(x$n_missing_periods, 9L)
+})
+
+test_that("fc_check_data() counts closures without listing the skipped steps", {
+    # One-second steps: series with one long outage cannot have closures, and
+    # series with two outages at the same times of day have nights closed
+    b   <- as.POSIXct("2024-03-04 08:00:00", tz = "UTC")
+    one <- tibble::tibble(
+        id   = rep(sprintf("a%03d", 1:250), each = 20),
+        date = rep(b + c(0:9, 86400 + 0:9), 250)
+    )
+    two <- tibble::tibble(
+        id   = rep(sprintf("b%03d", 1:130), each = 30),
+        date = rep(b + c(0:9, 86400 + 0:9, 2 * 86400 + 0:9), 130)
+    )
+    expect_no_warning(x <- fc_check_data(dplyr::bind_rows(one, two), date, id))
+    a <- substr(x$id, 1, 1) == "a"
+    expect_identical(x$step, rep("1 second", 380))
+    expect_identical(x$calendar, ifelse(a, "regular", "weekly closures"))
+    expect_identical(x$n_missing_periods, ifelse(a, 86390L, 0L))
+
+    # A missing second in the second day of one series is still missing
+    y <- fc_check_data(two[-(10 * 30 + 15), ], date, id)
+    expect_identical(y$n_missing_periods, c(rep(0L, 10), 1L, rep(0L, 119)))
+})
 
 # HINTS IN OTHER MESSAGES ----
 

@@ -708,11 +708,9 @@ check_data_grid <- function(cal, grid, gd, sb, wd, ud, pi1, sg, first, last, n_o
     sb_first[gr] <- sb[first[gr]]
     pos <- rep(NA_real_, length(gd))
     pos[rows] <- round((sb[rows] - sb_first[gd[rows]]) / size[gd[rows]])
-    # The wall clock of each date's grid point, for its position in the week:
-    # positions of jittered dates then match the positions of skipped steps
-    gw <- wd
-    gw[rows] <- sb_first[gd[rows]] + size[gd[rows]] * pos[rows] +
-        ifelse(cal$use_wall[gd[rows]], 0, (wd - ud)[rows])
+    # Offset of the wall clock from the steps: zero for steps on the wall
+    # clock, the time zone's offset for steps of elapsed time
+    off <- ifelse(cal$use_wall[gd], 0, wd - ud)
 
     sp   <- which(grid[sg])
     gsp  <- sg[sp]
@@ -722,24 +720,35 @@ check_data_grid <- function(cal, grid, gd, sb, wd, ud, pi1, sg, first, last, n_o
     per_week  <- week / size
     can_close <- grid & size < week & abs(per_week - round(per_week)) < 1e-8
     per_week  <- round(per_week)
+    cal$size       <- size
+    cal$per_week   <- per_week
+    cal$grid_first <- sb_first
 
-    closed  <- NULL
-    n_closed <- rep(0L, K)
-    skipped <- jump
-    gap <- which(jump > 0 & can_close[gsp])
+    closed   <- NULL
+    n_closed <- rep(0, K)
+    skipped  <- jump
+    gap   <- which(jump > 0 & can_close[gsp])
+    # A position is closed only when two gaps of at most a week skip it, so
+    # only series with two such gaps can have closures
+    learn <- jump[gap] + 1 <= per_week[gsp[gap]]
+    n_learn <- tabulate(gsp[gap][learn], K)
+    keep  <- n_learn[gsp[gap]] >= 2
+    gap   <- gap[keep]
     if (length(gap) > 0) {
+        i0   <- pi1[sp][gap]
         gaps <- list(
             g        = gsp[gap],
-            b0       = sb_first[gsp[gap]] + size[gsp[gap]] * pos[pi1[sp][gap]],
+            n0       = pos[i0],
             J        = jump[gap],
-            off_from = (wd - ud)[pi1[sp][gap]],
-            off_to   = (wd - ud)[pi1[sp][gap] + 1],
-            learn    = jump[gap] + 1 <= per_week[gsp[gap]]
+            off_from = off[i0],
+            off_to   = off[i0 + 1],
+            learn    = learn[keep]
         )
-        closed <- check_data_closures(cal, gaps, per_week, gd, gw, can_close, K)
+        obs    <- which(rows & n_learn[gd] >= 2)
+        closed <- check_data_closures(cal, gaps, per_week, gd[obs], pos[obs], off[obs], K)
         if (!is.null(closed)) {
             n_closed <- closed$n
-            skipped[gap] <- gaps$J - check_data_closed_count(closed, gaps, per_week, cal, closed$listed)
+            skipped[gap] <- gaps$J - check_data_closed_count(closed, gaps, cal, closed$listed)
             closed$listed <- NULL
         }
     }
@@ -755,52 +764,157 @@ check_data_grid <- function(cal, grid, gd, sb, wd, ud, pi1, sg, first, last, n_o
     cal$calendar[gr]  <- ifelse(n_closed[gr] > 0, "weekly closures", "regular")
     cal$irregular[gr] <- n_off[gr] > 0
     cal$missing[gr]   <- as.integer(round(missing[gr]))
-    cal$grid_first    <- sb_first
     cal$grid_last     <- rep(NA_real_, K)
     cal$grid_last[gr] <- pos[last[gr]]
-    cal$can_close     <- can_close
-    cal$per_week      <- per_week
     cal$closed        <- closed
     cal$n_closed      <- n_closed
     cal
 }
 
-#' Positions in the week of the steps skipped by gaps
+#' Runs of skipped steps that share the offset of the wall clock
 #'
-#' A gap of `J` skipped steps after the grid position `b0` (base seconds)
-#' covers `J %/% per_week` whole weeks, which hold every position of the week
-#' once, and then `J %% per_week` steps, whose positions are listed. Gaps
-#' shorter than a week are listed whole.
+#' A gap of `J` skipped steps after grid position `n0` covers `J %/% per_week`
+#' whole weeks, which hold every position of the week once, and then the
+#' steps `k1` to `J`. Those steps keep the offset of the date before the gap,
+#' unless the offset changes in the gap (elapsed-time steps across a clock
+#' change): then each run of steps takes its own offset, found by bisection
+#' (a week of steps holds at most one change).
 #'
-#' @return A list with `gap` (index of the gap), `wp` (position in the
-#'   week on the wall clock, from `check_data_week_pos()`) and `k` (the
-#'   number of the step in the listed steps of its gap).
+#' @return A list with `gap` (index of the gap), `k_lo`, `k_hi` (first and
+#'   last step of the run) and `off` (its offset).
 #' @noRd
-check_data_gap_positions <- function(cal, gaps, per_week) {
+check_data_gap_runs <- function(cal, gaps) {
     g    <- gaps$g
-    pw   <- per_week[g]
+    pw   <- cal$per_week[g]
     full <- gaps$J %/% pw
-    e    <- gaps$J - full * pw
-    gi   <- rep.int(seq_along(g), e)
-    if (length(gi) == 0) {
-        return(list(gap = integer(), wp = integer(), k = integer()))
+    k1   <- full * pw + 1
+    k2   <- gaps$J
+    has  <- which(k2 >= k1)
+    gi   <- has
+    lo   <- k1[has]
+    hi   <- k2[has]
+    off  <- gaps$off_from[has]
+    shift <- which(gaps$off_from[has] != gaps$off_to[has])
+    if (length(shift) == 0) {
+        return(list(gap = gi, k_lo = lo, k_hi = hi, off = off))
     }
-    # Step k of a gap is at b0 + size * k. The listed steps follow the whole
-    # weeks of the gap, from one start per gap. Steps on the wall clock need
-    # no offset; elapsed-time steps take the offset of the date before the
-    # gap, or the time zone's when the offset changes in the gap.
-    size  <- cal$size[g]
-    utc   <- !cal$use_wall[g]
-    first <- gaps$b0 + size * (full * pw)
-    off   <- ifelse(utc, gaps$off_from, 0)
-    k     <- sequence(e)
-    wall  <- (first + off)[gi] + size[gi] * k
-    shift <- utc & gaps$off_from != gaps$off_to
-    if (any(shift)) {
-        rows <- which(shift[gi])
-        wall[rows] <- check_data_wall(first[gi[rows]] + size[gi[rows]] * k[rows], cal$tz)
+    # Offsets of the wall clock at step k of gap i
+    at <- function(i, k) {
+        t <- cal$grid_first[g[i]] + cal$size[g[i]] * (gaps$n0[i] + k)
+        check_data_wall(t, cal$tz) - t
     }
-    list(gap = gi, wp = check_data_week_pos(wall), k = k)
+    si   <- has[shift]
+    o_lo <- at(si, lo[shift])
+    o_hi <- at(si, hi[shift])
+    two  <- which(o_lo != o_hi)
+    off[shift] <- o_lo
+    if (length(two) > 0) {
+        b    <- si[two]
+        a_lo <- lo[shift][two]
+        a_hi <- hi[shift][two]
+        o_a  <- o_lo[two]
+        # Bisection: the offset at a_lo is o_a, the one at a_hi is not
+        while (any(a_hi - a_lo > 1)) {
+            act <- which(a_hi - a_lo > 1)
+            mid <- (a_lo[act] + a_hi[act]) %/% 2
+            left <- at(b[act], mid) == o_a[act]
+            a_lo[act[left]]  <- mid[left]
+            a_hi[act[!left]] <- mid[!left]
+        }
+        # The first run ends at a_lo; a second run starts at a_hi
+        hi[shift][two] <- a_lo
+        gi  <- c(gi, b)
+        lo  <- c(lo, a_hi)
+        hi  <- c(hi, k2[b])
+        off <- c(off, o_hi[two])
+    }
+    list(gap = gi, k_lo = lo, k_hi = hi, off = off)
+}
+
+#' Position classes of offsets: the phase of the wall clock within a step
+#' (zero unless a clock change moves the wall clock by part of a step) and
+#' the whole steps of the offset
+#' @noRd
+check_data_phase <- function(off, size) {
+    a   <- floor(off / size + 1e-9)
+    phi <- off - a * size
+    phi[abs(phi) < 1e-6 * size] <- 0
+    list(a = a, phi = round(phi * 1000))
+}
+
+#' Intervals on the cycles of the series, in one coordinate
+#'
+#' Positions of series `g` with phase code `cl` (1 to `C`) on a cycle of
+#' `period` positions take the coordinates `base[(g - 1) * C + cl] + 0` to
+#' `+ period - 1`. A run of `len` positions from `q` (taken modulo the period)
+#' becomes one interval, or two when it wraps.
+#'
+#' @return A list with `s`, `e` (interval `[s, e)`) and `row` (the run).
+#' @noRd
+check_data_cycle_runs <- function(key, q, len, period, base) {
+    q    <- q %% period
+    wrap <- q + len > period
+    first_len <- ifelse(wrap, period - q, len)
+    w    <- which(wrap)
+    list(
+        s   = c(base[key] + q, base[key[w]]),
+        e   = c(base[key] + q + first_len, base[key[w]] + (q + len - period)[w]),
+        row = c(seq_along(key), w)
+    )
+}
+
+#' The union of the intervals of each group
+#'
+#' A gap across a clock change has two runs of steps, which can skip a
+#' position of the wall clock twice (the hour repeated in the fall). Each gap
+#' counts once for a position.
+#' @noRd
+check_data_union <- function(grp, s, e) {
+    multi <- grp %in% grp[duplicated(grp)]
+    if (!any(multi)) {
+        return(list(s = s, e = e))
+    }
+    g  <- grp[multi]
+    ms <- s[multi]
+    me <- e[multi]
+    o  <- order(g, ms, method = "radix")
+    g  <- g[o]
+    ms <- ms[o]
+    me <- me[o]
+    n     <- length(g)
+    first <- c(TRUE, g[-1L] != g[-n])
+    rank  <- cumsum(first)
+    lo    <- ms[first][rank]
+    # Running end within each group: the shift keeps the groups apart
+    span  <- max(me - lo) + 1
+    run_e <- cummax(rank * span + (me - lo)) - rank * span + lo
+    prev  <- c(-Inf, run_e[-n])
+    prev[first] <- -Inf
+    block <- cumsum(ms > prev)
+    last  <- c(block[-1L] != block[-n], TRUE)
+    list(s = c(s[!multi], ms[ms > prev]), e = c(e[!multi], run_e[last]))
+}
+
+#' Intervals `[s, e)` where at least `need` intervals of `ps`, `pe` overlap
+#' and no interval of `bs`, `be` does (all in one coordinate)
+#' @noRd
+check_data_cover <- function(ps, pe, bs, be, need = 2) {
+    x <- c(ps, pe, bs, be)
+    if (length(ps) == 0) {
+        return(list(s = numeric(), e = numeric()))
+    }
+    np <- length(ps)
+    nb <- length(bs)
+    o  <- order(x, method = "radix")
+    x  <- x[o]
+    cp <- cumsum(rep(c(1, -1, 0, 0), c(np, np, nb, nb))[o])
+    cb <- cumsum(rep(c(0, 0, 1, -1), c(np, np, nb, nb))[o])
+    m    <- length(x)
+    last <- c(x[-1L] != x[-m], TRUE)
+    ux <- x[last]
+    on <- which(cp[last] >= need & cb[last] == 0)
+    # Every interval ends, so the last coordinate is never the start of one
+    list(s = ux[on], e = ux[on + 1L])
 }
 
 #' Closed positions in the week of each series
@@ -810,156 +924,158 @@ check_data_gap_positions <- function(cal, gaps, per_week) {
 #' `time_future_index()`. For steps that divide a day, a time of day that the
 #' series never uses and that two such gaps skip is closed on every day, so
 #' the nights of intraday sessions are closures after two nights. Each gap
-#' counts once for a time of day, however many days it spans.
+#' counts once for a time of day, from its first day of steps.
 #'
-#' The skipped and the observed positions are counted together for each
-#' pair of series and position, by `check_data_closed_pairs()`.
+#' Positions are counted as intervals on the cycle of each series and phase
+#' (`check_data_cover()`), so the work grows with the gaps and the dates,
+#' not with the skipped steps.
 #'
-#' @return `NULL` when nothing is closed, else a list with `week` (series `g`
-#'   and position `x` of the positions closed in the week only), `day` (series
-#'   `g` and time of day `x` of the times closed on every day), `n` (closed
-#'   positions in a week, per series) and `listed` (closed steps among the
-#'   steps listed for each gap).
+#' @param og,on,ooff Series, grid position and offset of the dates of the
+#'   series that have gaps.
+#' @return `NULL` when nothing is closed, else a list with the closed
+#'   intervals (`s`, `e`, `len`, `cum` in the coordinate of `base`), `n`
+#'   (closed positions in a week, per series), the phase codes (`phis`, `C`),
+#'   `base` and `listed` (closed steps among the steps after the whole weeks
+#'   of each gap).
 #' @noRd
-check_data_closures <- function(cal, gaps, per_week, gd, wd, can_close, K) {
+check_data_closures <- function(cal, gaps, per_week, og, on, ooff, K) {
     if (!any(gaps$learn)) {
         return(NULL)
     }
-    # Each gap lists at most a week of steps; very fine steps with long gaps
-    # would list too many
-    listed <- gaps$J - (gaps$J %/% per_week[gaps$g]) * per_week[gaps$g]
-    if (sum(listed) > 2e7) {
-        cli::cli_warn(c(
-            "Too many skipped steps to look for closures in the week.",
-            i = "All gaps count as missing periods."
-        ))
-        return(NULL)
-    }
-    pos <- check_data_gap_positions(cal, gaps, per_week)
-    if (!any(gaps$learn[pos$gap])) {
-        return(NULL)
-    }
-    rows  <- can_close[gd]
-    n_sk  <- length(pos$gap)
-    n_ob  <- sum(rows)
-    g     <- c(gaps$g[pos$gap], gd[rows])
-    wp    <- c(pos$wp, check_data_week_pos(wd[rows]))
-    learn <- c(gaps$learn[pos$gap], rep(FALSE, n_ob))
-    seen  <- rep(c(FALSE, TRUE), c(n_sk, n_ob))
+    runs <- check_data_gap_runs(cal, gaps)
+    rg   <- gaps$g[runs$gap]
+    size <- cal$size
+
+    # Phase codes of the runs and of the dates
+    ph_r <- check_data_phase(runs$off, size[rg])
+    ph_o <- check_data_phase(ooff, size[og])
+    phis <- unique(c(ph_r$phi, ph_o$phi))
+    C    <- length(phis)
+    key_r <- (rg - 1L) * C + match(ph_r$phi, phis)
+    key_o <- (og - 1L) * C + match(ph_o$phi, phis)
+
+    # One coordinate for all cycles: a week of positions per series and phase
+    pw    <- rep(ifelse(is.na(per_week), 1, per_week + 1), each = C)
+    wbase <- c(0, cumsum(pw))[seq_along(pw)]
+    q_r   <- gaps$n0[runs$gap] + runs$k_lo + ph_r$a
+    q_o   <- on + ph_o$a
+    P_r   <- per_week[rg]
+    P_o   <- per_week[og]
+    len_r <- runs$k_hi - runs$k_lo + 1
 
     # Times of day closed on every day, for steps shorter than a day that
-    # divide it (with a step of a day, every date of a series has the same
-    # time of day, which is never closed). A gap teaches each time of day
-    # once, from its first day of steps: two days of one outage are not two
-    # nights.
-    learn_day <- learn & c(pos$k <= 86400 / cal$size[gaps$g[pos$gap]] + 1e-8, rep(FALSE, n_ob))
-    daily <- cal$size < 86400 & abs(86400 / cal$size - round(86400 / cal$size)) < 1e-8
-    dl    <- which(daily[g])
-    day   <- rep(FALSE, length(g))
-    day_set <- list(g = integer(), x = integer())
-    if (length(dl) == length(g)) {
-        d <- check_data_closed_pairs(g, wp %% 86400000L, learn_day, seen, K)
-        day     <- d$closed
-        day_set <- d$set
-    } else if (length(dl) > 0) {
-        d <- check_data_closed_pairs(g[dl], wp[dl] %% 86400000L, learn_day[dl], seen[dl], K)
-        day[dl] <- d$closed
-        day_set <- d$set
-    }
-    # Positions closed in the week, among those not closed every day (all
-    # rows of a position share its time of day)
-    if (length(day_set$g) > 0) {
-        open <- which(!day)
-        w    <- check_data_closed_pairs(g[open], wp[open], learn[open], seen[open], K)
-    } else {
-        open <- seq_along(g)
-        w    <- check_data_closed_pairs(g, wp, learn, seen, K)
+    # divide it: two gaps, each from its first day of steps
+    D     <- ifelse(per_week > 7 & per_week %% 7 == 0, per_week / 7, NA)
+    dc    <- list(s = numeric(), e = numeric())
+    l_day <- which(gaps$learn[runs$gap] & !is.na(D[rg]) & runs$k_lo <= D[rg])
+    if (length(l_day) > 0) {
+        pd    <- rep(ifelse(is.na(D), 1, D + 1), each = C)
+        dbase <- c(0, cumsum(pd))[seq_along(pd)]
+        lr    <- l_day
+        dlen  <- pmin(runs$k_hi[lr], D[rg[lr]]) - runs$k_lo[lr] + 1
+        pos_d <- check_data_cycle_runs(key_r[lr], q_r[lr], dlen, D[rg[lr]], dbase)
+        pos_d <- check_data_union(runs$gap[lr][pos_d$row], pos_d$s, pos_d$e)
+        od    <- which(!is.na(D[og]))
+        seen_d <- unique(dbase[key_o[od]] + q_o[od] %% D[og[od]])
+        dc    <- check_data_cover(pos_d$s, pos_d$e, seen_d, seen_d + 1)
+        if (length(dc$s) > 0) {
+            # The same times on each day of the week
+            kd  <- findInterval(dc$s, dbase)
+            d_k <- D[(kd - 1L) %/% C + 1L]
+            rel <- dc$s - dbase[kd]
+            j   <- rep(0:6, each = length(kd))
+            dc  <- list(
+                s = rep(wbase[kd] + rel, 7) + j * rep(d_k, 7),
+                e = rep(wbase[kd] + rel + dc$e - dc$s, 7) + j * rep(d_k, 7)
+            )
+        }
     }
 
-    n <- tabulate(w$set$g, K) + 7L * tabulate(day_set$g, K)
-    if (all(n == 0)) {
+    # Positions closed in the week, among those not closed every day
+    lw     <- which(gaps$learn[runs$gap])
+    pos_w  <- check_data_cycle_runs(key_r[lw], q_r[lw], len_r[lw], P_r[lw], wbase)
+    pos_w  <- check_data_union(runs$gap[lw][pos_w$row], pos_w$s, pos_w$e)
+    seen_w <- unique(wbase[key_o] + q_o %% P_o)
+    wc     <- check_data_cover(pos_w$s, pos_w$e, c(seen_w, dc$s), c(seen_w + 1, dc$e))
+
+    s <- c(wc$s, dc$s)
+    if (length(s) == 0) {
         return(NULL)
     }
-    hit <- day
-    hit[open] <- w$closed
-    hit <- hit[seq_len(n_sk)]
-    list(
-        week   = w$set,
-        day    = day_set,
-        n      = n,
-        listed = tabulate(pos$gap[hit], length(gaps$g))
+    e   <- c(wc$e, dc$e)
+    o   <- order(s, method = "radix")
+    s   <- s[o]
+    e   <- e[o]
+    len <- e - s
+    kg  <- (findInterval(s, wbase) - 1L) %/% C + 1L
+    closed <- list(
+        s = s, e = e, len = len, cum = cumsum(len),
+        n = check_data_sum_by(kg, len, K),
+        phis = phis, C = C, base = wbase
     )
+
+    # Closed steps of each gap after its whole weeks
+    in_run <- check_data_closed_in(closed, key_r, q_r, len_r, P_r)
+    closed$listed <- as.numeric(rowsum(c(in_run, numeric(length(gaps$g))),
+                                       c(runs$gap, seq_along(gaps$g)), reorder = TRUE)[, 1])
+    closed
 }
 
-#' Pairs of series and position that are closed: at least two `learn` rows
-#' and no `seen` row
-#'
-#' With few distinct positions, each pair of series and position has a bin
-#' and `tabulate()` counts the rows; otherwise the rows are sorted by series
-#' and position, and each pair is a run of rows. Both give the same result.
-#'
-#' @param g,x Series (1 to `K`) and position (integer) of each row.
-#' @param learn,seen Logical along the rows.
-#' @param dense `NULL` to choose by the number of bins, or `TRUE` or `FALSE`.
-#' @return A list with `closed` (logical along the rows: the row's pair is
-#'   closed) and `set` (`g` and `x` of the closed pairs).
+#' Sums of `w` in the groups 1 to `K`
 #' @noRd
-check_data_closed_pairs <- function(g, x, learn, seen, K, dense = NULL) {
-    ux <- unique(x)
-    nb <- as.numeric(K) * length(ux)
-    if (is.null(dense)) {
-        dense <- nb <= 4 * length(g) && nb < .Machine$integer.max
+check_data_sum_by <- function(g, w, K) {
+    out <- numeric(K)
+    if (length(g) > 0) {
+        s <- rowsum(w, g, reorder = TRUE)
+        out[as.integer(rownames(s))] <- s[, 1]
     }
-    if (dense) {
-        L    <- length(ux)
-        key  <- (g - 1L) * L + match(x, ux)
-        shut <- tabulate(key[learn], nb) >= 2 & tabulate(key[seen], nb) == 0
-        k    <- which(shut) - 1L
-        return(list(closed = shut[key], set = list(g = k %/% L + 1L, x = ux[k %% L + 1L])))
-    }
-    o     <- order(g, x, method = "radix")
-    start <- !check_data_repeat(g[o], x[o])
-    run   <- cumsum(start)
-    n_run <- run[length(run)]
-    shut  <- tabulate(run[learn[o]], n_run) >= 2 & tabulate(run[seen[o]], n_run) == 0
-    closed <- logical(length(g))
-    closed[o] <- shut[run]
-    r <- o[start][shut]
-    list(closed = closed, set = list(g = g[r], x = x[r]))
+    out
 }
 
-#' Whether pairs of series and position are in a set of such pairs
+#' Closed positions in runs of `len` positions from `q`, on the week cycle of
+#' series and phase `key`
 #' @noRd
-check_data_pair_in <- function(g, x, set) {
-    m <- length(g)
-    k <- length(set$g)
-    if (m == 0 || k == 0) {
-        return(rep(FALSE, m))
+check_data_closed_in <- function(closed, key, q, len, period) {
+    if (length(key) == 0) {
+        return(numeric())
     }
-    G   <- c(set$g, g)
-    X   <- c(set$x, x)
-    o   <- order(G, X, method = "radix")
-    run <- cumsum(!check_data_repeat(G[o], X[o]))
-    has <- tabulate(run[o <= k], run[length(run)]) > 0
-    out <- logical(k + m)
-    out[o] <- has[run]
-    out[k + seq_len(m)]
+    r <- check_data_cycle_runs(key, q, len, period, closed$base)
+    cum_at <- function(z) {
+        i   <- findInterval(z, closed$s)
+        out <- numeric(length(z))
+        ok  <- i > 0
+        j   <- i[ok]
+        out[ok] <- closed$cum[j] - closed$len[j] + pmin(z[ok] - closed$s[j], closed$len[j])
+        out
+    }
+    hit <- cum_at(r$e) - cum_at(r$s)
+    as.numeric(rowsum(c(hit, numeric(length(key))), c(r$row, seq_along(key)), reorder = TRUE)[, 1])
 }
 
 #' Closed steps in each gap
 #'
-#' @param listed Closed steps among the steps listed for each gap, when
+#' @param listed Closed steps after the whole weeks of each gap, when
 #'   already counted.
 #' @noRd
-check_data_closed_count <- function(closed, gaps, per_week, cal, listed = NULL) {
+check_data_closed_count <- function(closed, gaps, cal, listed = NULL) {
     if (is.null(listed)) {
-        pos    <- check_data_gap_positions(cal, gaps, per_week)
-        g      <- gaps$g[pos$gap]
-        hit    <- check_data_pair_in(g, pos$wp, closed$week) |
-            check_data_pair_in(g, pos$wp %% 86400000L, closed$day)
-        listed <- tabulate(pos$gap[hit], length(gaps$g))
+        runs <- check_data_gap_runs(cal, gaps)
+        rg   <- gaps$g[runs$gap]
+        ph   <- check_data_phase(runs$off, cal$size[rg])
+        cl   <- match(ph$phi, closed$phis)
+        ok   <- !is.na(cl)
+        hit  <- numeric(length(runs$gap))
+        hit[ok] <- check_data_closed_in(
+            closed,
+            key    = (rg[ok] - 1L) * closed$C + cl[ok],
+            q      = gaps$n0[runs$gap][ok] + runs$k_lo[ok] + ph$a[ok],
+            len    = (runs$k_hi - runs$k_lo + 1)[ok],
+            period = cal$per_week[rg[ok]]
+        )
+        listed <- as.numeric(rowsum(c(hit, numeric(length(gaps$g))),
+                                    c(runs$gap, seq_along(gaps$g)), reorder = TRUE)[, 1])
     }
-    full <- gaps$J %/% per_week[gaps$g]
+    full <- gaps$J %/% cal$per_week[gaps$g]
     full * closed$n[gaps$g] + listed
 }
 
@@ -1100,18 +1216,18 @@ check_data_future_gap <- function(cal, f1, tz, is_date, K) {
         J    <- round((base - cal$grid_first[gr]) / cal$size[gr]) - cal$grid_last[gr] - 1
         J    <- pmax(J, 0)
         out[gr] <- J > 0
-        close <- which(J > 0 & cal$can_close[gr] & !is.null(cal$closed))
-        listed <- J[close] - (J[close] %/% cal$per_week[gr[close]]) * cal$per_week[gr[close]]
-        if (length(close) > 0 && sum(listed) <= 2e7) {
-            g <- gr[close]
+        close <- which(J > 0 & cal$n_closed[gr] > 0)
+        if (length(close) > 0) {
+            g    <- gr[close]
+            wall <- cal$use_wall[g]
             gaps <- list(
                 g        = g,
-                b0       = cal$grid_first[g] + cal$size[g] * cal$grid_last[g],
+                n0       = cal$grid_last[g],
                 J        = J[close],
-                off_from = cal$last_w[g] - cal$last_u[g],
-                off_to   = f1_w[g] - f1[g]
+                off_from = ifelse(wall, 0, cal$last_w[g] - cal$last_u[g]),
+                off_to   = ifelse(wall, 0, f1_w[g] - f1[g])
             )
-            n_closed <- check_data_closed_count(cal$closed, gaps, cal$per_week, cal)
+            n_closed <- check_data_closed_count(cal$closed, gaps, cal)
             out[g] <- gaps$J - n_closed > 0
         }
     }
@@ -1212,13 +1328,6 @@ check_data_once <- function(x, f) {
         }
     }
     f(x)
-}
-
-#' Position in the week, in whole milliseconds from Sunday 00:00, as an
-#' integer (1970-01-01 was a Thursday, 4 days or 345600000 ms after Sunday)
-#' @noRd
-check_data_week_pos <- function(wall) {
-    as.integer(round(wall * 1000 + 345600000) %% 604800000)
 }
 
 #' Months since year 0 of days since 1970-01-01
