@@ -201,8 +201,13 @@
 #'   for missing periods, but a missing row in them cannot be detected. Gaps
 #'   count as such a calendar only when they fall mostly on weekdays or
 #'   times of day that the series never uses, so rows missing at random
-#'   abort however many are missing. Time stamps with some jitter, such as
-#'   bars a second off the hour, are put on the grid of their step first.
+#'   abort, also when more than half of the periods are missing. This holds
+#'   for series of at least four weeks that lack up to about 60% of their
+#'   periods. In shorter series, or with more missing, a weekday or hour
+#'   can be missed in every week by chance and look closed: the series is
+#'   then fit by row order without a message. Time stamps with some jitter,
+#'   such as bars a second off the hour, are put on the grid of their step
+#'   first.
 #'
 #' @section Fit Details:
 #'

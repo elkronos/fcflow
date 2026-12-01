@@ -128,6 +128,34 @@ test_that("rows missing at random never make a calendar of rows", {
     expect_identical(baseline_time_step(days[keep(300)], period = 7)$unit, "secs")
     expect_identical(baseline_time_step(weeks[keep(300)], period = 52)$unit, "secs")
     expect_identical(baseline_time_step(hours[keep(504)], period = 24)$unit, "secs")
+
+    # 60% missing: the median spacing is two periods or more, and the step
+    # is still one period (also for daily date-times across clock changes)
+    set.seed(3)
+    keep4  <- function(n) sort(c(1, n, sample(2:(n - 1), round(0.4 * (n - 2)))))
+    hours5 <- as.POSIXct("2024-03-04", tz = "UTC") + 3600 * (0:839)
+    months <- seq(as.Date("2000-01-01"), by = "month", length.out = 150)
+    ny     <- seq(as.POSIXct("2024-01-01", tz = "America/New_York"), by = "day", length.out = 300)
+    expect_identical(baseline_time_step(days[keep4(300)], period = 7), list(unit = "secs", size = 86400))
+    expect_identical(baseline_time_step(weeks[keep4(300)], period = 52), list(unit = "secs", size = 604800))
+    expect_identical(baseline_time_step(hours5[keep4(840)], period = 24), list(unit = "secs", size = 3600))
+    expect_identical(baseline_time_step(months[keep4(150)], period = 12), list(unit = "months", size = 1))
+    expect_identical(baseline_time_step(ny[keep4(300)], period = 7), list(unit = "secs", size = 86400))
+})
+
+test_that("time_base_spacing() keeps the median of calendars with uneven spacings", {
+    day <- 86400
+    # Mon/Wed/Fri, Tue/Thu, Mon/Thu and semi-monthly spacings are not whole
+    # multiples of the smallest one
+    expect_identical(time_base_spacing(rep(c(2, 2, 3), 10) * day), 2 * day)
+    expect_identical(time_base_spacing(rep(c(2, 5), 10) * day), 3.5 * day)
+    expect_identical(time_base_spacing(rep(c(3, 4), 10) * day), 3.5 * day)
+    expect_identical(time_base_spacing(rep(c(14, 17, 14, 16, 13, 18), 4) * day), 15 * day)
+    # One short spacing among many is no step
+    expect_identical(time_base_spacing(c(3600, rep(day, 30))), day)
+    # Spacings of 1 to 4 days, a fifth of them one day
+    expect_identical(time_base_spacing(rep(c(1, 2, 2, 3, 4), 6) * day), day)
+    expect_identical(time_base_spacing(numeric()), NA_real_)
 })
 
 test_that("calendars with closures in the week keep row order", {

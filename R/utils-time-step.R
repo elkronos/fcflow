@@ -10,7 +10,9 @@
 #' (never across series, whose dates can use different anchors such as month
 #' starts and month ends). Monthly, quarterly and yearly data step by
 #' calendar months (their length in days varies); other data by the median
-#' spacing in seconds. Series whose dates are regular in rows but not in
+#' spacing in seconds. Rows missing at random raise the median above the
+#' step, so the step is the spacing of one period when the spacings show it
+#' (see `time_base_spacing()`). Series whose dates are regular in rows but not in
 #' calendar time (see `snaive_gap_calendar()`) place positions by the order
 #' of their dates: the step is "rows" when every series does, and otherwise
 #' `rows_ids` lists the ids of the series that do. The step is also "rows"
@@ -46,9 +48,14 @@ baseline_time_step <- function(idx, group = NULL, period = NULL) {
         if (all(dm %% size == 0)) {
             return(list(unit = "months", size = size))
         }
+        # Months missing at random raise the median above the step
+        base <- time_base_spacing(dm)
+        if (base < size && all(dm %% base == 0)) {
+            return(list(unit = "months", size = base))
+        }
     }
     ds   <- unlist(lapply(parts, function(d) diff(baseline_seconds(d))))
-    size <- stats::median(ds)
+    size <- time_base_spacing(ds)
     rows <- vapply(parts, snaive_gap_calendar, logical(1), size = size, period = period)
     if (all(rows)) {
         return(list(unit = "rows", size = 1))
@@ -58,6 +65,56 @@ baseline_time_step <- function(idx, group = NULL, period = NULL) {
         step$rows_ids <- unique(group)[as.integer(names(parts))[rows]]
     }
     step
+}
+
+#' Step of a set of spacings
+#'
+#' The median spacing, or the spacing of one period when rows missing at
+#' random raise the median above it (a daily series with more than half of
+#' its days missing has a median spacing of two days or more). The spacing
+#' of one period is the median of the spacings under 1.5 times the smallest
+#' one (so a day of 23 or 25 hours at a clock change counts as a day). It
+#' is the step when the median spacing is at least 1.5 times it, every
+#' spacing is within 5% of a whole multiple of it, and at least one in ten
+#' spacings is one period. Calendars whose spacings are not whole multiples
+#' of their smallest one (Mon/Wed/Fri, Tue/Thu, semi-monthly) keep the
+#' median.
+#'
+#' @param ds Spacings (positive), in seconds or calendar months.
+#' @return The step.
+#' @noRd
+time_base_spacing <- function(ds) {
+    if (length(ds) == 0) {
+        return(NA_real_)
+    }
+    time_base_spacings(ds, rep(1L, length(ds)), 1L, stats::median(ds))
+}
+
+#' Step of the spacings of each series
+#'
+#' `time_base_spacing()` for the spacings `ds` of the series `g` (1 to `k`)
+#' at once, given the median spacing `size` of each series.
+#'
+#' @return `size`, with the spacing of one period for each series whose
+#'   spacings show rows missing at random.
+#' @noRd
+time_base_spacings <- function(ds, g, k, size) {
+    if (length(ds) == 0) {
+        return(size)
+    }
+    o     <- order(g, ds)
+    first <- o[!duplicated(g[o])]
+    lo    <- rep(NA_real_, k)
+    lo[g[first]] <- ds[first]
+    near  <- ds < 1.5 * lo[g]
+    base  <- drift_group_median(ds[near], g[near], k)
+    r     <- ds / base[g]
+    n_off <- tabulate(g[abs(r - round(r)) > 0.05], nbins = k)
+    n_one <- tabulate(g[round(r) == 1], nbins = k)
+    use   <- !is.na(base) & base > 0 & size >= 1.5 * base & n_off == 0 &
+        n_one >= 0.1 * tabulate(g, nbins = k)
+    size[use] <- base[use]
+    size
 }
 
 #' Whether one series is regular in rows but not in calendar time
@@ -83,8 +140,11 @@ baseline_time_step <- function(idx, group = NULL, period = NULL) {
 #' use and that gaps of at most a week skip at least twice must account for
 #' at least half of the steps that those gaps skip. Rows missing at random
 #' (for example dropped by na.omit) skip positions that other weeks use, so
-#' they keep date positions however many are missing, and so do steps that
-#' do not divide a week (weekly data, for one). Time stamps with some jitter
+#' they keep date positions, and so do steps that do not divide a week
+#' (weekly data, for one). In a series of a few weeks, or one that lacks
+#' most of its steps, a position can be missed in every week by chance and
+#' look closed: series of at least four weeks that lack up to about 60% of
+#' their steps keep date positions. Time stamps with some jitter
 #' are put on the grid of their step first (see `time_snap_grid()`).
 #'
 #' @param d Sorted unique dates of one series.

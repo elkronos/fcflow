@@ -817,6 +817,22 @@ test_that("drift through the formula interface leaves out rows missing at random
     formula_fit <- drift_spec() %>% fit(value ~ date, data = data)
     expect_identical(drift_step(formula_fit)$unit, "secs")
     expect_equal(predict(formula_fit, future)$.pred, ref, tolerance = 1e-10)
+
+    # 60% of the days missing: the median spacing is two days or more, and
+    # the drift is still per day
+    many <- tibble::tibble(
+        date  = seq(as.Date("2024-01-01"), by = "day", length.out = 200),
+        value = 100 + 0.5 * (1:200)
+    )
+    set.seed(1)
+    many$value[sort(sample(2:199, 120))] <- NA
+    many_fit <- drift_spec() %>% fit(value ~ date, data = many)
+    expect_identical(drift_step(many_fit), list(unit = "secs", size = 86400))
+    expect_equal(
+        predict(many_fit, tibble::tibble(date = max(many$date) + 1:3))$.pred,
+        c(200.5, 201, 201.5),
+        tolerance = 1e-10
+    )
     xy_fit <- drift_spec() %>% parsnip::fit_xy(x = data["date"], y = data$value)
     expect_equal(predict(xy_fit, future)$.pred, ref, tolerance = 1e-10)
 

@@ -72,7 +72,7 @@ test_that("brown aborts on missing periods in the date index", {
     expect_error(fit(spec, value ~ date, data = weekly[-40, ]), class = "fc_brown_missing_periods")
 })
 
-test_that("brown aborts however many rows are missing at random", {
+test_that("brown aborts on rows missing at random, also on more than half of them", {
 
     # Many gaps are not a calendar: only gaps on weekdays or hours that the
     # series never uses are. Every third daily value missing, dropped by
@@ -104,6 +104,15 @@ test_that("brown aborts however many rows are missing at random", {
         value = 10 + 0.2 * (1:504)
     )
     expect_error(fit(spec, value ~ date, data = hourly[sort(sample(504, 353)), ]), class = "fc_brown_missing_periods")
+
+    # 60% of the days, weeks and months missing: the median spacing is two
+    # periods or more, and the step is still one period
+    for (by in c("day", "week", "month")) {
+        set.seed(7)
+        data <- brown_in_data(200, by = by)
+        data$value[sort(sample(2:199, 120))] <- NA
+        expect_error(fit(spec, value ~ date, data = data), class = "fc_brown_missing_periods", info = by)
+    }
 
     # Business days, which skip about as many days, fit: weekends are closed
     business <- days[!format(days$date, "%u") %in% c("6", "7"), ]
