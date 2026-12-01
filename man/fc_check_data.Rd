@@ -69,14 +69,15 @@ rows;
 \item \code{future_gap}: steps of the calendar skipped between \code{end} and the
 first later future date;
 \item \code{xregs_missing}: regressors absent from the future rows or missing in
-the rows of the series, separated by commas ("" when none);
+the rows of the series, separated by commas ("" when none, \code{NA} when
+no regressors are checked);
 \item \code{issues}: the problems found, separated by commas ("" when none):
 "NA dates", "duplicated dates", "missing periods", "irregular steps",
 "NA values", "constant", "short", "no future rows", "future overlap",
 "future gap" and "missing regressors".
 }
 
-Without future rows the last five columns before \code{issues} are \code{NA}. The
+Without future rows the last four columns before \code{issues} are \code{NA}. The
 attributes \code{date_var}, \code{id_var}, \code{value_var}, \code{xregs}, \code{min_n}, \code{future}
 and, with future rows, \code{unknown_ids} (ids of future rows that have no
 history) describe the check. Printing shows a summary of the issues before

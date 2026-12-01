@@ -612,6 +612,25 @@ test_that("fc_check_data() finds future gaps on the calendar of each series", {
     }
 })
 
+test_that("the help of fc_check_data() names the columns that are NA without future rows", {
+    x <- fc_check_data(cd_history(), date, id, value)
+    future_cols <- c("n_future", "future_overlap", "future_gap", "xregs_missing")
+    expect_identical(names(x)[match("issues", names(x)) - 4:1], future_cols)
+    expect_true(all(vapply(future_cols, function(col) all(is.na(x[[col]])), logical(1))))
+    expect_false(anyNA(x$short))
+
+    # With future rows and no regressors to check, xregs_missing is NA
+    y <- fc_check_data(dplyr::select(cd_history(), -x), date, id, value, new_data = cd_future())
+    expect_identical(y$xregs_missing, rep(NA_character_, 4))
+
+    # The help page says so
+    rd_file <- system.file("man", "fc_check_data.Rd", package = "fcflow")
+    rd <- if (nzchar(rd_file)) tools::parse_Rd(rd_file) else tools::Rd_db("fcflow")[["fc_check_data.Rd"]]
+    skip_if(is.null(rd), "no help page of fc_check_data()")
+    txt <- gsub("\\s+", " ", paste(utils::capture.output(tools::Rd2txt(rd)), collapse = " "))
+    expect_true(grepl("the last four columns before", txt, fixed = TRUE))
+    expect_true(grepl("when no regressors are checked", txt, fixed = TRUE))
+})
 
 # NESTED DATA ----
 

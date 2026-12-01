@@ -57,13 +57,14 @@
 #'   - `future_gap`: steps of the calendar skipped between `end` and the
 #'     first later future date;
 #'   - `xregs_missing`: regressors absent from the future rows or missing in
-#'     the rows of the series, separated by commas ("" when none);
+#'     the rows of the series, separated by commas ("" when none, `NA` when
+#'     no regressors are checked);
 #'   - `issues`: the problems found, separated by commas ("" when none):
 #'     "NA dates", "duplicated dates", "missing periods", "irregular steps",
 #'     "NA values", "constant", "short", "no future rows", "future overlap",
 #'     "future gap" and "missing regressors".
 #'
-#'   Without future rows the last five columns before `issues` are `NA`. The
+#'   Without future rows the last four columns before `issues` are `NA`. The
 #'   attributes `date_var`, `id_var`, `value_var`, `xregs`, `min_n`, `future`
 #'   and, with future rows, `unknown_ids` (ids of future rows that have no
 #'   history) describe the check. Printing shows a summary of the issues before
