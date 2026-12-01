@@ -497,3 +497,35 @@ test_that("rows that a panel transform drops are NA and give the NA warning", {
         )
     expect_error(predict(single, single_parts$new), "returned 2 values for 3 rows")
 })
+
+test_that("a single-series step that keeps one row aborts, and zero forged rows give zero predictions", {
+
+    parts <- loop_split(loop_lags(1)(loop_series()), n_new = 6)
+    lm_spec <- parsnip::linear_reg() %>% parsnip::set_engine("lm")
+
+    # With a one-row train_tail and chunk_size 3, the transform keeps only
+    # the first row of each later chunk. The loop used to repeat that one
+    # prediction for every row of the chunk, without a warning.
+    model <- lm_spec %>%
+        fit(value ~ value_lag1, data = parts$train) %>%
+        recursive(
+            transform = function(data) tidyr::drop_na(loop_lags(1)(data), value_lag1),
+            train_tail = tail(parts$train, 1), chunk_size = 3
+        )
+    expect_error(predict(model, parts$new), "returned 1 value for 3 rows")
+
+    # A recipe that removes every row of new_data leaves no rows to predict.
+    # predict() returns zero rows, as fc_forecast() does, instead of an
+    # internal "subscript out of bounds" error.
+    wflw <- workflows::workflow() %>%
+        workflows::add_recipe(
+            recipes::recipe(value ~ value_lag1, data = parts$train) %>%
+                recipes::step_naomit(value_lag1, skip = FALSE)
+        ) %>%
+        workflows::add_model(lm_spec) %>%
+        fit(parts$train) %>%
+        recursive(transform = loop_lags(1), train_tail = tail(parts$train, 1))
+
+    no_lags <- parts$new %>% dplyr::mutate(value_lag1 = NA_real_)
+    expect_identical(predict(wflw, no_lags), tibble::tibble(.pred = numeric(0)))
+})
