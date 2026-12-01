@@ -124,6 +124,13 @@ models will be fit.
 
 The engine uses \code{\link[forecast:croston]{forecast::croston()}}.
 
+For intermittent demand, see also \code{\link[=intermittent_reg]{intermittent_reg()}}: its "croston"
+engine is Croston's method implemented in \code{fcflow}, next to the
+Syntetos-Boylan approximation ("sba"), the Teunter-Syntetos-Babai method
+("tsb") and the aggregate-disaggregate approach ("adida"). Its engines fit
+each series of a panel when \code{id} is set, and stop on negative or missing
+values and on dates that skip periods.
+
 Function Parameters:
 
 \if{html}{\out{<div class="sourceCode">}}\preformatted{#> function (y, h = 10, alpha = 0.1, x = y)
@@ -435,5 +442,6 @@ Brown, R. G. (1963). Smoothing, Forecasting and Prediction of
 Discrete Time Series. Prentice-Hall.
 }
 \seealso{
-\code{fit.model_spec()}, \code{set_engine()}
+\code{\link[=intermittent_reg]{intermittent_reg()}} for intermittent demand, \code{fit.model_spec()},
+\code{set_engine()}
 }

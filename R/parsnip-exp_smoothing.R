@@ -92,6 +92,13 @@
 #'
 #' The engine uses [forecast::croston()].
 #'
+#' For intermittent demand, see also [intermittent_reg()]: its "croston"
+#' engine is Croston's method implemented in `fcflow`, next to the
+#' Syntetos-Boylan approximation ("sba"), the Teunter-Syntetos-Babai method
+#' ("tsb") and the aggregate-disaggregate approach ("adida"). Its engines fit
+#' each series of a panel when `id` is set, and stop on negative or missing
+#' values and on dates that skip periods.
+#'
 #' Function Parameters:
 #' ```{r echo = FALSE}
 #' str(forecast::croston)
@@ -264,7 +271,8 @@
 #' @references Brown, R. G. (1963). Smoothing, Forecasting and Prediction of
 #'  Discrete Time Series. Prentice-Hall.
 #'
-#' @seealso `fit.model_spec()`, `set_engine()`
+#' @seealso [intermittent_reg()] for intermittent demand, `fit.model_spec()`,
+#'  `set_engine()`
 #'
 #' @examplesIf rlang::is_installed("smooth")
 #' library(dplyr)
