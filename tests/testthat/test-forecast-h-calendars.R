@@ -247,6 +247,16 @@ test_that("daily and 2-hour steps continue on the wall clock across a clock chan
         format(time_future_index(bars, 8)),
         paste(rep(c("2023-03-10", "2023-03-13"), each = 4), sprintf("%02d:00:00", c(9, 11, 13, 15)))
     )
+
+    # Mon/Wed/Fri at midnight in New York from September to December, across
+    # the change of 2023-11-05: whole days apart on the wall clock, though
+    # not in elapsed time
+    d   <- hcal_days("2023-09-01", 106)
+    mwf <- as.POSIXct(format(d[hcal_wday(d) %in% c(1, 3, 5)]), tz = "America/New_York")
+    expect_identical(
+        format(time_future_index(mwf, 6), "%Y-%m-%d %H:%M"),
+        paste(c("2023-12-18", "2023-12-20", "2023-12-22", "2023-12-25", "2023-12-27", "2023-12-29"), "00:00")
+    )
 })
 
 test_that("time_future_index() leaves regular calendars and other inputs to timetk", {

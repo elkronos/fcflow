@@ -540,16 +540,19 @@ test_that("calendars with closed periods fit, and so do short series next to the
     )
 
     # Business days at midnight in New York across the clock change of
-    # 2023-11-05 give the same fit as the same days as dates
+    # 2023-11-05 give the same fit as the same days as dates, and so do
+    # Mon/Wed/Fri
     bdays <- seq(as.Date("2023-09-01"), as.Date("2023-12-15"), by = "day")
-    dated <- demand(bdays[!format(bdays, "%u") %in% c("6", "7")])
-    local <- dplyr::mutate(dated, date = as.POSIXct(format(date), tz = "America/New_York"))
-    for (engine in c("croston", "tsb")) {
-        expect_equal(
-            dplyr::select(im_bridge(im_fit(engine, local))$models$model_1, -date),
-            dplyr::select(im_bridge(im_fit(engine, dated))$models$model_1, -date),
-            info = engine
-        )
+    for (open in list(1:5, c(1, 3, 5))) {
+        dated <- demand(bdays[as.integer(format(bdays, "%u")) %in% open])
+        local <- dplyr::mutate(dated, date = as.POSIXct(format(date), tz = "America/New_York"))
+        for (engine in c("croston", "tsb")) {
+            expect_equal(
+                dplyr::select(im_bridge(im_fit(engine, local))$models$model_1, -date),
+                dplyr::select(im_bridge(im_fit(engine, dated))$models$model_1, -date),
+                info = paste(engine, length(open))
+            )
+        }
     }
 })
 
