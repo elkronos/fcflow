@@ -111,6 +111,8 @@ reference:
   contents:
   - window_reg
   - naive_reg
+- subtitle: Intermittent Demand
+  contents: intermittent_reg
 - title: Parallel Processing
   contents:
   - starts_with("parallel_")
@@ -145,6 +147,8 @@ reference:
   contents:
   - error
   - smooth_level
+- subtitle: Intermittent Demand
+  contents: smooth_probability
 - subtitle: Prophet
   contents: changepoint_num
 - subtitle: NNETAR

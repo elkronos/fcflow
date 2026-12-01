@@ -35,6 +35,8 @@ model_registrations <- function() {
         # BASELINE MODELS
         window_reg         = make_window_reg,
         naive_reg          = make_naive_reg,
+        # INTERMITTENT DEMAND
+        intermittent_reg   = make_intermittent_reg,
         # HIERARCHICAL MODEL
         temporal_hierarchy = make_temporal_hierarchy,
         # ADAM

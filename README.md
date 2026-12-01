@@ -58,6 +58,7 @@ Time series models included in `fcflow`:
 | `temporal_hierarchy()` | `thief`                                                                                    |
 | `naive_reg()`          | `naive`, `snaive`, `drift`                                                                 |
 | `window_reg()`         | `window_function` (the mean baseline: `window_size = "all"` with `window_function = mean`) |
+| `intermittent_reg()`   | `croston`, `sba`, `tsb`, `adida` (intermittent demand)                                     |
 
 Any `parsnip` regression model (for example `linear_reg()`,
 `rand_forest()`, `boost_tree()`, `mars()`) can also be used, on its own

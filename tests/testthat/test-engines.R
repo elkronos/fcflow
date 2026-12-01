@@ -493,8 +493,8 @@ test_that("smooth_es assigns smoothing parameters by name", {
 test_that("every fcflow dials function in the registry exists and is exported", {
 
     models <- c(
-        "adam_reg", "arima_boost", "arima_reg", "exp_smoothing", "naive_reg",
-        "nnetar_reg", "prophet_boost", "prophet_reg", "seasonal_reg",
+        "adam_reg", "arima_boost", "arima_reg", "exp_smoothing", "intermittent_reg",
+        "naive_reg", "nnetar_reg", "prophet_boost", "prophet_reg", "seasonal_reg",
         "temporal_hierarchy", "window_reg"
     )
 

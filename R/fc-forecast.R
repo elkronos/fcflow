@@ -103,8 +103,9 @@
 #'      order do not warn for them. SNAIVE and drift models that place rows by calendar
 #'      time also count skipped periods, so they warn only about rows on or before the
 #'      last training date.
-#'      NAIVE, Croston and window models whose window function returns one value forecast
-#'      the same value for every row, so they also warn only about those rows.
+#'      NAIVE, Croston, [intermittent_reg()] and window models whose window function returns
+#'      one value forecast the same value for every row, so they also warn only about those
+#'      rows.
 #'
 #'
 #' __H (Horizon)__
@@ -2139,8 +2140,8 @@ is_unchanged_outcome <- function(formula_lhs, target_sym, data) {
 
 # IDS WITHOUT TRAINING DATA ----
 
-# The id column of a grouped model (naive, seasonal naive, drift or window
-# with an `id`), or NULL
+# The id column of a grouped model (naive, seasonal naive, drift, window or
+# intermittent demand with an `id`), or NULL
 grouped_model_id <- function(object) {
     extras <- if (is.list(object$fit)) object$fit$extras else NULL
     id     <- if (is.list(extras)) extras$id else NULL
@@ -2357,7 +2358,8 @@ positional_bridge_classes <- c(
     "nnetar_fit_impl",
     "tbats_fit_impl", "stlm_ets_fit_impl", "stlm_arima_fit_impl",
     "temporal_hier_fit_impl",
-    "naive_fit_impl", "snaive_fit_impl", "drift_fit_impl", "window_function_fit_impl"
+    "naive_fit_impl", "snaive_fit_impl", "drift_fit_impl", "window_function_fit_impl",
+    "intermittent_fit_impl"
 )
 
 # How a bridge uses the dates of new_data. SNAIVE, drift and window models
@@ -2365,16 +2367,16 @@ positional_bridge_classes <- c(
 # date order get the right values. SNAIVE fits that store a time step and drift
 # fits give rows with the same date the same value, and those with a calendar
 # step (not row order) also count the steps between dates, so gaps get the
-# right values too. NAIVE, Croston and window models with a single stored
-# value forecast the same value for every row, so neither row order nor gaps
-# change a forecast.
+# right values too. NAIVE, Croston, intermittent demand (intermittent_reg())
+# and window models with a single stored value forecast the same value for
+# every row, so neither row order nor gaps change a forecast.
 bridge_date_use <- function(bridge) {
     step <- if (inherits(bridge, c("snaive_fit_impl", "drift_fit_impl"))) bridge$extras$step else NULL
     list(
         sorts_by_date    = inherits(bridge, c("snaive_fit_impl", "drift_fit_impl", "window_function_fit_impl")),
         ties_share_value = !is.null(step),
         uses_spacing     = !is.null(step) && !identical(step$unit, "rows"),
-        constant         = inherits(bridge, c("naive_fit_impl", "croston_fit_impl")) ||
+        constant         = inherits(bridge, c("naive_fit_impl", "croston_fit_impl", "intermittent_fit_impl")) ||
             (inherits(bridge, "window_function_fit_impl") &&
                  length(unique(bridge$models$model_1$value)) <= 1)
     )
