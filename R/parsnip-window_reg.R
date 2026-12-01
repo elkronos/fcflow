@@ -38,6 +38,8 @@
 #'  - The function can return a scalar (single value) or multiple values
 #'    that are repeated for each window
 #'  - Common use cases:
+#'     - __Mean Forecasts (the mean baseline):__ Forecast forward the mean of
+#'       all training values of each series (see Mean Baseline below)
 #'     - __Moving Average Forecasts:__ Forecast forward a 20-day average
 #'     - __Weighted Average Forecasts:__ Exponentially weighting the most recent observations
 #'     - __Median Forecasts:__ Forecasting forward a 20-day median
@@ -51,6 +53,17 @@
 #'  - If a formula, e.g. `~ mean(., na.rm = TRUE)`, it is converted to a function.
 #'
 #'  This syntax allows you to create very compact anonymous functions.
+#'
+#' __Mean Baseline__
+#'
+#' `window_reg(window_size = "all")` with
+#' `set_engine("window_function", window_function = mean)` is the mean
+#' baseline: every forecast of a series is the mean of all its training
+#' values, as with `forecast::meanf()`. With an `id`, each series gets its own
+#' mean. Add `na.rm = TRUE` to `set_engine()` to leave missing values out.
+#' The in-sample fitted value of a row is the mean of the earlier values of
+#' its series (a one-step-ahead forecast), not the mean of the whole series.
+#' The package has no separate mean engine.
 #'
 #'
 #' @section Fit Details:
@@ -148,6 +161,25 @@
 #' # Predict
 #' # - The 12-month median repeats going forward
 #' predict(model_fit, testing(splits))
+#'
+#'
+#' # Mean Forecast (the mean baseline) ----
+#'
+#' # Model Spec: the mean of all training values of each series
+#' model_spec <- window_reg(
+#'         id          = "id",
+#'         window_size = "all"
+#'     ) %>%
+#'     set_engine(
+#'         engine          = "window_function",
+#'         window_function = mean,
+#'         na.rm           = TRUE
+#'     )
+#'
+#' # Fit Spec
+#' model_fit <- model_spec %>%
+#'     fit(log(value) ~ date + id, data = training(splits))
+#' model_fit
 #'
 #'
 #' # ---- PANEL FORECAST - WINDOW FUNCTION ----

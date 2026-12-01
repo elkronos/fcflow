@@ -1,0 +1,77 @@
+# ---- NAIVE AND WINDOW BASELINES ----
+#
+# The mean baseline of window_reg(), and the naive and window bridges.
+
+bl_m750   <- timetk::m4_monthly %>% dplyr::filter(id == "M750")
+bl_splits <- rsample::initial_time_split(bl_m750, prop = 0.8)
+
+# Four complete monthly series
+bl_panel       <- timetk::m4_monthly
+bl_panel_train <- bl_panel %>% dplyr::group_by(id) %>% dplyr::slice_head(n = -12) %>% dplyr::ungroup()
+bl_panel_test  <- bl_panel %>% dplyr::group_by(id) %>% dplyr::slice_tail(n = 12) %>% dplyr::ungroup()
+
+bl_mean_spec <- function(id = NULL, ...) {
+    window_reg(id = id, window_size = "all") %>%
+        parsnip::set_engine("window_function", window_function = mean, ...)
+}
+
+
+# MEAN BASELINE ----
+
+test_that("the mean baseline of window_reg() matches forecast::meanf() overall and by id", {
+
+    train <- rsample::training(bl_splits)
+    test  <- rsample::testing(bl_splits)
+
+    model_fit <- suppressMessages(fit(bl_mean_spec(), value ~ date, data = train))
+    ref <- forecast::meanf(stats::ts(train$value), h = nrow(test))
+    expect_equal(predict(model_fit, test)$.pred, as.numeric(ref$mean), tolerance = 1e-10)
+
+    # The fitted value of a row is the mean of the earlier values
+    n <- nrow(train)
+    expect_equal(
+        model_fit$fit$data$.fitted,
+        c(NA, cumsum(train$value)[-n] / seq_len(n - 1)),
+        tolerance = 1e-10
+    )
+
+    panel_fit <- suppressMessages(fit(bl_mean_spec(id = "id"), value ~ date + id, data = bl_panel_train))
+    pred <- predict(panel_fit, bl_panel_test)$.pred
+    for (series in levels(droplevels(bl_panel_train$id))) {
+        ref <- forecast::meanf(stats::ts(bl_panel_train$value[bl_panel_train$id == series]), h = 12)
+        expect_equal(pred[bl_panel_test$id == series], as.numeric(ref$mean), tolerance = 1e-10, info = series)
+    }
+})
+
+test_that("the mean baseline leaves missing values out with na.rm = TRUE and refits on new data", {
+
+    train <- bl_panel_train
+    train$value[train$id == "M750"][c(3, 50)] <- NA
+
+    wflw_fit <- workflows::workflow() %>%
+        workflows::add_model(bl_mean_spec(id = "id", na.rm = TRUE)) %>%
+        workflows::add_recipe(recipes::recipe(value ~ date + id, data = train)) %>%
+        fit(train) %>%
+        suppressMessages()
+    pred <- predict(wflw_fit, bl_panel_test)$.pred
+    y    <- train$value[train$id == "M750"]
+    expect_equal(pred[bl_panel_test$id == "M750"], rep(mean(y, na.rm = TRUE), 12), tolerance = 1e-10)
+
+    refit <- fc_table(wflw_fit) %>%
+        fc_calibrate(bl_panel_test, id = "id") %>%
+        fc_refit(data = bl_panel) %>%
+        suppressMessages()
+    future <- bl_panel %>%
+        dplyr::group_by(id) %>%
+        timetk::future_frame(date, .length_out = 3) %>%
+        dplyr::ungroup()
+    fcast <- fc_forecast(refit, new_data = future, keep_data = TRUE)
+    for (series in levels(droplevels(bl_panel$id))) {
+        expect_equal(
+            fcast$.value[fcast$id == series],
+            rep(mean(bl_panel$value[bl_panel$id == series]), 3),
+            tolerance = 1e-10,
+            info = series
+        )
+    }
+})

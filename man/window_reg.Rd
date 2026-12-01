@@ -46,6 +46,8 @@ applies a \code{window_function} to a window of the data (last N observations).
 that are repeated for each window
 \item Common use cases:
 \itemize{
+\item \strong{Mean Forecasts (the mean baseline):} Forecast forward the mean of
+all training values of each series (see Mean Baseline below)
 \item \strong{Moving Average Forecasts:} Forecast forward a 20-day average
 \item \strong{Weighted Average Forecasts:} Exponentially weighting the most recent observations
 \item \strong{Median Forecasts:} Forecasting forward a 20-day median
@@ -62,6 +64,17 @@ any additional arguments, \code{...} in \code{set_engine()}.
 }
 
 This syntax allows you to create very compact anonymous functions.
+
+\strong{Mean Baseline}
+
+\code{window_reg(window_size = "all")} with
+\code{set_engine("window_function", window_function = mean)} is the mean
+baseline: every forecast of a series is the mean of all its training
+values, as with \code{forecast::meanf()}. With an \code{id}, each series gets its own
+mean. Add \code{na.rm = TRUE} to \code{set_engine()} to leave missing values out.
+The in-sample fitted value of a row is the mean of the earlier values of
+its series (a one-step-ahead forecast), not the mean of the whole series.
+The package has no separate mean engine.
 }
 
 \section{Fit Details}{
@@ -161,6 +174,25 @@ model_fit
 # Predict
 # - The 12-month median repeats going forward
 predict(model_fit, testing(splits))
+
+
+# Mean Forecast (the mean baseline) ----
+
+# Model Spec: the mean of all training values of each series
+model_spec <- window_reg(
+        id          = "id",
+        window_size = "all"
+    ) \%>\%
+    set_engine(
+        engine          = "window_function",
+        window_function = mean,
+        na.rm           = TRUE
+    )
+
+# Fit Spec
+model_fit <- model_spec \%>\%
+    fit(log(value) ~ date + id, data = training(splits))
+model_fit
 
 
 # ---- PANEL FORECAST - WINDOW FUNCTION ----
