@@ -3,9 +3,10 @@
 # References:
 # - croston: forecast::croston() (fitted values and forecasts). Both start
 #   from the first demand (its size, and its interval from the start of the
-#   series), so they agree to rounding. The one difference is the first
-#   fitted value of a series without demand: forecast::croston() gives 0,
-#   the engine NA, as for every first row.
+#   series), so they agree to rounding after it. Fitted values up to the
+#   first demand are compared with hand-written values only: versions of
+#   forecast differ there (0 up to 9.0.2, NA in its development version),
+#   and the engine gives NA for the first row and 0 until the first demand.
 # - sba: forecast::croston() times 1 - alpha / 2 (Syntetos and Boylan, 2005).
 # - tsb: im_ref_tsb() below, written from Teunter, Syntetos and Babai (2011),
 #   started at the first demand from Croston's state.
@@ -20,7 +21,11 @@ im_monthly <- function(y, start = "2015-01-01") {
     )
 }
 
-# Intermittent series: zeros in most periods, leading and trailing zeros
+# Intermittent series: zeros in most periods, leading and trailing zeros.
+# Each has at least two demands and ends in a zero, as forecast::croston()
+# 9.0.2 needs: it stops on a series with fewer than two demands, and its
+# forecast is the last fitted value, which misses a demand in the last
+# period.
 im_series <- list(
     random   = local({
         set.seed(101)
@@ -46,6 +51,18 @@ im_bridge <- function(model_fit) {
 im_croston <- function(y, alpha, h = 3) {
     r <- forecast::croston(y, h = h, alpha = alpha)
     list(fitted = as.numeric(r$fitted), mean = as.numeric(r$mean))
+}
+
+# Rows after the first demand, where the fitted values of forecast::croston()
+# do not depend on its version
+im_after_first_demand <- function(y) {
+    seq_along(y) > which(y != 0)[1]
+}
+
+# The engine's fitted values up to the first demand: NA for the first row,
+# then 0
+im_before_first_demand <- function(y) {
+    c(NA_real_, rep(0, which(y != 0)[1] - 1))
 }
 
 # TSB written out for one series: no forecast before the first demand (0),
@@ -111,10 +128,12 @@ test_that("croston matches forecast::croston() on several series", {
             model_fit <- im_fit("croston", data, smooth_level = alpha)
             bridge    <- im_bridge(model_fit)
             ref       <- im_croston(y, alpha, h = 4)
+            keep      <- im_after_first_demand(y)
 
             expect_s3_class(bridge, "intermittent_fit_impl")
-            expect_equal(bridge$data$.fitted, ref$fitted, tolerance = 1e-10, info = info)
-            expect_equal(bridge$data$.residuals, y - ref$fitted, tolerance = 1e-10, info = info)
+            expect_equal(bridge$data$.fitted[keep], ref$fitted[keep], tolerance = 1e-10, info = info)
+            expect_equal(bridge$data$.residuals[keep], (y - ref$fitted)[keep], tolerance = 1e-10, info = info)
+            expect_identical(bridge$data$.fitted[!keep], im_before_first_demand(y), info = info)
 
             future <- tibble::tibble(date = seq(max(data$date), by = "month", length.out = 5)[-1])
             expect_equal(predict(model_fit, future)$.pred, ref$mean, tolerance = 1e-10, info = info)
@@ -138,7 +157,9 @@ test_that("sba is croston times 1 - alpha / 2", {
             info   <- paste(nm, alpha)
             bridge <- im_bridge(im_fit("sba", im_monthly(y), smooth_level = alpha))
             ref    <- im_croston(y, alpha)
-            expect_equal(bridge$data$.fitted, (1 - alpha / 2) * ref$fitted, tolerance = 1e-10, info = info)
+            keep   <- im_after_first_demand(y)
+            expect_equal(bridge$data$.fitted[keep], (1 - alpha / 2) * ref$fitted[keep], tolerance = 1e-10, info = info)
+            expect_identical(bridge$data$.fitted[!keep], im_before_first_demand(y), info = info)
             expect_equal(bridge$models$model_1$forecast, (1 - alpha / 2) * ref$mean[1], tolerance = 1e-10, info = info)
 
             croston <- im_bridge(im_fit("croston", im_monthly(y), smooth_level = alpha))$models$model_1
@@ -234,9 +255,6 @@ test_that("a series without demand forecasts 0 with every engine", {
         expect_equal(predict(model_fit, data[1:3, ])$.pred, rep(0, 3), info = engine)
     }
     expect_identical(im_bridge(im_fit("adida", data))$models$model_1$aggregation_period, 1L)
-
-    # forecast::croston() gives 0 for the first fitted value too
-    expect_equal(im_bridge(im_fit("croston", data))$data$.fitted[-1], im_croston(y, 0.1)$fitted[-1])
 })
 
 test_that("a single demand sets the state, after leading zeros and before trailing zeros", {
@@ -251,7 +269,6 @@ test_that("a single demand sets the state, after leading zeros and before traili
     expect_equal(croston$models$model_1$size, 6)
     expect_equal(croston$models$model_1$interval, 4)
     expect_identical(croston$models$model_1$since, 4L)
-    expect_equal(croston$data$.fitted, im_croston(y, 0.1)$fitted)
     expect_equal(im_bridge(im_fit("sba", data))$models$model_1$forecast, 0.95 * 6 / 4)
 
     # TSB: the probability falls in each trailing zero
@@ -379,9 +396,10 @@ test_that("dates that skip periods or repeat abort, and calendars with regular g
     set.seed(3)
     business <- tibble::tibble(date = days, value = ifelse(stats::runif(length(days)) < 0.2, 2, 0))
     model_fit <- expect_no_error(im_fit("croston", business))
+    keep      <- im_after_first_demand(business$value)
     expect_equal(
-        im_bridge(model_fit)$data$.fitted,
-        im_croston(business$value, 0.1)$fitted,
+        im_bridge(model_fit)$data$.fitted[keep],
+        im_croston(business$value, 0.1)$fitted[keep],
         tolerance = 1e-10
     )
 
