@@ -329,8 +329,10 @@ test_that("WINDOW - Single Time Series (No ID)", {
         dplyr::slice_tail(n = 12) %>%
         dplyr::pull(value)
 
-    future_forecast_tbl <- calibration_tbl %>%
-        fc_refit(m750) %>%
+    refit_tbl <- calibration_tbl %>%
+        fc_refit(m750)
+
+    future_forecast_tbl <- refit_tbl %>%
         fc_forecast(
             h = nrow(rsample::testing(splits)),
             actual_data = m750,
@@ -350,6 +352,31 @@ test_that("WINDOW - Single Time Series (No ID)", {
     expect_equal(nrow(forecast_tbl), 492)
     expect_true(all(forecast_vec < 10174))
     expect_true(all(forecast_vec > 10173))
+
+    # P4-14: the forecasts of each window model, before and after the refit
+    h          <- nrow(rsample::testing(splits))
+    train_vals <- rsample::training(splits)$value
+    model_vec  <- function(tbl, model_id) tbl %>% dplyr::filter(.model_id == .env$model_id) %>% dplyr::pull(.value)
+
+    expect_equal(forecast_vec, rep(mean(utils::tail(train_vals, 24)), h))
+    expect_equal(model_vec(forecast_tbl, 2), rep(stats::median(utils::tail(train_vals, 36)), h))
+    expect_equal(model_vec(forecast_tbl, 3), rep_len(last_series, h))
+
+    # The refit keeps each model's window and function, on all of m750
+    refit_models <- refit_tbl$.model
+    expect_equal(refit_models[[1]]$fit$extras$period, 24)
+    expect_equal(refit_models[[2]]$fit$extras$period, 36)
+    expect_equal(refit_models[[3]]$fit$extras$period, Inf)
+    expect_equal(future_forecast_vec, rep(mean(utils::tail(m750$value, 24)), h))
+    expect_equal(model_vec(future_forecast_tbl, 2), rep(stats::median(utils::tail(m750$value, 36)), h))
+    expect_equal(model_vec(future_forecast_tbl, 3), rep_len(future_last_series, h))
+
+    # The future forecast continues the calendar after the last m750 date
+    future_dates <- future_forecast_tbl %>%
+        dplyr::filter(.model_id == 1) %>%
+        dplyr::pull(.index)
+    expect_equal(future_dates, seq(max(m750$date), by = "month", length.out = h + 1)[-1])
+    expect_equal(nrow(future_forecast_tbl), nrow(m750) + 3 * h)
 
 })
 
