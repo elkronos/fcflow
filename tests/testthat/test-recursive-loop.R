@@ -344,3 +344,49 @@ test_that("warnings of the first chunk come before an error from combining train
         21:24
     )
 })
+
+test_that("the loop needs a prepared transform function", {
+
+    parts <- loop_split(loop_lags(1)(loop_series()), n_new = 4)
+    fit   <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        fit(value ~ value_lag1, data = parts$train)
+    pred_fun <- recursive_model_pred_fun(fit)
+
+    run_loop <- function(transform, train_tail, ...) {
+        recursive_predict_loop(
+            new_data   = parts$new,
+            pred_fun   = pred_fun,
+            transform  = transform,
+            train_tail = train_tail,
+            y_var      = "value",
+            chunk_size = 1L,
+            ...
+        )
+    }
+
+    # Without the check, a value that is not a function made R call
+    # base::transform(), which returns the window unchanged
+    for (bad in list(NULL, "lags", recipes::recipe(value ~ ., parts$train))) {
+        expect_error(run_loop(bad, tail(parts$train, 3)), "`transform` must be the function")
+        # With an empty train_tail the loop returned values without any warning
+        expect_error(run_loop(bad, parts$train[0, ]), "`transform` must be the function")
+    }
+
+    panel_parts <- loop_split(loop_panel_lags(1)(loop_panel()), n_new = 3)
+    expect_error(
+        recursive_predict_loop(
+            new_data   = panel_parts$new,
+            pred_fun   = function(data, horizon) data$value_lag1 + 1,
+            transform  = NULL,
+            train_tail = panel_tail(panel_parts$train, id, 2),
+            y_var      = "value",
+            chunk_size = 1L,
+            id         = "id"
+        ),
+        "`transform` must be the function"
+    )
+
+    # The prepared transform works
+    expect_equal(run_loop(.prepare_transform(loop_lags(1)), tail(parts$train, 3))$.pred, 21:24)
+})

@@ -544,7 +544,8 @@ predict_recursive_panel_workflow <- function(object, new_data, type = NULL, opts
 #' @param pred_fun The prediction function described above.
 #' @param transform The transform that `recursive()` stored:
 #'   `.prepare_transform()` output for a single series,
-#'   `.prepare_panel_transform()` output for panel data.
+#'   `.prepare_panel_transform()` output for panel data. A value that is not
+#'   a function aborts.
 #' @param train_tail The last rows of the training data (of each series for
 #'   panel data).
 #' @param y_var Name of the outcome column.
@@ -563,6 +564,14 @@ predict_recursive_panel_workflow <- function(object, new_data, type = NULL, opts
 recursive_predict_loop <- function(new_data, pred_fun, transform, train_tail, y_var,
                                    chunk_size = 1L, id = NULL, remove_id = NULL,
                                    .check_order = TRUE) {
+
+    # The frames call transform(). A value that is not a function would make
+    # R find base::transform() instead, which returns the window unchanged.
+    if (!is.function(transform)) {
+        rlang::abort(
+            "`transform` must be the function that `.prepare_transform()` or `.prepare_panel_transform()` returns."
+        )
+    }
 
     if (nrow(new_data) == 0) {
         return(tibble::tibble(.pred = numeric(0)))
