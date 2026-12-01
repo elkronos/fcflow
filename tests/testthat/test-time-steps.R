@@ -143,6 +143,61 @@ test_that("rows missing at random never make a calendar of rows", {
     expect_identical(baseline_time_step(ny[keep4(300)], period = 7), list(unit = "secs", size = 86400))
 })
 
+test_that("a panel that mixes frequencies keeps the step of its coarser series", {
+    q <- seq(as.Date("2010-01-01"), by = "quarter", length.out = 24)
+    m <- seq(as.Date("2015-01-01"), by = "month", length.out = 36)
+    y <- seq(as.Date("1980-01-01"), by = "year", length.out = 30)
+
+    # Weekly series with a daily one: the daily spacings are no weeks
+    # missing at random, so SNAIVE over 52 weeks repeats the year before
+    wk   <- seq(as.Date("2020-01-05"), by = "week", length.out = 114)
+    data <- tibble::tibble(
+        id   = rep(c(paste0("w", 1:9), "d1"), each = 114),
+        date = c(rep(wk, 9), ts_days("2022-01-01", 114))
+    )
+    data$value <- stats::ave(seq_along(data$id), data$id, FUN = seq_along)
+    step <- baseline_time_step(data$date, group = data$id, period = 52)
+    expect_identical(step[c("unit", "size")], list(unit = "secs", size = 604800))
+    expect_identical(step$rows_ids, "d1")
+    fit <- naive_reg(id = "id", seasonal_period = 52) %>%
+        parsnip::set_engine("snaive") %>%
+        fit(value ~ date + id, data = data)
+    future <- tibble::tibble(id = "w1", date = max(wk) + 7 * (7:9))
+    expect_equal(predict(fit, future)$.pred, c(69, 70, 71))
+
+    # Quarterly series with two monthly ones
+    step <- baseline_time_step(c(rep(q, 8), m, m), group = rep(c(paste0("q", 1:8), "m1", "m2"), c(rep(24, 8), 36, 36)), period = 4)
+    expect_identical(step$unit, "secs")
+    expect_setequal(step$rows_ids, c("m1", "m2"))
+
+    # Yearly series with two quarterly ones: SNAIVE over 2 years repeats
+    # the last two years
+    data <- tibble::tibble(
+        id   = rep(c(paste0("y", 1:8), "q1", "q2"), c(rep(30, 8), 24, 24)),
+        date = c(rep(y, 8), q, q)
+    )
+    data$value <- stats::ave(seq_along(data$id), data$id, FUN = seq_along) %% 7 + 1
+    fit <- expect_no_warning(
+        naive_reg(id = "id", seasonal_period = 2) %>%
+            parsnip::set_engine("snaive") %>%
+            fit(value ~ date + id, data = data)
+    )
+    future <- tibble::tibble(id = "y1", date = seq(as.Date("2010-01-01"), by = "year", length.out = 4))
+    expect_equal(predict(fit, future)$.pred, c(2, 3, 2, 3))
+    expect_identical(sum(is.na(fit$fit$data$.fitted[data$id == "y1"])), 2L)
+
+    # A panel of daily series that each lack rows at random still steps by
+    # one day
+    set.seed(6)
+    days <- ts_days("2023-01-02", 200)
+    keep <- lapply(1:5, function(i) sort(c(1, 200, sample(2:199, 80))))
+    step <- baseline_time_step(
+        do.call(c, lapply(keep, function(k) days[k])),
+        group = rep(1:5, lengths(keep)), period = 7
+    )
+    expect_identical(step, list(unit = "secs", size = 86400))
+})
+
 test_that("time_base_spacing() keeps the median of calendars with uneven spacings", {
     day <- 86400
     # Mon/Wed/Fri, Tue/Thu, Mon/Thu and semi-monthly spacings are not whole

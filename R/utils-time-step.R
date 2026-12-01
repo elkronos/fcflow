@@ -12,7 +12,8 @@
 #' calendar months (their length in days varies); other data by the median
 #' spacing in seconds. Rows missing at random raise the median above the
 #' step, so the step is the spacing of one period when the spacings show it
-#' (see `time_base_spacing()`). Series whose dates are regular in rows but
+#' and it is the step of every series alone (see `time_panel_base()`).
+#' Series whose dates are regular in rows but
 #' not in calendar time (see `snaive_gap_calendar()`) place positions by the
 #' order of their dates: the step is "rows" when every series does, and
 #' otherwise `rows_ids` lists the ids of the series that do. The step is also
@@ -43,19 +44,20 @@ baseline_time_step <- function(idx, group = NULL, period = NULL) {
         lt <- as.POSIXlt(d)
         diff(lt$year * 12 + lt$mon)
     }))
+    g <- rep(seq_along(parts), lengths(parts) - 1L)  # series of each spacing
     if (all(dm >= 1)) {
         size <- stats::median(dm)
         if (all(dm %% size == 0)) {
             return(list(unit = "months", size = size))
         }
         # Months missing at random raise the median above the step
-        base <- time_base_spacing(dm)
+        base <- time_panel_base(dm, g)
         if (base < size && all(dm %% base == 0)) {
             return(list(unit = "months", size = base))
         }
     }
     ds   <- unlist(lapply(parts, function(d) diff(baseline_seconds(d))))
-    size <- time_base_spacing(ds)
+    size <- time_panel_base(ds, g)
     rows <- vapply(parts, snaive_gap_calendar, logical(1), size = size, period = period)
     if (all(rows)) {
         return(list(unit = "rows", size = 1))
@@ -88,6 +90,31 @@ time_base_spacing <- function(ds) {
         return(NA_real_)
     }
     time_base_spacings(ds, rep(1L, length(ds)), 1L, stats::median(ds))
+}
+
+#' Step of the spacings of a panel
+#'
+#' `time_base_spacing()` of the spacings of all series together, when the
+#' spacing of one period that it finds is the step of every series on its
+#' own (within 5%), and the median spacing otherwise. In a panel that mixes
+#' frequencies (daily and weekly series, quarterly and yearly ones) the
+#' spacings of a finer series are no periods of the coarser ones missing
+#' at random. A single series gives `time_base_spacing()`.
+#'
+#' @param ds Spacings of all series (positive), in seconds or calendar
+#'   months.
+#' @param g Series of each spacing (1 to k).
+#' @return The step.
+#' @noRd
+time_panel_base <- function(ds, g) {
+    size <- stats::median(ds)
+    base <- time_base_spacing(ds)
+    if (is.na(base) || base >= size) {
+        return(base)
+    }
+    k   <- max(g)
+    own <- time_base_spacings(ds, g, k, drift_group_median(ds, g, k))
+    if (any(abs(own / base - 1) > 0.05)) size else base
 }
 
 #' Step of the spacings of each series
