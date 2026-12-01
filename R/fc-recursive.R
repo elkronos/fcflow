@@ -628,7 +628,8 @@ recursive_predict_loop <- function(new_data, pred_fun, transform, train_tail, y_
     # receives each chunk's predictions before the next chunk's features are
     # computed. The frame combines train_tail and new_data only after the
     # first chunk is predicted, so the warnings of that prediction come
-    # before an error from combining them.
+    # before an error from combining them. history() writes the first chunk,
+    # so each chunk is written once.
     .preds <- numeric(nrow(new_data))
     y_hist <- NULL
 
@@ -640,8 +641,9 @@ recursive_predict_loop <- function(new_data, pred_fun, transform, train_tail, y_
         .preds[step$rows] <- preds_i
         if (i == 1) {
             y_hist <- frame$history(preds_i)
+        } else {
+            y_hist[frame$n_tail + step$rows] <- preds_i
         }
-        y_hist[frame$n_tail + step$rows] <- preds_i
     }
 
     warn_recursive_na(.preds[frame$later_rows], chunk_size, ids_without_tail = ids_without_tail)

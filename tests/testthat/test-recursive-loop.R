@@ -390,3 +390,58 @@ test_that("the loop needs a prepared transform function", {
     # The prepared transform works
     expect_equal(run_loop(.prepare_transform(loop_lags(1)), tail(parts$train, 3))$.pred, 21:24)
 })
+
+test_that("each chunk's predictions are written into the outcome once", {
+
+    # A factor outcome makes the writes countable: base R warns once for each
+    # assignment of values that are not levels of the factor. With one write
+    # per chunk there is one warning per chunk.
+    count_warnings <- function(expr) {
+        n <- 0L
+        value <- withCallingHandlers(
+            expr,
+            warning = function(w) {
+                n <<- n + 1L
+                invokeRestart("muffleWarning")
+            }
+        )
+        list(n = n, value = value)
+    }
+    factor_outcome <- function(data) dplyr::mutate(data, value = factor(value))
+    by_horizon     <- function(data, horizon) as.numeric(horizon)
+
+    panel_parts <- loop_split(loop_panel_lags(1)(loop_panel()), n_new = 6)
+    panel_tail_f <- factor_outcome(panel_tail(panel_parts$train, id, 2))
+    panel_new_f  <- factor_outcome(panel_parts$new)
+
+    parts  <- loop_split(loop_lags(1)(loop_series()), n_new = 6)
+    tail_f <- factor_outcome(tail(parts$train, 2))
+    new_f  <- as.data.frame(factor_outcome(parts$new))
+
+    for (chunk_size in c(1L, 3L)) {
+        n_chunks <- 6L / chunk_size
+
+        panel <- count_warnings(recursive_predict_loop(
+            new_data   = panel_new_f,
+            pred_fun   = by_horizon,
+            transform  = .prepare_panel_transform(function(data) data),
+            train_tail = panel_tail_f,
+            y_var      = "value",
+            chunk_size = chunk_size,
+            id         = "id"
+        ))
+        expect_equal(panel$n, n_chunks)
+        expect_equal(panel$value$.pred, rep(1:6, 3))
+
+        single <- count_warnings(recursive_predict_loop(
+            new_data   = new_f,
+            pred_fun   = by_horizon,
+            transform  = .prepare_transform(function(data) data),
+            train_tail = tail_f,
+            y_var      = "value",
+            chunk_size = chunk_size
+        ))
+        expect_equal(single$n, n_chunks)
+        expect_equal(single$value$.pred, 1:6)
+    }
+})
