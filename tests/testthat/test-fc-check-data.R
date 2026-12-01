@@ -836,6 +836,29 @@ test_that("fc_check_data() takes the id and future rows of nested data from the 
     expect_error(fc_check_data(nested, date, .id_var = value), "nested id")
 })
 
+test_that("fc_check_data() takes the nested id from .id_var when the nesting lost it", {
+    nested <- cd_nested()
+    want   <- fc_check_data(nested, date, id, value)
+
+    # Nested data joined onto metadata: the id is no longer the first column
+    joined <- dplyr::left_join(tibble::tibble(store = "s1", id = c("a", "b")), nested, by = "id")
+    attr(joined, "id") <- NULL
+    expect_identical(fc_check_data(joined, date, id, value), want)
+    expect_identical(fc_check_data(joined, date, "id", value), want)
+
+    # Without .id_var the error names fc_check_data() and .id_var
+    err <- tryCatch(fc_check_data(joined, date, .value = value), error = identity)
+    expect_s3_class(err, "error")
+    expect_identical(rlang::call_name(conditionCall(err)), "fc_check_data")
+    expect_match(conditionMessage(err), "no nested id column")
+    expect_match(conditionMessage(err), ".id_var", fixed = TRUE)
+
+    # An id that repeats is not a nested id
+    err <- tryCatch(fc_check_data(joined, date, store, value), error = identity)
+    expect_match(conditionMessage(err), "one row per series")
+    expect_identical(rlang::call_name(conditionCall(err)), "fc_check_data")
+})
+
 
 # ERRORS ----
 

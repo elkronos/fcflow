@@ -12,8 +12,10 @@
 #'
 #' @param .data A data frame with a date column, or nested data from
 #'   [nest_timeseries()]: the actual rows then come from `.actual_data`, the
-#'   future rows from `.future_data` and the id from the nesting. Grouped data
-#'   without `.id_var` uses its grouping column as the id.
+#'   future rows from `.future_data` and the id from the nesting, or from
+#'   `.id_var` when the data no longer records it (after a join, or from
+#'   `tidyr::nest()`). Grouped data without `.id_var` uses its grouping
+#'   column as the id.
 #' @param .date_var The date column, of class Date or POSIXct.
 #' @param .id_var The id column of a panel (character, factor, integer, double
 #'   or logical), or `NULL` for one series. Combine a composite key into one
@@ -383,8 +385,24 @@ check_data_nested_parts <- function(.data, date_quo, id_quo, value_quo, xregs_qu
             i = "The future rows of nested data come from its {.field .future_data} column."
         ), call = call)
     }
-    id_name <- nested_id_text(.data)
-    if (!rlang::quo_is_null(id_quo)) {
+    # The id of the nesting, or the column that .id_var names when the data
+    # lost the id attribute (a join onto metadata, tidyr::nest())
+    id_attr <- attr(.data, "id", exact = TRUE)
+    has_attr <- rlang::is_string(id_attr) && id_attr %in% names(.data)
+    if (!has_attr && !rlang::quo_is_null(id_quo)) {
+        id_name <- check_data_column(id_quo, .data[0, , drop = FALSE], ".id_var", call)
+        if (anyDuplicated(.data[[id_name]]) > 0) {
+            cli::cli_abort("The nested id {.field {id_name}} must have one row per series.", call = call)
+        }
+    } else {
+        id_name <- rlang::try_fetch(nested_id_text(.data), error = function(e) {
+            cli::cli_abort(c(
+                "{.arg .data} has no nested id column.",
+                i = "Name the id column with {.arg .id_var}."
+            ), parent = e, call = call)
+        })
+    }
+    if (!rlang::quo_is_null(id_quo) && has_attr) {
         sel <- tryCatch(check_data_select(id_quo, .data[0, , drop = FALSE], call), error = function(e) NULL)
         if (!identical(sel, id_name)) {
             cli::cli_abort("For nested data, {.arg .id_var} must be NULL or the nested id column {.field {id_name}}.", call = call)

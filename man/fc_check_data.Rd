@@ -17,8 +17,10 @@ fc_check_data(
 \arguments{
 \item{.data}{A data frame with a date column, or nested data from
 \code{\link[=nest_timeseries]{nest_timeseries()}}: the actual rows then come from \code{.actual_data}, the
-future rows from \code{.future_data} and the id from the nesting. Grouped data
-without \code{.id_var} uses its grouping column as the id.}
+future rows from \code{.future_data} and the id from the nesting, or from
+\code{.id_var} when the data no longer records it (after a join, or from
+\code{tidyr::nest()}). Grouped data without \code{.id_var} uses its grouping
+column as the id.}
 
 \item{.date_var}{The date column, of class Date or POSIXct.}
 
