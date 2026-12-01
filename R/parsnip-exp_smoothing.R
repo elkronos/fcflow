@@ -163,9 +163,11 @@
 #'   squared `lead`-step-ahead in-sample errors (the smallest such value on
 #'   ties). A series too short for alpha to change any of these errors (fewer
 #'   than `lead + 2` observations, or `lead + 3` when the first two set the
-#'   start) uses 0.5. A number strictly between 0 and 1 fixes alpha, also when
-#'   [fc_refit()] refits the model; other values abort. Tune it with `tune()`
-#'   and the [smooth_level()] parameter, the engine's only tunable argument.
+#'   start) uses 0.5. [fc_refit()] searches alpha again on the new data. A
+#'   number strictly between 0 and 1 fixes alpha, also when [fc_refit()]
+#'   refits the model; other values abort. Tune it with `tune()` and the
+#'   [smooth_level()] parameter, the engine's only tunable argument; the value
+#'   that tuning selects is then a fixed alpha.
 #' - `seasonal_period()`, `error()`, `trend()`, `season()`, `damping()`,
 #'   `smooth_trend()` and `smooth_seasonal()` are not used. Values that
 #'   contradict the model abort: a seasonal period, "multiplicative"
