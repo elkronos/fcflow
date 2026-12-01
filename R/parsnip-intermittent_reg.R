@@ -1076,14 +1076,24 @@ intermittent_gaps <- function(idx, g, check) {
 # counts for the Monday of its week. A series keeps its dates when the
 # moves would put two of them on one day.
 intermittent_weekly_moves <- function(idx, sec, g, series) {
+    k    <- max(g)
     rows <- which(g %in% series)
+    if (length(rows) < 3) {
+        return(sec)
+    }
+    # Only series with a median spacing near a week in elapsed time, so that
+    # the wall clock is read for few rows of a daily panel
+    gr     <- g[rows]
+    n      <- length(rows)
+    within <- gr[-1] == gr[-n]
+    med    <- drift_group_median(diff(sec[rows])[within] / 86400, gr[-1][within], k)
+    rows   <- rows[(!is.na(med) & abs(med - 7) < 0.1)[gr]]
     if (length(rows) < 3) {
         return(sec)
     }
     tz <- if (inherits(idx, "Date")) "UTC" else (attr(idx, "tzone") %||% "")[1]
     w  <- if (tz %in% c("UTC", "GMT")) sec[rows] else time_wall_seconds(sec[rows], tz)
     gr <- g[rows]
-    k  <- max(g)
     n  <- length(rows)
 
     # Whole days from the first date of each series
