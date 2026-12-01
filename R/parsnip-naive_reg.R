@@ -177,6 +177,12 @@
 #' 2. `seasonal_period = 12`: A numeric frequency. For example, 12 is common for monthly data
 #' 3. `seasonal_period = "1 year"`: A time-based phrase. For example, "1 year" would convert to 12 for monthly data.
 #'
+#' The "auto" period and phrases count every period of the step from the
+#' first date to the last, so rows missing at random do not lower them: a
+#' daily series with one in ten days missing keeps a period of 7. Series that
+#' follow the order of their dates count their dates instead (5 for business
+#' days).
+#'
 #' __External Regressors (Xregs)__
 #'
 #' These models are univariate. No xregs are used in the modeling process.
@@ -536,11 +542,14 @@ snaive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
     predictor  <- x
 
     # INDEX & PERIOD
-    # Determine Period, Index Col, and Index
+    # Determine Period, Index Col, Index and the time step of the season
     index_tbl <- parse_index_from_data(predictor)
-    period    <- parse_period_from_index(index_tbl, seasonal_period)
     idx_col   <- names(index_tbl)
     idx       <- timetk::tk_index(index_tbl)
+    period_step <- snaive_period_step(
+        index_tbl, seasonal_period, group = if (!is.null(id)) x[[id]] else NULL
+    )
+    period    <- period_step$period
 
     # VALUE COLUMN
     value_tbl <- tibble::tibble(value = y)
@@ -560,7 +569,7 @@ snaive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
     # by row order (see baseline_time_step()) are the exception: a row missing
     # from their last season, including one that na.omit dropped, shifts it.
     # Each position takes the most recent non-missing value at that position.
-    step   <- baseline_time_step(idx, group = if (is_grouped) id_tbl[[id]] else NULL, period = period)
+    step   <- period_step$step
     season <- snaive_season(constructed_tbl, id = id, idx_col = idx_col, period = period, step = step)
     snaive_model <- season$model
 
@@ -612,6 +621,80 @@ snaive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
         desc   = desc
     )
 
+}
+
+# Seasonal period of SNAIVE and the time step that places dates in the
+# season (see baseline_time_step()). A character period ("auto", or a phrase
+# such as "1 week") comes from timetk::tk_get_frequency() on the complete
+# calendar of the step from the first date to the last, not on the observed
+# dates: rows missing at random lower the number of dates per week, so a
+# daily series with one in ten days missing would get a period of 6 days.
+# Series placed by row order keep the period of their dates (5 for business
+# days), and so do numeric periods, "none", and calendars more than 20
+# times as long as the dates (mostly missing). The step is found again with
+# the new period, which it uses to recognise calendars with recurring gaps.
+snaive_period_step <- function(index_tbl, seasonal_period, group = NULL) {
+    idx  <- timetk::tk_index(index_tbl)
+    auto <- is.character(seasonal_period) && length(seasonal_period) == 1 &&
+        !identical(tolower(seasonal_period), "none")
+    if (!auto) {
+        period <- parse_period_from_index(index_tbl, seasonal_period)
+        return(list(period = period, step = baseline_time_step(idx, group = group, period = period)))
+    }
+    # The message of timetk::tk_get_frequency() is shown for the period kept
+    said   <- list()
+    period <- withCallingHandlers(
+        parse_period_from_index(index_tbl, seasonal_period),
+        message = function(m) {
+            said[[length(said) + 1]] <<- m
+            invokeRestart("muffleMessage")
+        }
+    )
+    step <- baseline_time_step(idx, group = group, period = period)
+    full <- snaive_full_calendar(idx, step)
+    if (!is.null(full)) {
+        full_period <- parse_period_from_index(tibble::tibble(date = full), seasonal_period)
+        if (!isTRUE(all.equal(full_period, period))) {
+            period <- full_period
+            step   <- baseline_time_step(idx, group = group, period = period)
+        }
+        return(list(period = period, step = step))
+    }
+    for (m in said) message(m)
+    list(period = period, step = step)
+}
+
+# Every date of the step `step` from the first date of `idx` to the last:
+# whole months from the first month for a step in months, the step in
+# seconds otherwise. NULL for row order, for dates under a whole number of
+# days apart (Date data), and when the calendar is more than 20 times as
+# long as the distinct dates.
+snaive_full_calendar <- function(idx, step) {
+    idx <- idx[!is.na(idx)]
+    if (identical(step$unit, "rows") || length(idx) < 2) {
+        return(NULL)
+    }
+    lo <- min(idx)
+    hi <- max(idx)
+    if (identical(step$unit, "months")) {
+        n  <- baseline_step_offset(hi, lo, step) + 1
+        lt <- as.POSIXlt(lo)
+        lo <- as.Date(sprintf("%04d-%02d-01", lt$year + 1900, lt$mon + 1))
+        by <- paste(step$size, "months")
+    } else {
+        n  <- floor((baseline_seconds(hi) - baseline_seconds(lo)) / step$size + 1e-8) + 1
+        by <- step$size
+        if (inherits(idx, "Date")) {
+            if (step$size %% 86400 != 0) {
+                return(NULL)
+            }
+            by <- step$size / 86400
+        }
+    }
+    if (n > 20 * length(unique(idx))) {
+        return(NULL)
+    }
+    seq(lo, by = by, length.out = n)
 }
 
 #' @export

@@ -192,6 +192,12 @@ There are 3 ways to specify:
 \item \code{seasonal_period = "1 year"}: A time-based phrase. For example, "1 year" would convert to 12 for monthly data.
 }
 
+The "auto" period and phrases count every period of the step from the
+first date to the last, so rows missing at random do not lower them: a
+daily series with one in ten days missing keeps a period of 7. Series that
+follow the order of their dates count their dates instead (5 for business
+days).
+
 \strong{External Regressors (Xregs)}
 
 These models are univariate. No xregs are used in the modeling process.

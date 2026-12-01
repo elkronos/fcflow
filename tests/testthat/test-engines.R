@@ -1217,6 +1217,49 @@ test_that("snaive places daily data with many missing values by date", {
 
 })
 
+test_that("snaive finds the auto period on the complete calendar of its step", {
+
+    # 10 on Mondays and 0 on other days, with one day removed in each of 20
+    # weeks: those weeks hold six dates, but the season is still a week
+    dates <- seq(as.Date("2023-01-01"), by = "day", length.out = 200)
+    kept  <- dates[-(3 + 7 * (0:19) + (0:19) %% 7)]
+    train <- tibble::tibble(date = kept, value = ifelse(format(kept, "%u") == "1", 10, 0))
+    future <- tibble::tibble(date = max(dates) + 1:14)
+    for (period in list("auto", "1 week")) {
+        model_fit <- naive_reg(seasonal_period = period) %>%
+            parsnip::set_engine("snaive") %>%
+            parsnip::fit(value ~ date, data = train)
+        expect_equal(model_fit$fit$extras$period, 7, info = period)
+        expect_equal(
+            predict(model_fit, future)$.pred,
+            ifelse(format(future$date, "%u") == "1", 10, 0),
+            info = period
+        )
+    }
+    expect_identical(as.character(model_fit$fit$desc), "SNAIVE [7]")
+
+    # Monthly data without one month in each of nine years keep 12 months
+    months <- seq(as.Date("2010-01-01"), by = "month", length.out = 120)
+    kept   <- months[-(5 + 12 * (0:8))]
+    train  <- tibble::tibble(date = kept, value = as.numeric(format(kept, "%m")))
+    model_fit <- expect_message(
+        naive_reg() %>% parsnip::set_engine("snaive") %>% parsnip::fit(value ~ date, data = train),
+        "frequency = 12"
+    )
+    expect_equal(model_fit$fit$extras$period, 12)
+    future <- tibble::tibble(date = seq(as.Date("2020-01-01"), by = "month", length.out = 12))
+    expect_equal(predict(model_fit, future)$.pred, 1:12)
+
+    # Business days keep the period of their dates, and a numeric period
+    # stays
+    business <- dates[!format(dates, "%u") %in% c("6", "7")]
+    train    <- tibble::tibble(date = business, value = as.numeric(format(business, "%u")))
+    model_fit <- naive_reg() %>% parsnip::set_engine("snaive") %>% parsnip::fit(value ~ date, data = train)
+    expect_equal(model_fit$fit$extras$period, 5)
+    model_fit <- naive_reg(seasonal_period = 3) %>% parsnip::set_engine("snaive") %>% parsnip::fit(value ~ date, data = train)
+    expect_equal(model_fit$fit$extras$period, 3)
+})
+
 test_that("snaive forecasts NA where a short series has no history", {
 
     # January to August only
