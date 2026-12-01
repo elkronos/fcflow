@@ -285,6 +285,13 @@ test_that("a single demand sets the state, after leading zeros and before traili
     first <- im_bridge(im_fit("croston", im_monthly(c(2, 0, 0))))
     expect_equal(first$data$.fitted, c(NA, 2, 2))
     expect_equal(first$models$model_1$forecast, 2)
+
+    # A demand in the last period updates the forecast (forecast::croston()
+    # 9.0.2 leaves it out): size 5 + 0.1 * (1 - 5) = 4.6 over an interval
+    # of 1 + 0.1 * (3 - 1) = 1.2
+    last <- im_bridge(im_fit("croston", im_monthly(c(5, 0, 0, 1))))
+    expect_equal(last$data$.fitted, c(NA, 5, 5, 5))
+    expect_equal(last$models$model_1$forecast, 4.6 / 1.2, tolerance = 1e-12)
 })
 
 test_that("an adida series shorter than its aggregation period forecasts NA with a warning", {

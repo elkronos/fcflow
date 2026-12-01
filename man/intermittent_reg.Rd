@@ -116,10 +116,15 @@ periods with a demand. The forecast is the smoothed size divided by the
 smoothed interval.
 \item The first demand sets the start: its size, and its interval counted from
 the start of the series (a demand in the third period has an interval
-of 3). This is the start of \code{\link[forecast:croston]{forecast::croston()}}, whose fitted values
-and forecasts the engine matches (except the first fitted value of a
-series without demand: 0 there, \code{NA} here). Before the first demand the
-forecast is 0, and a series without demand forecasts 0.
+of 3). This is the start of \code{\link[forecast:croston]{forecast::croston()}}. The engine matches
+its fitted values after the first demand, and in forecast 8.x also its
+forecasts and earlier fitted values (except the first fitted value of a
+series without demand: 0 there, \code{NA} here). Later versions of forecast
+differ: 9.0.2 stops on a series with fewer than two demands and leaves
+a demand in the last period out of its forecast, and newer versions
+also stop on such series and give \code{NA} fitted values up to the first
+demand. Before the first demand the forecast is 0, and a series without
+demand forecasts 0.
 }
 
 \strong{sba}
