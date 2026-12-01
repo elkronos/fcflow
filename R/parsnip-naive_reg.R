@@ -44,7 +44,7 @@
 #' - The `seasonal_period` is not used but provided for consistency with the SNAIVE
 #'   implementation
 #'
-#'  __snaive (default engine)__
+#' __snaive__
 #'
 #' - The engine uses [snaive_fit_impl()]
 #' - The SNAIVE implementation uses the last seasonal series in the data
@@ -128,12 +128,12 @@
 #'
 #'  1. `y` (target)
 #'  2. `date` (time stamp),
-#'  3. `series_id` (a unique identifer that identifies each time series in your data).
+#'  3. `series_id` (a unique identifier that identifies each time series in your data).
 #'
 #'  The `series_id` can be passed to the `naive_reg()` using
 #'  `fit()`:
 #'
-#'  - `naive_reg(id = "series_id")` specifes that the `series_id` column should be used
+#'  - `naive_reg(id = "series_id")` specifies that the `series_id` column should be used
 #'    to identify each time series.
 #'  - `fit(y ~ date + series_id)` will pass `series_id` on to the underlying
 #'    naive, snaive or drift functions.

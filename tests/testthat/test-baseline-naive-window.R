@@ -141,3 +141,31 @@ test_that("P4-21: the predict methods of the naive, snaive and window bridges ac
         expect_true("..." %in% names(formals(impls[[engine]])), info = engine)
     }
 })
+
+
+# P4-10: DOCUMENTED ARGUMENT VALUES ----
+
+test_that("P4-10: window_size and seasonal_period take the values their help describes", {
+
+    train <- rsample::training(bl_splits)
+
+    window_period <- function(size) {
+        spec <- window_reg(window_size = size) %>% parsnip::set_engine("window_function", window_function = mean)
+        suppressMessages(fit(spec, value ~ date, data = train))$fit$extras$period
+    }
+    expect_equal(window_period("all"), Inf)
+    expect_equal(window_period("none"), 1)
+    expect_equal(window_period(1), 1)
+    expect_equal(window_period(12), 12)
+    expect_equal(window_period("1 year"), 12)
+    expect_equal(window_period("yearly"), 12)
+
+    snaive_period <- function(period) {
+        spec <- naive_reg(seasonal_period = period) %>% parsnip::set_engine("snaive")
+        suppressMessages(fit(spec, value ~ date, data = train))$fit$extras$period
+    }
+    expect_equal(snaive_period("auto"), 12)
+    expect_equal(snaive_period("none"), 1)
+    expect_equal(snaive_period("12 months"), 12)
+    expect_equal(snaive_period("yearly"), 12)
+})

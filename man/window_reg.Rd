@@ -15,7 +15,7 @@ identifying multiple time series (i.e. panel data). It names a column,
 so it cannot be tuned.}
 
 \item{window_size}{A window to apply the window function. By default,
-the window uses the full data set, which is rarely the best choice.
+the window uses the full data set.
 It must be a single whole number of at least 1, \code{Inf} or \code{"all"} (the full
 data set), or a time-based phrase such as \code{"12 months"}.}
 }
@@ -37,7 +37,7 @@ to a window of size defined by \code{window_size}
 \section{Engine Details}{
 
 
-\strong{function (default engine)}
+\strong{window_function (default engine)}
 
 The engine uses \code{\link[=window_function_fit_impl]{window_function_fit_impl()}}. A time series window function
 applies a \code{window_function} to a window of the data (last N observations).
@@ -96,13 +96,13 @@ The \code{id} parameter is populated using the \code{fit()} or \code{fit_xy()} f
 \enumerate{
 \item \code{y} (target)
 \item \code{date} (time stamp),
-\item \code{series_id} (a unique identifer that identifies each time series in your data).
+\item \code{series_id} (a unique identifier that identifies each time series in your data).
 }
 
 The \code{series_id} can be passed to the \code{window_reg()} using
 \code{fit()}:
 \itemize{
-\item \code{window_reg(id = "series_id")} specifes that the \code{series_id} column should be used
+\item \code{window_reg(id = "series_id")} specifies that the \code{series_id} column should be used
 to identify each time series.
 \item \code{fit(y ~ date + series_id)} will pass \code{series_id} on to the underlying functions.
 }
@@ -120,13 +120,15 @@ This syntax allows you to create very compact anonymous functions.
 
 \strong{Window Size Specification (window_size)}
 
-The period can be non-seasonal (\verb{window_size = 1 or "none"}) or
-yearly seasonal (e.g. For monthly time stamps, \code{window_size = 12}, \code{window_size = "12 months"}, or \code{window_size = "yearly"}).
+The window is the number of most recent observations of each series that
+the window function sees. It is not a seasonal period: \code{window_size = 1}
+(or "none") uses the last observation only.
 There are 3 ways to specify:
 \enumerate{
 \item \code{window_size = "all"}: The window uses the full data set (\code{window_size = Inf}). This is the default.
-\item \code{window_size = 12}: A numeric frequency. For example, 12 is common for monthly data
-\item \code{window_size = "1 year"}: A time-based phrase. For example, "1 year" would convert to 12 for monthly data.
+\item \code{window_size = 12}: A number of observations. For example, 12 uses the last year of monthly data.
+\item \code{window_size = "1 year"}: A time-based phrase, converted to a number of observations
+from the periodicity of the dates. For example, "1 year" (or "yearly") converts to 12 for monthly data.
 }
 
 \strong{External Regressors (Xregs)}
@@ -220,7 +222,7 @@ predict(model_fit, testing(splits))
 # ---- BROADCASTING PANELS (REPEATING) ----
 
 # Simulating a Seasonal Naive Forecast by
-# broadcasted model the last 12 observations into the future
+# broadcasting the last 12 observations into the future
 model_spec <- window_reg(
         id          = "id",
         window_size = Inf

@@ -52,7 +52,7 @@ the data
 implementation
 }
 
-\strong{snaive (default engine)}
+\strong{snaive}
 \itemize{
 \item The engine uses \code{\link[=snaive_fit_impl]{snaive_fit_impl()}}
 \item The SNAIVE implementation uses the last seasonal series in the data
@@ -140,13 +140,13 @@ The \code{id} parameter is populated using the \code{fit()} or \code{fit_xy()} f
 \enumerate{
 \item \code{y} (target)
 \item \code{date} (time stamp),
-\item \code{series_id} (a unique identifer that identifies each time series in your data).
+\item \code{series_id} (a unique identifier that identifies each time series in your data).
 }
 
 The \code{series_id} can be passed to the \code{naive_reg()} using
 \code{fit()}:
 \itemize{
-\item \code{naive_reg(id = "series_id")} specifes that the \code{series_id} column should be used
+\item \code{naive_reg(id = "series_id")} specifies that the \code{series_id} column should be used
 to identify each time series.
 \item \code{fit(y ~ date + series_id)} will pass \code{series_id} on to the underlying
 naive, snaive or drift functions.
