@@ -28,7 +28,9 @@ one row per series: the last training date, the last non-missing value
 (\code{value}), the steps from the last training date back to that value's date
 (\code{offset}, 0 when the series ends with a value, negative otherwise) and the
 drift per step (\code{slope}, \code{NA} for a series with fewer than two dates with
-a value). Its data hold the one-step fitted values.
+a value). A state column whose name the id or date column already has
+gets a leading dot (\code{.value} for an id column named \code{value}). Its data
+hold the one-step fitted values.
 }
 \description{
 Fits the drift method (a random walk with drift) for the "drift" engine of

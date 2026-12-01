@@ -469,6 +469,42 @@ test_that("the drift fit prints its slope and the period engine argument is used
     expect_identical(drift_bridge(rows_fit)$extras$step$unit, "rows")
 })
 
+test_that("id and date columns may be named value, offset or slope", {
+
+    panel <- drift_panel %>%
+        dplyr::filter(id %in% c("M1", "M2")) %>%
+        droplevels() %>%
+        dplyr::rename(y = value)
+    future <- panel %>%
+        dplyr::group_by(id) %>%
+        timetk::future_frame(date, .length_out = 3) %>%
+        dplyr::ungroup()
+    ref <- predict(drift_spec(id = "id") %>% fit(y ~ date + id, data = panel), future)$.pred
+
+    m1     <- dplyr::filter(panel, id == "M1") %>% dplyr::select(-id)
+    m1_new <- dplyr::filter(future, id == "M1") %>% dplyr::select(-id)
+
+    for (nm in c("value", "offset", "slope")) {
+        # The id column
+        model_fit <- drift_spec(id = nm) %>%
+            fit(stats::as.formula(paste("y ~ date +", nm)), data = dplyr::rename(panel, !!nm := id))
+        pred <- predict(model_fit, dplyr::rename(future, !!nm := id))$.pred
+        expect_equal(pred, ref, tolerance = 1e-10, info = paste("id", nm))
+        expect_true(paste0(".", nm) %in% names(drift_bridge(model_fit)$models$model_1), info = nm)
+
+        # The date column, in a panel and for a single series
+        model_fit <- drift_spec(id = "id") %>%
+            fit(stats::as.formula(paste("y ~", nm, "+ id")), data = dplyr::rename(panel, !!nm := date))
+        pred <- predict(model_fit, dplyr::rename(future, !!nm := date))$.pred
+        expect_equal(pred, ref, tolerance = 1e-10, info = paste("date", nm))
+
+        model_fit <- drift_spec() %>%
+            fit(stats::as.formula(paste("y ~", nm)), data = dplyr::rename(m1, !!nm := date))
+        pred <- predict(model_fit, dplyr::rename(m1_new, !!nm := date))$.pred
+        expect_equal(pred, ref[future$id == "M1"], tolerance = 1e-10, info = paste("single date", nm))
+    }
+})
+
 test_that("a missing id column aborts instead of fitting one series", {
 
     data <- drift_days(20)

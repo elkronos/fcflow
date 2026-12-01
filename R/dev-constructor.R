@@ -83,6 +83,13 @@ new_fc_bridge <- function(class, models, data, extras = NULL, desc = NULL) {
 
 }
 
+# Name of a state column in the model of a bridge whose model holds the id
+# and date columns next to its state (drift, intermittent demand): with a
+# leading dot when the id or date column has the name
+bridge_state_col <- function(name, extras) {
+    if (name %in% c(extras$id, extras$idx_column)) paste0(".", name) else name
+}
+
 #' @export
 print.fc_bridge <- function(x, ...) {
     if (!is.null(x$desc)) cat(paste0(x$desc, "\n"))

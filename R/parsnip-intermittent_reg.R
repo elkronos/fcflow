@@ -509,7 +509,7 @@ print.intermittent_fit_impl <- function(x, ...) {
 intermittent_predict_impl <- function(object, new_data, ...) {
     model    <- object$models$model_1
     extras   <- object$extras
-    forecast <- model[[intermittent_state_col("forecast", extras)]]
+    forecast <- model[[bridge_state_col("forecast", extras)]]
 
     if (!isTRUE(extras$is_grouped)) {
         return(rep(forecast, nrow(new_data)))
@@ -517,12 +517,6 @@ intermittent_predict_impl <- function(object, new_data, ...) {
 
     ids <- dplyr::pull(new_data, dplyr::all_of(extras$id))
     forecast[match(ids, model[[extras$id]])]  # NA for an id without training data
-}
-
-# Name of a state column in the stored model: with a leading dot when the id
-# or date column has the name
-intermittent_state_col <- function(name, extras) {
-    if (name %in% c(extras$id, extras$idx_column)) paste0(".", name) else name
 }
 
 #' @export

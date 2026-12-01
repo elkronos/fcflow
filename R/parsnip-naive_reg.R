@@ -675,7 +675,9 @@ predict.snaive_fit_impl <- function(object, new_data, ...) {
 #'  (`value`), the steps from the last training date back to that value's date
 #'  (`offset`, 0 when the series ends with a value, negative otherwise) and the
 #'  drift per step (`slope`, `NA` for a series with fewer than two dates with
-#'  a value). Its data hold the one-step fitted values.
+#'  a value). A state column whose name the id or date column already has
+#'  gets a leading dot (`.value` for an id column named `value`). Its data
+#'  hold the one-step fitted values.
 #'
 #' @references Hyndman, R. J. and Athanasopoulos, G. (2021). Forecasting:
 #'  Principles and Practice, 3rd edition, section 5.2. OTexts.
@@ -701,12 +703,12 @@ drift_fit_impl <- function(x, y, id = NULL, period = "auto", ...) {
 
     fit <- drift_series(y, idx, group, offset)
 
-    model <- tibble::tibble(
-        !! idx_col := fit$last_date,
-        value       = fit$value,
-        offset      = fit$offset,
-        slope       = fit$slope
-    )
+    # The state follows the id and date columns. A state column whose name
+    # the id or date column already has gets a leading dot.
+    state <- tibble::tibble(value = fit$value, offset = fit$offset, slope = fit$slope)
+    clash <- names(state) %in% c(id, idx_col)
+    names(state)[clash] <- paste0(".", names(state)[clash])
+    model <- dplyr::bind_cols(tibble::tibble(!! idx_col := fit$last_date), state)
     if (is_grouped) {
         model <- tibble::add_column(model, !! id := fit$keys, .before = 1)
     }
@@ -768,17 +770,20 @@ drift_predict_impl <- function(object, new_data, ...) {
     extras  <- object$extras
     idx_col <- extras$idx_column
     idx     <- new_data[[idx_col]]
+    value   <- model[[bridge_state_col("value", extras)]]
+    offset  <- model[[bridge_state_col("offset", extras)]]
+    slope   <- model[[bridge_state_col("slope", extras)]]
 
     if (!isTRUE(extras$is_grouped)) {
         h <- time_horizon_index(idx, extras$step, ref = model[[idx_col]])
-        return(model$value + model$slope * (h - model$offset))
+        return(value + slope * (h - offset))
     }
 
     id  <- extras$id
     ids <- dplyr::pull(new_data, dplyr::all_of(id))
     k   <- match(ids, model[[id]])  # NA for an id without training data
     h   <- time_horizon_index(idx, extras$step, ref = model[[idx_col]][k], group = ids)
-    model$value[k] + model$slope[k] * (h - model$offset[k])
+    value[k] + slope[k] * (h - offset[k])
 }
 
 #' @export
