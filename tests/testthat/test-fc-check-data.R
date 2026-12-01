@@ -339,6 +339,37 @@ test_that("fc_check_data() learns the nights of intraday sessions from two night
     expect_identical(x$n_missing_periods, 16L)
 })
 
+test_that("fc_check_data() counts a month end on the 30th only as the month end", {
+    # The 15th and the last day of each month over a few months: the 30th of
+    # April, June, September and November are month ends, not a 30th to
+    # expect in the other months
+    mid_end <- function(from, to) {
+        first <- seq(as.Date(from), as.Date(to), by = "month")
+        ends  <- seq(first[1], by = "month", length.out = length(first) + 1)[-1] - 1
+        sort(c(first + 14, ends))
+    }
+    for (span in list(c("2024-04-01", "2024-11-01"), c("2024-04-01", "2024-06-01"))) {
+        x <- fc_check_data(tibble::tibble(date = mid_end(span[1], span[2])), date)
+        info <- paste(span, collapse = " to ")
+        expect_identical(x$calendar, "days of month", info = info)
+        expect_identical(x$step, "2 per month", info = info)
+        expect_identical(x$n_missing_periods, 0L, info = info)
+        expect_identical(x$irregular, FALSE, info = info)
+    }
+    d <- mid_end("2024-04-01", "2024-11-01")
+    x <- fc_check_data(tibble::tibble(date = d[d != as.Date("2024-07-31")]), date)
+    expect_identical(x$n_missing_periods, 1L)
+
+    # A future row on the next month end leaves no gap; one a month later does
+    d <- mid_end("2024-09-01", "2024-12-01")
+    d <- d[d <= as.Date("2024-12-15")]
+    x <- fc_check_data(tibble::tibble(date = d), date, new_data = tibble::tibble(date = as.Date("2024-12-31")))
+    expect_identical(x$n_missing_periods, 0L)
+    expect_identical(x$future_gap, FALSE)
+    x <- fc_check_data(tibble::tibble(date = d), date, new_data = tibble::tibble(date = as.Date("2025-01-15")))
+    expect_identical(x$future_gap, TRUE)
+})
+
 test_that("fc_check_data() agrees with baseline_time_step() on the step of each calendar", {
     regular <- c("month_end", "quarterly", "yearly", "weekly", "daily", "daily_ny", "hourly_ny")
     for (kind in regular) {

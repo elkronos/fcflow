@@ -958,8 +958,11 @@ check_data_dom <- function(cal, dom, gd, wd, n_dates, K) {
     thr    <- pmax(2, span / 2)
     tod_ok <- tabulate(g[tod != tod_first[g]], K) == 0
 
-    # Days of the month, and the month end, used in enough months
-    by_day   <- vctrs::vec_unique(data.frame(g = g, mk = mk, mday = mday))
+    # Days of the month, and the month end, used in enough months. A month
+    # end after the 28th counts only as the month end, so that the 30th of
+    # April does not make the 30th a day of the calendar.
+    late     <- eom & mday > 28
+    by_day   <- vctrs::vec_unique(data.frame(g = g[!late], mk = mk[!late], mday = mday[!late]))
     counts   <- vctrs::vec_count(by_day[c("g", "mday")], sort = "none")
     slots    <- counts$key[counts$count >= thr[counts$key$g], , drop = FALSE]
     eom_n    <- tabulate(vctrs::vec_unique(data.frame(g = g[eom], mk = mk[eom]))$g, K)
