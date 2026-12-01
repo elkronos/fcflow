@@ -795,9 +795,9 @@ check_data_weekdays <- function(cand, ds, sg, gd, wd, K) {
     days  <- ds / 86400
     sp    <- cand[sg]
     # Time stamps with some jitter (spacings within 0.01 day, about 14
-    # minutes, of whole days) count as whole days apart, as in
-    # time_future_index()
-    whole <- abs(days - round(days)) < 0.01
+    # minutes, of whole days, and at least a day) count as whole days
+    # apart, as in time_future_index()
+    whole <- round(days) >= 1 & abs(days - round(days)) < 0.01
     cand  <- cand & tabulate(sg[sp & !whole], K) == 0
     # No prime up to 7 divides all the spacings of at most a week
     small <- sp & whole & days <= 7

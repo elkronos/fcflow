@@ -722,11 +722,12 @@ time_future_index <- function(idx, h, history = NULL) {
     # to another weekday. Days are counted on the wall clock, so that dates
     # at midnight stay whole days apart across a clock change. Time stamps
     # with some jitter (spacings within 0.01 day, about 14 minutes, of whole
-    # days) go on a grid of whole days first, and so does the last date
-    # (one of them).
+    # days, and at least a day) go on a grid of whole days first, and so
+    # does the last date (one of them). Bars a few minutes apart are no
+    # whole days apart.
     if (is.null(future) && size < 7 * 86400) {
         days <- if (tz %in% c("UTC", "GMT")) ds / 86400 else diff(time_wall_seconds(s, tz)) / 86400
-        if (all(abs(days - round(days)) < 0.01)) {
+        if (all(round(days) >= 1) && all(abs(days - round(days)) < 0.01)) {
             g      <- time_snap_grid(s, 86400, tz)
             future <- future_uneven_days(g$s, g$s[which.min(abs(s - last))], h, size, tz)
         }

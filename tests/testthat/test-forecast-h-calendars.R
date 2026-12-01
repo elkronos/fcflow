@@ -394,6 +394,19 @@ test_that("time stamps with some jitter at uneven whole-day spacings keep their 
     }
 })
 
+test_that("bars a few minutes apart with rows missing at random are no whole days apart", {
+    # Spacings of 1, 2 or 5 minutes are within 0.01 day of zero days: they
+    # take no calendar of whole days, and fc_check_data() keeps their step
+    set.seed(12)
+    for (mins in c(1, 2, 5)) {
+        idx <- as.POSIXct("2024-01-01 00:00:00", tz = "UTC") + 60 * mins * (0:1999)
+        idx <- idx[stats::runif(2000) > 0.03]
+        expect_null(time_future_index(idx, 5), label = paste(mins, "minutes"))
+        x <- fc_check_data(tibble::tibble(date = idx), date)
+        expect_identical(x$step, if (mins == 1) "1 minute" else paste(mins, "minutes"))
+    }
+})
+
 # Monday holidays that move a weekly date to Tuesday: Martin Luther King Jr.
 # Day, Presidents' Day, Memorial Day, Labor Day and Columbus Day
 hcal_monday_holidays <- function(d) {
