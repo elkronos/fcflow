@@ -95,9 +95,9 @@
 #'   panel it gets the drift and forecasts that it gets alone, also next to
 #'   series of another frequency.
 #' - Time steps come from the dates of each series. Series whose dates fall
-#'   in different calendar months (monthly, quarterly and yearly data) count
-#'   calendar months, so their drift is per month and any number of missing
-#'   months leaves it unchanged. Other series step by the median spacing of
+#'   in different calendar months, a median of at least 27 days apart
+#'   (monthly, quarterly and yearly data), count calendar months, so their
+#'   drift is per month and any number of missing months leaves it unchanged. Other series step by the median spacing of
 #'   their dates, or follow the order of their dates in calendars that are
 #'   regular in rows but not in calendar time (business days, 6-day weeks,
 #'   intraday sessions, semi-monthly and dekadal data), as in the snaive
@@ -654,8 +654,9 @@ predict.snaive_fit_impl <- function(object, new_data, ...) {
 #' average change per time step between its first and last values.
 #'
 #' The time step of each series comes from its own dates: one calendar month
-#' when its dates fall in different months (monthly, quarterly and yearly
-#' data), else the step that the "snaive" engine uses: the median spacing of
+#' when its dates fall in different months, a median of at least 27 days
+#' apart (monthly, quarterly and yearly data), else the step that the
+#' "snaive" engine uses: the median spacing of
 #' the dates, or their order for calendars that are regular in rows but not
 #' in calendar time (business days, 6-day weeks, intraday sessions,
 #' semi-monthly and dekadal data). With the first value `y[1]` at step `t[1]`
@@ -825,9 +826,10 @@ drift_period <- function(idx, period = "auto") {
 
 # Time step of each series for the drift, so that each series of a panel
 # gets the step it gets alone. Series whose dates all fall in different
-# calendar months (monthly, quarterly and yearly data) step by one calendar
-# month: the drift is per month, any number of missing months leaves it
-# unchanged, and every date is a whole number of steps from the last one.
+# calendar months, a median of at least 27 days apart (monthly, quarterly
+# and yearly data), step by one calendar month: the drift is per month, any
+# number of missing months leaves it unchanged, and every date is a whole
+# number of steps from the last one.
 # Other series take the step that baseline_time_step() finds, computed once
 # for the series that share a median spacing (so a daily series next to a
 # weekly one keeps its own step). Series with fewer than two dates step by
@@ -861,10 +863,14 @@ drift_time_steps <- function(idx, group = NULL, period = "auto") {
     pair    <- if (m > 1) which(gd[-1] == gd[-m]) else integer()  # date i and i + 1 of a series
     pg      <- gd[pair]
 
+    # Monthly, quarterly and yearly data: dates in different calendar months,
+    # a median of at least 27 days apart (so two weekly dates that straddle
+    # a month end are not monthly)
     lt      <- as.POSIXlt(idx[dated])
     month   <- lt$year * 12 + lt$mon
-    months  <- n_dates >= 2 & tabulate(pg[month[pair + 1] - month[pair] < 1], nbins = k) == 0
     spacing <- drift_group_median(sec[pair + 1] - sec[pair], pg, k)
+    months  <- n_dates >= 2 & spacing >= 27 * 86400 &
+        tabulate(pg[month[pair + 1] - month[pair] < 1], nbins = k) == 0
 
     kind <- ifelse(months, "months", ifelse(n_dates >= 2, sprintf("%.6f", spacing), "none"))
     kinds   <- unique(kind)
@@ -878,6 +884,11 @@ drift_time_steps <- function(idx, group = NULL, period = "auto") {
             none   = list(unit = "rows", size = 1),
             baseline_time_step(idx[rows], group = g[rows], period = drift_period(idx[rows], period))
         )
+        if (identical(steps[[j]]$unit, "months") && kinds[j] != "months") {
+            # Dates in different months but less than about a month apart
+            # (two weekly dates around a month end): their median spacing
+            steps[[j]] <- list(unit = "secs", size = spacing[step_of == j][1])
+        }
         offset[rows] <- time_horizon_index(idx[rows], steps[[j]], group = g[rows])
     }
 

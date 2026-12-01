@@ -104,9 +104,9 @@ the data. Each series gets its own drift and its own time step, so in a
 panel it gets the drift and forecasts that it gets alone, also next to
 series of another frequency.
 \item Time steps come from the dates of each series. Series whose dates fall
-in different calendar months (monthly, quarterly and yearly data) count
-calendar months, so their drift is per month and any number of missing
-months leaves it unchanged. Other series step by the median spacing of
+in different calendar months, a median of at least 27 days apart
+(monthly, quarterly and yearly data), count calendar months, so their
+drift is per month and any number of missing months leaves it unchanged. Other series step by the median spacing of
 their dates, or follow the order of their dates in calendars that are
 regular in rows but not in calendar time (business days, 6-day weeks,
 intraday sessions, semi-monthly and dekadal data), as in the snaive

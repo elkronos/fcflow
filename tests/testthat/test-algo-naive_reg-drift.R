@@ -384,6 +384,24 @@ test_that("each series of a panel steps by its own spacing, as when fitted alone
         }
     }
 
+    # A weekly or daily series with two dates in different months keeps its
+    # own step, alone and next to monthly data
+    short <- list(
+        weekly = tibble::tibble(date = as.Date(c("2023-01-30", "2023-02-06")), value = c(10, 12)),
+        daily  = tibble::tibble(date = as.Date(c("2023-01-31", "2023-02-01")), value = c(10, 12))
+    )
+    for (nm in names(short)) {
+        by     <- if (nm == "weekly") "week" else "day"
+        future <- after(short[[nm]], by, 2)
+        expect_equal(drift_alone(short[[nm]], future)$pred, c(14, 16), info = nm)
+        panel <- dplyr::bind_rows(
+            dplyr::mutate(series$monthly, id = "monthly"),
+            dplyr::mutate(short[[nm]], id = nm)
+        )
+        panel_fit <- drift_spec(id = "id") %>% fit(value ~ date + id, data = panel)
+        expect_equal(predict(panel_fit, dplyr::mutate(future, id = nm))$.pred, c(14, 16), info = nm)
+    }
+
     # Calibrated on its training rows, only the first row of each series has
     # no fitted value
     panel <- dplyr::bind_rows(

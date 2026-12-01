@@ -39,8 +39,9 @@ average change per time step between its first and last values.
 }
 \details{
 The time step of each series comes from its own dates: one calendar month
-when its dates fall in different months (monthly, quarterly and yearly
-data), else the step that the "snaive" engine uses: the median spacing of
+when its dates fall in different months, a median of at least 27 days
+apart (monthly, quarterly and yearly data), else the step that the
+"snaive" engine uses: the median spacing of
 the dates, or their order for calendars that are regular in rows but not
 in calendar time (business days, 6-day weeks, intraday sessions,
 semi-monthly and dekadal data). With the first value \code{y[1]} at step \code{t[1]}
