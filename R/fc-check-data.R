@@ -75,7 +75,8 @@
 #' - Monthly, quarterly and yearly dates step by calendar months, so month
 #'   ends are regular.
 #' - Other dates step by their median spacing. A spacing within 5% of a whole
-#'   number of steps is on the calendar. Steps of about a day or more follow
+#'   number of steps is on the calendar; a spacing of less than half a step,
+#'   such as two rows for one month, is not. Steps of about a day or more follow
 #'   the wall clock of the time zone, and shorter steps follow elapsed time, so
 #'   a clock change is neither a gap nor a duplicate.
 #' - "weekly closures": for steps shorter than a week, a time of the week
@@ -652,10 +653,11 @@ check_data_calendar <- function(gd, ud, wd, n_dates, first, last, K, tz) {
         cal$months_last[mo] <- mk[last[mo]]
     }
 
-    # 2. A grid of steps: spacings within 5% of whole steps
+    # 2. A grid of steps: spacings within 5% of whole steps. On a grid no two
+    # dates are less than half a step apart.
     rest  <- two & !months
     ratio <- ds / size[sg]
-    off   <- abs(ratio - round(ratio)) > 0.05
+    off   <- abs(ratio - round(ratio)) > 0.05 | ratio < 0.5
     n_off <- tabulate(sg[off], K)
     grid  <- rest & n_off <= 0.1 * (n_dates - 1)
     if (any(grid)) {

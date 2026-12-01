@@ -408,6 +408,34 @@ test_that("fc_check_data() flags irregular steps", {
     expect_identical(x$issues, "irregular steps")
 })
 
+test_that("fc_check_data() flags two dates less than half a step apart", {
+    # A second row for one month, quarter or day is not on the calendar
+    months   <- seq(as.Date("2024-01-01"), by = "month", length.out = 12)
+    quarters <- seq(as.Date("2015-01-01"), by = "quarter", length.out = 24)
+    days_ny  <- seq(as.POSIXct("2024-01-01", tz = "America/New_York"), by = "day", length.out = 100)
+    cases <- list(
+        monthly   = sort(c(months, as.Date("2024-03-31"))),
+        quarterly = sort(c(quarters, as.Date("2017-04-02"))),
+        daily_ny  = sort(c(days_ny, days_ny[40] + 180))
+    )
+    for (nm in names(cases)) {
+        x <- fc_check_data(tibble::tibble(date = cases[[nm]]), date)
+        expect_identical(x$irregular, TRUE, info = nm)
+        expect_identical(x$issues, "irregular steps", info = nm)
+    }
+
+    # The 1st and the last day of each month: a missing 1st is a missing period
+    first <- seq(as.Date("2024-04-01"), as.Date("2024-11-01"), by = "month")
+    d     <- sort(c(first, seq(as.Date("2024-05-01"), by = "month", length.out = 8) - 1))
+    x     <- fc_check_data(tibble::tibble(date = d), date)
+    expect_identical(x$calendar, "days of month")
+    expect_identical(x$step, "2 per month")
+    expect_identical(x$n_missing_periods, 0L)
+    x <- fc_check_data(tibble::tibble(date = d[d != as.Date("2024-07-01")]), date)
+    expect_identical(x$n_missing_periods, 1L)
+    expect_identical(x$issues, "missing periods")
+})
+
 
 # FUTURE ROWS ----
 
