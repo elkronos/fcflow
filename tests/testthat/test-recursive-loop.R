@@ -275,3 +275,72 @@ test_that("the loop checks what the prediction function returns", {
         tibble::tibble(.pred = numeric(0))
     )
 })
+
+test_that("warnings of the first chunk come before an error from combining train_tail and new_data", {
+
+    # Conditions in the order they are signalled
+    signalled <- function(expr) {
+        conds <- character()
+        tryCatch(
+            withCallingHandlers(
+                expr,
+                warning = function(w) {
+                    conds <<- c(conds, paste("warning:", conditionMessage(w)))
+                    invokeRestart("muffleWarning")
+                }
+            ),
+            error = function(e) conds <<- c(conds, "error")
+        )
+        conds
+    }
+
+    warn_fun <- function(data, horizon) {
+        warning("first chunk warning")
+        data$value_lag1 + 1
+    }
+
+    # Single series: a character date in new_data cannot be combined with
+    # the dates of train_tail. The first chunk is predicted before that.
+    parts <- loop_split(loop_lags(1)(loop_series()), n_new = 4)
+    model <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        fit(value ~ value_lag1, data = parts$train) %>%
+        recursive(transform = loop_lags(1), train_tail = tail(parts$train, 3), chunk_size = 1)
+
+    bad_new <- parts$new %>% dplyr::mutate(date = as.character(date))
+    expect_equal(
+        signalled(recursive_predict_fit(model, bad_new, pred_fun = warn_fun)),
+        c("warning: first chunk warning", "error")
+    )
+    # One chunk only: train_tail and new_data are still combined
+    expect_equal(
+        signalled(recursive_predict_fit(model, bad_new[1, ], pred_fun = warn_fun)),
+        c("warning: first chunk warning", "error")
+    )
+
+    # Panel data
+    panel_parts <- loop_split(loop_panel_lags(1)(loop_panel()), n_new = 3)
+    panel_model <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        fit(value ~ value_lag1, data = panel_parts$train) %>%
+        recursive(
+            id = "id", transform = loop_panel_lags(1),
+            train_tail = panel_tail(panel_parts$train, id, 2), chunk_size = 1
+        )
+
+    bad_panel <- panel_parts$new %>% dplyr::mutate(date = as.character(date))
+    expect_equal(
+        signalled(recursive_predict_fit(panel_model, bad_panel, pred_fun = warn_fun, panel = TRUE)),
+        c("warning: first chunk warning", "error")
+    )
+
+    # Without the clash every chunk is predicted
+    expect_equal(
+        signalled(recursive_predict_fit(model, parts$new, pred_fun = warn_fun)),
+        rep("warning: first chunk warning", 4)
+    )
+    expect_equal(
+        suppressWarnings(recursive_predict_fit(model, parts$new, pred_fun = warn_fun))$.pred,
+        21:24
+    )
+})

@@ -617,9 +617,11 @@ recursive_predict_loop <- function(new_data, pred_fun, transform, train_tail, y_
 
     # y_hist is the outcome column of train_tail followed by new_data. It
     # receives each chunk's predictions before the next chunk's features are
-    # computed.
+    # computed. The frame combines train_tail and new_data only after the
+    # first chunk is predicted, so the warnings of that prediction come
+    # before an error from combining them.
     .preds <- numeric(nrow(new_data))
-    y_hist <- frame$y_hist
+    y_hist <- NULL
 
     for (i in seq_len(frame$n_steps)) {
         step    <- frame$step(i, y_hist)
@@ -627,6 +629,9 @@ recursive_predict_loop <- function(new_data, pred_fun, transform, train_tail, y_
         check_recursive_preds(preds_i, length(step$rows))
 
         .preds[step$rows] <- preds_i
+        if (i == 1) {
+            y_hist <- frame$history(preds_i)
+        }
         y_hist[frame$n_tail + step$rows] <- preds_i
     }
 
@@ -686,8 +691,12 @@ check_recursive_preds <- function(preds, n_rows) {
 #   step(i, y_hist)
 #               the data, rows and horizons of chunk i, with the features
 #               computed from y_hist (chunk 1 uses new_data as given)
-#   y_hist      the outcome of train_tail followed by new_data, NA after the
-#               first chunk
+#   history(first_preds)
+#               combines train_tail and new_data, with the predictions of
+#               the first chunk written into the outcome column of new_data,
+#               and returns y_hist: the outcome of train_tail followed by
+#               new_data, NA after the first chunk. The loop calls it once,
+#               after the first chunk is predicted and before step 2.
 #   n_tail      number of train_tail rows before new_data in y_hist
 #   later_rows  rows of new_data after the first chunk
 
@@ -703,22 +712,31 @@ recursive_frame_single <- function(new_data, train_tail, transform, y_var, chunk
     first_slice <- new_data %>%
         dplyr::slice_head(n = chunk_size)
 
-    temp   <- dplyr::bind_rows(train_tail, new_data)
     n_tail <- nrow(train_tail)
 
     # Without an outcome name (a parsnip fit_xy() with an outcome vector)
     # nothing is written into the outcome column
     write_y <- !is.null(y_var)
-    if (write_y && !y_var %in% names(temp)) {
-        temp[[y_var]] <- NA_real_
-    }
-    y_hist <- if (write_y) temp[[y_var]] else rep(NA_real_, nrow(temp))
 
     # Rows after the first chunk are not predicted yet. Their outcome values
     # (the actuals when calibrating on test data) must not feed the lags, so
     # they are NA as in a real forecast.
     later_rows <- setdiff(seq_len(n), idx_sets[[1]])
-    y_hist[n_tail + later_rows] <- NA
+
+    # train_tail followed by new_data, set by history()
+    temp <- NULL
+
+    history <- function(first_preds) {
+        if (write_y) {
+            # Adds the outcome column when new_data has none
+            new_data[idx_sets[[1]], y_var] <- first_preds
+        }
+        temp <<- dplyr::bind_rows(train_tail, new_data)
+
+        y_hist <- if (write_y) temp[[y_var]] else rep(NA_real_, nrow(temp))
+        y_hist[n_tail + later_rows] <- NA
+        y_hist
+    }
 
     step <- function(i, y_hist) {
         rows <- idx_sets[[i]]
@@ -741,7 +759,7 @@ recursive_frame_single <- function(new_data, train_tail, transform, y_var, chunk
     list(
         n_steps    = length(idx_sets),
         step       = step,
-        y_hist     = y_hist,
+        history    = history,
         n_tail     = n_tail,
         later_rows = later_rows
     )
@@ -802,21 +820,32 @@ recursive_frame_panel <- function(new_data, train_tail, transform, y_var, chunk_
     first_horizon <- .first_slice$rowid..
     .first_slice  <- model_columns(.first_slice)
 
-    temp   <- dplyr::bind_rows(train_tail, new_data)
     n_tail <- nrow(train_tail)
-    y_hist <- temp[[y_var]]
 
     # Rows after the first chunk of each id are not predicted yet. Their
     # outcome values (the actuals when calibrating on test data) must not
     # feed the lags, so they are NA as in a real forecast.
     later_rows <- setdiff(seq_len(nrow(new_data)), first_rows)
-    y_hist[n_tail + later_rows] <- NA
 
-    n_train_tail <- if (nrow(train_tail) == 0) 0L else max(table(train_tail[[id]]))
+    # Set by history(): train_tail followed by new_data, the longest
+    # train_tail of an id, and the row positions of each id in temp
+    # (computed once instead of regrouping on every step)
+    temp          <- NULL
+    n_train_tail  <- NULL
+    temp_grp_rows <- NULL
 
-    # Row positions of each id in temp (train tail first, then new data),
-    # computed once instead of regrouping on every step
-    temp_grp_rows <- split(seq_len(nrow(temp)), temp[[id]])
+    history <- function(first_preds) {
+        new_data[[y_var]][first_rows] <- first_preds
+        temp <<- dplyr::bind_rows(train_tail, new_data)
+
+        y_hist <- temp[[y_var]]
+        y_hist[n_tail + later_rows] <- NA
+
+        n_train_tail  <<- if (nrow(train_tail) == 0) 0L else max(table(train_tail[[id]]))
+        temp_grp_rows <<- split(seq_len(nrow(temp)), temp[[id]])
+
+        y_hist
+    }
 
     step <- function(i, y_hist) {
         if (i == 1) {
@@ -847,7 +876,7 @@ recursive_frame_panel <- function(new_data, train_tail, transform, y_var, chunk_
     list(
         n_steps    = length(idx_sets),
         step       = step,
-        y_hist     = y_hist,
+        history    = history,
         n_tail     = n_tail,
         later_rows = later_rows
     )
