@@ -11,7 +11,9 @@
 # linear method with level weight alpha * (2 - alpha) and trend weight
 # alpha / (2 - alpha). The fit computes the states in Holt's error-correction
 # form, which keeps its precision for any alpha in (0, 1); the alpha search
-# runs the two smoothed series, whose grid stays within [0.001, 0.999].
+# runs the two smoothed series, whose grid stays within [0.001, 0.999]. Both
+# run on the series minus its first value, so a large level costs no
+# precision.
 
 #' Low-Level Brown double exponential smoothing function
 #'
@@ -175,6 +177,13 @@ brown_format_alpha <- function(alpha) {
 # Fit Brown's method to a series without missing values. Returns the model
 # list stored in the bridge, plus the one-step fitted values.
 brown_fit <- function(y, alpha, init, init_k, lead) {
+    # Adding a constant to y adds it to the level (and to S1 and S2) and
+    # changes no slope or error. Fit the series minus its first value, so that
+    # the errors and the search do not lose digits to a large level (a
+    # cumulative counter, a large total that changes in small units), and add
+    # the shift back to the stored level, smoothed series and fitted values.
+    shift <- y[1]
+    y     <- y - shift
     n     <- length(y)
     start <- brown_start(y, init = init, init_k = init_k)
     fixed <- !is.null(alpha)
@@ -204,18 +213,18 @@ brown_fit <- function(y, alpha, init, init_k, lead) {
     list(
         alpha       = alpha,
         alpha_fixed = fixed,
-        level       = st$level[n],
+        level       = st$level[n] + shift,
         slope       = st$slope[n],
-        s1          = st$s1[n],
-        s2          = st$s2[n],
+        s1          = st$s1[n] + shift,
+        s2          = st$s2[n] + shift,
         init        = init,
         init_k      = init_k,
-        init_level  = start[["level"]],
+        init_level  = start[["level"]] + shift,
         init_slope  = start[["slope"]],
         lead        = lead,
         sse         = sse,
         n           = n,
-        fitted      = c(NA_real_, st$level[-n] + st$slope[-n])
+        fitted      = c(NA_real_, st$level[-n] + st$slope[-n] + shift)
     )
 }
 

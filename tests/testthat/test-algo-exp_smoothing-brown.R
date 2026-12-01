@@ -52,18 +52,22 @@ brown_line_start <- function(y, k) {
     c(level = unname(stats::predict(fit, data.frame(t = 1))), slope = unname(stats::coef(fit)[2]))
 }
 
-# Holt-form states after each observation, starting from `start` at time 1
+# Holt-form states after each observation, starting from `start` at time 1.
+# Adding a constant to y adds it to the level and changes no error, so the
+# recursion runs on y - y[1]: a large level then costs no precision.
 brown_holt_states <- function(y, a, start) {
+    shift <- y[1]
+    y <- y - shift
     n <- length(y)
     level <- slope <- numeric(n)
-    level[1] <- start[["level"]]
+    level[1] <- start[["level"]] - shift
     slope[1] <- start[["slope"]]
     for (t in seq_len(n)[-1]) {
         e <- y[t] - (level[t - 1] + slope[t - 1])
         level[t] <- level[t - 1] + slope[t - 1] + a * (2 - a) * e
         slope[t] <- slope[t - 1] + a^2 * e
     }
-    list(level = level, slope = slope)
+    list(level = level + shift, slope = slope)
 }
 
 # Sum of squared `lead`-step in-sample errors
@@ -319,6 +323,47 @@ test_that("brown keeps its precision for a fixed alpha outside the tuning range"
             expect_equal(fit$fit$data$.fitted[-1], st$level[-n] + st$slope[-n], tolerance = 1e-12, info = info)
             expect_equal(predict(fit, new_data = new)$.pred, st$level[n] + st$slope[n] * seq_len(h),
                          tolerance = 1e-12, info = info)
+        }
+    }
+})
+
+
+test_that("brown gives the same fit when a constant is added to the series", {
+
+    # Adding a constant to y adds it to the level and changes no error, so the
+    # search, the slope and the SSE must not depend on it, however large the
+    # level. Whole numbers stay exact after the shift, so both fits see the
+    # same errors.
+    set.seed(7)
+    z      <- cumsum(sample(-3:5, 200, replace = TRUE))
+    data_z <- brown_monthly(z)
+    new    <- brown_future(data_z, 12)
+
+    cases <- list(
+        list(alpha = NULL, init = "regression", lead = 1L),
+        list(alpha = NULL, init = "first", lead = 3L),
+        list(alpha = 0.3, init = "regression", lead = 1L)
+    )
+    for (case in cases) {
+        ref   <- brown_fit_data(data_z, alpha = case$alpha, init = case$init, lead = case$lead)
+        m0    <- ref$fit$models$model_1
+        pred0 <- predict(ref, new_data = new)$.pred
+        for (shift in c(1e12, 1e13)) {
+            info <- paste(case$init, "lead", case$lead, "alpha", if (is.null(case$alpha)) "searched" else case$alpha,
+                          "shift", shift)
+            fit  <- brown_fit_data(brown_monthly(z + shift), alpha = case$alpha, init = case$init, lead = case$lead)
+            m1   <- fit$fit$models$model_1
+            # Rounding of the shifted values themselves (a few units in the
+            # last place of the shift)
+            tol  <- 4 * .Machine$double.eps * shift
+
+            expect_identical(m1$alpha, m0$alpha, info = info)
+            expect_identical(fit$fit$desc, ref$fit$desc, info = info)
+            expect_equal(m1$slope, m0$slope, tolerance = 1e-12, info = info)
+            expect_equal(m1$sse, m0$sse, tolerance = 1e-12, info = info)
+            expect_lte(abs(m1$level - shift - m0$level), tol)
+            expect_lte(max(abs(fit$fit$data$.fitted[-1] - shift - ref$fit$data$.fitted[-1])), tol)
+            expect_lte(max(abs(predict(fit, new_data = new)$.pred - shift - pred0)), tol)
         }
     }
 })
