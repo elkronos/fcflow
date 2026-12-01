@@ -279,7 +279,7 @@ test_that("time_holdout_split() holds out the last share of a single series", {
 })
 
 test_that("time_holdout_split() uses one cutoff for every series of a panel", {
-    dates <- seq(as.Date("2021-01-04"), by = "week", length.out = 30)
+    dates <- as.Date("2021-01-04") + 7 * (0:29)
     panel <- tibble::tibble(id = rep(c("a", "b", "c"), each = 30), date = rep(dates, 3))
     set.seed(5)
     panel <- panel[sample(nrow(panel)), ]

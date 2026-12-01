@@ -6,7 +6,7 @@
 # time_future_index(), learned from the calibration data and actual_data,
 # and keeps timetk::future_frame() for regular calendars.
 
-hcal_days <- function(from, n) seq(as.Date(from), by = "day", length.out = n)
+hcal_days <- function(from, n) as.Date(from) + (seq_len(n) - 1)  # double storage, as on R < 4.5
 hcal_wday <- function(d) as.POSIXlt(d)$wday  # 0 = Sunday
 
 hcal_index <- function(kind) {
