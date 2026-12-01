@@ -377,6 +377,44 @@ test_that("fc_check_data() finds weekly closures in time stamps with some jitter
     expect_identical(check_data_step_label("secs", c(3602, 86400, 2 * 86400)), c("1 hour", "1 day", "2 days"))
 })
 
+test_that("fc_check_data() follows the wall clock for rows at fixed local times every few hours", {
+    ny   <- "America/New_York"
+    days <- seq(as.Date("2024-01-01"), as.Date("2024-12-31"), by = "day")
+    at   <- function(d, times) as.POSIXct(paste(rep(format(d), each = length(times)), times), tz = ny)
+
+    # 3- and 6-hourly rows at fixed New York times: 5 or 7 hours of elapsed
+    # time at the clock changes, whole steps on the wall clock
+    for (hrs in list(seq(0, 21, by = 3), seq(0, 18, by = 6))) {
+        x <- fc_check_data(tibble::tibble(date = at(days, sprintf("%02d:00:00", hrs))), date)
+        info <- paste(length(hrs), "rows a day")
+        expect_identical(x$calendar, "regular", info = info)
+        expect_identical(x$irregular, FALSE, info = info)
+        expect_identical(x$issues, "", info = info)
+    }
+
+    # Two-hour bars of business days: a bar missing in summer and one in
+    # winter are two missing periods
+    bd   <- days[!cd_wday(days) %in% c(0, 6)]
+    bars <- at(bd, c("09:30", "11:30", "13:30", "15:30"))
+    x    <- fc_check_data(tibble::tibble(date = bars), date)
+    expect_identical(x$calendar, "weekly closures")
+    expect_identical(x$step, "2 hours")
+    expect_identical(x$irregular, FALSE)
+    expect_identical(x$n_missing_periods, 0L)
+    drop <- as.POSIXct(c("2024-07-05 11:30", "2024-11-12 13:30"), tz = ny)
+    x    <- fc_check_data(tibble::tibble(date = bars[!bars %in% drop]), date)
+    expect_identical(x$n_missing_periods, 2L)
+    x    <- fc_check_data(tibble::tibble(date = bars[bars != drop[1]]), date)
+    expect_identical(x$n_missing_periods, 1L)
+
+    # Hourly instants still follow elapsed time across both clock changes
+    hourly <- seq(as.POSIXct("2024-01-01", tz = ny), by = "hour", length.out = 24 * 366)
+    x <- fc_check_data(tibble::tibble(date = hourly), date)
+    expect_identical(x$step, "1 hour")
+    expect_identical(x$calendar, "regular")
+    expect_identical(x$issues, "")
+})
+
 test_that("fc_check_data() counts a month end on the 30th only as the month end", {
     # The 15th and the last day of each month over a few months: the 30th of
     # April, June, September and November are month ends, not a 30th to

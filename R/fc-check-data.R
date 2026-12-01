@@ -77,8 +77,10 @@
 #' - Other dates step by their median spacing. A spacing within 5% of a whole
 #'   number of steps is on the calendar; a spacing of less than half a step,
 #'   such as two rows for one month, is not. Steps of about a day or more follow
-#'   the wall clock of the time zone, and shorter steps follow elapsed time, so
-#'   a clock change is neither a gap nor a duplicate.
+#'   the wall clock of the time zone. Shorter steps follow elapsed time, so
+#'   that a clock change is neither a gap nor a duplicate, unless the wall
+#'   clock puts fewer spacings off the step, as for rows at fixed local times
+#'   every two or six hours.
 #' - "weekly closures": for steps shorter than a week, a time of the week
 #'   (weekday and time of day) that the series never uses and that gaps of up
 #'   to a week skip at least twice is closed, not missing. A median step a
@@ -607,9 +609,22 @@ check_data_calendar <- function(gd, ud, wd, n_dates, first, last, K, tz) {
     sg  <- gd[pi1]
 
     # Steps of about a day or more follow the wall clock, shorter ones the
-    # elapsed time
-    size_u   <- check_data_group_median(ud[pi1 + 1] - ud[pi1], sg, K)
+    # elapsed time, unless the wall clock puts fewer spacings off the step
+    # (bars at fixed local times every 2 or 6 hours move by an hour of
+    # elapsed time at a clock change). Ties keep the elapsed time.
+    du       <- ud[pi1 + 1] - ud[pi1]
+    size_u   <- check_data_group_median(du, sg, K)
     use_wall <- two & size_u >= 0.95 * 86400
+    sub      <- two & !use_wall
+    if (any(sub) && !identical(ud, wd)) {
+        dw     <- wd[pi1 + 1] - wd[pi1]
+        size_w <- check_data_group_median(dw, sg, K)
+        n_off_by <- function(d, s) {
+            r <- d / s[sg]
+            tabulate(sg[abs(r - round(r)) > 0.05 | r < 0.5], K)
+        }
+        use_wall <- use_wall | (sub & n_off_by(dw, size_w) < n_off_by(du, size_u))
+    }
     sb       <- ifelse(use_wall[gd], wd, ud)
     ds       <- sb[pi1 + 1] - sb[pi1]
     size     <- check_data_group_median(ds, sg, K)

@@ -98,8 +98,10 @@ ends are regular.
 \item Other dates step by their median spacing. A spacing within 5\% of a whole
 number of steps is on the calendar; a spacing of less than half a step,
 such as two rows for one month, is not. Steps of about a day or more follow
-the wall clock of the time zone, and shorter steps follow elapsed time, so
-a clock change is neither a gap nor a duplicate.
+the wall clock of the time zone. Shorter steps follow elapsed time, so
+that a clock change is neither a gap nor a duplicate, unless the wall
+clock puts fewer spacings off the step, as for rows at fixed local times
+every two or six hours.
 \item "weekly closures": for steps shorter than a week, a time of the week
 (weekday and time of day) that the series never uses and that gaps of up
 to a week skip at least twice is closed, not missing. A median step a
