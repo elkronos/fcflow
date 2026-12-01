@@ -438,7 +438,8 @@ test_that("28-day periods and 5-week cycles step by days and match rwf on their 
         model_fit <- drift_spec() %>% fit(value ~ date, data = data)
         ref <- drift_rwf(data$value, 8)
         expect_identical(drift_step(model_fit)$unit, "secs", info = info)
-        expect_equal(predict(model_fit, tibble::tibble(date = dates[n + 1:8]))$.pred, ref$mean, tolerance = 1e-10, info = info)
+        pred <- predict(model_fit, tibble::tibble(date = dates[n + 1:8]))$.pred
+        expect_equal(pred, ref$mean, tolerance = 1e-10, info = info)
         expect_equal(drift_bridge(model_fit)$data$.fitted, ref$fitted, tolerance = 1e-10, info = info)
     }
 
@@ -457,15 +458,20 @@ test_that("28-day periods and 5-week cycles step by days and match rwf on their 
             model_fit <- drift_spec() %>% fit(value ~ date, data = data)
             info <- paste(from, n)
             expect_identical(drift_step(model_fit)$unit, "months", info = info)
-            expect_equal(predict(model_fit, tibble::tibble(date = dates[n + 1:3]))$.pred, 2 * (n + 1:3), tolerance = 1e-10, info = info)
+            pred <- predict(model_fit, tibble::tibble(date = dates[n + 1:3]))$.pred
+            expect_equal(pred, 2 * (n + 1:3), tolerance = 1e-10, info = info)
         }
     }
     two <- tibble::tibble(date = as.Date(c("2021-02-01", "2021-03-01")), value = c(1, 2))
     expect_identical(drift_step(drift_spec() %>% fit(value ~ date, data = two))$unit, "months")
-    quarters <- tibble::tibble(date = seq(as.Date("2015-01-01"), by = "quarter", length.out = 12)[-5], value = c(1:4, 6:12))
+    quarters <- tibble::tibble(
+        date  = seq(as.Date("2015-01-01"), by = "quarter", length.out = 12)[-5],
+        value = c(1:4, 6:12)
+    )
     quarter_fit <- drift_spec() %>% fit(value ~ date, data = quarters)
     expect_identical(drift_step(quarter_fit)$unit, "months")
-    expect_equal(predict(quarter_fit, tibble::tibble(date = as.Date(c("2018-01-01", "2018-04-01"))))$.pred, c(13, 14), tolerance = 1e-10)
+    future <- tibble::tibble(date = as.Date(c("2018-01-01", "2018-04-01")))
+    expect_equal(predict(quarter_fit, future)$.pred, c(13, 14), tolerance = 1e-10)
 })
 
 test_that("a series with missing days finds its period from its own dates in a panel", {
@@ -492,11 +498,14 @@ test_that("a series with missing days finds its period from its own dates in a p
         panel  <- dplyr::bind_rows(dplyr::mutate(long, id = "long"), dplyr::mutate(data, id = nm))
         panel_fit <- drift_spec(id = "id") %>% fit(value ~ date + id, data = panel)
         bridge    <- drift_bridge(panel_fit)
-        expect_equal(predict(panel_fit, dplyr::mutate(future, id = nm))$.pred, alone$pred, tolerance = 1e-10, info = nm)
+        pred      <- predict(panel_fit, dplyr::mutate(future, id = nm))$.pred
+        alone_fit <- drift_spec() %>% fit(value ~ date, data = data)
+        expect_equal(pred, alone$pred, tolerance = 1e-10, info = nm)
         expect_equal(bridge$data$.fitted[panel$id == nm], alone$fitted, tolerance = 1e-10, info = nm)
-        expect_identical(drift_step(panel_fit, 2)$unit, drift_step(drift_spec() %>% fit(value ~ date, data = data))$unit, info = nm)
+        expect_identical(drift_step(panel_fit, 2)$unit, drift_step(alone_fit)$unit, info = nm)
     }
-    expect_equal(drift_alone(cases$thirty, tibble::tibble(date = as.Date("2021-03-30") + 1:3))$pred, 41:43, tolerance = 1e-10)
+    next_days <- tibble::tibble(date = as.Date("2021-03-30") + 1:3)
+    expect_equal(drift_alone(cases$thirty, next_days)$pred, 41:43, tolerance = 1e-10)
 
     # The same, with the long series first or last and the rows shuffled
     set.seed(12)
@@ -513,15 +522,19 @@ test_that("the periods of many series match timetk::tk_get_frequency() on each s
     # rows: drift_periods() computes for all series at once what
     # drift_period() finds on each series alone
     set.seed(21)
-    drop <- function(d, share) sort(d[sort(sample(length(d), max(3, round(length(d) * (1 - share)))))])
+    thin <- function(d, share) sort(d[sort(sample(length(d), max(3, round(length(d) * (1 - share)))))])
     parts <- c(
-        lapply(1:12, function(i) drop(seq(as.Date("2019-01-01") + i, by = "day", length.out = sample(10:150, 1)), stats::runif(1, 0.05, 0.4))),
+        lapply(1:12, function(i) {
+            thin(seq(as.Date("2019-01-01") + i, by = "day", length.out = sample(10:150, 1)), stats::runif(1, 0.05, 0.4))
+        }),
         lapply(1:6, function(i) {
             d <- seq(as.Date("2019-01-01") + i, by = "day", length.out = sample(10:200, 1))
-            drop(d[!format(d, "%u") %in% c("6", "7")], 0.1)
+            thin(d[!format(d, "%u") %in% c("6", "7")], 0.1)
         }),
-        lapply(1:6, function(i) drop(seq(as.Date("2015-01-04"), by = "week", length.out = sample(10:120, 1)), 0.2)),
-        lapply(1:4, function(i) drop(seq(as.Date("2010-01-01"), by = "month", length.out = sample(5:60, 1)) + sample(0:20, 1), 0.2)),
+        lapply(1:6, function(i) thin(seq(as.Date("2015-01-04"), by = "week", length.out = sample(10:120, 1)), 0.2)),
+        lapply(1:4, function(i) {
+            thin(seq(as.Date("2010-01-01"), by = "month", length.out = sample(5:60, 1)) + sample(0:20, 1), 0.2)
+        }),
         list(as.Date("2021-01-01") + c(0, 1, 3))
     )
     dates  <- do.call(c, parts)
@@ -532,7 +545,7 @@ test_that("the periods of many series match timetk::tk_get_frequency() on each s
         vapply(parts, function(d) as.numeric(drift_period(d)), numeric(1))
     )
     hourly <- lapply(1:5, function(i) {
-        drop(seq(as.POSIXct("2021-03-10", tz = "America/New_York"), by = "hour", length.out = sample(20:300, 1)), 0.15)
+        thin(seq(as.POSIXct("2021-03-10", tz = "America/New_York"), by = "hour", length.out = sample(20:300, 1)), 0.15)
     })
     expect_identical(
         drift_periods(do.call(c, hourly), rep(1:5, lengths(hourly)), 5,

@@ -993,9 +993,8 @@ drift_time_steps <- function(idx, group = NULL, period = "auto") {
         per   <- drift_periods(idx[dated[sel]], gd[sel], k, spacing, period)
         dates <- split(idx[dated[sel]], gd[sel])
         for (i in check) {
-            by_rows[i] <- snaive_gap_calendar(
-                dates[[as.character(i)]], size = spacing[i], period = if (is.na(per[i])) NULL else per[i]
-            )
+            per_i <- if (is.na(per[i])) NULL else per[i]
+            by_rows[i] <- snaive_gap_calendar(dates[[as.character(i)]], size = spacing[i], period = per_i)
         }
     }
 

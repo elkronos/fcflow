@@ -468,7 +468,10 @@ test_that("rows only for the periods with a demand abort at any frequency", {
     # is less than 1.5 times 3, but not a whole number of 3-month steps.
     # Alone and next to a complete monthly series.
     months <- seq(as.Date("2015-01-01"), by = "month", length.out = 48)
-    txn    <- tibble::tibble(date = months[cumsum(rep(c(3, 4), 6))], value = c(5, 4, 6, 5, 4, 5, 6, 4, 5, 5, 4, 6))
+    txn    <- tibble::tibble(
+        date  = months[cumsum(rep(c(3, 4), 6))],
+        value = c(5, 4, 6, 5, 4, 5, 6, 4, 5, 5, 4, 6)
+    )
     for (engine in c("croston", "sba", "tsb", "adida")) {
         expect_error(im_fit(engine, txn), class = "fc_intermittent_missing_periods", info = engine)
     }
@@ -484,7 +487,10 @@ test_that("rows only for the periods with a demand abort at any frequency", {
     expect_match(conditionMessage(err), "series txn")
     # Quarterly data with a missing quarter still find the gap, and
     # complete quarterly data fit
-    quarters <- tibble::tibble(date = seq(as.Date("2015-01-01"), by = "quarter", length.out = 12), value = demand(12))
+    quarters <- tibble::tibble(
+        date  = seq(as.Date("2015-01-01"), by = "quarter", length.out = 12),
+        value = demand(12)
+    )
     expect_no_error(im_fit("croston", quarters))
     expect_error(im_fit("croston", quarters[-5, ]), "skip 1 period")
 })
