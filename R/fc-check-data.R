@@ -731,7 +731,8 @@ check_data_grid <- function(cal, grid, gd, sb, wd, ud, pi1, sg, first, last, n_o
     pos[rows] <- round((sb[rows] - sb_first[gd[rows]]) / size[gd[rows]])
     # Offset of the wall clock from the steps: zero for steps on the wall
     # clock, the time zone's offset for steps of elapsed time
-    off <- ifelse(cal$use_wall[gd], 0, wd - ud)
+    off <- wd - ud
+    off[cal$use_wall[gd] %in% TRUE] <- 0
 
     sp   <- which(grid[sg])
     gsp  <- sg[sp]
@@ -857,6 +858,10 @@ check_data_gap_runs <- function(cal, gaps) {
 #' the whole steps of the offset
 #' @noRd
 check_data_phase <- function(off, size) {
+    if (!any(off != 0)) {
+        zero <- numeric(length(off))
+        return(list(a = zero, phi = zero))
+    }
     a   <- floor(off / size + 1e-9)
     phi <- off - a * size
     phi[abs(phi) < 1e-6 * size] <- 0
@@ -1037,8 +1042,7 @@ check_data_closures <- function(cal, gaps, per_week, og, on, ooff, K) {
 
     # Closed steps of each gap after its whole weeks
     in_run <- check_data_closed_in(closed, key_r, q_r, len_r, P_r)
-    closed$listed <- as.numeric(rowsum(c(in_run, numeric(length(gaps$g))),
-                                       c(runs$gap, seq_along(gaps$g)), reorder = TRUE)[, 1])
+    closed$listed <- check_data_sum_by(runs$gap, in_run, length(gaps$g))
     closed
 }
 
@@ -1046,9 +1050,14 @@ check_data_closures <- function(cal, gaps, per_week, og, on, ooff, K) {
 #' @noRd
 check_data_sum_by <- function(g, w, K) {
     out <- numeric(K)
-    if (length(g) > 0) {
-        s <- rowsum(w, g, reorder = TRUE)
-        out[as.integer(rownames(s))] <- s[, 1]
+    if (length(g) == 0) {
+        return(out)
+    }
+    # Groups are mostly distinct here (one interval per gap or per series)
+    once <- !duplicated(g)
+    out[g[once]] <- w[once]
+    if (!all(once)) {
+        out <- out + check_data_sum_by(g[!once], w[!once], K)
     }
     out
 }
@@ -1070,7 +1079,7 @@ check_data_closed_in <- function(closed, key, q, len, period) {
         out
     }
     hit <- cum_at(r$e) - cum_at(r$s)
-    as.numeric(rowsum(c(hit, numeric(length(key))), c(r$row, seq_along(key)), reorder = TRUE)[, 1])
+    check_data_sum_by(r$row, hit, length(key))
 }
 
 #' Closed steps in each gap
@@ -1093,8 +1102,7 @@ check_data_closed_count <- function(closed, gaps, cal, listed = NULL) {
             len    = (runs$k_hi - runs$k_lo + 1)[ok],
             period = cal$per_week[rg[ok]]
         )
-        listed <- as.numeric(rowsum(c(hit, numeric(length(gaps$g))),
-                                    c(runs$gap, seq_along(gaps$g)), reorder = TRUE)[, 1])
+        listed <- check_data_sum_by(runs$gap, hit, length(gaps$g))
     }
     full <- gaps$J %/% cal$per_week[gaps$g]
     full * closed$n[gaps$g] + listed
