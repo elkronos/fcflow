@@ -108,7 +108,12 @@
 #'   once, however many days it spans. Weekends of business days, nights of
 #'   intraday sessions and Sundays of a 6-day week are closures; a holiday on
 #'   an open weekday is a missing period. A series that spans a single weekend
-#'   counts that weekend as missing periods.
+#'   counts that weekend as missing periods. Closures follow the wall clock
+#'   of the time zone of the date column, so store intraday data in the
+#'   market's own time zone (for example with `lubridate::with_tz()`): in UTC,
+#'   the sessions of a market with daylight saving time start an hour
+#'   earlier for part of the year, and the times of day that they use only
+#'   in part of the year count as missing periods in the rest of it.
 #' - "days of month": dates on fixed days of the month (semi-monthly on the
 #'   1st and 15th, dekadal, the 15th and the month end). A day, or the month
 #'   end, is part of the calendar when at least half of the months spanned
