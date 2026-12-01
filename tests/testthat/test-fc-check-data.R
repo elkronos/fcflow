@@ -641,6 +641,55 @@ test_that("closed positions are the same when counted in bins or by sorting", {
 })
 
 
+# HINTS IN OTHER MESSAGES ----
+
+# Warnings about the rows of new data name fc_check_data(), which reports the
+# same problems for every series before modelling. Nothing calls it.
+
+cd_monthly <- function() {
+    d <- seq(as.Date("2015-01-01"), by = "month", length.out = 48)
+    tibble::tibble(date = d, value = as.numeric(seq_along(d)) + sin(seq_along(d)))
+}
+
+test_that("the warning about new data that does not continue the training data names fc_check_data()", {
+    tbl   <- cd_monthly()
+    train <- tbl[1:36, ]
+    # Forecasts the rows of new_data in date order after the training data
+    fit <- window_reg(window_size = 12) %>%
+        parsnip::set_engine("window_function", window_function = function(x) x) %>%
+        parsnip::fit(value ~ date, data = train)
+    model_tbl <- fc_table(fit)
+    hint      <- "fc_check_data\\(\\) with `new_data` reports future rows"
+
+    gap     <- tbl[41:48, ]
+    overlap <- tbl[31:42, ]
+    expect_warning(fc_forecast(model_tbl, new_data = gap), hint)
+    expect_warning(fc_forecast(model_tbl, new_data = overlap), hint)
+    expect_true(fc_check_data(train, date, .value = value, new_data = gap)$future_gap)
+    expect_true(fc_check_data(train, date, .value = value, new_data = overlap)$future_overlap)
+
+    # fc_check_data() does not look for repeated dates in new data
+    w <- tryCatch(fc_forecast(model_tbl, new_data = tbl[c(37:42, 42), ]), warning = function(w) w)
+    expect_match(conditionMessage(w), "Dates repeat")
+    expect_false(grepl("fc_check_data", conditionMessage(w), fixed = TRUE))
+})
+
+test_that("the warning about calibration data inside the refit data names fc_check_data()", {
+    tbl   <- cd_monthly()
+    train <- tbl[1:36, ]
+    test  <- tbl[37:48, ]
+    fit   <- parsnip::linear_reg() %>%
+        parsnip::set_engine("lm") %>%
+        parsnip::fit(value ~ as.numeric(date), data = train)
+    refit_tbl <- fc_table(fit) %>% fc_calibrate(test) %>% fc_refit(tbl)
+    expect_warning(
+        fc_calibrate(refit_tbl, test),
+        "with the calibration data as `new_data`, reports the overlap"
+    )
+    expect_true(fc_check_data(tbl, date, .value = value, new_data = test)$future_overlap)
+})
+
+
 # SPEED ----
 
 test_that("fc_check_data() checks 10,000 series of 100 rows in a few seconds", {

@@ -284,7 +284,8 @@ warn_calibration_in_refit_data <- function(new_data, refit_info) {
                 "The refit models were trained on these rows, so the calibration residuals are ",
                 "in-sample: accuracy looks better than it is and intervals are too narrow."
             ),
-            i = "Calibrate on data that the refit did not use."
+            i = "Calibrate on data that the refit did not use.",
+            i = "fc_check_data() on the refit data, with the calibration data as `new_data`, reports the overlap by series."
         ))
     }
 
