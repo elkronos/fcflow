@@ -108,6 +108,83 @@ test_that("time_horizon_index() gives NA for missing dates, references and serie
 })
 
 
+# ROW ORDER ----
+
+test_that("rows missing at random never make a calendar of rows", {
+    # Every third day missing: 9 rows span 13 days, more than 1.25 weeks,
+    # but every weekday is used
+    third <- ts_days("2024-01-01", 120)[-seq(3, 120, by = 3)]
+    for (period in list(7, 1, NULL)) {
+        expect_identical(baseline_time_step(third, period = period)$unit, "secs", info = format(period))
+    }
+    expect_false(snaive_gap_calendar(third, size = 86400, period = 7))
+
+    # 30% of the days, of the weeks, and of the hours of three weeks
+    set.seed(2)
+    days  <- ts_days("2015-01-05", 300)
+    weeks <- seq(as.Date("2015-01-05"), by = "week", length.out = 300)
+    hours <- as.POSIXct("2024-03-04", tz = "UTC") + 3600 * (0:503)
+    keep  <- function(n) sort(c(1, n, sample(2:(n - 1), round(0.7 * (n - 2)))))
+    expect_identical(baseline_time_step(days[keep(300)], period = 7)$unit, "secs")
+    expect_identical(baseline_time_step(weeks[keep(300)], period = 52)$unit, "secs")
+    expect_identical(baseline_time_step(hours[keep(504)], period = 24)$unit, "secs")
+})
+
+test_that("calendars with closures in the week keep row order", {
+    business <- ts_business_days("2023-01-02", 90)
+    expect_identical(baseline_time_step(business, period = 5)$unit, "rows")
+    # A few holidays do not change that
+    expect_identical(baseline_time_step(business[-c(15, 40, 66)], period = 5)$unit, "rows")
+
+    six_day <- ts_days("2023-01-02", 120)
+    six_day <- six_day[ts_wday(six_day) != 0][1:90]
+    expect_identical(baseline_time_step(six_day, period = 6)$unit, "rows")
+
+    # 21 hourly bars every day of three weeks
+    hours <- as.POSIXct("2023-03-06", tz = "UTC") + 3600 * (0:503)
+    bars  <- hours[as.integer(format(hours, "%H")) %in% 2:22]
+    expect_identical(baseline_time_step(bars, period = 21)$unit, "rows")
+
+    # Mon/Wed/Fri: spacings off the grid of the median spacing
+    mwf <- ts_days("2023-01-02", 200)
+    mwf <- mwf[ts_wday(mwf) %in% c(1, 3, 5)][1:78]
+    expect_identical(baseline_time_step(mwf, period = 3)$unit, "rows")
+
+    # A single weekend does not show a closure
+    expect_identical(baseline_time_step(business[1:8], period = 5)$unit, "secs")
+})
+
+test_that("time_week_closures() counts the steps skipped at closed and other positions", {
+    business <- ts_business_days("2023-01-02", 90)
+    s <- baseline_seconds(business)
+    closures <- time_week_closures(s, 86400, "UTC")
+    # Saturdays and Sundays, skipped in 17 weekends
+    expect_setequal(closures$closed, c(0, 6) * 86400)
+    expect_identical(closures$n_closed, 34L)
+    expect_identical(closures$n_open, 0L)
+
+    holidays <- time_week_closures(s[-c(15, 40, 66)], 86400, "UTC")
+    expect_identical(holidays$n_closed, 34L)
+    expect_identical(holidays$n_open, 3L)
+
+    # No closure for steps that do not divide a week, or without gaps
+    expect_null(time_week_closures(s, 2 * 86400, "UTC"))
+    expect_null(time_week_closures(s, 7 * 86400, "UTC"))
+    expect_null(time_week_closures(baseline_seconds(ts_days("2023-01-01", 30)), 86400, "UTC"))
+})
+
+test_that("time_week_pos() gives the weekday and time of day on the wall clock", {
+    x <- as.POSIXct(c("2024-03-03 00:00:00", "2024-03-06 13:30:15", "1969-12-31 23:00:00"), tz = "UTC")
+    expect_identical(time_week_pos(as.numeric(x), "UTC"), c(0, 3 * 86400 + 13 * 3600 + 1815, 3 * 86400 + 23 * 3600))
+    # The same wall clock in New York, before and after the clock change
+    ny <- as.POSIXct(c("2024-03-04 09:30:00", "2024-03-11 09:30:00"), tz = "America/New_York")
+    expect_identical(time_week_pos(as.numeric(ny), "America/New_York"), rep(86400 + 9.5 * 3600, 2))
+    expect_identical(time_gcd(c(2, 2, 3, 2)), 1)
+    expect_identical(time_gcd(c(14, 21, 7)), 7)
+    expect_identical(time_gcd(numeric()), NA_real_)
+})
+
+
 # INTERMITTENCY STATISTICS ----
 
 test_that("intermittency_stats() follows Croston's intervals on one series", {

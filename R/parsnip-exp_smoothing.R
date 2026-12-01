@@ -198,7 +198,10 @@
 #'   interface drops for a missing outcome leave missing periods. Calendars
 #'   that are regular in rows but not in calendar time (business days, 6-day
 #'   weeks, intraday sessions, semi-monthly and dekadal data) are not taken
-#'   for missing periods, but a missing row in them cannot be detected.
+#'   for missing periods, but a missing row in them cannot be detected. Gaps
+#'   count as such a calendar only when they fall mostly on weekdays or
+#'   times of day that the series never uses, so rows missing at random
+#'   abort however many are missing.
 #'
 #' @section Fit Details:
 #'

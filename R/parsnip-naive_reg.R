@@ -70,8 +70,13 @@
 #'   more than 1.25 times `seasonal_period` median spacings, or, in a series
 #'   with at least three seasons, when dates `seasonal_period` rows apart are
 #'   the same number of spacings apart more often than the date
-#'   `seasonal_period` spacings before a date is present. Each series of a
-#'   panel is checked on its own. The earliest
+#'   `seasonal_period` spacings before a date is present. Such gaps must also
+#'   come from closures in the week: weekdays or times of day that the
+#'   series never uses, and that gaps of at most a week skip at least twice,
+#'   must account for at least half of the periods those gaps skip. Rows
+#'   missing at random, however many, keep date positions, and so does a
+#'   series whose step does not divide a week, such as weekly data. Each
+#'   series of a panel is checked on its own. The earliest
 #'   `new_data` date of such a series takes the position after its last
 #'   training date. A row missing from its last season shifts the season, so
 #'   keep such rows (a holiday, for example) with a missing value: the
@@ -106,7 +111,8 @@
 #'   order of their dates in calendars that are regular in rows but not in
 #'   calendar time (business days, 6-day weeks, intraday sessions,
 #'   semi-monthly and dekadal data), as in the snaive engine; there,
-#'   occasional missing rows do not change the drift. Each
+#'   occasional missing rows do not change the drift. Rows missing at random
+#'   from other data, however many, keep date steps. Each
 #'   forecast is placed by its own date, so `new_data` with gaps or rows out
 #'   of date order gets the right values. In a calendar placed by row order,
 #'   the earliest `new_data` date of a series is one step after its last

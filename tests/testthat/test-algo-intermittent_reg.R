@@ -511,6 +511,8 @@ test_that("calendars with closed periods fit, and so do short series next to the
         semi_monthly   = month_days("2020-01-01", "2020-01-15"),
         semi_monthly_5 = month_days("2020-01-01", "2020-01-15")[1:5],
         dekadal        = month_days("2020-01-01", "2020-01-11", "2020-01-21"),
+        mon_wed_fri    = days[format(days, "%u") %in% c("1", "3", "5")],
+        tue_thu        = days[format(days, "%u") %in% c("2", "4")],
         sessions_dst   = hours[as.integer(format(hours, "%H")) %in% 9:16 & !format(hours, "%u") %in% c("6", "7")],
         weekly_dst     = seq(as.POSIXct("2023-01-02", tz = "America/New_York"), by = "week", length.out = 60),
         daily_dst      = seq(as.POSIXct("2023-03-01", tz = "America/New_York"), by = "day", length.out = 60)
@@ -536,6 +538,44 @@ test_that("calendars with closed periods fit, and so do short series next to the
         im_bridge(model_fit)$models$model_1$forecast[2],
         im_bridge(im_fit("croston", im_monthly(short$value)))$models$model_1$forecast
     )
+})
+
+test_that("gaps that the closures of a calendar do not explain abort", {
+
+    set.seed(5)
+    demand <- function(dates) tibble::tibble(date = dates, value = ifelse(stats::runif(length(dates)) < 0.3, 2, 0))
+    days     <- seq(as.Date("2023-01-02"), by = "day", length.out = 126)
+    business <- days[!format(days, "%u") %in% c("6", "7")]
+
+    # A few holidays in business days, and a day missing from Mon/Wed/Fri
+    # data, cannot be told from closed periods: at most one in 20
+    expect_no_error(im_fit("croston", demand(business[-c(15, 40, 66)])))
+    mwf <- days[format(days, "%u") %in% c("1", "3", "5")]
+    expect_no_error(im_fit("tsb", demand(mwf[-30])))
+
+    # More missing weekdays abort
+    expect_error(
+        im_fit("croston", demand(business[-seq(4, 90, by = 9)])),
+        class = "fc_intermittent_missing_periods"
+    )
+
+    # Two weeks of hours with 12 missing at random, one of them at 10:00 on
+    # Tuesday of both weeks: that hour is never used, but it does not make
+    # the other gaps closed periods
+    hours <- as.POSIXct("2024-03-04", tz = "UTC") + 3600 * (0:335)
+    drop  <- c(34, 34 + 168, 7, 50, 77, 95, 120, 150, 190, 230, 260, 300)
+    for (engine in c("croston", "tsb")) {
+        expect_error(
+            im_fit(engine, demand(hours[-(drop + 1)])),
+            class = "fc_intermittent_missing_periods",
+            info = engine
+        )
+    }
+
+    # Hours missing at random, dropped by the formula interface
+    counts <- demand(hours)
+    counts$value[sample(336, 40)] <- NA
+    expect_error(im_fit("croston", counts), class = "fc_intermittent_missing_periods")
 })
 
 

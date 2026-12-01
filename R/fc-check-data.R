@@ -90,7 +90,8 @@
 #'   the wall clock of the time zone. Shorter steps follow elapsed time, so
 #'   that a clock change is neither a gap nor a duplicate, unless the wall
 #'   clock puts fewer spacings off the step, as for rows at fixed local times
-#'   every two or six hours.
+#'   every two or six hours. Dates whole days apart at uneven spacings
+#'   that leave a weekday unused (Mon/Wed/Fri, Tue/Thu) step by one day.
 #' - "weekly closures": for steps shorter than a week, a time of the week
 #'   (weekday and time of day) that the series never uses and that gaps of up
 #'   to a week skip at least twice is closed, not missing. A median step a
@@ -726,6 +727,17 @@ check_data_calendar <- function(gd, ud, wd, n_dates, first, last, K, tz) {
     off   <- abs(ratio - round(ratio)) > 0.05 | ratio < 0.5
     n_off <- tabulate(sg[off], K)
     grid  <- rest & n_off <= 0.1 * (n_dates - 1)
+    # Whole days at uneven spacings that leave a weekday unused (Mon/Wed/Fri,
+    # Tue/Thu) step by one day, as time_future_index() continues them, so
+    # that the unused weekdays are weekly closures
+    by_day <- rest & !grid & use_wall
+    if (any(by_day)) {
+        by_day <- check_data_weekdays(by_day, ds, sg, gd, wd, K)
+        size[by_day]     <- 86400
+        cal$size[by_day] <- 86400
+        n_off[by_day]    <- 0L
+        grid <- grid | by_day
+    }
     if (any(grid)) {
         cal <- check_data_grid(cal, grid, gd, sb, wd, ud, pi1, sg, first, last, n_off, K)
     }
@@ -736,6 +748,37 @@ check_data_calendar <- function(gd, ud, wd, n_dates, first, last, K, tz) {
         cal <- check_data_dom(cal, dom, gd, wd, n_dates, K)
     }
     cal
+}
+
+#' Series whose dates are whole days apart at uneven spacings
+#'
+#' Of the series in `cand` (dates on the wall clock), those whose spacings
+#' are all whole days, whose spacings of at most a week have a greatest
+#' common divisor of one day, and whose dates leave a weekday unused and use
+#' each other weekday at least twice, as in Mon/Wed/Fri or Tue/Thu data. Spacings `ds` belong to the series `sg`,
+#' wall-clock dates `wd` to the series `gd`.
+#' @noRd
+check_data_weekdays <- function(cand, ds, sg, gd, wd, K) {
+    days  <- ds / 86400
+    sp    <- cand[sg]
+    whole <- abs(days - round(days)) < 1e-9
+    cand  <- cand & tabulate(sg[sp & !whole], K) == 0
+    # No prime up to 7 divides all the spacings of at most a week
+    small <- sp & whole & days <= 7
+    cand  <- cand & tabulate(sg[small], K) > 0
+    for (p in c(2, 3, 5, 7)) {
+        cand <- cand & tabulate(sg[small & round(days) %% p != 0], K) > 0
+    }
+    if (!any(cand)) {
+        return(cand)
+    }
+    # Weekdays used by each series: fewer than seven, each at least twice
+    rows <- which(cand[gd])
+    wday <- (floor(wd[rows] / 86400) + 4) %% 7  # 1970-01-01 was a Thursday
+    key  <- gd[rows] * 7 + wday
+    used <- unique(key)
+    once <- used[tabulate(match(key, used), length(used)) < 2]
+    cand & tabulate((used - used %% 7) / 7, K) < 7 & tabulate((once - once %% 7) / 7, K) == 0
 }
 
 #' Median steps under a day, snapped to a whole divisor of the day

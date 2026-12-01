@@ -1,8 +1,9 @@
 # fc_check_data(): one report of data problems per series
 #
-# Business days, 6-day weeks, intraday sessions, month ends and fixed days of
-# the month (semi-monthly, dekadal) are calendars, not missing periods. The
-# calendar rules follow the shared time helpers in R/utils-time-step.R.
+# Business days, 6-day weeks, Mon/Wed/Fri, intraday sessions, month ends and
+# fixed days of the month (semi-monthly, dekadal) are calendars, not missing
+# periods. The calendar rules follow the shared time helpers in
+# R/utils-time-step.R.
 
 cd_days <- function(from, n) seq(as.Date(from), by = "day", length.out = n)
 cd_wday <- function(d) as.POSIXlt(d)$wday  # 0 = Sunday
@@ -37,6 +38,8 @@ cd_index <- function(kind) {
     switch(kind,
         business_day = { d <- cd_days("2023-01-02", 140); d[!cd_wday(d) %in% c(0, 6)][1:90] },
         six_day_week = { d <- cd_days("2023-01-02", 120); d[cd_wday(d) != 0][1:90] },
+        mon_wed_fri  = { d <- cd_days("2023-01-02", 200); d[cd_wday(d) %in% c(1, 3, 5)][1:78] },
+        tue_thu      = { d <- cd_days("2023-01-02", 250); d[cd_wday(d) %in% c(2, 4)][1:60] },
         semi_monthly = sort(c(seq(as.Date("2020-01-01"), by = "month", length.out = 24),
                               seq(as.Date("2020-01-15"), by = "month", length.out = 24))),
         mid_month_end = sort(c(seq(as.Date("2020-01-15"), by = "month", length.out = 24),
@@ -74,6 +77,8 @@ cd_calendars <- tibble::tribble(
     ~kind,               ~calendar,         ~step,
     "business_day",      "weekly closures", "1 day",
     "six_day_week",      "weekly closures", "1 day",
+    "mon_wed_fri",       "weekly closures", "1 day",
+    "tue_thu",           "weekly closures", "1 day",
     "semi_monthly",      "days of month",   "2 per month",
     "mid_month_end",     "days of month",   "2 per month",
     "dekadal",           "days of month",   "3 per month",
@@ -620,7 +625,10 @@ test_that("fc_check_data() agrees with baseline_time_step() on the step of each 
         expect_identical(x$step, check_data_step_label(step$unit, step$size), info = kind)
     }
     # The calendars that the baseline engines place by row order
-    rows <- c("business_day", "six_day_week", "intraday_sessions", "semi_monthly", "mid_month_end", "dekadal")
+    rows <- c(
+        "business_day", "six_day_week", "mon_wed_fri", "tue_thu", "intraday_sessions",
+        "semi_monthly", "mid_month_end", "dekadal"
+    )
     for (kind in rows) {
         expect_identical(baseline_time_step(cd_index(kind))$unit, "rows", info = kind)
         x <- fc_check_data(tibble::tibble(date = cd_index(kind)), date)
@@ -647,6 +655,22 @@ test_that("fc_check_data() flags irregular steps", {
     expect_identical(x$irregular, TRUE)
     expect_identical(x$n_missing_periods, 0L)
     expect_identical(x$issues, "irregular steps")
+})
+
+test_that("fc_check_data() steps by one day only for weekdays that recur", {
+    # Weekly data with one row on another weekday: no daily grid
+    weekly <- seq(as.Date("2021-01-03"), by = "week", length.out = 15)
+    weekly[8] <- weekly[8] + 3
+    x <- fc_check_data(tibble::tibble(date = weekly), date)
+    expect_identical(x$step, "1 week")
+    expect_identical(x$irregular, TRUE)
+
+    # Mon/Wed/Fri data with a missing Wednesday
+    d   <- cd_index("mon_wed_fri")[-20]
+    x   <- fc_check_data(tibble::tibble(date = d), date)
+    expect_identical(x$calendar, "weekly closures")
+    expect_identical(x$step, "1 day")
+    expect_identical(x$n_missing_periods, 1L)
 })
 
 test_that("fc_check_data() flags two dates less than half a step apart", {

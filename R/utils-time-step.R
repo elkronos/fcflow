@@ -76,8 +76,15 @@ baseline_time_step <- function(idx, group = NULL, period = NULL) {
 #'   (Sundays in a 6-day week, 21 hourly bars a day).
 #'
 #' A series with no more than `period` rows uses row order when more than 10%
-#' of its spacings exceed 1.5 steps. Occasional missing rows (for example
-#' dropped by na.omit) keep date positions.
+#' of its spacings exceed 1.5 steps.
+#'
+#' The last three rules also need gaps that come from closures in the week
+#' (see `time_week_closures()`): positions in the week that the dates never
+#' use and that gaps of at most a week skip at least twice must account for
+#' at least half of the steps that those gaps skip. Rows missing at random
+#' (for example dropped by na.omit) skip positions that other weeks use, so
+#' they keep date positions however many are missing, and so do steps that
+#' do not divide a week (weekly data, for one).
 #'
 #' @param d Sorted unique dates of one series.
 #' @param size Step in seconds.
@@ -93,26 +100,111 @@ snaive_gap_calendar <- function(d, size, period = NULL) {
         return(TRUE)
     }
     period <- if (is.null(period)) 0L else as.integer(period)
-    if (period >= 2 && n > period) {
+    recurring <- if (period >= 2 && n > period) {
         span <- (s[(period + 1):n] - s[seq_len(n - period)]) / size
         if (stats::median(span) > 1.25 * period) {
-            return(TRUE)
+            TRUE
+        } else if (n < 3 * period) {
+            # The rule below needs a few cycles, so a single long gap keeps
+            # date positions
+            FALSE
+        } else {
+            # Gaps that recur in every cycle but cover less than a quarter
+            # of it (a 6-day week, 21 hourly bars a day): rows `period`
+            # apart line up (same span) more often than dates `period` steps
+            # apart exist
+            span    <- round(span)
+            pos     <- round((s - s[1]) / size)
+            by_row  <- max(tabulate(match(span, unique(span)))) / length(span)
+            lagged  <- pos[pos >= period] - period
+            by_date <- if (length(lagged) > 0) mean(lagged %in% pos) else 1
+            by_row > by_date
         }
-        # Gaps that recur in every cycle but cover less than a quarter of it
-        # (a 6-day week, 21 hourly bars a day): rows `period` apart line up
-        # (same span) more often than dates `period` steps apart exist.
-        # Needs a few cycles, so a single long gap keeps date positions.
-        if (n < 3 * period) {
-            return(FALSE)
-        }
-        span    <- round(span)
-        pos     <- round((s - s[1]) / size)
-        by_row  <- max(tabulate(match(span, unique(span)))) / length(span)
-        lagged  <- pos[pos >= period] - period
-        by_date <- if (length(lagged) > 0) mean(lagged %in% pos) else 1
-        return(by_row > by_date)
+    } else {
+        mean(ratio > 1.5) > 0.1
     }
-    mean(ratio > 1.5) > 0.1
+    if (!recurring) {
+        return(FALSE)
+    }
+    # The gaps must come from closures in the week (weekends, nights,
+    # Sundays), not from rows missing at random
+    tz <- if (inherits(d, "Date")) "UTC" else (attr(d, "tzone") %||% "")[1]
+    closures <- time_week_closures(s, size, tz)
+    !is.null(closures) && closures$n_closed > 0 && closures$n_closed >= closures$n_open
+}
+
+#' Closures in the week
+#'
+#' Positions in the week (weekday and time of day on the wall clock) that
+#' the dates never use and that gaps of at most a week skip at least twice:
+#' weekends in business-day data, nights in intraday sessions, Sundays in a
+#' 6-day week.
+#'
+#' @param s Sorted unique dates in seconds.
+#' @param size The step in seconds.
+#' @param tz Time zone of the wall clock ("UTC" for dates).
+#'
+#' @return `NULL` when the step does not divide a week (or is a week or
+#'   more) or no gap of at most a week skips a step. Otherwise a list with
+#'   `closed` (the closed positions, as `time_week_pos()` gives them), and
+#'   `n_closed` and `n_open`: the number of steps that gaps of at most a
+#'   week skip at a closed position and at another position.
+#' @noRd
+time_week_closures <- function(s, size, tz) {
+    week     <- 7 * 86400
+    per_week <- week / size
+    if (size >= week || abs(per_week - round(per_week)) > 1e-8) {
+        return(NULL)
+    }
+    ds   <- diff(s)
+    jump <- round(ds / size)
+    gap  <- which(jump >= 2 & ds <= week)
+    if (length(gap) == 0) {
+        return(NULL)
+    }
+    skipped <- rep(s[gap], jump[gap] - 1) + size * sequence(jump[gap] - 1)
+    pos     <- time_week_pos(skipped, tz)
+    at      <- unique(pos)
+    closed  <- at[tabulate(match(pos, at), length(at)) >= 2]
+    closed  <- closed[!closed %in% time_week_pos(s, tz)]
+    shut    <- pos %in% closed
+    list(closed = closed, n_closed = sum(shut), n_open = sum(!shut))
+}
+
+#' Position in the week on the wall clock
+#'
+#' @param x Seconds since 1970-01-01 UTC.
+#' @param tz A time zone ("UTC" for dates).
+#' @return Seconds from the start of the week (Sunday 00:00) on the wall
+#'   clock of `tz`, rounded to whole seconds.
+#' @noRd
+time_week_pos <- function(x, tz) {
+    if (identical(tz, "UTC") || identical(tz, "GMT")) {
+        # 1970-01-01 was a Thursday
+        return((round(x) + 4 * 86400) %% (7 * 86400))
+    }
+    lt <- time_parts(x, tz)
+    lt$wday * 86400 + lt$hour * 3600 + lt$min * 60 + round(lt$sec)
+}
+
+#' Greatest common divisor of whole numbers
+#'
+#' @param x Positive whole numbers.
+#' @return Their greatest common divisor, or `NA` when `x` is empty.
+#' @noRd
+time_gcd <- function(x) {
+    x <- unique(x)
+    if (length(x) == 0) {
+        return(NA_real_)
+    }
+    Reduce(function(a, b) {
+        while (b > 0) {
+            r <- a %% b
+            a <- b
+            b <- r
+        }
+        a
+    }, x)
 }
 
 #' Dates as seconds
@@ -372,7 +464,11 @@ time_holdout_split <- function(idx, prop = 0.2, group = NULL) {
 #' - a step of less than a week with gaps that recur every week (business
 #'   days, a 6-day week, intraday sessions): the dates continue the step and
 #'   skip each position in the week (weekday and time of day) that the dates
-#'   never use and that gaps of at most a week skip at least twice.
+#'   never use and that gaps of at most a week skip at least twice (see
+#'   `time_week_closures()`), when those positions account for at least
+#'   half of the steps that such gaps skip. The step is the median spacing,
+#'   or one day for dates whole days apart at uneven spacings (Mon/Wed/Fri,
+#'   Tue/Thu).
 #'
 #' @param idx A Date or POSIXct vector; the future starts after its last date.
 #' @param h The number of future dates, a whole number.
@@ -418,6 +514,20 @@ time_future_index <- function(idx, h, history = NULL) {
         future_days_of_month(s, last, h, tz)
     } else {
         future_weekly_gaps(s, last, h, size, tz)
+    }
+    # Whole days at uneven spacings (Mon/Wed/Fri, Tue/Thu): the median
+    # spacing is no step of such a calendar, but the greatest common divisor
+    # of the spacings of at most a week (one day) is. Each weekday used must
+    # recur, so that one row off the weekday of weekly data is no calendar.
+    days <- ds / 86400
+    if (is.null(future) && all(abs(days - round(days)) < 1e-8)) {
+        step <- time_gcd(round(days[days <= 7]))
+        if (!is.na(step) && step < size / 86400) {
+            used <- time_week_pos(s, tz)
+            if (all(tabulate(match(used, unique(used))) >= 2)) {
+                future <- future_weekly_gaps(s, last, h, step * 86400, tz)
+            }
+        }
     }
     if (is.null(future)) {
         return(NULL)
@@ -526,45 +636,29 @@ future_days_of_month <- function(s, last, h, tz) {
 #' @inheritParams future_days_of_month
 #' @param size The step in seconds.
 #' @return `h` future dates in seconds, or `NULL` when no position in the
-#'   week is closed (the calendar is regular).
+#'   week is closed (the calendar is regular), or when the closed positions
+#'   account for less than half of the steps that gaps of at most a week
+#'   skip (rows missing at random).
 #' @noRd
 future_weekly_gaps <- function(s, last, h, size, tz) {
-    week <- 7 * 86400
-    per_week <- week / size
-    if (size >= week || abs(per_week - round(per_week)) > 1e-8) {
+    # The closures must account for at least half of the skipped steps: rows
+    # missing at random can leave a position unused by chance
+    closures <- time_week_closures(s, size, tz)
+    if (is.null(closures) || closures$n_closed == 0 || closures$n_closed < closures$n_open) {
         return(NULL)
     }
-    per_week <- round(per_week)
-
-    # Position in the week on the wall clock: weekday and time of day
-    week_pos <- function(x) {
-        lt <- time_parts(x, tz)
-        lt$wday * 86400 + lt$hour * 3600 + lt$min * 60 + round(lt$sec)
-    }
-
-    ds   <- diff(s)
-    jump <- round(ds / size)
-    gap  <- which(jump >= 2 & ds <= week)
-    if (length(gap) == 0) {
-        return(NULL)
-    }
-    skipped  <- rep(s[gap], jump[gap] - 1) + size * sequence(jump[gap] - 1)
-    observed <- unique(week_pos(s))
-    counts   <- table(week_pos(skipped))
-    closed   <- as.numeric(names(counts)[counts >= 2])
-    closed   <- closed[!closed %in% observed]
-    if (length(closed) == 0) {
-        return(NULL)
-    }
+    per_week <- round(7 * 86400 / size)
+    closed   <- closures$closed
+    open     <- max(1, per_week - length(closed))
 
     # Each week has an open position (one that the dates use), so batches of
-    # whole weeks always add dates
+    # whole weeks always add dates: enough weeks for the dates still needed
     out  <- numeric()
     from <- 0
     while (length(out) < h) {
-        cand <- last + size * (from + seq_len(per_week * (h - length(out) + 1)))
+        cand <- last + size * (from + seq_len(per_week * (ceiling((h - length(out)) / open) + 1)))
         from <- from + length(cand)
-        out  <- c(out, cand[!week_pos(cand) %in% closed])
+        out  <- c(out, cand[!time_week_pos(cand, tz) %in% closed])
     }
     out[seq_len(h)]
 }

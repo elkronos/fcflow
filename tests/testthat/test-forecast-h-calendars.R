@@ -22,6 +22,8 @@ hcal_index <- function(kind) {
             d <- hcal_days("2023-03-06", 21); d <- d[!hcal_wday(d) %in% c(0, 6)][1:15]
             as.POSIXct(paste(rep(format(d), each = 8), sprintf("%02d:00:00", 9:16)), tz = "UTC")
         },
+        mon_wed_fri = { d <- hcal_days("2023-01-02", 200); d[hcal_wday(d) %in% c(1, 3, 5)][1:78] },
+        tue_thu     = { d <- hcal_days("2023-01-02", 250); d[hcal_wday(d) %in% c(2, 4)][1:60] },
         daily   = hcal_days("2023-01-01", 90),
         weekly  = seq(as.Date("2021-01-03"), by = "week", length.out = 104),
         monthly = seq(as.Date("2018-01-01"), by = "month", length.out = 60)
@@ -66,7 +68,13 @@ hcal_expected <- list(
     dekadal      = as.Date(c("2021-01-01", "2021-01-11", "2021-01-21", "2021-02-01", "2021-02-11",
                              "2021-02-21", "2021-03-01", "2021-03-11", "2021-03-21", "2021-04-01")),
     intraday_sessions = as.POSIXct(c(paste("2023-03-27", sprintf("%02d:00:00", 9:16)),
-                                     "2023-03-28 09:00:00", "2023-03-28 10:00:00"), tz = "UTC")
+                                     "2023-03-28 09:00:00", "2023-03-28 10:00:00"), tz = "UTC"),
+    # Spacings of 2 and 3 days, or 2 and 5: the step is one day, and the
+    # weekdays that the data never use are closed
+    mon_wed_fri  = as.Date(c("2023-07-03", "2023-07-05", "2023-07-07", "2023-07-10", "2023-07-12",
+                             "2023-07-14", "2023-07-17", "2023-07-19", "2023-07-21", "2023-07-24")),
+    tue_thu      = as.Date(c("2023-08-01", "2023-08-03", "2023-08-08", "2023-08-10", "2023-08-15",
+                             "2023-08-17", "2023-08-22", "2023-08-24", "2023-08-29", "2023-08-31"))
 )
 
 
@@ -188,11 +196,46 @@ test_that("time_future_index() leaves regular calendars and other inputs to time
     expect_null(time_future_index(as.POSIXct("2023-01-01", tz = "UTC") + 3600 * (0:500), 5))
     # Daily data with a few missing days
     expect_null(time_future_index(hcal_index("daily")[-c(10, 40, 41, 70)], 5))
+    # Weekly data with one row on another weekday
+    weekly <- hcal_index("weekly")
+    weekly[50] <- weekly[50] + 3
+    expect_null(time_future_index(weekly, 5))
     # Not a whole number of periods, not dates, too few dates
     expect_null(time_future_index(hcal_index("business_day"), "2 weeks"))
     expect_null(time_future_index(hcal_index("business_day"), 2.5))
     expect_null(time_future_index(as.numeric(hcal_index("business_day")), 5))
     expect_null(time_future_index(hcal_index("business_day")[1:2], 5))
+})
+
+test_that("time_future_index() takes no calendar from rows missing at random", {
+    # Two weeks of hours with 12 missing at random, one of them at 10:00 on
+    # Tuesday of both weeks: that hour is never used, but it explains too
+    # few of the gaps to be a closure
+    idx  <- as.POSIXct("2024-03-04", tz = "UTC") + 3600 * (0:335)
+    drop <- c(34, 34 + 168, 7, 50, 77, 95, 120, 150, 190, 230, 260, 300)
+    expect_null(time_future_index(idx[-(drop + 1)], 5))
+
+    # Daily data with a third of the days missing
+    expect_null(time_future_index(hcal_index("daily")[-seq(3, 90, by = 3)], 5))
+})
+
+test_that("time_future_index() steps by one day for dates at uneven whole-day spacings", {
+    mwf <- hcal_index("mon_wed_fri")
+    expect_identical(time_future_index(mwf, 10), hcal_expected$mon_wed_fri)
+    expect_identical(time_future_index(hcal_index("tue_thu"), 10), hcal_expected$tue_thu)
+    # Mondays and Fridays, 3 and 4 days apart
+    d <- hcal_days("2023-01-02", 200)
+    d <- d[hcal_wday(d) %in% c(1, 5)][1:40]
+    expect_identical(max(d), as.Date("2023-05-19"))
+    expect_identical(
+        time_future_index(d, 4),
+        as.Date(c("2023-05-22", "2023-05-26", "2023-05-29", "2023-06-02"))
+    )
+    # Date-times at midnight UTC too
+    expect_identical(
+        time_future_index(as.POSIXct(format(mwf), tz = "UTC"), 3),
+        as.POSIXct(format(hcal_expected$mon_wed_fri[1:3]), tz = "UTC")
+    )
 })
 
 test_that("time_future_index() learns the calendar from history", {

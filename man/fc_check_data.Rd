@@ -111,7 +111,8 @@ one when it is half a step off. Steps of about a day or more follow
 the wall clock of the time zone. Shorter steps follow elapsed time, so
 that a clock change is neither a gap nor a duplicate, unless the wall
 clock puts fewer spacings off the step, as for rows at fixed local times
-every two or six hours.
+every two or six hours. Dates whole days apart at uneven spacings
+that leave a weekday unused (Mon/Wed/Fri, Tue/Thu) step by one day.
 \item "weekly closures": for steps shorter than a week, a time of the week
 (weekday and time of day) that the series never uses and that gaps of up
 to a week skip at least twice is closed, not missing. A median step a

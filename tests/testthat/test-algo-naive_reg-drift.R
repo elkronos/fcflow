@@ -759,16 +759,52 @@ test_that("the drift fit prints its slope and the period engine argument is used
     expect_identical(out[1], "DRIFT")
     expect_true(any(grepl("slope", out)))
 
-    # A daily series with about 15% of its rows missing at random: the
-    # automatic (weekly) period keeps calendar steps, while a period of 1
-    # takes the many gaps for a calendar of rows
+    # 21 hourly bars every day, closed from 23:00 to 02:00: the automatic
+    # (daily) period finds the nightly closure, while with a period of 1
+    # the few gaps keep calendar steps
+    hours <- seq(as.POSIXct("2023-03-06 00:00", tz = "UTC"), by = "hour", length.out = 24 * 21)
+    bars  <- tibble::tibble(date = hours[as.integer(format(hours, "%H")) %in% 2:22])
+    bars$value <- 100 + 0.1 * seq_len(nrow(bars))
+    auto_fit <- drift_spec() %>% fit(value ~ date, data = bars)
+    expect_identical(drift_step(auto_fit)$unit, "rows")
+    expect_equal(drift_bridge(auto_fit)$models$model_1$slope, 0.1)
+    secs_fit <- naive_reg() %>% parsnip::set_engine("drift", period = 1) %>% fit(value ~ date, data = bars)
+    expect_identical(drift_step(secs_fit)$unit, "secs")
+
+    # Rows missing at random keep calendar steps with any period
     data <- drift_days(120)
     set.seed(5)
     data <- data[-sample(2:119, 18), ]
-    auto_fit <- drift_spec() %>% fit(value ~ date, data = data)
-    expect_identical(drift_step(auto_fit)$unit, "secs")
-    rows_fit <- naive_reg() %>% parsnip::set_engine("drift", period = 1) %>% fit(value ~ date, data = data)
-    expect_identical(drift_step(rows_fit)$unit, "rows")
+    for (period in list("auto", 1)) {
+        model_fit <- naive_reg() %>% parsnip::set_engine("drift", period = !!period) %>% fit(value ~ date, data = data)
+        expect_identical(drift_step(model_fit)$unit, "secs", info = period)
+    }
+})
+
+test_that("drift through the formula interface leaves out rows missing at random", {
+
+    # Every third daily value missing: the formula interface drops those
+    # rows, and the drift is still per day, as with fit_xy() and rwf()
+    data <- tibble::tibble(
+        date  = seq(as.Date("2024-01-01"), by = "day", length.out = 120),
+        value = 100 + 0.5 * (1:120)
+    )
+    data$value[seq(3, 119, by = 3)] <- NA
+    future <- tibble::tibble(date = max(data$date) + 1:3)
+    ref    <- drift_rwf(100 + 0.5 * (1:120), 3)$mean
+    expect_equal(ref, c(160.5, 161, 161.5))
+
+    formula_fit <- drift_spec() %>% fit(value ~ date, data = data)
+    expect_identical(drift_step(formula_fit)$unit, "secs")
+    expect_equal(predict(formula_fit, future)$.pred, ref, tolerance = 1e-10)
+    xy_fit <- drift_spec() %>% parsnip::fit_xy(x = data["date"], y = data$value)
+    expect_equal(predict(xy_fit, future)$.pred, ref, tolerance = 1e-10)
+
+    # 30% of the days missing
+    set.seed(9)
+    keep <- sort(c(1, 120, sample(2:119, 82)))
+    full <- tibble::tibble(date = data$date, value = 100 + 0.5 * (1:120))
+    expect_equal(predict(drift_spec() %>% fit(value ~ date, data = full[keep, ]), future)$.pred, ref, tolerance = 1e-10)
 })
 
 test_that("id and date columns may be named value, offset or slope", {

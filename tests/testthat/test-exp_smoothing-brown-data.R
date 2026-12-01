@@ -72,6 +72,44 @@ test_that("brown aborts on missing periods in the date index", {
     expect_error(fit(spec, value ~ date, data = weekly[-40, ]), class = "fc_brown_missing_periods")
 })
 
+test_that("brown aborts however many rows are missing at random", {
+
+    # Many gaps are not a calendar: only gaps on weekdays or hours that the
+    # series never uses are. Every third daily value missing, dropped by
+    # the formula interface and by a recipe step.
+    spec  <- exp_smoothing() %>% parsnip::set_engine("brown")
+    daily <- tibble::tibble(
+        date  = seq(as.Date("2024-01-01"), by = "day", length.out = 120),
+        value = 100 + 0.5 * (1:120)
+    )
+    daily$value[seq(3, 120, by = 3)] <- NA
+    err <- expect_error(fit(spec, value ~ date, data = daily), class = "fc_brown_missing_periods")
+    expect_match(conditionMessage(err), "skip\\s+39\\s+periods")
+    expect_error(
+        workflows::workflow() %>%
+            workflows::add_model(spec) %>%
+            workflows::add_recipe(
+                recipes::recipe(value ~ date, data = daily) %>% recipes::step_naomit(value, skip = FALSE)
+            ) %>%
+            fit(daily),
+        class = "fc_brown_missing_periods"
+    )
+
+    # 30% of the days, and of the hours of three weeks, missing at random
+    set.seed(6)
+    days <- brown_in_data(300, by = "day")
+    expect_error(fit(spec, value ~ date, data = days[sort(sample(300, 210)), ]), class = "fc_brown_missing_periods")
+    hourly <- tibble::tibble(
+        date  = as.POSIXct("2024-03-04", tz = "UTC") + 3600 * (0:503),
+        value = 10 + 0.2 * (1:504)
+    )
+    expect_error(fit(spec, value ~ date, data = hourly[sort(sample(504, 353)), ]), class = "fc_brown_missing_periods")
+
+    # Business days, which skip about as many days, fit: weekends are closed
+    business <- days[!format(days$date, "%u") %in% c("6", "7"), ]
+    expect_identical(fit(spec, value ~ date, data = business)$fit$models$model_1$n, nrow(business))
+})
+
 test_that("brown aborts on rows out of date order and on repeated dates", {
 
     spec    <- exp_smoothing() %>% parsnip::set_engine("brown")

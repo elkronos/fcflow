@@ -85,13 +85,18 @@ count as weekly data, also next to daily series, and rows 5 to 7 days
 apart count as one period each. Pad transaction data with zeros before
 fitting.
 \item Calendars with periods closed in every week or month (business days,
-6-day weeks, intraday sessions, semi-monthly and dekadal data) follow the
-order of their rows: their closed periods are not gaps. A series shows
-such a calendar when each closed period falls at least twice between its
-first and last date (two weekends for business days), or when other
-series of the panel show it and the series fills it. In such a calendar
-a missing row cannot be told from a closed period (a holiday), so rows
-missing there are not found.
+6-day weeks, Mon/Wed/Fri, intraday sessions, semi-monthly and dekadal
+data) follow the order of their rows: their closed periods are not
+gaps. A series shows such a calendar when each closed period falls at
+least twice between its first and last date (two weekends for business
+days) and the calendar continued from its first date holds all its
+dates, or when other series of the panel show it and the series fills
+it. Closed periods must account for at least half of the periods that
+gaps of at most a week skip. A series that shows a calendar may lack a
+few of its open periods (holidays): at most one in 20 of them up to its
+last date. Such a missing row cannot be told from a holiday, so it is
+not found. More gaps abort the fit, so rows missing at random are
+found, also when a weekday or hour is missed in every week by chance.
 \item The rows of a series may come in any order: each series is put in date
 order. Repeated dates within a series abort the fit (set \code{id} for panel
 data).

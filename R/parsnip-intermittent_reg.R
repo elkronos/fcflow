@@ -68,13 +68,18 @@
 #'   apart count as one period each. Pad transaction data with zeros before
 #'   fitting.
 #' - Calendars with periods closed in every week or month (business days,
-#'   6-day weeks, intraday sessions, semi-monthly and dekadal data) follow the
-#'   order of their rows: their closed periods are not gaps. A series shows
-#'   such a calendar when each closed period falls at least twice between its
-#'   first and last date (two weekends for business days), or when other
-#'   series of the panel show it and the series fills it. In such a calendar
-#'   a missing row cannot be told from a closed period (a holiday), so rows
-#'   missing there are not found.
+#'   6-day weeks, Mon/Wed/Fri, intraday sessions, semi-monthly and dekadal
+#'   data) follow the order of their rows: their closed periods are not
+#'   gaps. A series shows such a calendar when each closed period falls at
+#'   least twice between its first and last date (two weekends for business
+#'   days) and the calendar continued from its first date holds all its
+#'   dates, or when other series of the panel show it and the series fills
+#'   it. Closed periods must account for at least half of the periods that
+#'   gaps of at most a week skip. A series that shows a calendar may lack a
+#'   few of its open periods (holidays): at most one in 20 of them up to its
+#'   last date. Such a missing row cannot be told from a holiday, so it is
+#'   not found. More gaps abort the fit, so rows missing at random are
+#'   found, also when a weekday or hour is missed in every week by chance.
 #' - The rows of a series may come in any order: each series is put in date
 #'   order. Repeated dates within a series abort the fit (set `id` for panel
 #'   data).
@@ -1005,12 +1010,13 @@ intermittent_gaps <- function(idx, g, check) {
 }
 
 # Whether each series in `series` follows a calendar with periods closed in
-# every week or month (business days, 6-day weeks, intraday sessions,
-# semi-monthly and dekadal data): time_future_index() finds one in its dates.
-# It does not for rows only in the periods with a demand of daily, weekly or
-# monthly data. A series too short to show the calendar (business days with
-# fewer than two weekends) follows it when the series of the panel that show
-# one give a calendar that its dates fill without a gap. Series with the same
+# every week or month (business days, 6-day weeks, Mon/Wed/Fri, intraday
+# sessions, semi-monthly and dekadal data): its dates show the calendar (see
+# intermittent_calendar_shown()). They do not for rows only in the periods
+# with a demand of daily, weekly or monthly data, nor for rows missing at
+# random. A series too short to show the calendar (business days with fewer
+# than two weekends) follows it when the series of the panel that show one
+# give a calendar that its dates fill without a gap. Series with the same
 # dates are checked once. Returns a logical vector for the series 1 to k.
 intermittent_row_calendar <- function(idx, g, series, k) {
     out   <- rep(FALSE, k)
@@ -1020,7 +1026,7 @@ intermittent_row_calendar <- function(idx, g, series, k) {
     keys  <- vapply(parts, function(d) paste(baseline_seconds(d), collapse = " "), character(1))
     first <- !duplicated(keys)
 
-    shown <- vapply(parts[first], function(d) !is.null(time_future_index(d, 1)), logical(1))
+    shown <- vapply(parts[first], intermittent_calendar_shown, logical(1))
     found <- shown[match(keys, keys[first])]
     if (any(found) && !all(found)) {
         history <- vctrs::vec_c(!!!unname(parts[found]))
@@ -1033,6 +1039,31 @@ intermittent_row_calendar <- function(idx, g, series, k) {
     }
     out[codes] <- found
     out
+}
+
+# Whether the sorted dates `d` of one series show a calendar with closed
+# periods: time_future_index() learns one from them (its closures account
+# for at least half of the periods that gaps of at most a week skip), the
+# calendar continued from the first date holds every date, and the series
+# lacks at most one in 20 of the periods of that calendar up to its last
+# date (holidays, or rows missing there). Rows missing at random leave more
+# gaps than that.
+intermittent_calendar_shown <- function(d) {
+    n <- length(d)
+    s <- baseline_seconds(d)
+    # Enough periods to reach the last date with one in 20 missing
+    h   <- ceiling(20 * n / 19)
+    cal <- time_future_index(d[1], h, history = d)
+    if (is.null(cal)) {
+        return(FALSE)
+    }
+    cs     <- baseline_seconds(cal)
+    inside <- cs[cs <= s[n] + 0.5]
+    if (length(inside) >= h || !all(round(s[-1]) %in% round(inside))) {
+        return(FALSE)
+    }
+    n_open <- length(inside) + 1
+    20 * (n_open - n) <= n_open
 }
 
 # Whether the dates of each series are equally spaced: the same number of
