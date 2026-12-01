@@ -606,7 +606,7 @@ test_that("gaps that the closures of a calendar do not explain abort", {
 })
 
 
-test_that("calendars whose time stamps are a second off do not skip periods", {
+test_that("calendars whose dates are a little off their periods do not skip periods", {
 
     # Hourly bars from 09:00 to 16:00 on weekdays, and business days at
     # 16:00, each time stamp up to two seconds off: the same fit as for
@@ -631,6 +631,20 @@ test_that("calendars whose time stamps are a second off do not skip periods", {
             )
         }
     }
+
+    # Mon/Thu data with some Mondays moved to Tuesday by holidays: each
+    # moved date stands for the Monday of its week
+    mt    <- seq(as.Date("2022-01-03"), by = "day", length.out = 364)
+    mt    <- mt[format(mt, "%u") %in% c("1", "4")]
+    moved <- mt %in% as.Date(c("2022-01-17", "2022-05-30", "2022-09-05"))
+    data  <- tibble::tibble(date = mt, value = as.numeric(stats::rpois(length(mt), 0.5)))
+    expect_equal(
+        dplyr::select(im_bridge(im_fit("croston", dplyr::mutate(data, date = date + moved)))$models$model_1, -date),
+        dplyr::select(im_bridge(im_fit("croston", data))$models$model_1, -date)
+    )
+    # A Tuesday next to its Monday is a second row for that period
+    extra <- dplyr::bind_rows(data, tibble::tibble(date = as.Date("2022-05-31"), value = 1))
+    expect_error(im_fit("croston", extra), class = "fc_intermittent_missing_periods")
 })
 
 

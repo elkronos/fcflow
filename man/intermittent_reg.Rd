@@ -101,9 +101,11 @@ in every week by chance. When the dates follow a calendar with closed
 periods but lack more than one in 20 of its open periods (holidays in
 a short series, for example), the message names the first missing
 open period: add rows with zero demand for the missing open periods
-only, not for the closed ones. Time stamps with some jitter, such as
-bars a second off the hour, count for the nearest period of the
-calendar.
+only, not for the closed ones. A date off its period, by jitter (bars
+a second off the hour) or because a holiday moved it (a Monday moved
+to Tuesday in Mon/Thu data), counts for the nearest open period of the
+calendar when it is less than half the smallest spacing of open
+periods away and that period has no other date.
 \item The rows of a series may come in any order: each series is put in date
 order. Repeated dates within a series abort the fit (set \code{id} for panel
 data).

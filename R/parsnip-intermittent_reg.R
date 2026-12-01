@@ -84,9 +84,11 @@
 #'   periods but lack more than one in 20 of its open periods (holidays in
 #'   a short series, for example), the message names the first missing
 #'   open period: add rows with zero demand for the missing open periods
-#'   only, not for the closed ones. Time stamps with some jitter, such as
-#'   bars a second off the hour, count for the nearest period of the
-#'   calendar.
+#'   only, not for the closed ones. A date off its period, by jitter (bars
+#'   a second off the hour) or because a holiday moved it (a Monday moved
+#'   to Tuesday in Mon/Thu data), counts for the nearest open period of the
+#'   calendar when it is less than half the smallest spacing of open
+#'   periods away and that period has no other date.
 #' - The rows of a series may come in any order: each series is put in date
 #'   order. Repeated dates within a series abort the fit (set `id` for panel
 #'   data).
@@ -1113,8 +1115,9 @@ intermittent_calendar_shown <- function(d) {
         cal <- time_future_index(d[1], h, history = d)
         cs  <- baseline_seconds(cal)
     }
-    # Each date must be within half a step of its own calendar date (time
-    # stamps with some jitter are off it by a little)
+    # Each date must be within half a step of its own calendar date, one
+    # date per calendar date: time stamps with some jitter are off it by a
+    # little, and a holiday can move a date by a day in Mon/Thu data
     inside <- cs[cs < s[n] + half]
     slot   <- findInterval(s[-1], inside - half)
     held   <- slot >= 1 & abs(s[-1] - inside[pmax(slot, 1)]) < half & !duplicated(slot)
@@ -1130,7 +1133,8 @@ intermittent_calendar_shown <- function(d) {
 }
 
 # Half the step of a calendar that time_future_index() continues from the
-# date `s1` (in seconds) with the dates `cs`: half the smallest spacing
+# date `s1` (in seconds) with the dates `cs`: half the smallest spacing of
+# its open periods
 intermittent_half_step <- function(s1, cs) {
     min(diff(c(s1, cs))) / 2
 }
