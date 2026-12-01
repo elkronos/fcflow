@@ -676,6 +676,42 @@ test_that("calendars whose dates are a little off their periods do not skip peri
     expect_error(im_fit("croston", extra), class = "fc_intermittent_missing_periods")
 })
 
+test_that("weekly dates that a holiday moves by up to three days do not skip periods", {
+
+    # Weekly Mondays with two dates moved to the Friday or Saturday before,
+    # or to Wednesday or Thursday: each moved date stands for the Monday of
+    # its week, and the fit is the one of the Mondays
+    mon  <- seq(as.Date("2022-01-03"), by = "week", length.out = 80)
+    set.seed(31)
+    data <- tibble::tibble(date = mon, value = as.numeric(stats::rpois(80, 0.6)))
+    for (move in c(-3, -2, 2, 3)) {
+        moved <- dplyr::mutate(data, date = dplyr::if_else(dplyr::row_number() %in% c(25, 50), date + move, date))
+        for (engine in c("croston", "tsb")) {
+            expect_equal(
+                dplyr::select(im_bridge(im_fit(engine, moved))$models$model_1, -date),
+                dplyr::select(im_bridge(im_fit(engine, data))$models$model_1, -date),
+                info = paste(move, engine)
+            )
+        }
+    }
+
+    # Mondays at 10:00 in New York, moved across the clock changes, and a
+    # series of a panel
+    ny <- dplyr::mutate(data, date = as.POSIXct(paste(format(date), "10:00:00"), tz = "America/New_York"))
+    ny$date[c(10, 62)] <- ny$date[c(10, 62)] + c(-3, 3) * 86400
+    expect_no_error(im_fit("sba", ny))
+    panel <- dplyr::bind_rows(
+        dplyr::mutate(data, id = "a", date = dplyr::if_else(dplyr::row_number() == 30, date - 3, date)),
+        dplyr::mutate(data, id = "b")
+    )
+    expect_no_error(intermittent_reg(id = "id") %>% parsnip::set_engine("adida") %>% fit(value ~ date + id, data = panel))
+
+    # A week without a row is still a gap, also next to a moved date
+    gap <- dplyr::mutate(data, date = dplyr::if_else(dplyr::row_number() == 25, date - 3, date))[-40, ]
+    err <- expect_error(im_fit("croston", gap), class = "fc_intermittent_missing_periods")
+    expect_match(conditionMessage(err), "skip 1 period", fixed = TRUE)
+})
+
 
 # PANELS ----
 

@@ -56,7 +56,11 @@
 #'   Each series steps by the smallest spacing of its dates (in calendar
 #'   months for monthly, quarterly and yearly data, or one month when the
 #'   spacings in months are not all whole multiples of the smallest one),
-#'   and a spacing of 1.5 steps or more is a gap. The formula interface of
+#'   and a spacing of 1.5 steps or more is a gap. In weekly data, a date
+#'   that a holiday moved by up to three days (a Monday date on the Friday
+#'   before, or on Wednesday) counts for the usual weekday of its week, when
+#'   the series uses its weekday in fewer than half of its weeks and such
+#'   dates are at most one in ten. The formula interface of
 #'   `fit()` drops rows with a missing value, which leaves gaps; `fit_xy()`
 #'   and a workflow with a recipe keep them and abort on the missing values
 #'   instead.
@@ -1022,6 +1026,9 @@ intermittent_gaps <- function(idx, g, check) {
     sec     <- baseline_seconds(idx)
     dm      <- month[pair + 1] - month[pair]
     in_mon  <- tabulate(pg[dm < 1], nbins = k) == 0
+    # A weekly date that a holiday moved to another weekday stands for its
+    # week, so that the smallest spacing stays a week
+    sec     <- intermittent_weekly_moves(idx, sec, g, which(check & !in_mon))
     spacing <- ifelse(in_mon[pg], dm, sec[pair + 1] - sec[pair])
 
     # The smallest spacing of each series is its step. Month counts are
@@ -1050,6 +1057,73 @@ intermittent_gaps <- function(idx, g, check) {
         out[c("n_lack", "n_open", "first_open")] <- lacking
     }
     out
+}
+
+# Seconds of the dates `idx` (`sec`, in order of series `g` and date), with
+# the dates of the weekly series among `series` that a holiday moved to
+# another weekday put on the usual weekday of their series. A series is
+# weekly when its dates are whole days apart on the wall clock (within 0.01
+# day, for time stamps with some jitter) and its median spacing is 7 days.
+# As in time_future_weeks(), a weekday is rare when the series uses it in
+# fewer than half of the weeks that it spans, and the rare weekdays may hold
+# at most one in ten of its dates. A date on a rare weekday moves to the
+# nearest date on the weekday that the series uses most (up to 3 days back
+# or ahead): a Monday date moved to the Friday before, or to Wednesday,
+# counts for the Monday of its week. A series keeps its dates when the
+# moves would put two of them on one day.
+intermittent_weekly_moves <- function(idx, sec, g, series) {
+    rows <- which(g %in% series)
+    if (length(rows) < 3) {
+        return(sec)
+    }
+    tz <- if (inherits(idx, "Date")) "UTC" else (attr(idx, "tzone") %||% "")[1]
+    w  <- if (tz %in% c("UTC", "GMT")) sec[rows] else time_wall_seconds(sec[rows], tz)
+    gr <- g[rows]
+    k  <- max(g)
+    n  <- length(rows)
+
+    # Whole days from the first date of each series
+    w1  <- w[match(gr, gr)]
+    rel <- (w - w1) / 86400
+    day <- round(rel)
+    within <- gr[-1] == gr[-n]
+    dd  <- diff(rel)[within]
+    pg  <- gr[-1][within]
+    bad <- tabulate(pg[abs(dd - round(dd)) >= 0.01 | round(dd) < 1], nbins = k) > 0
+    med <- drift_group_median(dd, pg, k)
+    weekly <- !bad & !is.na(med) & abs(med - 7) < 0.01
+    if (!any(weekly[gr])) {
+        return(sec)
+    }
+
+    # Weekday of each date (0 is a Thursday), weeks spanned by each series
+    wday   <- (floor(w1 / 86400) + day) %% 7
+    n_week <- rep(NA_real_, k)
+    last   <- !duplicated(gr, fromLast = TRUE)
+    n_week[gr[last]] <- day[last] %/% 7 + 1
+    key  <- gr * 7 + wday
+    used <- unique(key)
+    n_at <- tabulate(match(key, used), length(used))
+    ug   <- (used - used %% 7) / 7
+    rare <- n_at < n_week[ug] / 2
+    # The weekday that each series uses most
+    o     <- order(ug, -n_at)
+    top   <- o[!duplicated(ug[o])]
+    usual <- rep(NA_real_, k)
+    usual[ug[top]] <- used[top] %% 7
+    n_rare <- tabulate(rep(ug[rare], n_at[rare]), nbins = k)
+    moves  <- weekly & n_rare > 0 & n_rare <= 0.1 * tabulate(gr, nbins = k)
+
+    at    <- moves[gr] & rare[match(key, used)]
+    shift <- rep(0, n)
+    shift[at] <- (usual[gr[at]] - wday[at]) %% 7
+    shift[at] <- ifelse(shift[at] > 3, shift[at] - 7, shift[at])
+    # The moved dates must stay in date order without two on one day
+    new_day <- day + shift
+    clash   <- tabulate(pg[diff(new_day)[within] < 1], nbins = k) > 0
+    keep    <- moves[gr] & !clash[gr]
+    sec[rows[keep]] <- sec[rows[keep]] + 86400 * shift[keep]
+    sec
 }
 
 # Whether each series in `series` follows a calendar with periods closed in

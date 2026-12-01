@@ -73,7 +73,11 @@ zeros first, for example with \code{timetk::pad_by_time(.pad_value = 0)}).
 Each series steps by the smallest spacing of its dates (in calendar
 months for monthly, quarterly and yearly data, or one month when the
 spacings in months are not all whole multiples of the smallest one),
-and a spacing of 1.5 steps or more is a gap. The formula interface of
+and a spacing of 1.5 steps or more is a gap. In weekly data, a date
+that a holiday moved by up to three days (a Monday date on the Friday
+before, or on Wednesday) counts for the usual weekday of its week, when
+the series uses its weekday in fewer than half of its weeks and such
+dates are at most one in ten. The formula interface of
 \code{fit()} drops rows with a missing value, which leaves gaps; \code{fit_xy()}
 and a workflow with a recipe keep them and abort on the missing values
 instead.
