@@ -692,7 +692,7 @@ drift_fit_impl <- function(x, y, id = NULL, period = "auto", ...) {
 
     # GROUPS
     is_grouped <- !is.null(id)
-    group      <- if (is_grouped) x[[id]] else NULL
+    group      <- if (is_grouped) dplyr::pull(x, dplyr::all_of(id)) else NULL
 
     # TIME STEP of each series, and the position of each row on it: 0 for the
     # last date of its series, negative before it (see time_horizon_index())
@@ -775,7 +775,7 @@ drift_predict_impl <- function(object, new_data, ...) {
     }
 
     id  <- extras$id
-    ids <- new_data[[id]]
+    ids <- dplyr::pull(new_data, dplyr::all_of(id))
     k   <- match(ids, model[[id]])  # NA for an id without training data
     h   <- time_horizon_index(idx, extras$step, ref = model[[idx_col]][k], group = ids)
     model$value[k] + model$slope[k] * (h - model$offset[k])

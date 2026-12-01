@@ -417,9 +417,14 @@ test_that("a seasonal period aborts on every fitting path, and values without a 
         spec <- naive_reg(seasonal_period = !!period) %>% parsnip::set_engine("drift")
         expect_equal(predict(fit_path(spec, "fit"), data)$.pred, ref, info = period)
     }
+})
 
-    # Only the id is a main argument of the engine
-    expect_identical(generics::tunable(drift_spec())$name, "id")
+test_that("seasonal_period is not a tunable argument of the drift engine", {
+
+    skip_if_not_installed("tune")
+
+    expect_false("seasonal_period" %in% tune::tunable(drift_spec())$name)
+    expect_true("seasonal_period" %in% tune::tunable(naive_reg() %>% parsnip::set_engine("snaive"))$name)
 })
 
 test_that("the drift fit prints its slope and the period engine argument is used", {
@@ -439,4 +444,13 @@ test_that("the drift fit prints its slope and the period engine argument is used
     expect_identical(drift_bridge(auto_fit)$extras$step$unit, "secs")
     rows_fit <- naive_reg() %>% parsnip::set_engine("drift", period = 1) %>% fit(value ~ date, data = data)
     expect_identical(drift_bridge(rows_fit)$extras$step$unit, "rows")
+})
+
+test_that("a missing id column aborts instead of fitting one series", {
+
+    data <- drift_days(20)
+    expect_error(parsnip::fit_xy(drift_spec(id = "store"), x = data[, "date"], y = data$value), "store")
+
+    model_fit <- parsnip::fit_xy(drift_spec(id = "store"), x = dplyr::mutate(data[, "date"], store = "a"), y = data$value)
+    expect_error(drift_predict_impl(model_fit$fit, data[, "date"]), "store")
 })
