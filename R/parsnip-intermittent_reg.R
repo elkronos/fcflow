@@ -52,12 +52,21 @@
 #'   missing: such values abort the fit.
 #' - Each series needs one row per period, with zeros for the periods
 #'   without demand. Dates that skip periods abort the fit (pad them with
-#'   zeros first, for example with `timetk::pad_by_time(.pad_value = 0)`). The
-#'   time step comes from the dates of each series, as in the "snaive" engine
-#'   of [naive_reg()], so business-day, 6-day-week and intraday calendars do
-#'   not count as gaps. The formula interface of `fit()` drops rows with a
-#'   missing value, which leaves gaps; `fit_xy()` and a workflow with a recipe
-#'   keep them and abort on the missing values instead.
+#'   zeros first, for example with `timetk::pad_by_time(.pad_value = 0)`), and
+#'   so do rows only for the periods with a demand. Each series steps by the
+#'   smallest spacing of its dates (in calendar months for monthly, quarterly
+#'   and yearly data), and a spacing of two or more steps is a gap. The
+#'   formula interface of `fit()` drops rows with a missing value, which
+#'   leaves gaps; `fit_xy()` and a workflow with a recipe keep them and abort
+#'   on the missing values instead.
+#' - Calendars with periods closed in every week or month (business days,
+#'   6-day weeks, intraday sessions, semi-monthly and dekadal data) follow the
+#'   order of their rows: their closed periods are not gaps. A series shows
+#'   such a calendar when each closed period falls at least twice between its
+#'   first and last date (two weekends for business days), or when other
+#'   series of the panel show it and the series fills it. In such a calendar
+#'   a missing row cannot be told from a closed period (a holiday), so rows
+#'   missing there are not found.
 #' - The rows of a series may come in any order: each series is put in date
 #'   order. Repeated dates within a series abort the fit (set `id` for panel
 #'   data).
@@ -368,11 +377,6 @@ intermittent_check_spec <- function(object, call = rlang::caller_env()) {
 #' @param aggregation_period "adida" only. The number of periods in each
 #'  bucket, a whole number of at least 1, or `NULL` for each series' average
 #'  inter-demand interval, rounded.
-#' @param period Seasonal period used only to tell calendars whose gaps recur
-#'  in every season (business days, intraday sessions) from missing periods.
-#'  "auto" (default) uses the frequency that [timetk::tk_get_frequency()]
-#'  finds; a number or a time-based phrase such as "1 week" can be given with
-#'  `set_engine(engine, period = ...)`.
 #' @param ... Not used.
 #'
 #' @return An `intermittent_fit_impl` bridge (see [new_fc_bridge()]). Its
@@ -410,8 +414,7 @@ intermittent_check_spec <- function(object, call = rlang::caller_env()) {
 #' @keywords internal
 #' @export
 intermittent_fit_impl <- function(x, y, id = NULL, method = c("croston", "sba", "tsb", "adida"),
-                                  alpha = 0.1, beta = 0.1, aggregation_period = NULL,
-                                  period = "auto", ...) {
+                                  alpha = 0.1, beta = 0.1, aggregation_period = NULL, ...) {
 
     call <- rlang::current_env()
 
@@ -439,7 +442,7 @@ intermittent_fit_impl <- function(x, y, id = NULL, method = c("croston", "sba", 
     # OUTCOME AND DATES
     y <- as.numeric(y)
     intermittent_check_outcome(y, group, method, call = call)
-    intermittent_check_dates(idx, group, period, method, call = call)
+    intermittent_check_dates(idx, group, method, call = call)
 
     # FIT (external regressors are not used)
     fit <- intermittent_series(y, idx, group, method = method, alpha = alpha, beta = beta, m = m)
@@ -868,11 +871,11 @@ intermittent_check_outcome <- function(y, group, method, call = rlang::caller_en
 
 # Every row needs a date, a date may appear once per series, and the dates of
 # a series must not skip periods: the methods count one row per period, so a
-# gap would shorten the intervals between demands. The time step comes from
-# the shared helpers. Calendars that are regular in rows but not in calendar
-# time (business days, 6-day weeks, intraday sessions, semi-monthly and
-# dekadal data) follow row order, so their gaps are not missing periods.
-intermittent_check_dates <- function(idx, group, period = "auto", method, call = rlang::caller_env()) {
+# gap would shorten the intervals between demands. Calendars with periods
+# closed in every week or month (business days, 6-day weeks, intraday
+# sessions, semi-monthly and dekadal data) follow row order, so their closed
+# periods are not gaps (see intermittent_gaps()).
+intermittent_check_dates <- function(idx, group, method, call = rlang::caller_env()) {
     n    <- length(idx)
     n_na <- sum(is.na(idx))
     if (n_na > 0) {
@@ -909,31 +912,19 @@ intermittent_check_dates <- function(idx, group, period = "auto", method, call =
     }
 
     # A series whose dates are equally spaced (in time, or in calendar months)
-    # has no gap. The time step helpers check the other series, each on its
-    # own: the models fit each series of a panel on its own.
+    # has no gap. The other series are checked each on its own: the models
+    # fit each series of a panel on its own.
     regular <- intermittent_equal_spacing(idx[ord], g[ord])
     if (all(regular)) {
         return(invisible(NULL))
     }
-    rows  <- which(!regular[g])
-    idx_r <- idx[rows]
-    grp_r <- g[rows]
-    step  <- baseline_time_step(idx_r, group = grp_r, period = drift_period(idx_r, period))
-    if (identical(step$unit, "rows")) {
-        return(invisible(NULL))
-    }
-    pos    <- time_horizon_index(idx_r, step, group = grp_r)
-    ord_r  <- order(grp_r, pos)
-    jump   <- diff(pos[ord_r])
-    same_r <- grp_r[ord_r][-1] == grp_r[ord_r][-length(rows)]
-    gap    <- which(same_r & jump > 1)
-    if (length(gap) > 0) {
-        n_missing <- sum(jump[gap] - 1)
-        row       <- rows[ord_r[gap[1]]]
-        where     <- if (is.null(group)) "" else paste0(" in series ", format(group[row]))
+    gaps <- intermittent_gaps(idx[ord], g[ord], !regular)
+    if (!is.null(gaps)) {
+        row   <- ord[gaps$after]
+        where <- if (is.null(group)) "" else paste0(" in series ", format(group[row]))
         cli::cli_abort(
             c(
-                "The {.val {method}} engine needs one row per period, with zeros for periods without demand, but the dates skip {n_missing} period{?s}.",
+                "The {.val {method}} engine needs one row per period, with zeros for periods without demand, but the dates skip {gaps$n_missing} period{?s}.",
                 x = "The first gap is after {.val {format(idx[row])}}{where}.",
                 i = "The formula interface of {.fn fit} drops rows with missing values, which also leaves gaps.",
                 i = "Fill the gaps first, for example with {.code timetk::pad_by_time(.pad_value = 0)}."
@@ -943,6 +934,82 @@ intermittent_check_dates <- function(idx, group, period = "auto", method, call =
         )
     }
     invisible(NULL)
+}
+
+# Periods that the dates of the series marked in `check` skip. `idx` is in
+# order of series `g` (1 to k, k = length(check)) and date, without missing
+# or repeated dates. Each series steps by the smallest spacing of its dates:
+# in calendar months when its dates all fall in different months, else in
+# seconds. A spacing of two or more steps (rounded) skips periods, unless
+# the series follows a calendar with closed periods (see
+# intermittent_row_calendar()). Returns NULL when no period is skipped, else
+# the number of skipped periods and the position in `idx` of the date before
+# the first gap.
+intermittent_gaps <- function(idx, g, check) {
+    n    <- length(idx)
+    k    <- length(check)
+    pair <- which(g[-1] == g[-n])  # date i and date i + 1 of a series
+    pair <- pair[check[g[pair]]]
+    if (length(pair) == 0) {
+        return(NULL)
+    }
+    pg <- g[pair]
+
+    lt      <- as.POSIXlt(idx)
+    month   <- lt$year * 12 + lt$mon
+    sec     <- baseline_seconds(idx)
+    dm      <- month[pair + 1] - month[pair]
+    in_mon  <- tabulate(pg[dm < 1], nbins = k) == 0
+    spacing <- ifelse(in_mon[pg], dm, sec[pair + 1] - sec[pair])
+
+    # The smallest spacing of each series is its step
+    o     <- order(pg, spacing)
+    first <- o[!duplicated(pg[o])]
+    step  <- rep(NA_real_, k)
+    step[pg[first]] <- spacing[first]
+    jump  <- round(spacing / step[pg])
+    skip  <- jump > 1
+    if (!any(skip)) {
+        return(NULL)
+    }
+
+    calendar <- intermittent_row_calendar(idx, g, unique(pg[skip]), k)
+    skip     <- skip & !calendar[pg]
+    if (!any(skip)) {
+        return(NULL)
+    }
+    list(n_missing = sum(jump[skip] - 1), after = pair[which(skip)[1]])
+}
+
+# Whether each series in `series` follows a calendar with periods closed in
+# every week or month (business days, 6-day weeks, intraday sessions,
+# semi-monthly and dekadal data): time_future_index() finds one in its dates.
+# It does not for rows only in the periods with a demand of daily, weekly or
+# monthly data. A series too short to show the calendar (business days with
+# fewer than two weekends) follows it when the series of the panel that show
+# one give a calendar that its dates fill without a gap. Series with the same
+# dates are checked once. Returns a logical vector for the series 1 to k.
+intermittent_row_calendar <- function(idx, g, series, k) {
+    out   <- rep(FALSE, k)
+    rows  <- g %in% series
+    parts <- split(idx[rows], g[rows])
+    codes <- as.integer(names(parts))
+    keys  <- vapply(parts, function(d) paste(baseline_seconds(d), collapse = " "), character(1))
+    first <- !duplicated(keys)
+
+    shown <- vapply(parts[first], function(d) !is.null(time_future_index(d, 1)), logical(1))
+    found <- shown[match(keys, keys[first])]
+    if (any(found) && !all(found)) {
+        history <- vctrs::vec_c(!!!unname(parts[found]))
+        rest    <- which(first & !found)
+        fills   <- vapply(parts[rest], function(d) {
+            cal <- time_future_index(d[1], length(d) - 1, history = vctrs::vec_c(d, history))
+            !is.null(cal) && all(abs(baseline_seconds(cal) - baseline_seconds(d[-1])) < 1)
+        }, logical(1))
+        found <- found | keys %in% keys[rest][fills]
+    }
+    out[codes] <- found
+    out
 }
 
 # Whether the dates of each series are equally spaced: the same number of

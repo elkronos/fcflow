@@ -417,6 +417,89 @@ test_that("dates that skip periods or repeat abort, and calendars with regular g
 })
 
 
+test_that("rows only for the periods with a demand abort at any frequency", {
+
+    set.seed(42)
+    demand <- function(n) ifelse(stats::runif(n) < 0.35, stats::rpois(n, 3) + 1, 0)
+    full <- list(
+        monthly = tibble::tibble(date = seq(as.Date("2018-01-01"), by = "month", length.out = 48), value = demand(48)),
+        weekly  = tibble::tibble(date = seq(as.Date("2018-01-01"), by = "week", length.out = 80), value = demand(80)),
+        daily   = tibble::tibble(date = seq(as.Date("2018-01-01"), by = "day", length.out = 120), value = demand(120))
+    )
+    for (nm in names(full)) {
+        expect_no_error(im_fit("croston", full[[nm]]))
+        only <- full[[nm]][full[[nm]]$value > 0, ]
+        for (engine in c("croston", "sba", "tsb", "adida")) {
+            expect_error(im_fit(engine, only), class = "fc_intermittent_missing_periods", info = paste(nm, engine))
+        }
+    }
+
+    # In a panel, the error names the series
+    panel <- dplyr::bind_rows(
+        dplyr::mutate(full$weekly, id = "complete"),
+        dplyr::mutate(full$weekly[full$weekly$value > 0, ], id = "demand_only")
+    )
+    expect_error(
+        im_spec("croston", id = "id") %>% fit(value ~ date + id, data = panel),
+        "series demand_only"
+    )
+
+    # The formula interface drops the rows with a missing value
+    monthly <- full$monthly
+    monthly$value[seq_len(48) %% 2 == 0 | seq_len(48) %% 3 == 0] <- NA
+    expect_error(im_fit("croston", monthly), class = "fc_intermittent_missing_periods")
+    daily <- full$daily
+    set.seed(8)
+    daily$value[sample(120, 80)] <- NA
+    expect_error(im_fit("tsb", daily), class = "fc_intermittent_missing_periods")
+
+    # Three months with a gap of two
+    three <- tibble::tibble(date = as.Date(c("2020-01-01", "2020-02-01", "2020-05-01")), value = c(1, 0, 2))
+    expect_error(im_fit("croston", three), "skip 2 periods")
+})
+
+test_that("calendars with closed periods fit, and so do short series next to them", {
+
+    set.seed(5)
+    demand <- function(dates) tibble::tibble(date = dates, value = ifelse(stats::runif(length(dates)) < 0.3, 2, 0))
+    days  <- seq(as.Date("2023-01-02"), by = "day", length.out = 120)
+    month_days <- function(...) sort(do.call(c, lapply(list(...), function(d) seq(as.Date(d), by = "month", length.out = 12))))
+    hours <- seq(as.POSIXct("2023-03-06 09:00", tz = "America/New_York"), by = "hour", length.out = 24 * 21)
+
+    calendars <- list(
+        six_day_week   = days[format(days, "%u") != "7"],
+        quarterly      = seq(as.Date("2015-01-01"), by = "quarter", length.out = 24),
+        semi_monthly   = month_days("2020-01-01", "2020-01-15"),
+        semi_monthly_5 = month_days("2020-01-01", "2020-01-15")[1:5],
+        dekadal        = month_days("2020-01-01", "2020-01-11", "2020-01-21"),
+        sessions_dst   = hours[as.integer(format(hours, "%H")) %in% 9:16 & !format(hours, "%u") %in% c("6", "7")],
+        weekly_dst     = seq(as.POSIXct("2023-01-02", tz = "America/New_York"), by = "week", length.out = 60),
+        daily_dst      = seq(as.POSIXct("2023-03-01", tz = "America/New_York"), by = "day", length.out = 60)
+    )
+    for (nm in names(calendars)) {
+        expect_error(im_fit("croston", demand(calendars[[nm]])), NA, info = nm)
+    }
+
+    # A quarterly series without one quarter skips a period
+    expect_error(im_fit("croston", demand(calendars$quarterly[-10])), "skip 1 period")
+
+    # Two weeks of business days do not show the calendar on their own; next
+    # to longer business-day series they do
+    business <- days[!format(days, "%u") %in% c("6", "7")]
+    short    <- demand(business[1:8])
+    expect_error(im_fit("croston", short), class = "fc_intermittent_missing_periods")
+    panel <- dplyr::bind_rows(
+        dplyr::mutate(demand(business), id = "long"),
+        dplyr::mutate(short, id = "short")
+    )
+    model_fit <- expect_no_error(im_spec("croston", id = "id") %>% fit(value ~ date + id, data = panel))
+    expect_equal(
+        im_bridge(model_fit)$models$model_1$forecast[2],
+        im_bridge(im_fit("croston", im_monthly(short$value)))$models$model_1$forecast
+    )
+})
+
+
 # PANELS ----
 
 test_that("with an id each series is fit on its own, whatever the row order", {

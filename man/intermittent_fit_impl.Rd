@@ -12,7 +12,6 @@ intermittent_fit_impl(
   alpha = 0.1,
   beta = 0.1,
   aggregation_period = NULL,
-  period = "auto",
   ...
 )
 }
@@ -37,12 +36,6 @@ demand: a number greater than 0 and at most 1.}
 \item{aggregation_period}{"adida" only. The number of periods in each
 bucket, a whole number of at least 1, or \code{NULL} for each series' average
 inter-demand interval, rounded.}
-
-\item{period}{Seasonal period used only to tell calendars whose gaps recur
-in every season (business days, intraday sessions) from missing periods.
-"auto" (default) uses the frequency that \code{\link[timetk:tk_get_frequency]{timetk::tk_get_frequency()}}
-finds; a number or a time-based phrase such as "1 week" can be given with
-\code{set_engine(engine, period = ...)}.}
 
 \item{...}{Not used.}
 }

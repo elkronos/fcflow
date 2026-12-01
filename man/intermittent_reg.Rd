@@ -69,12 +69,21 @@ given.
 missing: such values abort the fit.
 \item Each series needs one row per period, with zeros for the periods
 without demand. Dates that skip periods abort the fit (pad them with
-zeros first, for example with \code{timetk::pad_by_time(.pad_value = 0)}). The
-time step comes from the dates of each series, as in the "snaive" engine
-of \code{\link[=naive_reg]{naive_reg()}}, so business-day, 6-day-week and intraday calendars do
-not count as gaps. The formula interface of \code{fit()} drops rows with a
-missing value, which leaves gaps; \code{fit_xy()} and a workflow with a recipe
-keep them and abort on the missing values instead.
+zeros first, for example with \code{timetk::pad_by_time(.pad_value = 0)}), and
+so do rows only for the periods with a demand. Each series steps by the
+smallest spacing of its dates (in calendar months for monthly, quarterly
+and yearly data), and a spacing of two or more steps is a gap. The
+formula interface of \code{fit()} drops rows with a missing value, which
+leaves gaps; \code{fit_xy()} and a workflow with a recipe keep them and abort
+on the missing values instead.
+\item Calendars with periods closed in every week or month (business days,
+6-day weeks, intraday sessions, semi-monthly and dekadal data) follow the
+order of their rows: their closed periods are not gaps. A series shows
+such a calendar when each closed period falls at least twice between its
+first and last date (two weekends for business days), or when other
+series of the panel show it and the series fills it. In such a calendar
+a missing row cannot be told from a closed period (a holiday), so rows
+missing there are not found.
 \item The rows of a series may come in any order: each series is put in date
 order. Repeated dates within a series abort the fit (set \code{id} for panel
 data).
