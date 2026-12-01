@@ -198,6 +198,30 @@ test_that("a panel that mixes frequencies keeps the step of its coarser series",
     expect_identical(step, list(unit = "secs", size = 86400))
 })
 
+test_that("a series coarser than the step of its panel keeps row order", {
+    # A monthly series in a daily panel: its gaps are neither closures nor
+    # rows missing at random, so SNAIVE over 7 periods repeats its own last
+    # seven months
+    m    <- seq(as.Date("2015-01-01"), by = "month", length.out = 36)
+    data <- tibble::tibble(
+        id   = rep(c(paste0("d", 1:9), "m1"), c(rep(70, 9), 36)),
+        date = c(rep(ts_days("2022-01-01", 70), 9), m)
+    )
+    data$value <- as.numeric(stats::ave(seq_along(data$id), data$id, FUN = seq_along))
+    step <- baseline_time_step(data$date, group = data$id, period = 7)
+    expect_identical(step[c("unit", "size")], list(unit = "secs", size = 86400))
+    expect_identical(step$rows_ids, "m1")
+
+    fit <- expect_no_warning(
+        naive_reg(id = "id", seasonal_period = 7) %>%
+            parsnip::set_engine("snaive") %>%
+            fit(value ~ date + id, data = data)
+    )
+    future <- tibble::tibble(id = "m1", date = seq(as.Date("2018-01-01"), by = "month", length.out = 7))
+    expect_equal(predict(fit, future)$.pred, 30:36)
+    expect_identical(sum(is.na(fit$fit$data$.fitted[data$id == "m1"])), 7L)
+})
+
 test_that("time_base_spacing() keeps the median of calendars with uneven spacings", {
     day <- 86400
     # Mon/Wed/Fri, Tue/Thu, Mon/Thu and semi-monthly spacings are not whole

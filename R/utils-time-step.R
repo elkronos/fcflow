@@ -162,6 +162,10 @@ time_base_spacings <- function(ds, g, k, size) {
 #' A series with no more than `period` rows uses row order when more than 10%
 #' of its spacings exceed 1.5 steps.
 #'
+#' A series of a panel with no two dates one step apart (a monthly series in
+#' a daily panel) uses row order when one of these rules holds; its gaps
+#' need no closures.
+#'
 #' The last three rules also need gaps that come from closures in the week
 #' (see `time_week_closures()`): positions in the week that the dates never
 #' use and that gaps of at most a week skip at least twice must account for
@@ -213,6 +217,12 @@ snaive_gap_calendar <- function(d, size, period = NULL) {
     }
     if (!recurring) {
         return(FALSE)
+    }
+    # A series without two dates one step apart is regular at a multiple of
+    # the step of its panel (a monthly series in a daily panel): its gaps
+    # are neither closures nor rows missing at random
+    if (all(round(ratio) >= 2)) {
+        return(TRUE)
     }
     # The gaps must come from closures in the week (weekends, nights,
     # Sundays), not from rows missing at random. Time stamps with some
