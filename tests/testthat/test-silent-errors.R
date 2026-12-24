@@ -175,7 +175,7 @@ test_that("periods of several days do not start again every month", {
 
     for (start in c("2024-01-03", "2024-03-01")) for (n in c(60, 90, 400)) {
         tbl <- tibble::tibble(date = seq(as.Date(start), by = "day", length.out = n))
-        for (phrase in c("2 weeks", "3 weeks", "4 weeks", "28 days", "30 days")) {
+        for (phrase in c("7 days", "2 weeks", "3 weeks", "4 weeks", "28 days", "30 days")) {
             days <- as.numeric(sub(" .*", "", phrase)) * if (grepl("week", phrase)) 7 else 1
             expect_equal(suppressMessages(parse_period_from_index(tbl, phrase)), days)
         }
@@ -210,6 +210,15 @@ test_that("period-based models warn when the training data skips periods", {
     hours <- as.POSIXct("2024-01-01", tz = "UTC") + 3600 * 0:479
     expect_no_warning(warn_skipped_periods(hours[!format(hours, "%u") %in% c("6", "7")], 24))
     expect_warning(warn_skipped_periods(hours[-(30:34)], 24), class = "fc_skipped_periods")
+    # An outage counts at any hour
+    expect_warning(warn_skipped_periods(hours[-49], 24), class = "fc_skipped_periods")
+    expect_warning(warn_skipped_periods(hours[-(100:129)], 24), class = "fc_skipped_periods")
+    # A daily break and closed weekends
+    futures <- hours[format(hours, "%H") != "17" & !format(hours, "%u") %in% c("6", "7")]
+    for (period in c(1, 23)) expect_no_warning(warn_skipped_periods(futures, period))
+    # Two trading days
+    bars <- as.POSIXct("2024-01-02 09:30", tz = "UTC") + 300 * 0:77
+    expect_no_warning(warn_skipped_periods(c(bars, bars + 86400), 12))
     # Months have different numbers of days
     expect_no_warning(warn_skipped_periods(m750_all$date, 12))
 })
@@ -273,6 +282,10 @@ test_that("smooth outliers do not return in the forecast", {
         parsnip::set_engine("smooth_es", outliers = "use") %>%
         parsnip::fit(value ~ date, df)
     expect_true(all(suppressWarnings(predict(fit_es, new)$.pred) < 600))
+    fit_es_x <- exp_smoothing(seasonal_period = 12) %>%
+        parsnip::set_engine("smooth_es", outliers = "use") %>%
+        parsnip::fit(value ~ date + x, df)
+    expect_true(all(suppressWarnings(predict(fit_es_x, new)$.pred) < 600))
 })
 
 test_that("smooth_es models forecast after saveRDS()", {
@@ -376,6 +389,9 @@ test_that("estimated outcome transformations are found in every form", {
         timetk::normalize_vec(value) ~ date,
         I(value / value[1]) ~ date,
         I(value / max(value)) ~ date,
+        I(value - min(value)) ~ date,
+        I(value - stats::median(value)) ~ date,
+        I(log(value) - mean(log(value))) ~ date,
         timetk::box_cox_vec(value) ~ date
     )
     actuals <- function(model, data) {
@@ -402,7 +418,28 @@ test_that("estimated outcome transformations are found in every form", {
         }
     }
 
-    # These do not estimate anything
+    # The parameter can come from another column, and a series can be mostly zero
+    zeros   <- dplyr::mutate(m750_all, value = value * (seq_along(value) %% 3 == 0), cpi = seq_along(value))
+    from_zero <- lm_spec() %>% parsnip::fit(I(value / mean(value)) ~ date, zeros[1:282, ])
+    from_cpi  <- lm_spec() %>% parsnip::fit(I(value / mean(cpi)) ~ date, zeros[1:282, ])
+    for (model in list(from_zero, from_cpi)) {
+        expect_warning(actuals(model, zeros[283:306, ]), class = "fc_outcome_transform_estimated")
+    }
+
+    # Lags by date do not estimate anything
+    by_date <- list(
+        I(value - dplyr::lag(value, order_by = date)) ~ date,
+        I(value - value[match(date - lubridate::years(1), date)]) ~ date
+    )
+    for (form in by_date) {
+        fit_lag <- lm_spec() %>% parsnip::fit(form, train)
+        expect_equal(
+            as.numeric(expect_no_warning(actuals(fit_lag, test))),
+            as.numeric(rlang::eval_tidy(rlang::f_lhs(form), test))
+        )
+    }
+
+    # Neither do these
     for (form in list(log(value) ~ date, I(value / 1000) ~ date, timetk::diff_vec(value, silent = TRUE) ~ date)) {
         fit_p <- suppressWarnings(lm_spec() %>% parsnip::fit(form, train))
         truth <- as.numeric(rlang::eval_tidy(rlang::f_lhs(form), test))
@@ -545,6 +582,9 @@ test_that("combine_fc_tables() keeps the refit dates in either order", {
     for (tbl in list(combine_fc_tables(short, refit), combine_fc_tables(refit, short))) {
         expect_warning(fc_calibrate(tbl, m750_all[283:306, ]), "24 of 24 rows")
     }
+    # Dates between the two refits were not used
+    late <- fc_refit(plain, m750_all[200:306, ])
+    expect_no_warning(fc_calibrate(combine_fc_tables(short, late), m750_all[120:150, ]))
 })
 
 # NESTED ----

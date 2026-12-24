@@ -122,7 +122,10 @@ index_frequency <- function(idx, period) {
             floor((day - day[1]) / n_days + 1e-6 / n_days)
         }
         n      <- tabulate(match(bucket, unique(bucket)))
-        if (length(n) >= 3) stats::median(n[-c(1, length(n))]) else max(n)
+        if (length(n) < 3) return(max(n))
+        # Between two whole numbers, such as 13 and 14 weeks per quarter or
+        # days of 24 and 25 hours, the lower one: ets() drops a season of 13.5
+        floor(stats::median(n[-c(1, length(n))]))
     }
     inform <- function(freq, unit) {
         message("frequency = ", freq, " observations per ", unit)
@@ -145,12 +148,12 @@ index_frequency <- function(idx, period) {
 }
 
 # Length in days of a period of several days or weeks, such as "2 weeks".
-# NULL for other periods and for a single day or week.
+# NULL for other periods and for a single day or week, which floor_date() counts.
 several_days <- function(unit) {
     parts <- regmatches(unit, regexec("^\\s*([0-9]+)\\s*(day|week)s?\\s*$", unit, ignore.case = TRUE))[[1]]
     if (length(parts) == 0) return(NULL)
     n <- as.numeric(parts[2]) * if (tolower(parts[3]) == "week") 7 else 1
-    if (n < 2 || n == 7) return(NULL)
+    if (as.numeric(parts[2]) < 2) return(NULL)
     n
 }
 
@@ -178,17 +181,16 @@ warn_skipped_periods <- function(idx, period) {
     }
     gaps <- which(spans > 1.5)
 
-    # Data within the day often stops at night, on weekends or on holidays
-    if (inherits(idx, "POSIXct") && identical(step$unit, "secs") && step$size < 86400) {
-        day  <- lubridate::as_date(idx)
-        gaps <- gaps[day[gaps] == day[gaps + 1]]
-    }
-
     # Gaps in more than a tenth of the rows, or spaced evenly, belong to the
     # calendar of the series
     n_gaps <- length(gaps)
     if (n_gaps == 0 || n_gaps > length(spans) / 10) return(invisible(NULL))
     if (n_gaps >= 3 && diff(range(diff(gaps))) <= 1) return(invisible(NULL))
+
+    if (inherits(idx, "POSIXct") && identical(step$unit, "secs") && step$size < 86400) {
+        gaps <- gaps[!vapply(gaps, is_closed_time, logical(1), idx = idx, size = step$size, period = period)]
+        if (length(gaps) == 0) return(invisible(NULL))
+    }
 
     n_missing <- sum(round(spans[gaps]) - 1)
     rlang::warn(c(
@@ -197,6 +199,23 @@ warn_skipped_periods <- function(idx, period) {
         "i" = "`fit()` with a formula drops the rows with a missing outcome. Use a workflow with a recipe or `fit_xy()` to keep them, or fill the gaps, for example with `timetk::pad_by_time()` and `timetk::ts_impute_vec()`."
     ), class = "fc_skipped_periods")
     invisible(NULL)
+}
+
+# TRUE for a gap in data within the day that does not shift the season: the
+# series never has rows at these hours (nights) or at these hours of a
+# weekend, or the gap is a whole number of seasons long (a closed day).
+is_closed_time <- function(gap, idx, size, period) {
+
+    missing <- idx[gap] + size * seq_len(round(as.numeric(idx[gap + 1] - idx[gap], units = "secs") / size) - 1)
+    if (is.finite(period) && period > 1 && length(missing) %% period == 0) return(TRUE)
+
+    hour    <- function(x) format(x, "%H:%M")
+    weekday <- function(x) format(x, "%u")
+    closed  <- !hour(missing) %in% hour(idx) |
+        (weekday(missing) %in% c("6", "7") &
+             !paste(weekday(missing), hour(missing)) %in% paste(weekday(idx), hour(idx)))
+    # Friday evening and Sunday evening belong to the weekend of a market
+    mean(closed) > 0.5
 }
 
 switch_period <- function(period) {

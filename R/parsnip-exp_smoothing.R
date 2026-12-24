@@ -758,7 +758,9 @@ smooth_predict_impl <- function(object, new_data, ...) {
         # smooth::es() names a single xreg column after the subsetting
         # expression it uses internally, so its name no longer matches the
         # recipe output. Match columns to the model's regressors by position.
+        # With outliers = "use" the formula is `y ~ .`; the data has the names.
         xreg_names <- setdiff(all.vars(stats::formula(model))[-1], "trend")
+        if (identical(xreg_names, ".")) xreg_names <- colnames(model$data)[-1]
         xreg_names <- xreg_names[!grepl("^outlier[0-9]+", xreg_names) | xreg_names %in% colnames(xreg_matrix)]
         if (length(xreg_names) == ncol(xreg_matrix) && !all(xreg_names %in% colnames(xreg_matrix))) {
             colnames(xreg_matrix) <- xreg_names

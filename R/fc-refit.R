@@ -190,27 +190,17 @@ refit_model_desc <- function(desc, old, new) {
 # REFIT INFO HELPERS ----
 
 # First and last date of the refit data, or NULL when it has no date column
-# The refit dates of two combined tables: the dates that either refit used
+# The refit dates of two combined tables. `parts` holds those of each refit.
 combine_refit_info <- function(x, y) {
 
-    before <- isTRUE(x$calibration_before_refit) || isTRUE(y$calibration_before_refit)
-    if (is.null(x$index_range) || !identical(class(x$index_range), class(y$index_range))) {
-        if (is.null(x$index_range)) x <- y
-        x$calibration_before_refit <- before
-        return(x)
+    ranges <- purrr::compact(list(x$index_range, y$index_range))
+    if (length(ranges) == 2 && identical(class(ranges[[1]]), class(ranges[[2]]))) {
+        ranges <- list(range(c(ranges[[1]], ranges[[2]])))
     }
-
-    # A column of one refit only does not rule rows of the other out
-    cols   <- intersect(names(x$series_ranges), names(y$series_ranges))
-    ranges <- purrr::map(rlang::set_names(as.character(cols)), function(col) {
-        dplyr::bind_rows(x$series_ranges[[col]], y$series_ranges[[col]]) %>%
-            dplyr::group_by(.data$value) %>%
-            dplyr::summarise(min = min(.data$min), max = max(.data$max), .groups = "drop")
-    })
     list(
-        index_range              = range(c(x$index_range, y$index_range)),
-        series_ranges            = ranges,
-        calibration_before_refit = before
+        index_range              = if (length(ranges) > 0) ranges[[1]] else NULL,
+        calibration_before_refit = isTRUE(x$calibration_before_refit) || isTRUE(y$calibration_before_refit),
+        parts                    = unique(c(x$parts %||% list(x), y$parts %||% list(y)))
     )
 }
 
@@ -282,23 +272,17 @@ refit_key_string <- function(x) {
 # own series, so new rows of a series that ended early do not count.
 warn_calibration_in_refit_data <- function(new_data, refit_info) {
 
-    index_range <- refit_info$index_range
-    if (is.null(index_range)) return(invisible(NULL))
-
     idx <- tryCatch(timetk::tk_index(new_data), error = function(e) NULL)
-    if (length(idx) == 0 || !identical(class(idx), class(index_range))) return(invisible(NULL))
+    if (length(idx) == 0) return(invisible(NULL))
 
-    inside <- !is.na(idx) & idx >= index_range[1] & idx <= index_range[2]
-
-    for (col in intersect(names(refit_info$series_ranges), names(new_data))) {
-        ranges    <- refit_info$series_ranges[[col]]
-        key       <- refit_key_string(new_data[[col]])
-        pos       <- match(key, ranges$value)
-        in_series <- !is.na(pos) & idx >= ranges$min[pos] & idx <= ranges$max[pos]
-        # Values missing from new_data do not rule a row out
-        inside    <- inside & (is.na(key) | in_series)
-    }
-    inside[is.na(inside)] <- FALSE
+    # Combined tables can hold models from several refits
+    parts  <- refit_info$parts %||% list(refit_info)
+    inside <- purrr::map(parts, ~ rows_in_refit_data(new_data, idx, .x))
+    n_rows <- purrr::map_int(inside, sum)
+    if (length(n_rows) == 0) return(invisible(NULL))
+    worst       <- which.max(n_rows)
+    inside      <- inside[[worst]]
+    index_range <- parts[[worst]]$index_range
 
     if (any(inside)) {
         rlang::warn(c(
@@ -315,6 +299,26 @@ warn_calibration_in_refit_data <- function(new_data, refit_info) {
     }
 
     invisible(NULL)
+}
+
+# TRUE for each row of new_data within the dates of one refit
+rows_in_refit_data <- function(new_data, idx, refit_info) {
+
+    index_range <- refit_info$index_range
+    if (is.null(index_range) || !identical(class(idx), class(index_range))) return(rep(FALSE, length(idx)))
+
+    inside <- !is.na(idx) & idx >= index_range[1] & idx <= index_range[2]
+
+    for (col in intersect(names(refit_info$series_ranges), names(new_data))) {
+        ranges    <- refit_info$series_ranges[[col]]
+        key       <- refit_key_string(new_data[[col]])
+        pos       <- match(key, ranges$value)
+        in_series <- !is.na(pos) & idx >= ranges$min[pos] & idx <= ranges$max[pos]
+        # Values missing from new_data do not rule a row out
+        inside    <- inside & (is.na(key) | in_series)
+    }
+    inside[is.na(inside)] <- FALSE
+    inside
 }
 
 # Shown by fc_accuracy() and fc_residuals() when the calibration

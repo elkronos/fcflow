@@ -2204,7 +2204,7 @@ drop_estimated_outcome <- function(values, evaluate, data, y_var, lhs, trained =
         given <- sort(as.numeric(values))
         if (length(known) == length(given) && !any(outcome_values_differ(known, given))) return(values)
     }
-    if (!estimates_box_cox_lambda(lhs) && !depends_on_other_rows(values, evaluate, data, y_var)) return(values)
+    if (!estimates_box_cox_lambda(lhs) && !depends_on_other_rows(values, evaluate, data, y_var, lhs)) return(values)
 
     rlang::warn(c(
         paste0("The outcome transformation `", rlang::expr_deparse(lhs)[1], "` depends on all values of the data."),
@@ -2216,25 +2216,47 @@ drop_estimated_outcome <- function(values, evaluate, data, y_var, lhs, trained =
 
 # TRUE when most of `values` change with other rows before and after them.
 # log() changes none, and lags and differences only the first ones.
-depends_on_other_rows <- function(values, evaluate, data, y_var) {
+depends_on_other_rows <- function(values, evaluate, data, y_var, lhs) {
 
     n      <- nrow(data)
-    known  <- !is.na(values)
-    differ <- function(rows, d) {
+    # A zero stays zero on many scales
+    known  <- !is.na(values) & values != 0
+    differ <- function(rows, d, offset = 0) {
         part <- tryCatch(suppressWarnings(suppressMessages(evaluate(d))), error = function(e) NULL)
         if (!is.numeric(part) || length(part) != nrow(d)) return(NA)
         ref <- as.numeric(values[rows])
-        new <- as.numeric(if (nrow(d) > n) part[n + rows] else part)
+        new <- as.numeric(part[offset + seq_along(rows)])
         ok  <- known[rows]
+        if (!any(ok)) ok <- !is.na(ref)
         any(ok) && sum(outcome_values_differ(ref[ok], new[ok])) > sum(ok) / 2
     }
 
-    # The same rows between copies with doubled and halved outcomes
-    if (is.numeric(data[[y_var]])) {
-        wide          <- data[rep(seq_len(n), 3), , drop = FALSE]
-        wide[[y_var]] <- as.numeric(data[[y_var]])[rep(seq_len(n), 3)] * rep(c(2, 1, 0.5), each = n)
-        out           <- differ(seq_len(n), wide)
-        if (!is.na(out)) return(out)
+    # The same rows between two copies with other numbers. A column with one
+    # value, such as a lambda, is a parameter and keeps it.
+    is_varying <- function(nm) {
+        x <- data[[nm]]
+        is.numeric(x) && !is.object(x) && (nm == y_var || length(unique(x)) > 1)
+    }
+    vars <- Filter(is_varying, intersect(all.vars(lhs), names(data)))
+    is_time <- vapply(data, inherits, logical(1), what = c("Date", "POSIXct"))
+    copies  <- rep(c(-1, 0, 1), each = n)
+    between <- function(before, after) {
+        wide <- data[rep(seq_len(n), 3), , drop = FALSE]
+        for (nm in vars) {
+            wide[[nm]] <- as.numeric(wide[[nm]]) * rep(c(before, 1, after), each = n)
+        }
+        # The copies are 400 years earlier and later: the same calendar
+        for (nm in names(data)[is_time]) {
+            days       <- 146097 * copies
+            wide[[nm]] <- wide[[nm]] + if (inherits(data[[nm]], "Date")) days else days * 86400
+        }
+        differ(seq_len(n), wide, offset = n)
+    }
+    # Larger and smaller copies: each leaves some statistics as they are, such
+    # as the minimum or the maximum
+    if (length(vars) > 0) {
+        out <- c(between(3, 7), between(1 / 3, 1 / 7))
+        if (!all(is.na(out))) return(any(out, na.rm = TRUE))
     }
 
     # The transformation does not take such values: each half on its own
