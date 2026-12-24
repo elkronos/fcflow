@@ -222,6 +222,7 @@ Parallel processing:
 - `control_*(allow_par = TRUE)` no longer attaches packages to the session. A package in `packages` that is not installed is an error.
 - `parallel_start(.method = "parallel")` also sets a future cluster plan, and `.export_vars` stay available on the workers. A failed `parallel_start()` restores the previous plan. `.method = "future"` without doFuture sets the plan and warns that fcflow's loops need doFuture. `.method = "spark"` warns that `.packages` and `.export_vars` are ignored. A `cores` value above the number of available cores is reduced with a warning.
 - Parallel loops set the doFuture option `doFuture.rng.onMisuse` to `"ignore"` while they run, since each task sets its own seed.
+- Per-task seeds also pass on the random number setting for `rbinom()` that R 4.7.0 adds, so sequential and parallel runs agree after `RNGversion()` or `RNGkind(binom.kind = )`.
 
 Nested forecasting:
 

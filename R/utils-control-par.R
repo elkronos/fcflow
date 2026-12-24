@@ -507,9 +507,7 @@ with_task_seed <- function(seed, expr, rng_kind = RNGkind()) {
         }
     }, add = TRUE)
 
-    suppressWarnings(
-        set.seed(seed, kind = rng_kind[1], normal.kind = rng_kind[2], sample.kind = rng_kind[3])
-    )
+    suppressWarnings(do.call(set.seed, task_seed_args(seed, rng_kind)))
 
     expr
 }
@@ -536,6 +534,14 @@ signal_task_warnings <- function(warnings, label) {
         rlang::warn(paste0("Model ", label, ": ", w$message), class = w$class, call = NULL)
     }
     invisible(NULL)
+}
+
+# Arguments of set.seed() for a seed and the kinds from RNGkind(). R 4.7.0 adds
+# a fourth kind, for rbinom(). A worker with an older R has no such argument.
+task_seed_args <- function(seed, rng_kind, accepted = names(formals(set.seed))) {
+    kinds <- as.list(rng_kind)
+    names(kinds) <- c("kind", "normal.kind", "sample.kind", "binom.kind")[seq_along(kinds)]
+    c(list(seed = seed), kinds[names(kinds) %in% accepted])
 }
 
 # Turn off doFuture's check for undeclared random numbers until the calling
