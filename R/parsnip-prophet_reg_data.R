@@ -78,7 +78,7 @@ make_prophet_reg <- function() {
         eng          = "prophet",
         parsnip      = "season",
         original     = "seasonality.mode",
-        func         = list(pkg = "fcflow", fun = "season"),
+        func         = list(pkg = "fcflow", fun = "season", values = c("additive", "multiplicative")),
         has_submodel = FALSE
     )
 

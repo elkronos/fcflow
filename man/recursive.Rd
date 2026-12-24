@@ -12,7 +12,10 @@ recursive(object, transform, train_tail, id = NULL, chunk_size = 1, ...)
 \item{transform}{A transformation performed on \code{new_data} after
 each step of recursive algorithm.
 \itemize{
-\item \strong{Transformation Function:} Must have one argument \code{data} (see examples)
+\item \strong{Transformation Function:} Must have one argument \code{data} (see examples).
+It may only look back. A feature that uses later rows, such as a centered
+rolling mean, differs between training and forecasting, because later rows are
+not known yet.
 }}
 
 \item{train_tail}{A tibble with tail of training data set.
@@ -24,9 +27,8 @@ A single quoted column name (e.g. \code{id = "id"}).}
 
 \item{chunk_size}{The size of the smallest lag used in \code{transform}. If the
 smallest lag necessary is n, the forecasts can be computed in chunks of n,
-which can dramatically improve performance. Defaults to 1. Non-integers are
-coerced to integer, e.g. \code{chunk_size = 3.5} will be coerced to integer via
-\code{as.integer()}.
+which can dramatically improve performance. Defaults to 1. Must be a whole
+number; other values stop with an error.
 
 \code{chunk_size} must not be larger than the smallest lag. The rows of a chunk
 are predicted together, so a lag that points to an earlier row of the same

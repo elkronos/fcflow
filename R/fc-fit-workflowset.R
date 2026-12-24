@@ -149,7 +149,10 @@ fc_fit_workflowset_sequential <- function(object, data, control, ...) {
 
                 mod <- workflowsets::extract_workflow(object, id = as.character(obj$wflow_id))
 
-                ret <- with_task_seed(seeds[[id]], rng_kind = rng_kind, safe_fit(mod, data = data))
+                ret <- with_task_warnings(
+                    with_task_seed(seeds[[id]], rng_kind = rng_kind, safe_fit(mod, data = data))
+                )
+                signal_task_warnings(ret$warnings, id)
 
                 res <- ret %>% purrr::pluck("result")
 
@@ -197,7 +200,8 @@ fc_fit_workflowset_parallel <- function(object, data, control, ...) {
     seeds    <- draw_task_seeds(length(.models))
     rng_kind <- RNGkind()
     # foreach exports objects from this frame only, so bind the helper here
-    with_task_seed <- with_task_seed
+    with_task_seed     <- with_task_seed
+    with_task_warnings <- with_task_warnings
 
     # Parallel Detection
     is_par_setup <- foreach::getDoParWorkers() > 1
@@ -233,9 +237,9 @@ fc_fit_workflowset_parallel <- function(object, data, control, ...) {
         # Take the workflow by name: the set's columns can be in any order
         mod <- this_model$info[[1]]$workflow[[1]]
 
-        mod <- with_task_seed(seed, rng_kind = rng_kind, safe_fit(mod, data))
+        mod <- with_task_warnings(with_task_seed(seed, rng_kind = rng_kind, safe_fit(mod, data)))
 
-        list(res = mod$result, err = mod$error)
+        list(res = mod$result, err = mod$error, warnings = mod$warnings)
 
     }
 
@@ -250,6 +254,8 @@ fc_fit_workflowset_parallel <- function(object, data, control, ...) {
             if (!is.null(e)) message(stringr::str_glue("Model {id} Error: {conditionMessage(e)}"))
         }
     )
+
+    purrr::iwalk(ret, function(x, id) signal_task_warnings(x$warnings, id))
 
     # Finish Parallel Backend. Close clusters if we set up internally.
     finish_parallel_processing(

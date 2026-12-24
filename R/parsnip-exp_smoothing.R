@@ -422,6 +422,13 @@ ets_fit_impl <- function(x, y, period = "auto",
         ))
     }
 
+    # The engine takes the rows as consecutive periods
+    row_order <- training_date_order(x)
+    if (!is.null(row_order)) {
+        x <- x[row_order, , drop = FALSE]
+        y <- y[row_order]
+    }
+
     # X & Y
     # Expect outcomes  = vector
     # Expect predictor = data.frame
@@ -502,12 +509,12 @@ ets_fit_impl <- function(x, y, period = "auto",
         ),
 
         # Data - Date column (matches original), .actual, .fitted, and .residuals columns
-        data = tibble::tibble(
+        data = restore_row_order(tibble::tibble(
             !! idx_col  := idx,
             .actual      =  as.numeric(fit_ets$x),
             .fitted      =  as.numeric(fit_ets$fitted),
             .residuals   =  as.numeric(fit_ets$residuals)
-        ),
+        ), row_order),
 
         # Preprocessing Recipe (prepped) - Used in predict method
         extras = NULL,
@@ -539,6 +546,8 @@ predict.ets_fit_impl <- function(object, new_data, ...) {
 #' @keywords internal
 #' @export
 ets_predict_impl <- function(object, new_data, ...) {
+
+    if (nrow(new_data) == 0) return(numeric())
 
     # PREPARE INPUTS
     model       <- object$models$model_1
@@ -578,6 +587,13 @@ smooth_fit_impl <- function(x, y, period = "auto",
                          alpha = NULL, beta = NULL, gamma = NULL, ...) {
 
     args <- list(...)
+
+    # The engine takes the rows as consecutive periods
+    row_order <- training_date_order(x)
+    if (!is.null(row_order)) {
+        x <- x[row_order, , drop = FALSE]
+        y <- y[row_order]
+    }
 
     # X & Y
     # Expect outcomes  = vector
@@ -698,12 +714,12 @@ smooth_fit_impl <- function(x, y, period = "auto",
         ),
 
         # Data - Date column (matches original), .actual, .fitted, and .residuals columns
-        data = tibble::tibble(
+        data = restore_row_order(tibble::tibble(
             !! idx_col  := idx,
             .actual      =  greybox::actuals(fit_ets) %>% as.numeric(),
             .fitted      =  as.numeric(fit_ets$fitted),
             .residuals   =  as.numeric(fit_ets$residuals)
-        ),
+        ), row_order),
 
         # Preprocessing Recipe (prepped) - Used in predict method
         extras = list(xreg_recipe = xreg_recipe),
@@ -735,6 +751,8 @@ predict.smooth_fit_impl <- function(object, new_data, ...) {
 #' @keywords internal
 #' @export
 smooth_predict_impl <- function(object, new_data, ...) {
+
+    if (nrow(new_data) == 0) return(numeric())
 
     # PREPARE INPUTS
     # smooth::es() returns an adam model, with the same C++ object
@@ -790,6 +808,13 @@ croston_fit_impl <- function(x, y, alpha = 0.1, ...){
 
     others <- list(...)
 
+    # The engine takes the rows as consecutive periods
+    row_order <- training_date_order(x)
+    if (!is.null(row_order)) {
+        x <- x[row_order, , drop = FALSE]
+        y <- y[row_order]
+    }
+
     outcome    <- y # Comes in as a vector
     predictors <- x # Comes in as a data.frame (dates and possible xregs)
 
@@ -806,12 +831,12 @@ croston_fit_impl <- function(x, y, alpha = 0.1, ...){
 
         models = list(model_1 = fit_croston),
 
-        data   = tibble::tibble(
+        data   = restore_row_order(tibble::tibble(
             !! idx_col := idx,
             .actual    = as.numeric(fit_croston$x),
             .fitted    = as.numeric(fit_croston$fitted),
             .residuals = as.numeric(fit_croston$residuals)
-        ),
+        ), row_order),
 
         extras = list(
             outcome = outcome,
@@ -842,6 +867,8 @@ predict.croston_fit_impl <- function(object, new_data, ...) {
 #' @keywords internal
 #' @export
 croston_predict_impl <- function(object, new_data, ...) {
+    if (nrow(new_data) == 0) return(numeric())
+
     # PREPARE INPUTS
     model         <- object$models$model_1
     outcome       <- object$extras$outcome
@@ -885,6 +912,13 @@ theta_fit_impl <- function(x, y, period = "auto", ...){
 
     others <- list(...)
 
+    # The engine takes the rows as consecutive periods
+    row_order <- training_date_order(x)
+    if (!is.null(row_order)) {
+        x <- x[row_order, , drop = FALSE]
+        y <- y[row_order]
+    }
+
     outcome    <- y # Comes in as a vector
     predictors <- x # Comes in as a data.frame (dates and possible xregs)
 
@@ -905,14 +939,14 @@ theta_fit_impl <- function(x, y, period = "auto", ...){
 
         models = list(model_1 = fit_theta),
 
-        data   = tibble::tibble(
+        data   = restore_row_order(tibble::tibble(
             !! idx_col := idx,
             .actual    = as.numeric(fit_theta$x),
             .fitted    = as.numeric(fit_theta$fitted),
             # Some forecast versions return residuals on the seasonally
             # adjusted scale, so compute them from the fitted values
             .residuals = .actual - .fitted
-        ),
+        ), row_order),
 
         extras = list(
             outcome = outcome,
@@ -943,6 +977,8 @@ predict.theta_fit_impl <- function(object, new_data, ...) {
 #' @keywords internal
 #' @export
 theta_predict_impl <- function(object, new_data, ...) {
+    if (nrow(new_data) == 0) return(numeric())
+
     # PREPARE INPUTS
     model         <- object$models$model_1
     outcome       <- object$extras$outcome

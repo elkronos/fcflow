@@ -8,7 +8,7 @@ fc_nested_forecast(
   object,
   h = NULL,
   include_actual = TRUE,
-  conf_interval = attr(object, "conf_interval") \%||\% 0.95,
+  conf_interval = logged_conf_interval(object),
   conf_method = attr(object, "conf_method") \%||\% "conformal_default",
   id_subset = NULL,
   control = control_nested_forecast()

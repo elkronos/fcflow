@@ -199,6 +199,8 @@ bake_xreg_recipe <- function(recipe, new_data, format = c("tbl", "matrix")) {
 xreg_as_matrix <- function(data) {
     mat <- as.matrix(data)
     if (is.logical(mat)) storage.mode(mat) <- "double"
+    # forecast.Arima() takes a coefficient named "drift" as its own drift term
+    colnames(mat)[colnames(mat) == "drift"] <- "xreg_drift"
     mat
 }
 
@@ -240,13 +242,18 @@ prepare_xreg_recipe_from_predictors <- function(data, prepare = TRUE,
 
             }
 
+            # Remove constant columns first: step_dummy() fails on a column
+            # with one level, and the model would lose every regressor
+            recipe_spec <- recipe_spec %>%
+                recipes::step_zv(!!xreg_selector(recipes::all_predictors()))
+
             # Convert any ordered factors to factors
             names_ordered <- names(data_copy)[purrr::map_lgl(data_copy, is.ordered)]
 
             if (length(names_ordered) > 0) {
                 recipe_spec <- recipe_spec %>%
                     recipes::step_mutate(
-                        !!xreg_selector(dplyr::across(dplyr::all_of(!!names_ordered), !!factor_unordered))
+                        !!xreg_selector(dplyr::across(dplyr::any_of(!!names_ordered), !!factor_unordered))
                     )
             }
 
@@ -265,7 +272,7 @@ prepare_xreg_recipe_from_predictors <- function(data, prepare = TRUE,
 
             if (length(c(names_date)) > 0) {
                 recipe_spec <- recipe_spec %>%
-                    recipes::step_rm(!!xreg_selector(dplyr::all_of(!!names_date)))
+                    recipes::step_rm(!!xreg_selector(dplyr::any_of(!!names_date)))
             }
 
             # Remove any zero variance predictors

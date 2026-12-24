@@ -79,7 +79,7 @@ make_prophet_boost <- function() {
         eng          = "prophet_xgboost",
         parsnip      = "season",
         original     = "seasonality.mode",
-        func         = list(pkg = "fcflow", fun = "season"),
+        func         = list(pkg = "fcflow", fun = "season", values = c("additive", "multiplicative")),
         has_submodel = FALSE
     )
 

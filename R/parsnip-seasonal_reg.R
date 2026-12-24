@@ -304,6 +304,10 @@ parse_optional_period <- function(index_tbl, period) {
     period
 }
 
+# Two periods can give the same number, such as "auto" and "weekly" for daily
+# data. forecast.stlm() then adds the season twice.
+distinct_periods <- function(...) unique(c(...))
+
 # forecast::tbats() and stlm(method = "arima") fit only the longest stretch
 # without missing values, and forecast from its end. That end must be the last
 # training row. Shorter fitted values are filled with NA for the first rows.
@@ -346,6 +350,13 @@ pad_front <- function(x, n) {
 #' @export
 tbats_fit_impl <- function(x, y, period_1 = "auto", period_2 = NULL, period_3 = NULL, use.parallel = length(y) > 1000, ...) {
 
+    # The engine takes the rows as consecutive periods
+    row_order <- training_date_order(x)
+    if (!is.null(row_order)) {
+        x <- x[row_order, , drop = FALSE]
+        y <- y[row_order]
+    }
+
     # X & Y
     # Expect outcomes  = vector
     # Expect predictor = data.frame
@@ -375,7 +386,7 @@ tbats_fit_impl <- function(x, y, period_1 = "auto", period_2 = NULL, period_3 = 
     # FIT
     check_missing_stretch(y, "TBATS")
     outcome   <- forecast::msts(outcome,
-                                seasonal.periods = c(period_1, period_2, period_3))
+                                seasonal.periods = distinct_periods(period_1, period_2, period_3))
     fit_tbats <- forecast::tbats(y = outcome, use.parallel = use.parallel, ...)
 
     # RETURN
@@ -388,12 +399,12 @@ tbats_fit_impl <- function(x, y, period_1 = "auto", period_2 = NULL, period_3 = 
         ),
 
         # Data - Date column (matches original), .actual, .fitted, and .residuals columns
-        data = tibble::tibble(
+        data = restore_row_order(tibble::tibble(
             !! idx_col  := idx,
             .actual      =  as.numeric(y),
             .fitted      =  pad_front(fit_tbats$fitted.values, length(y)),
             .residuals   =  .actual - .fitted
-        ),
+        ), row_order),
 
         # Preprocessing Recipe (prepped) - Used in predict method
         extras = list(),
@@ -430,6 +441,8 @@ predict.tbats_fit_impl <- function(object, new_data, ...) {
 #' @keywords internal
 #' @export
 tbats_predict_impl <- function(object, new_data, ...) {
+
+    if (nrow(new_data) == 0) return(numeric())
 
     # PREPARE INPUTS
     model       <- object$models$model_1
@@ -470,6 +483,13 @@ tbats_predict_impl <- function(object, new_data, ...) {
 #' @export
 stlm_ets_fit_impl <- function(x, y, period_1 = "auto", period_2 = NULL, period_3 = NULL, ...) {
 
+    # The engine takes the rows as consecutive periods
+    row_order <- training_date_order(x)
+    if (!is.null(row_order)) {
+        x <- x[row_order, , drop = FALSE]
+        y <- y[row_order]
+    }
+
     # X & Y
     # Expect outcomes  = vector
     # Expect predictor = data.frame
@@ -497,7 +517,7 @@ stlm_ets_fit_impl <- function(x, y, period_1 = "auto", period_2 = NULL, period_3
     }
 
     # FIT
-    outcome  <- forecast::msts(outcome, seasonal.periods = c(period_1, period_2, period_3))
+    outcome  <- forecast::msts(outcome, seasonal.periods = distinct_periods(period_1, period_2, period_3))
     fit_stlm <- forecast::stlm(y = outcome, method = "ets", ...)
 
     # RETURN
@@ -510,12 +530,12 @@ stlm_ets_fit_impl <- function(x, y, period_1 = "auto", period_2 = NULL, period_3
         ),
 
         # Data - Date column (matches original), .actual, .fitted, and .residuals columns
-        data = tibble::tibble(
+        data = restore_row_order(tibble::tibble(
             !! idx_col  := idx,
             .actual      =  as.numeric(fit_stlm$x),
             .fitted      =  as.numeric(fit_stlm$fitted),
             .residuals   =  as.numeric(fit_stlm$residuals)
-        ),
+        ), row_order),
 
         # Preprocessing Recipe (prepped) - Used in predict method
         extras = list(),
@@ -566,6 +586,8 @@ predict.stlm_ets_fit_impl <- function(object, new_data, ...) {
 #' @export
 stlm_ets_predict_impl <- function(object, new_data, ...) {
 
+    if (nrow(new_data) == 0) return(numeric())
+
     # PREPARE INPUTS
     model       <- object$models$model_1
     h_horizon   <- nrow(new_data)
@@ -605,6 +627,13 @@ stlm_ets_predict_impl <- function(object, new_data, ...) {
 #' @export
 stlm_arima_fit_impl <- function(x, y, period_1 = "auto", period_2 = NULL, period_3 = NULL, ...) {
 
+    # The engine takes the rows as consecutive periods
+    row_order <- training_date_order(x)
+    if (!is.null(row_order)) {
+        x <- x[row_order, , drop = FALSE]
+        y <- y[row_order]
+    }
+
     # X & Y
     # Expect outcomes  = vector
     # Expect predictor = data.frame
@@ -630,7 +659,7 @@ stlm_arima_fit_impl <- function(x, y, period_1 = "auto", period_2 = NULL, period
     xreg_recipe <- drop_recipe_training_data(xreg_recipe)
 
     # FIT
-    outcome  <- forecast::msts(outcome, seasonal.periods = c(period_1, period_2, period_3))
+    outcome  <- forecast::msts(outcome, seasonal.periods = distinct_periods(period_1, period_2, period_3))
 
     if (!is.null(xreg_matrix)) {
         fit_stlm   <- forecast::stlm(outcome, method = "arima", xreg = xreg_matrix, ...)
@@ -648,12 +677,12 @@ stlm_arima_fit_impl <- function(x, y, period_1 = "auto", period_2 = NULL, period
         ),
 
         # Data - Date column (matches original), .actual, .fitted, and .residuals columns
-        data = tibble::tibble(
+        data = restore_row_order(tibble::tibble(
             !! idx_col  := idx,
             .actual      =  pad_front(fit_stlm$x, length(y)),
             .fitted      =  pad_front(fit_stlm$fitted, length(y)),
             .residuals   =  pad_front(fit_stlm$residuals, length(y))
-        ),
+        ), row_order),
 
         # Preprocessing Recipe (prepped) - Used in predict method
         extras = list(
@@ -706,6 +735,8 @@ predict.stlm_arima_fit_impl <- function(object, new_data, ...) {
 #' @keywords internal
 #' @export
 stlm_arima_predict_impl <- function(object, new_data, ...) {
+
+    if (nrow(new_data) == 0) return(numeric())
 
     # PREPARE INPUTS
     model       <- object$models$model_1

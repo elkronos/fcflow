@@ -409,6 +409,7 @@ prophet_fit_impl <- function(x, y,
     xreg_recipe <- create_xreg_recipe(predictor, prepare = TRUE)
     xreg_tbl    <- juice_xreg_recipe(xreg_recipe, format = "tbl")
     xreg_recipe <- drop_recipe_training_data(xreg_recipe)
+    if (!is.null(xreg_tbl)) names(xreg_tbl) <- prophet_xreg_names(names(xreg_tbl))
 
     # FIT
 
@@ -566,6 +567,21 @@ prophet_predict_yhat <- function(model, df) {
     yhat
 }
 
+# prophet keeps its own values in columns of the data. It overwrites a regressor
+# named `t` with the scaled time, without a message, and stops on the others.
+prophet_xreg_names <- function(nms) {
+    reserved <- c(
+        "t", "trend", "additive_terms", "daily", "weekly", "yearly", "holidays",
+        "zeros", "extra_regressors_additive", "multiplicative_terms",
+        "extra_regressors_multiplicative", "yhat", "ds", "y", "cap", "floor",
+        "y_scaled", "cap_scaled"
+    )
+    reserved <- c(reserved, paste0(reserved, "_lower"), paste0(reserved, "_upper"))
+    is_reserved      <- nms %in% reserved
+    nms[is_reserved] <- paste0("xreg_", nms[is_reserved])
+    make.unique(nms, sep = "_")
+}
+
 prophet_clock_time <- function(ds) {
     if (!inherits(ds, "POSIXct")) return(ds)
     offset <- as.POSIXlt(ds)$gmtoff
@@ -602,6 +618,9 @@ prophet_predict_impl <- function(object, new_data, ...) {
     n_xregs  <- length(object$models$model_1$extra_regressors)
     if (n_xregs > 0) {
         xreg_tbl <- bake_xreg_recipe(xreg_recipe, new_data, format = "tbl")
+        # Fits from before regressors were renamed keep their names
+        xreg_nms <- prophet_xreg_names(names(xreg_tbl))
+        if (all(xreg_nms %in% names(model$extra_regressors))) names(xreg_tbl) <- xreg_nms
     }
 
     # Construct Future Frame

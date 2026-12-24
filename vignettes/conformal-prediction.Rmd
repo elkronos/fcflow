@@ -181,7 +181,7 @@ The default method is the interval method fcflow uses unless you choose another.
 
 * The confidence interval is mean-adjusted, meaning that if the mean of the residuals is non-zero, the confidence interval is adjusted to widen the interval to capture the difference in means.
 
-Here we implement a 95% confidence interval meaning 95% of the test data will fall within the boundaries. The `tail()` function is used to show the .conf_lo and .conf_hi probabilistic prediction intervals.  
+Here we implement a 95% confidence interval. If the forecast errors are roughly normal and future errors are like those of the test set, about 95% of future values fall within the boundaries. Despite its name, this method is a normal approximation without the coverage guarantee of a conformal method. The `tail()` function is used to show the .conf_lo and .conf_hi probabilistic prediction intervals.  
 
 ```{r, paged.print = FALSE}
 forecast_tbl <- calibration_tbl %>%

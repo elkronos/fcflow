@@ -252,11 +252,26 @@ fc_nested_select_best <- function(object, metric = "rmse", minimize = NULL,
 
 # "minimize", "maximize" or "zero" from the yardstick metric set; "minimize"
 # when the metric set or the metric's direction is unknown.
+#
+# `metric` is a column of the accuracy table, so it is the name that the metric
+# reports. The names in the metric set can differ: a metric made with
+# metric_tweak("ccc_b", ccc) is `my_ccc` in metric_set(my_ccc).
 metric_direction <- function(metric_set, metric) {
     metrics   <- attr(metric_set, "metrics")
-    direction <- if (!is.null(metrics) && metric %in% names(metrics)) {
-        attr(metrics[[metric]], "direction")
-    }
+    probe     <- tibble::tibble(truth = c(1, 2, 3.5, 5), estimate = c(1.1, 2.5, 2.9, 5.2))
+    reported  <- purrr::map_chr(metrics, function(fn) {
+        name <- tryCatch(
+            suppressWarnings(suppressMessages(fn(probe, truth = truth, estimate = estimate)$.metric)),
+            error = function(e) NULL
+        )
+        if (rlang::is_string(name)) name else NA_character_
+    })
+    # accuracy tables number repeated names: rmse, rmse_1
+    known            <- !is.na(reported)
+    reported[known]  <- make.unique(reported[known], sep = "_")
+    pos <- match(metric, reported)
+    if (is.na(pos)) pos <- match(metric, names(metrics))
+    direction <- if (!is.na(pos)) attr(metrics[[pos]], "direction")
     if (is.null(direction) || !direction %in% c("minimize", "maximize", "zero")) {
         direction <- "minimize"
     }

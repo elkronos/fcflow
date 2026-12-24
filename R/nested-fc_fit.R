@@ -85,6 +85,9 @@ fc_nested_fit <- function(nested_data, ...,
 
     model_list <- check_nested_model_list(append(list(...), model_list))
 
+    # Wrong settings would otherwise show only after every model was fitted
+    check_conf_settings(conf_interval, conf_method)
+
     # Parallel or Sequential
     if ((control$cores > 1) && control$allow_par) {
         ret <- fc_nested_fit_parallel(
@@ -125,6 +128,7 @@ fc_nested_fit_parallel <- function(nested_data,
     id_text <- nested_id_text(nested_data)
 
     nested_data <- nested_data %>%
+        dplyr::ungroup() %>%
         dplyr::select(dplyr::all_of(c(id_text, ".actual_data", ".future_data", ".splits")))
 
     # One seed per id, drawn before the backend starts as in the sequential path
@@ -213,6 +217,7 @@ fc_nested_fit_sequential <- function(nested_data,
     id_text <- nested_id_text(nested_data)
 
     nested_data <- nested_data %>%
+        dplyr::ungroup() %>%
         dplyr::select(dplyr::all_of(c(id_text, ".actual_data", ".future_data", ".splits")))
 
     n_ids   <- nrow(nested_data)
@@ -301,7 +306,8 @@ nested_fit_id <- function(x, d, id, id_text, model_list, metric_set,
         fitted <- purrr::map(model_ids, function(i) {
 
             fit_list <- suppress_nested_conditions(
-                safe_fit(model_list[[i]], data = train_data)
+                safe_fit(model_list[[i]], data = train_data),
+                on_warning = function(w) log$warn(i, model_descs[[i]], "fit", w)
             )
 
             if (!is.null(fit_list$error)) {
@@ -337,7 +343,10 @@ nested_fit_id <- function(x, d, id, id_text, model_list, metric_set,
     if (any(is_fit)) {
 
         calibrated <- tryCatch(
-            run_quietly(fc_calibrate(ret, test_data)),
+            run_quietly(
+                fc_calibrate(ret, test_data),
+                on_warning = function(w) log$warn(NA, NA, "calibration", w)
+            ),
             error = function(e) e
         )
 
@@ -359,7 +368,10 @@ nested_fit_id <- function(x, d, id, id_text, model_list, metric_set,
     }
     acc_tbl <- tryCatch(
         withCallingHandlers(
-            run_quietly(fc_accuracy(ret, metric_set = metric_set)),
+            run_quietly(
+                fc_accuracy(ret, metric_set = metric_set),
+                on_warning = function(w) log$warn(NA, NA, "accuracy", w)
+            ),
             fc_accuracy_problem = function(cnd) log_accuracy(cnd$model_id, cnd$text)
         ) %>%
             tibble::add_column(!! id_text := id, .before = 1),
@@ -397,6 +409,7 @@ nested_fit_id <- function(x, d, id, id_text, model_list, metric_set,
     list(
         fc_tbl = ret,
         error_list   = log$get(),
+        warning_list = log$get_warnings(),
         acc_tbl      = acc_tbl,
         fcast_tbl    = fcast_tbl
     )
@@ -448,6 +461,7 @@ nested_fit_results <- function(nested_data, id_text, results, model_list, metric
     nested_fc_object <- nested_data %>% dplyr::bind_cols(fc_tables_list)
 
     error_tbl <- bind_nested_errors(error_list, id_text, nested_data[[id_text]])
+    warning_tbl <- bind_nested_warnings(results, id_text, nested_data[[id_text]])
     acc_tbl   <- acc_list %>% dplyr::bind_rows()
     fcast_tbl <- fcast_list %>% dplyr::bind_rows()
 
@@ -467,9 +481,11 @@ nested_fit_results <- function(nested_data, id_text, results, model_list, metric
     attr(nested_fc_object, "id")                  <- id_text
     attr(nested_fc_object, "model_list_tbl")      <- model_list_tbl
     attr(nested_fc_object, "conf_interval")       <- conf_interval
+    attr(nested_fc_object, "no_conf_interval")    <- is.null(conf_interval)
     attr(nested_fc_object, "conf_method")         <- conf_method
     attr(nested_fc_object, "metric_set")          <- metric_set
     attr(nested_fc_object, "error_tbl")           <- error_tbl
+    attr(nested_fc_object, "warning_tbl")         <- warning_tbl
     attr(nested_fc_object, "accuracy_tbl")        <- acc_tbl
     attr(nested_fc_object, "test_forecast_tbl")   <- fcast_tbl
     attr(nested_fc_object, "best_selection_tbl")  <- NULL
@@ -478,6 +494,7 @@ nested_fit_results <- function(nested_data, id_text, results, model_list, metric
     attr(nested_fc_object, "time_elapsed")        <- time_elapsed
 
     warn_nested_errors(error_tbl)
+    signal_nested_warnings(warning_tbl)
 
     return(nested_fc_object)
 
@@ -489,9 +506,30 @@ nested_fit_results <- function(nested_data, id_text, results, model_list, metric
 # A small logger for one id. Rows have the id, .model_id, .model_desc,
 # .stage ("fit", "calibration", "accuracy", "test_forecast", "future_forecast" or
 # "forecast") and .error_desc.
+#
+# Warnings go to a table of their own, with .warning_desc and .class. The same
+# text is logged once per id: the test forecast repeats the calibration's.
 nested_error_log <- function(id_text, id) {
-    rows <- list()
+    rows     <- list()
+    warnings <- list()
+    seen     <- character()
     list(
+        warn = function(model_id, model_desc, stage, w) {
+            text <- nested_error_text(w)
+            key  <- paste(model_id, text)
+            if (key %in% seen) return(invisible(NULL))
+            seen <<- c(seen, key)
+            warnings[[length(warnings) + 1]] <<- tibble::tibble(
+                !! id_text := id,
+                .model_id     = as.integer(model_id),
+                .model_desc   = as.character(model_desc),
+                .stage        = stage,
+                .warning_desc = text,
+                .class        = class(w)[1]
+            )
+            invisible(NULL)
+        },
+        get_warnings = function() dplyr::bind_rows(warnings),
         add = function(model_id, model_desc, stage, message) {
             if (length(model_id) == 0) return(invisible(NULL))
             rows[[length(rows) + 1]] <<- tibble::tibble(
@@ -518,6 +556,45 @@ bind_nested_errors <- function(error_list, id_text, id_values) {
     dplyr::bind_rows(c(list(empty), error_list))
 }
 
+# The warnings of all ids. `.class` stays in the table for signal_nested_warnings()
+bind_nested_warnings <- function(results, id_text, id_values) {
+    empty <- tibble::tibble(
+        !! id_text := id_values[0],
+        .model_id     = integer(0),
+        .model_desc   = character(0),
+        .stage        = character(0),
+        .warning_desc = character(0),
+        .class        = character(0)
+    )
+    dplyr::bind_rows(c(list(empty), purrr::map(results, "warning_list")))
+}
+
+# Warnings that say a result is wrong are signalled as one warning for all ids.
+# Other warnings, such as those of a model fit, are only announced.
+signal_nested_warnings <- function(warning_tbl) {
+
+    if (nrow(warning_tbl) == 0) return(invisible(NULL))
+
+    what <- c(
+        fc_forecast_dates          = "Forecasts are attached to the wrong dates, because dates are skipped, repeated or out of order.",
+        fc_conformal_few_residuals = "Split conformal intervals cover less than requested, because there are too few test rows.",
+        fc_outcome_step_skipped    = "Predictions and actual values are on different scales, because recipe steps with `skip = TRUE` transform the outcome."
+    )
+    found <- intersect(names(what), warning_tbl$.class)
+    if (length(found) > 0) {
+        n_ids <- purrr::map_int(found, function(cl) length(unique(warning_tbl[[1]][warning_tbl$.class == cl])))
+        lines <- paste0(what[found], " Ids: ", n_ids, ".")
+        rlang::warn(c(
+            "Some results of the nested models are not reliable:",
+            stats::setNames(lines, rep("x", length(lines))),
+            i = "Use `extract_nested_warning_report()` to review the warnings."
+        ), class = "fc_nested_unreliable")
+    } else {
+        rlang::inform("Some models gave warnings. Use `extract_nested_warning_report()` to review them.")
+    }
+    invisible(NULL)
+}
+
 nested_error_text <- function(e) {
     cli::ansi_strip(conditionMessage(e))
 }
@@ -532,10 +609,10 @@ warn_nested_errors <- function(error_tbl) {
 }
 
 # Evaluate without printing, messages or warnings
-run_quietly <- function(expr) {
+run_quietly <- function(expr, on_warning = NULL) {
     res <- NULL
     utils::capture.output({
-        res <- suppress_nested_conditions(expr)
+        res <- suppress_nested_conditions(expr, on_warning = on_warning)
     })
     res
 }
@@ -545,12 +622,18 @@ run_quietly <- function(expr) {
 # limit as shown, so the user's next direct call in the session would not
 # show it. Examples are the constant regressor message of a fit and the
 # pooled-MASE warning of fc_accuracy().
-suppress_nested_conditions <- function(expr) {
+#
+# `on_warning` is called with each warning. rlang then signals its warnings
+# ("verbose"), also without counting them.
+suppress_nested_conditions <- function(expr, on_warning = NULL) {
     rlang::local_options(
         rlib_message_verbosity = "quiet",
-        rlib_warning_verbosity = "quiet"
+        rlib_warning_verbosity = if (is.null(on_warning)) "quiet" else "verbose"
     )
-    suppressMessages(suppressWarnings(expr))
+    suppressMessages(withCallingHandlers(expr, warning = function(w) {
+        if (!is.null(on_warning)) on_warning(w)
+        invokeRestart("muffleWarning")
+    }))
 }
 
 # Calibration of single models can fail while others succeed. Their .type
@@ -571,7 +654,10 @@ log_failed_calibrations <- function(log, object, is_fit, test_data) {
 nested_forecast_and_log <- function(log, object, is_fit, stage, id_text, id, ...) {
 
     fcast <- tryCatch(
-        suppress_nested_conditions(fc_forecast(object = object, ...)),
+        suppress_nested_conditions(
+            fc_forecast(object = object, ...),
+            on_warning = function(w) log$warn(NA, NA, stage, w)
+        ),
         error = function(e) e
     )
 

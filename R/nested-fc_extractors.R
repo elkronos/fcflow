@@ -20,6 +20,11 @@
 #' `"fit"` or `"future_forecast"` after [fc_nested_refit()], and `"forecast"` in the
 #' `"error_tbl"` attribute of [fc_nested_forecast()] results.
 #'
+#' `extract_nested_warning_report()` returns one row per warning, with the text in
+#' `.warning_desc`. `.model_id` is `NA` for a warning of a step that runs all models of
+#' an id together; the text then names the model. It also takes a result of
+#' [fc_nested_forecast()].
+#'
 #' @name log_extractors
 
 #' @export
@@ -69,6 +74,14 @@ extract_nested_test_forecast <- function(object, .include_actual = TRUE, .id_sub
 #' @rdname log_extractors
 extract_nested_error_report <- function(object) {
     attr(object, "error_tbl")
+}
+
+#' @export
+#' @rdname log_extractors
+extract_nested_warning_report <- function(object) {
+    ret <- attr(object, "warning_tbl")
+    if (is.null(ret)) return(NULL)
+    dplyr::select(ret, -dplyr::any_of(".class"))
 }
 
 #' @export

@@ -230,7 +230,10 @@ nested_refit_id <- function(x, d, f, id, id_text, conf_interval, conf_method, ve
             return(NULL)
         }
 
-        fit_list <- suppress_nested_conditions(safe_fit(mod, data = d))
+        fit_list <- suppress_nested_conditions(
+            safe_fit(mod, data = d),
+            on_warning = function(w) log$warn(mod_id, desc, "fit", w)
+        )
 
         if (!is.null(fit_list$error)) {
             err <- nested_error_text(fit_list$error)
@@ -265,7 +268,13 @@ nested_refit_id <- function(x, d, f, id, id_text, conf_interval, conf_method, ve
 
     # Future Forecast ----
     fcast_tbl <- NULL
-    if (any(is_fit)) {
+    if (any(is_fit) && (is.null(f) || nrow(f) == 0)) {
+        # fc_forecast() without new data would forecast the test rows again
+        log$add(
+            ret$.model_id[is_fit], ret$.model_desc[is_fit], "future_forecast",
+            "This id has no `.future_data` to forecast. Use `extend_timeseries()` before `nest_timeseries()`."
+        )
+    } else if (any(is_fit)) {
         fcast_tbl <- nested_forecast_and_log(
             log           = log,
             object        = ret,
@@ -283,6 +292,7 @@ nested_refit_id <- function(x, d, f, id, id_text, conf_interval, conf_method, ve
     list(
         fc_tbl = ret,
         error_list   = log$get(),
+        warning_list = log$get_warnings(),
         fcast_tbl    = fcast_tbl
     )
 }
@@ -302,6 +312,8 @@ nested_refit_results <- function(object, results, id_text, control, t1) {
 
     error_tbl <- bind_nested_errors(error_list, id_text, object[[id_text]])
 
+    warning_tbl <- bind_nested_warnings(results, id_text, object[[id_text]])
+
     fcast_tbl <- fcast_list %>% dplyr::bind_rows()
 
     # FINISH TIMING ----
@@ -316,11 +328,13 @@ nested_refit_results <- function(object, results, id_text, control, t1) {
     # STRUCTURE ----
 
     attr(nested_fc_object, "error_tbl")           <- error_tbl
+    attr(nested_fc_object, "warning_tbl")         <- warning_tbl
     attr(nested_fc_object, "future_forecast_tbl") <- fcast_tbl
     attr(nested_fc_object, "fit_column")          <- ".actual_data"
     attr(nested_fc_object, "time_elapsed")        <- time_elapsed
 
     warn_nested_errors(error_tbl)
+    signal_nested_warnings(warning_tbl)
 
     return(nested_fc_object)
 }

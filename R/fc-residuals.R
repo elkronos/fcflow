@@ -106,8 +106,16 @@ fc_residuals.fc_tbl <- function(object, new_data = NULL, quiet = TRUE, ...) {
     # Residuals Extraction ----
     # The first column of each calibration data frame is its time index.
     # Rename it there, so extra columns in the table cannot shift it.
+    data <- dplyr::ungroup(data)
+
+    # An id column can have the name of a column of the result
+    cal_1 <- first_calibration_data(data)
+    clash <- intersect(names(cal_1)[-1], c(".index", setdiff(names(data), c(".model", ".calibration_data"))))
+    if (length(clash) > 0) {
+        cli::cli_abort("The id column {.field {clash}} has the name of a column in the result of {.fn fc_residuals}. Rename it before calibrating.")
+    }
+
     ret <- data %>%
-        dplyr::ungroup() %>%
         dplyr::select(-".model") %>%
         dplyr::mutate(.calibration_data = purrr::map(.calibration_data, function(cal) {
             if (is.data.frame(cal) && ncol(cal) > 0) names(cal)[1] <- ".index"
@@ -117,7 +125,6 @@ fc_residuals.fc_tbl <- function(object, new_data = NULL, quiet = TRUE, ...) {
 
     # Record the id columns of calibration with `id`, so that columns added
     # to the residuals later are not taken for series ids
-    cal_1 <- first_calibration_data(data)
     attr(ret, "fc_id_cols") <- if (is.data.frame(cal_1)) {
         setdiff(names(cal_1)[-1], c(".actual", ".prediction", ".residuals"))
     } else {

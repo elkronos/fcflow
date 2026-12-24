@@ -357,12 +357,20 @@ fc_forecast <- function(object, new_data = NULL, h = NULL, actual_data = NULL,
         }
     }
 
+    check_conf_settings(conf_interval, conf_method)
+
+    UseMethod("fc_forecast")
+}
+
+# Stops unless the interval settings can be used
+check_conf_settings <- function(conf_interval, conf_method, call = rlang::caller_env()) {
+
     # arg_match() alone accepts a permutation of the choices, so require one string
     conf_methods <- c("conformal_default", "conformal_split")
     if (!rlang::is_string(conf_method)) {
-        cli::cli_abort("{.arg conf_method} must be a single string, either {.or {.val {conf_methods}}}.")
+        cli::cli_abort("{.arg conf_method} must be a single string, either {.or {.val {conf_methods}}}.", call = call)
     }
-    rlang::arg_match(conf_method, conf_methods)
+    rlang::arg_match(conf_method, conf_methods, error_call = call)
 
     if (!is.null(conf_interval)) {
         valid_level <- is.numeric(conf_interval) && length(conf_interval) == 1 &&
@@ -374,11 +382,11 @@ fc_forecast <- function(object, new_data = NULL, h = NULL, actual_data = NULL,
                 isTRUE(conf_interval > 1 && conf_interval < 100)) {
                 msg <- c(msg, i = paste0("Did you mean `conf_interval = ", conf_interval / 100, "`?"))
             }
-            rlang::abort(msg)
+            rlang::abort(msg, call = call)
         }
     }
 
-    UseMethod("fc_forecast")
+    invisible(NULL)
 }
 
 #' @export
@@ -554,6 +562,12 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
             data_name = "actual_data",
             actual    = list(if (!arrange_index) ret$.value[ret$.key %in% "actual"]),
             result    = "The actual data rows of the forecast show the processed outcome."
+        )
+        warn_skipped_outcome_steps(
+            models    = data$.model,
+            model_ids = data$.model_id,
+            data      = actual_data,
+            result    = "The actual rows of the forecast are not on the scale of these predictions."
         )
     }
 
@@ -982,6 +996,13 @@ safe_conf_interval_map_by_id <- function(data, data_calibration, conf_interval, 
     calibration_tbl <- data_calibration %>%
         tidyr::unnest(.calibration_data)
 
+    # Ids of types that cannot be joined, such as integer and character, are
+    # matched as text
+    if (!index_types_combine(calibration_tbl[[id_col]], data[[id_col]])) {
+        calibration_tbl[[id_col]] <- as.character(calibration_tbl[[id_col]])
+        data[[id_col]]            <- as.character(data[[id_col]])
+    }
+
     # One calibration set per model and id, in order of first appearance
     sets <- calibration_tbl %>%
         dplyr::distinct(dplyr::across(dplyr::all_of(group_cols))) %>%
@@ -1013,6 +1034,19 @@ safe_conf_interval_map_by_id <- function(data, data_calibration, conf_interval, 
     # join of the nested tables did (a factor id becomes character when the
     # calibration id is character)
     keys <- dplyr::left_join(data[group_cols], sets, by = group_cols)
+
+    # An id without calibration rows has no residuals to compute intervals from
+    calibrated <- unique(sets[[".model_id"]][!is.na(sets[[id_col]])])
+    no_set     <- data$.key %in% "prediction" & is.na(keys[[set_col]]) &
+        !is.na(keys[[id_col]]) & keys$.model_id %in% calibrated
+    if (any(no_set)) {
+        ids   <- unique(as.character(keys[[id_col]][no_set]))
+        shown <- paste(utils::head(ids, 10), collapse = ", ")
+        if (length(ids) > 10) shown <- paste0(shown, " and ", length(ids) - 10, " more")
+        rlang::warn(paste0(
+            "No calibration rows, so intervals are NA for '", id_col, "': ", shown, "."
+        ), class = "fc_id_not_calibrated")
+    }
 
     ci <- conformal_interval_cols(
         value         = forecast_values(data),
@@ -1119,7 +1153,7 @@ warn_conf_interval_counts <- function(n_total, n_finite, labels, conf_interval, 
                 conf_interval * 100, "% interval. These intervals use the largest residual ",
                 "and cover less than ", conf_interval * 100, "%: ",
                 paste(labels[small], collapse = ", "), "."
-            ))
+            ), class = "fc_conformal_few_residuals")
         }
     }
 
@@ -2627,7 +2661,7 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
             headline,
             stats::setNames(problems, rep("x", length(problems))),
             i = hint
-        ))
+        ), class = "fc_forecast_dates")
     }
 
     invisible(NULL)

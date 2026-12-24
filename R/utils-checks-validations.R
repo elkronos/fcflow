@@ -309,7 +309,17 @@ alert_fc_calibration <- function(data) {
 
 }
 
-validate_fc_calibration <- function(data) {
+# One line per model that failed calibration, with its error
+calibration_failure_text <- function(data, results) {
+    failed <- purrr::map_lgl(results, function(r) !is.null(r$error))
+    text   <- purrr::map_chr(results[failed], function(r) {
+        gsub("\\s*\n\\s*", " ", cli::ansi_strip(conditionMessage(r$error)))
+    })
+    lines <- sprintf("Model %s (%s): %s", data$.model_id[failed], data$.model_desc[failed], text)
+    stats::setNames(lines, rep("x", length(lines)))
+}
+
+validate_fc_calibration <- function(data, failure_text = character(0)) {
 
     # This happens when only some of the models fail
     if (!".calibration_data" %in% names(data)) {
@@ -331,7 +341,7 @@ validate_fc_calibration <- function(data) {
             "\n\n"
         )
         message(msg)
-        rlang::abort("All models failed calibration.")
+        rlang::abort(c("All models failed calibration.", failure_text))
     }
 
 }

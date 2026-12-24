@@ -142,6 +142,18 @@ fc_residuals_test <- function(object,
         }
     }
 
+    whole <- function(x, min) {
+        is.numeric(x) && length(x) == 1 && is.finite(x) && x >= min && x == trunc(x)
+    }
+    if (!whole(lag, 1)) rlang::abort("`lag` must be one whole number of 1 or more.")
+    if (!whole(fitdf, 0)) rlang::abort("`fitdf` must be one whole number of 0 or more.")
+    if (fitdf >= lag) {
+        rlang::abort(c(
+            paste0("`lag` (", lag, ") must be larger than `fitdf` (", fitdf, ")."),
+            i = "The Box-Pierce and Ljung-Box tests have `lag - fitdf` degrees of freedom."
+        ))
+    }
+
     UseMethod("fc_residuals_test")
 }
 
@@ -288,7 +300,13 @@ durbin_watson_test <- function(x, lag = 1) {
 
     x <- x - mean(x, na.rm = TRUE)
 
-    sum((x - timetk::lag_vec(x, lag = lag))^2, na.rm = TRUE) / sum(x^2, na.rm = TRUE)
+    # Means instead of sums: a missing residual removes one term from the
+    # denominator, but up to two from the numerator. Without missing values
+    # this is the usual ratio of sums.
+    n      <- length(x)
+    sq_dif <- (x - timetk::lag_vec(x, lag = lag))^2
+    if (all(is.na(sq_dif))) return(NA_real_)
+    (mean(sq_dif, na.rm = TRUE) * (n - lag)) / (mean(x^2, na.rm = TRUE) * n)
 
 }
 

@@ -331,6 +331,13 @@ Arima_fit_impl <- function(x, y, period = "auto",
                            p = 0, d = 0, q = 0, P = 0, D = 0, Q = 0,
                            ...) {
 
+    # The engine takes the rows as consecutive periods
+    row_order <- training_date_order(x)
+    if (!is.null(row_order)) {
+        x <- x[row_order, , drop = FALSE]
+        y <- y[row_order]
+    }
+
     # X & Y
     # Expect outcomes  = vector
     # Expect predictor = data.frame
@@ -370,12 +377,12 @@ Arima_fit_impl <- function(x, y, period = "auto",
         ),
 
         # Data - Date column (matches original), .actual, .fitted, and .residuals columns
-        data = tibble::tibble(
+        data = restore_row_order(tibble::tibble(
             !! idx_col  := idx,
             .actual      =  as.numeric(fit_arima$x),
             .fitted      =  as.numeric(fit_arima$fitted),
             .residuals   =  as.numeric(fit_arima$residuals)
-        ),
+        ), row_order),
 
         # Preprocessing Recipe (prepped) - Used in predict method
         extras = list(
@@ -416,6 +423,13 @@ print.Arima_fit_impl <- function(x, ...) {
 auto_arima_fit_impl <- function(x, y, period = "auto",
                                 max.p = 5, max.d = 2, max.q = 5,
                                 max.P = 2, max.D = 1, max.Q = 2, ...) {
+
+    # The engine takes the rows as consecutive periods
+    row_order <- training_date_order(x)
+    if (!is.null(row_order)) {
+        x <- x[row_order, , drop = FALSE]
+        y <- y[row_order]
+    }
 
     # X & Y
     # Expect outcomes  = vector
@@ -463,12 +477,12 @@ auto_arima_fit_impl <- function(x, y, period = "auto",
         ),
 
         # Data - Date column (matches original), .actual, .fitted, and .residuals columns
-        data = tibble::tibble(
+        data = restore_row_order(tibble::tibble(
             !! idx_col  := idx,
             .actual      =  as.numeric(fit_arima$x),
             .fitted      =  as.numeric(fit_arima$fitted),
             .residuals   =  as.numeric(fit_arima$residuals)
-        ),
+        ), row_order),
 
         # Preprocessing Recipe (prepped) - Used in predict method
         extras = list(
@@ -509,6 +523,8 @@ predict.Arima_fit_impl <- function(object, new_data, ...) {
 #' @keywords internal
 #' @export
 Arima_predict_impl <- function(object, new_data, ...) {
+
+    if (nrow(new_data) == 0) return(numeric())
 
     # PREPARE INPUTS
     model       <- object$models$model_1

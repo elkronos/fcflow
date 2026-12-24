@@ -279,6 +279,7 @@ naive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
     # period    <- parse_period_from_index(index_tbl, seasonal_period)
     idx_col   <- names(index_tbl)
     idx       <- timetk::tk_index(index_tbl)
+    check_reserved_columns(c(id, idx_col), c("value", ".last"))
 
     # VALUE COLUMN
     value_tbl <- tibble::tibble(value = y)
@@ -433,6 +434,7 @@ snaive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
     period    <- parse_snaive_period(index_tbl, seasonal_period)
     idx_col   <- names(index_tbl)
     idx       <- timetk::tk_index(index_tbl)
+    check_reserved_columns(c(id, idx_col), c("value", ".last", ".slot", ".grp", ".offset"))
 
     # VALUE COLUMN
     value_tbl <- tibble::tibble(value = y)
@@ -578,6 +580,20 @@ predict.snaive_fit_impl <- function(object, new_data, ...) {
     snaive_predict_impl(object, new_data, ...)
 }
 
+
+# RESERVED NAMES ----
+
+# The stored model has columns of its own next to the id and date columns
+check_reserved_columns <- function(columns, reserved, call = rlang::caller_env()) {
+    clash <- intersect(columns, reserved)
+    if (length(clash) > 0) {
+        cli::cli_abort(c(
+            "The id or date column cannot be named {.val {clash}}, which the model uses itself.",
+            i = "Rename the column before fitting."
+        ), call = call)
+    }
+    invisible(NULL)
+}
 
 # SNAIVE SEASON HELPERS ----
 

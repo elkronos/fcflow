@@ -113,7 +113,7 @@ m750_extended <- m750 %>%
 
 ## Transform Function
 
-We'll use __short-term lags__, lags with a size that are smaller than the forecast horizon. Here we create a custom function, `lag_roll_transformer()` that takes a dataset and adds lags 1 through 12 and a rolling mean using lag 12. Each of the features this function use lags less than our forecast horizon of 24 months, which means we need to use `recursive()`.
+We'll use __short-term lags__, lags with a size that are smaller than the forecast horizon. Here we create a custom function, `lag_roll_transformer()` that takes a dataset and adds lags 1 through 24 and a rolling mean using lag 12. Most of these lags are shorter than our forecast horizon of 24 months, which means we need to use `recursive()`. The rolling mean uses `.align = "right"`, so that it only looks back: later rows are not known yet while the model forecasts them.
 
 ```{r}
 lag_roll_transformer <- function(data){
@@ -121,7 +121,7 @@ lag_roll_transformer <- function(data){
         tk_augment_lags(value, .lags = 1:FORECAST_HORIZON) %>%
         mutate(across(
             contains("lag12"),
-            ~ slidify_vec(.x, .f = mean, na.rm = TRUE, .period = 12, .partial = TRUE),
+            ~ slidify_vec(.x, .f = mean, na.rm = TRUE, .period = 12, .align = "right", .partial = TRUE),
             .names = "{.col}_roll_12"
         ))
 }
@@ -299,7 +299,7 @@ lag_roll_transformer_grouped <- function(data){
         tk_augment_lags(value, .lags = 1:FORECAST_HORIZON) %>%
         mutate(across(
             contains("lag12"),
-            ~ slidify_vec(.x, .f = mean, na.rm = TRUE, .period = 12, .partial = TRUE),
+            ~ slidify_vec(.x, .f = mean, na.rm = TRUE, .period = 12, .align = "right", .partial = TRUE),
             .names = "{.col}_roll_12"
         )) %>%
         ungroup()

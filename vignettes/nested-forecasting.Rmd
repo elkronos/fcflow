@@ -262,7 +262,7 @@ nested_fc_table %>%
 
 ### Step 4: Select the Best
 
-Using the accuracy data, we can pick a metric and select the best model based on that metric. The available metrics are in the `default_forecast_accuracy_metric_set()`. Make sure to select `minimize` based on the metric. The `filter_test_forecasts` parameter tells the function to filter the logged test forecasts to just the best. 
+Using the accuracy data, we can pick a metric and select the best model based on that metric. The available metrics are in the `default_forecast_accuracy_metric_set()`. By default, the metric set tells whether a small or a large value is best; `minimize` overrides this. The `filter_test_forecasts` parameter tells the function to filter the logged test forecasts to just the best. 
 
 ```{r}
 best_nested_fc_tbl <- nested_fc_table %>%
