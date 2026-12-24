@@ -282,12 +282,53 @@ test_that("P1-20: packages the tests call are declared in DESCRIPTION", {
 test_that("P1-20: DESCRIPTION requires the R version that per-task seeds need", {
 
     # with_task_seed() passes the third kind from RNGkind() to
-    # set.seed(sample.kind = ), and R 3.6.0 added both
+    # set.seed(sample.kind = ), and R 3.6.0 added both. R 4.7.0 adds a fourth.
     expect_true("sample.kind" %in% names(formals(set.seed)))
-    expect_length(RNGkind(), 3)
+    expect_gte(length(RNGkind()), 3)
 
     depends <- utils::packageDescription("fcflow")$Depends
     r_dep   <- regmatches(depends, regexpr("R \\(>= *[0-9.]+\\)", depends))
     expect_length(r_dep, 1)
     expect_true(package_version(gsub("[^0-9.]", "", r_dep)) >= "3.6.0")
+})
+
+test_that("Per-task seeds pass on every RNG kind that set.seed() accepts", {
+
+    kinds3 <- c("Mersenne-Twister", "Inversion", "Rejection")
+    kinds4 <- c(kinds3, "Buggy BTPE")
+    args3  <- c("seed", "kind", "normal.kind", "sample.kind")
+    args4  <- c(args3, "binom.kind")
+
+    full <- fcflow:::task_seed_args(1L, kinds4, accepted = args4)
+    expect_named(full, args4)
+    expect_equal(unlist(full[-1], use.names = FALSE), kinds4)
+
+    # The session and a worker can run different versions of R
+    expect_named(fcflow:::task_seed_args(1L, kinds4, accepted = args3), args3)
+    expect_named(fcflow:::task_seed_args(1L, kinds3, accepted = args4), args3)
+
+    # A kind that a new version of R adds has to be handled here
+    expect_true(all(names(formals(RNGkind)) %in% args4))
+    expect_length(RNGkind(), length(formals(RNGkind)))
+})
+
+test_that("Tasks use the session's RNG kinds, not the worker's", {
+
+    old_kinds <- RNGkind()
+    on.exit(suppressWarnings(do.call(RNGkind, as.list(old_kinds))), add = TRUE)
+
+    # The kinds of R 3.5, which differ from the defaults in every version
+    session_kinds <- suppressWarnings({
+        RNGversion("3.5.0")
+        RNGkind()
+    })
+    set.seed(1)
+    expected <- list(sample.int(1000, 5), rbinom(50, 100, 0.4))
+
+    do.call(RNGkind, as.list(old_kinds))
+    actual <- fcflow:::with_task_seed(
+        1, rng_kind = session_kinds, list(sample.int(1000, 5), rbinom(50, 100, 0.4))
+    )
+    expect_identical(actual, expected)
+    expect_identical(RNGkind(), old_kinds)
 })

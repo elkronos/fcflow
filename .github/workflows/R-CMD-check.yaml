@@ -39,9 +39,11 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ inputs.set || 'auto' }}
-  # Only a newer push to the same pull request replaces a run
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  # Only a newer push to the same pull request replaces a run. Every other run
+  # has a group of its own: in a shared group GitHub cancels the waiting run
+  # when another one arrives, even with cancel-in-progress off.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
 
 env:
   GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
@@ -50,6 +52,9 @@ env:
 
 # Time limits leave room for slow package mirrors; a normal job takes 5 to 15
 # minutes.
+# R-devel, macOS and Windows run only by hand. When one of them cannot be set
+# up (a download fails, or packages take too long to build), the job ends with
+# a warning that nothing was checked. A failed check still fails the job.
 jobs:
   check:
     name: check (ubuntu, release)
@@ -134,7 +139,8 @@ jobs:
           retention-days: 7
 
   # On a push to main, look for a manual run on the same tree (usually the
-  # merged branch) whose "full (ubuntu, release)" job passed. Any error here
+  # merged branch) whose "full (ubuntu, release)" job passed. The run itself may
+  # still be waiting for another job, such as macOS. Any error here
   # leaves skip unset, so the full check runs.
   tree-gate:
     name: full check needed
@@ -157,7 +163,7 @@ jobs:
           skip=false
           workflow_file="$(basename "${GITHUB_WORKFLOW_REF%%@*}")"
           if [ -n "$TREE" ]; then
-            runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow_file/runs?event=workflow_dispatch&status=completed&per_page=50" \
+            runs="$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/$workflow_file/runs?event=workflow_dispatch&per_page=50" \
               --jq '.workflow_runs[] | select(.head_commit.tree_id == $ENV.TREE) | .id')" || runs=""
             for id in $runs; do
               passed="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id/jobs?per_page=100" \
@@ -179,7 +185,7 @@ jobs:
     needs: tree-gate
     if: ${{ !cancelled() && github.event_name != 'pull_request' && inputs.set != 'pr' && needs.tree-gate.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -193,18 +199,33 @@ jobs:
       - uses: r-lib/actions/setup-pandoc@v2
 
       - uses: r-lib/actions/setup-r@v2
+        id: r
+        continue-on-error: ${{ matrix.r == 'devel' }}
+        timeout-minutes: 30
         with:
           r-version: ${{ matrix.r }}
           http-user-agent: ${{ matrix.r == 'devel' && 'release' || '' }}
           use-public-rspm: true
 
       - uses: r-lib/actions/setup-r-dependencies@v2
+        id: deps
+        if: steps.r.outcome == 'success'
+        continue-on-error: ${{ matrix.r == 'devel' }}
+        timeout-minutes: 90
         with:
           extra-packages: any::rcmdcheck
           needs: check
           cache: always
 
+      - name: Report that nothing was checked
+        if: steps.r.outcome != 'success' || steps.deps.outcome != 'success'
+        run: |
+          echo "::warning title=Not checked::Setting up R ${{ matrix.r }} failed or took too long, so the package was not checked there."
+          echo "Not checked: R ${{ matrix.r }} could not be set up." >> "$GITHUB_STEP_SUMMARY"
+        shell: bash
+
       - uses: r-lib/actions/check-r-package@v2
+        if: steps.deps.outcome == 'success'
         with:
           error-on: '"warning"'
           upload-snapshots: true
@@ -269,7 +290,7 @@ jobs:
     name: ${{ matrix.os }} (release)
     if: inputs.set == 'all-os'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 90
+    timeout-minutes: 150
     strategy:
       fail-fast: false
       matrix:
@@ -278,16 +299,31 @@ jobs:
       - uses: actions/checkout@v6
 
       - uses: r-lib/actions/setup-r@v2
+        id: r
+        continue-on-error: true
+        timeout-minutes: 30
         with:
           use-public-rspm: true
 
       - uses: r-lib/actions/setup-r-dependencies@v2
+        id: deps
+        if: steps.r.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 90
         with:
           extra-packages: any::rcmdcheck
           needs: check
           cache: always
 
+      - name: Report that nothing was checked
+        if: steps.r.outcome != 'success' || steps.deps.outcome != 'success'
+        run: |
+          echo "::warning title=Not checked::Setting up ${{ matrix.os }} failed or took too long, so the package was not checked there."
+          echo "Not checked: ${{ matrix.os }} could not be set up." >> "$GITHUB_STEP_SUMMARY"
+        shell: bash
+
       - uses: r-lib/actions/check-r-package@v2
+        if: steps.deps.outcome == 'success'
         with:
           args: 'c("--no-manual", "--as-cran", "--ignore-vignettes")'
           build_args: 'c("--no-manual", "--no-build-vignettes")'
