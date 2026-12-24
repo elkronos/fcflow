@@ -9,11 +9,16 @@
 #' 1. A model table that has been created using [fc_table()]
 #' 2. A workflow that has been fit by `fit.workflow()` or
 #' 3. A parsnip model that has been fit using `fit.model_spec()`
-#' @param new_data A test data set `tibble` containing future information (timestamps and actual values).
+#' @param new_data Either:
+#'  - A test data set `tibble` containing future information (timestamps and actual values).
+#'  - Resamples with several forecast origins, such as those of [timetk::time_series_cv()].
+#'    See Calibrating on Resamples.
 #' @param id A quoted column name containing an identifier column identifying time series that are grouped.
 #' @param quiet Hide errors (`TRUE`, the default), or display them as they occur?
 #' @param ... Not used. Arguments given here are ignored with a warning.
 #'  Interval settings such as `conf_interval` are arguments of [fc_forecast()].
+#' @param control Used with resamples only, for the verbosity and parallel processing of the
+#'  refits. See [control_refit()].
 #'
 #'
 #' @return A Model Table (`fc_tbl`) with nested `.calibration_data` added
@@ -54,6 +59,29 @@
 #' data in its order, and each row keeps its own date and, with `id`, its own identifier.
 #' With `id`, calibration stops with an error when the rows returned by the recipe cannot
 #' be matched to the rows of `new_data` (see Keep Data in [fc_forecast()]).
+#'
+#' __Calibrating on Resamples__
+#'
+#' One test set shows the errors of one forecast. With resamples as `new_data`, each model is
+#' refitted on the analysis rows of every resample, as [fc_refit()] does, and predicts
+#' its assessment rows. This is a backtest, or rolling-origin evaluation. It takes one fit per
+#' model and resample. The models in the table stay as they are.
+#'
+#' - `.calibration_data` holds the rows of all resamples, with the columns `.resample` (the
+#'   resample) and `.horizon` (the number of dates ahead, counted within the assessment
+#'   rows of the resample, and of the series with `id`).
+#' - [fc_accuracy()] gives the mean over the resamples of each metric.
+#' - [fc_forecast()] has more errors to estimate intervals from, and
+#'   `conf_method = "normal_by_horizon"` gives intervals that widen with the horizon.
+#' - [fc_residuals()] returns all rows, for accuracy per resample or per horizon (see Examples).
+#'
+#' Use an assessment window as long as the forecast you need, and about 5 resamples or more.
+#' The assessment dates of a resample must come after its analysis dates. A model that fails for
+#' some resamples keeps the others, with a warning.
+#'
+#' Several resamples make intervals more reliable. They do not always pick another or a better
+#' model than one test set does. The errors of resamples that overlap are related, so
+#' many overlapping resamples add less information than their number suggests.
 #'
 #' __Calibrating After a Refit__
 #'
@@ -112,6 +140,34 @@
 #'         actual_data = m750
 #'     )
 #'
+#' # ---- SEVERAL FORECAST ORIGINS ----
+#'
+#' \donttest{
+#' resamples <- time_series_cv(
+#'     m750,
+#'     assess      = "12 months",
+#'     skip        = "6 months",
+#'     cumulative  = TRUE,
+#'     slice_limit = 5
+#' )
+#'
+#' backtest_tbl <- models_tbl %>%
+#'     fc_calibrate(new_data = resamples)
+#'
+#' # Mean accuracy over the resamples
+#' backtest_tbl %>% fc_accuracy()
+#'
+#' # Accuracy at each horizon
+#' backtest_tbl %>%
+#'     fc_residuals() %>%
+#'     group_by(.model_id, .horizon) %>%
+#'     summarize_accuracy_metrics(.actual, .prediction, yardstick::metric_set(yardstick::mae))
+#'
+#' # Intervals that widen with the horizon
+#' backtest_tbl %>%
+#'     fc_refit(m750) %>%
+#'     fc_forecast(h = 12, actual_data = m750, conf_method = "normal_by_horizon")
+#' }
 #'
 #' @name fc_calibrate
 NULL
@@ -119,7 +175,7 @@ NULL
 #' @export
 #' @rdname fc_calibrate
 fc_calibrate <- function(object, new_data, id = NULL,
-                                quiet = TRUE, ...) {
+                                quiet = TRUE, ..., control = control_refit()) {
 
     # Checks
     if (rlang::is_missing(new_data)) {
@@ -135,10 +191,11 @@ fc_calibrate <- function(object, new_data, id = NULL,
 
         if (!rlang::is_string(id)) rlang::abort(id_msg)
 
-        if (!id %in% names(new_data)) {
+        data_names <- names(if (is_resamples(new_data)) new_data$splits[[1]]$data else new_data)
+        if (!id %in% data_names) {
             cli::cli_abort(c(
                 "`id` is not a valid column name in `new_data`: {.val {id}}.",
-                i = "The columns of `new_data` are {.val {names(new_data)}}."
+                i = "The columns of `new_data` are {.val {data_names}}."
             ))
         }
 
@@ -155,7 +212,7 @@ fc_calibrate <- function(object, new_data, id = NULL,
 
 #' @export
 fc_calibrate.default <- function(object, new_data, id = NULL,
-                                        quiet = TRUE, ...) {
+                                        quiet = TRUE, ..., control = control_refit()) {
     cli::cli_abort(c(
         x = "Received an object of class: {.obj_type_friendly {object}}.",
         i = "Expected an object of class:",
@@ -166,7 +223,11 @@ fc_calibrate.default <- function(object, new_data, id = NULL,
 
 #' @export
 fc_calibrate.fc_tbl <- function(object, new_data, id = NULL,
-                                             quiet = TRUE, ...) {
+                                             quiet = TRUE, ..., control = control_refit()) {
+    if (is_resamples(new_data)) {
+        return(calibrate_on_resamples(object, new_data, id = id, quiet = quiet, control = control))
+    }
+
     data <- object
 
     # After fc_refit(), warn when new_data overlaps the refit data
@@ -229,24 +290,12 @@ fc_calibrate.fc_tbl <- function(object, new_data, id = NULL,
     # Workflow actuals come from the processed outcome: warn when recipe
     # steps cleaned it. Models that failed to calibrate have no actuals.
     calibrated <- purrr::map_lgl(ret$.calibration_data, is.data.frame)
-    warn_outcome_cleaning_steps(
-        models       = ret$.model[calibrated],
-        model_ids    = ret$.model_id[calibrated],
-        data         = new_data,
-        data_name    = "new_data",
-        actual       = purrr::map(ret$.calibration_data[calibrated], ".actual"),
-        recipe_order = ret$.type[calibrated] %in% "Test",
-        result       = paste(
-            "The `.actual` values in the calibration data, and the accuracy, residuals",
-            "and intervals computed from them, use the processed outcome."
-        )
-    )
-
-    warn_skipped_outcome_steps(
-        models    = ret$.model[ret$.type %in% "Test"],
-        model_ids = ret$.model_id[ret$.type %in% "Test"],
-        data      = new_data,
-        result    = "The residuals, accuracy and intervals compare the two scales and are wrong."
+    warn_calibration_outcome(
+        models    = ret$.model[calibrated],
+        model_ids = ret$.model_id[calibrated],
+        types     = ret$.type[calibrated],
+        actual    = purrr::map(ret$.calibration_data[calibrated], ".actual"),
+        new_data  = new_data
     )
 
     # Alert Failures
@@ -277,16 +326,16 @@ fc_calibrate.fc_tbl <- function(object, new_data, id = NULL,
 
 #' @export
 fc_calibrate.model_spec <- function(object, new_data, id = NULL,
-                                           quiet = TRUE, ...) {
+                                           quiet = TRUE, ..., control = control_refit()) {
     rlang::abort("Model spec must be trained using the 'fit()' function.")
 }
 
 #' @export
 fc_calibrate.model_fit <- function(object, new_data, id = NULL,
-                                          quiet = TRUE, ...) {
+                                          quiet = TRUE, ..., control = control_refit()) {
 
     ret <- fc_table(object) %>%
-        fc_calibrate(new_data = new_data, id = id, quiet = quiet)
+        fc_calibrate(new_data = new_data, id = id, quiet = quiet, control = control)
 
     message("Converting to Model Table.")
 
@@ -296,7 +345,7 @@ fc_calibrate.model_fit <- function(object, new_data, id = NULL,
 
 #' @export
 fc_calibrate.workflow <- function(object, new_data, id = NULL,
-                                         quiet = TRUE, ...) {
+                                         quiet = TRUE, ..., control = control_refit()) {
 
     # Checks
     if (!object$trained) {
@@ -304,7 +353,7 @@ fc_calibrate.workflow <- function(object, new_data, id = NULL,
     }
 
     ret <- fc_table(object) %>%
-        fc_calibrate(new_data = new_data, id = id, quiet = quiet)
+        fc_calibrate(new_data = new_data, id = id, quiet = quiet, control = control)
 
     message("Converting to Model Table.")
 
@@ -315,6 +364,31 @@ fc_calibrate.workflow <- function(object, new_data, id = NULL,
 
 
 # UTILITIES ----
+
+# The warnings about recipe steps that change the outcome of the calibration
+# data. One element per calibrated model in each argument but `new_data`.
+warn_calibration_outcome <- function(models, model_ids, types, actual, new_data) {
+
+    warn_outcome_cleaning_steps(
+        models       = models,
+        model_ids    = model_ids,
+        data         = new_data,
+        data_name    = "new_data",
+        actual       = actual,
+        recipe_order = types %in% "Test",
+        result       = paste(
+            "The `.actual` values in the calibration data, and the accuracy, residuals",
+            "and intervals computed from them, use the processed outcome."
+        )
+    )
+
+    warn_skipped_outcome_steps(
+        models    = models[types %in% "Test"],
+        model_ids = model_ids[types %in% "Test"],
+        data      = new_data,
+        result    = "The residuals, accuracy and intervals compare the two scales and are wrong."
+    )
+}
 
 fc_model_forecast_to_residuals <- function(forecast_data, test_data, idx_var_text, id_var_text = NULL) {
 

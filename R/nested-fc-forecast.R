@@ -91,6 +91,7 @@ fc_nested_forecast.fc_nested_tbl <- function(object, h = NULL, include_actual = 
     # Evaluate the defaults before `object` is subset
     force(conf_interval)
     force(conf_method)
+    check_nested_conf_method(conf_method)
 
     logged_settings <- isTRUE(all.equal(conf_interval, logged_conf_interval(object))) &&
         identical(conf_method, attr(object, "conf_method") %||% "conformal_default")

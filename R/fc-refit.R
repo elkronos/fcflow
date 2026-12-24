@@ -162,7 +162,8 @@ fc_refit.fc_tbl <- function(object, data, ..., control = control_refit()) {
     attr(ret, "fc_refit") <- list(
         index_range              = refit_index_range(new_data),
         series_ranges            = refit_series_ranges(new_data),
-        calibration_before_refit = is_calibrated(ret)
+        # Resampled calibration describes refits of its own, not these models
+        calibration_before_refit = is_calibrated(ret) && !is_calibrated_on_resamples(ret)
     )
 
     return(ret)

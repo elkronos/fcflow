@@ -9,7 +9,8 @@ fc_residuals(object, new_data = NULL, quiet = TRUE, ...)
 \arguments{
 \item{object}{A Model Table}
 
-\item{new_data}{A \code{tibble} to predict and calculate residuals on.
+\item{new_data}{A \code{tibble} to predict and calculate residuals on, or resamples
+(see \code{\link[=fc_calibrate]{fc_calibrate()}}).
 If provided, overrides any calibration data.}
 
 \item{quiet}{Hide errors (\code{TRUE}, the default), or display them as they occur?
@@ -23,7 +24,9 @@ warning, and so is \code{id} without \code{new_data}.}
 A tibble with residuals. When the table was calibrated with \code{id}, the
 tibble has the id column, and its name is stored in the attribute
 \code{fc_id_cols}. \code{\link[=fc_residuals_test]{fc_residuals_test()}} and
-\code{\link[=plot_fc_residuals]{plot_fc_residuals()}} use it to find the series.
+\code{\link[=plot_fc_residuals]{plot_fc_residuals()}} use it to find the series. A table calibrated on
+resamples also gives the columns \code{.resample} and \code{.horizon}, and each resample
+counts as a series.
 }
 \description{
 This is a convenience function to unnest model residuals

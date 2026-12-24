@@ -111,6 +111,26 @@ calibration_tbl %>%
     plot_fc_forecast(.interactive = FALSE)
 ```
 
+## Several forecast origins
+
+One test set shows how the models did once, and its prediction intervals
+are often too narrow for the last steps of the forecast. For intervals you
+rely on, calibrate on several origins instead. Every model is refitted for
+each one:
+
+``` r
+resamples <- time_series_cv(
+    data, assess = "1 year", skip = "6 months",
+    cumulative = TRUE, slice_limit = 5
+)
+
+fc_table(model_arima, model_prophet, model_lm) %>%
+    fc_calibrate(new_data = resamples) %>%
+    fc_refit(data = data) %>%
+    fc_forecast(h = "1 year", actual_data = data,
+                conf_method = "normal_by_horizon")
+```
+
 ## Many time series
 
 - **Global models:** one model fit across all series (panel data).

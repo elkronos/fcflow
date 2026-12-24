@@ -87,6 +87,7 @@ fc_nested_fit <- function(nested_data, ...,
 
     # Wrong settings would otherwise show only after every model was fitted
     check_conf_settings(conf_interval, conf_method)
+    check_nested_conf_method(conf_method)
 
     # Parallel or Sequential
     if ((control$cores > 1) && control$allow_par) {

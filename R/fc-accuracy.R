@@ -6,7 +6,8 @@
 #' calculations from a fitted `workflow` (trained workflow) or `model_fit` (trained parsnip model).
 #'
 #' @param object A Model Table
-#' @param new_data A `tibble` to predict and calculate residuals on.
+#' @param new_data A `tibble` to predict and calculate residuals on, or resamples
+#'  (see [fc_calibrate()]).
 #'  If provided, overrides any calibration data.
 #' @param metric_set A `yardstick::metric_set()` that is used to summarize one or more
 #'  forecast accuracy (regression) metrics.
@@ -58,6 +59,12 @@
 #' shown once per R session. A call wrapped in `suppressWarnings()` uses up that
 #' one showing. Set `options(rlib_warning_verbosity = "verbose")` to see it on
 #' every call.
+#'
+#' __Resamples__
+#'
+#' For a table calibrated on resamples (see [fc_calibrate()]), each metric is computed for
+#' every resample, and `fc_accuracy()` returns the mean. A metric that cannot be
+#' computed for one of them, such as `rsq()` of a flat forecast, is `NA`.
 #'
 #' __Failed Models__
 #'
@@ -380,13 +387,13 @@ warn_pooled_mase <- function(calibration_data, metric_set, acc_by_id) {
     metric_names <- names(attr(metric_set, "metrics"))
     if (!any(grepl("mase", metric_names, fixed = TRUE))) return(invisible(FALSE))
 
-    std_cols <- c(".actual", ".prediction", ".residuals")
-
     # "within_id" when acc_by_id = TRUE pools several series within an id,
     # "global" when the series are pooled across the data, "none" otherwise
     pooling <- function(cal) {
         if (!is.data.frame(cal) || ncol(cal) == 0) return("none")
-        id_cols <- setdiff(names(cal)[-1], std_cols)
+        id_cols <- calibration_id_cols(cal)
+        # Each resample gets its own MASE, so look for several series in one
+        if (is_resampled_calibration(cal)) cal <- cal[cal$.resample %in% cal$.resample[1], ]
         # calc_accuracy_2() groups by the id column when there is exactly one.
         # An id with repeated timestamps still holds several series.
         if (acc_by_id && length(id_cols) == 1) {

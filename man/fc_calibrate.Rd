@@ -4,7 +4,14 @@
 \alias{fc_calibrate}
 \title{Preparation for forecasting}
 \usage{
-fc_calibrate(object, new_data, id = NULL, quiet = TRUE, ...)
+fc_calibrate(
+  object,
+  new_data,
+  id = NULL,
+  quiet = TRUE,
+  ...,
+  control = control_refit()
+)
 }
 \arguments{
 \item{object}{A fitted model object that is either:
@@ -14,7 +21,12 @@ fc_calibrate(object, new_data, id = NULL, quiet = TRUE, ...)
 \item A parsnip model that has been fit using \code{fit.model_spec()}
 }}
 
-\item{new_data}{A test data set \code{tibble} containing future information (timestamps and actual values).}
+\item{new_data}{Either:
+\itemize{
+\item A test data set \code{tibble} containing future information (timestamps and actual values).
+\item Resamples with several forecast origins, such as those of \code{\link[timetk:time_series_cv]{timetk::time_series_cv()}}.
+See Calibrating on Resamples.
+}}
 
 \item{id}{A quoted column name containing an identifier column identifying time series that are grouped.}
 
@@ -22,6 +34,9 @@ fc_calibrate(object, new_data, id = NULL, quiet = TRUE, ...)
 
 \item{...}{Not used. Arguments given here are ignored with a warning.
 Interval settings such as \code{conf_interval} are arguments of \code{\link[=fc_forecast]{fc_forecast()}}.}
+
+\item{control}{Used with resamples only, for the verbosity and parallel processing of the
+refits. See \code{\link[=control_refit]{control_refit()}}.}
 }
 \value{
 A Model Table (\code{fc_tbl}) with nested \code{.calibration_data} added
@@ -74,6 +89,30 @@ A recipe that reorders the rows (for example \code{step_arrange()}) returns the 
 data in its order, and each row keeps its own date and, with \code{id}, its own identifier.
 With \code{id}, calibration stops with an error when the rows returned by the recipe cannot
 be matched to the rows of \code{new_data} (see Keep Data in \code{\link[=fc_forecast]{fc_forecast()}}).
+
+\strong{Calibrating on Resamples}
+
+One test set shows the errors of one forecast. With resamples as \code{new_data}, each model is
+refitted on the analysis rows of every resample, as \code{\link[=fc_refit]{fc_refit()}} does, and predicts
+its assessment rows. This is a backtest, or rolling-origin evaluation. It takes one fit per
+model and resample. The models in the table stay as they are.
+\itemize{
+\item \code{.calibration_data} holds the rows of all resamples, with the columns \code{.resample} (the
+resample) and \code{.horizon} (the number of dates ahead, counted within the assessment
+rows of the resample, and of the series with \code{id}).
+\item \code{\link[=fc_accuracy]{fc_accuracy()}} gives the mean over the resamples of each metric.
+\item \code{\link[=fc_forecast]{fc_forecast()}} has more errors to estimate intervals from, and
+\code{conf_method = "normal_by_horizon"} gives intervals that widen with the horizon.
+\item \code{\link[=fc_residuals]{fc_residuals()}} returns all rows, for accuracy per resample or per horizon (see Examples).
+}
+
+Use an assessment window as long as the forecast you need, and about 5 resamples or more.
+The assessment dates of a resample must come after its analysis dates. A model that fails for
+some resamples keeps the others, with a warning.
+
+Several resamples make intervals more reliable. They do not always pick another or a better
+model than one test set does. The errors of resamples that overlap are related, so
+many overlapping resamples add less information than their number suggests.
 
 \strong{Calibrating After a Refit}
 
@@ -131,5 +170,33 @@ calibration_tbl \%>\%
         actual_data = m750
     )
 
+# ---- SEVERAL FORECAST ORIGINS ----
+
+\donttest{
+resamples <- time_series_cv(
+    m750,
+    assess      = "12 months",
+    skip        = "6 months",
+    cumulative  = TRUE,
+    slice_limit = 5
+)
+
+backtest_tbl <- models_tbl \%>\%
+    fc_calibrate(new_data = resamples)
+
+# Mean accuracy over the resamples
+backtest_tbl \%>\% fc_accuracy()
+
+# Accuracy at each horizon
+backtest_tbl \%>\%
+    fc_residuals() \%>\%
+    group_by(.model_id, .horizon) \%>\%
+    summarize_accuracy_metrics(.actual, .prediction, yardstick::metric_set(yardstick::mae))
+
+# Intervals that widen with the horizon
+backtest_tbl \%>\%
+    fc_refit(m750) \%>\%
+    fc_forecast(h = 12, actual_data = m750, conf_method = "normal_by_horizon")
+}
 
 }

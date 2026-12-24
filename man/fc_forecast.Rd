@@ -48,6 +48,9 @@ Has no effect when the table is not calibrated, because no intervals are compute
 estimated from the out-of-sample (test set) residuals. Despite the name, it is not a
 conformal method.
 \item \code{conformal_split}: Uses the split conformal inference method described by Lei \emph{et al} (2018)
+\item \code{normal_by_horizon}: A normal approximation with one standard deviation per step ahead, so
+intervals widen with the horizon. Needs a table calibrated on resamples (see
+\code{\link[=fc_calibrate]{fc_calibrate()}}). Not available for nested forecasting.
 }}
 
 \item{keep_data}{Whether or not to keep the \code{new_data} and \code{actual_data} as extra columns in the results.
@@ -185,7 +188,8 @@ these steps so that only the training data is processed.
 Confidence intervals (\code{.conf_lo}, \code{.conf_hi}) are estimated from the testing errors
 (out-of-sample residuals) stored by \code{\link[=fc_calibrate]{fc_calibrate()}}.
 Each model (or each series, with \code{conf_by_id = TRUE}) gets one interval width, which is
-applied to every forecast row, whatever the horizon.
+applied to every forecast row, whatever the horizon. Only \code{conf_method = "normal_by_horizon"}
+gives each step ahead its own width.
 
 The intervals rest on two assumptions:
 \itemize{
@@ -196,6 +200,11 @@ the model was not trained on, and the size of the errors does not change over ti
 horizon, so intervals for later steps are likely too narrow. A message is shown when a
 forecast covers more dates than its calibration data.
 }
+
+Even within the calibration window, one width for all steps is usually too wide for the
+first steps and too narrow for the last ones. The errors of a single test set are also
+one draw: the same model can do much worse from the next origin. Calibrate on resamples
+(see \code{\link[=fc_calibrate]{fc_calibrate()}}) when the intervals matter.
 
 The confidence interval can be adjusted with the \code{conf_interval} parameter. The algorithm used
 to produce confidence intervals can be changed with the \code{conf_method} parameter.
@@ -218,7 +227,19 @@ described by Lei \emph{et al} (2018). This is also implemented in the \code{prob
 \code{ceiling(conf_interval * (n + 1))}-th smallest absolute calibration residual. A 95\% interval
 needs at least 19 residuals; with fewer, the method uses the largest residual and warns.
 
-Both methods drop \code{NA} and infinite calibration residuals and warn when they do.
+\emph{Normal By Horizon Method:}
+
+When \code{conf_method = "normal_by_horizon"}, the interval is a normal approximation like the default,
+but the root mean squared error is computed for each step ahead over the resamples.
+Where it would fall from one step to the next, it is averaged with its neighbours, so the
+intervals never get narrower with the horizon. Steps beyond the assessment window of the
+resamples keep its last width.
+
+The steps of the forecast are counted from its first date (of each series with
+\code{conf_by_id = TRUE}), so the forecast must start right after the data the models are fitted
+on. The coverage is approximate. With few resamples it tends to be below \code{conf_interval}.
+
+All methods drop \code{NA} and infinite calibration residuals and warn when they do.
 
 \emph{What happens to the confidence interval after refitting models?}
 
