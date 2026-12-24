@@ -98,6 +98,11 @@ combine_fc_tables <- function(...) {
 
     class(ret) <- c("fc_tbl", class(ret)) %>% unique()
 
+    # bind_rows() keeps the attributes of the first table only. fc_calibrate()
+    # needs the refit dates whichever table was refit.
+    refit_info <- purrr::compact(purrr::map(unname(list(...)), ~ attr(.x, "fc_refit", exact = TRUE)))
+    attr(ret, "fc_refit") <- if (length(refit_info) > 0) refit_info[[1]] else NULL
+
     return(ret)
 
 }

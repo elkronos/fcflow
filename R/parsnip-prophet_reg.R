@@ -341,6 +341,8 @@ translate.prophet_reg <- function(x, engine = x$engine, ...) {
 #'  Gets passed to `prophet::add_regressor(standardize)`.
 #' @param regressors.mode Optional, 'additive' or 'multiplicative'.
 #'  Defaults to `seasonality.mode`.
+#' @param holidays A data frame with the columns `holiday` (character) and `ds` (date), and
+#'  optionally `lower_window` and `upper_window`. See `prophet::prophet()`.
 #' @param ... Additional arguments passed to `prophet::prophet`. Arguments that
 #'  `prophet::prophet()` does not take are passed to Stan through `prophet::fit.prophet()`.
 #'
@@ -362,6 +364,7 @@ prophet_fit_impl <- function(x, y,
                              regressors.mode = NULL,
                              logistic_cap = NULL,
                              logistic_floor = NULL,
+                             holidays = NULL,
                              ...) {
 
     check_engine_pkg("prophet")
@@ -436,6 +439,7 @@ prophet_fit_impl <- function(x, y,
         changepoint.prior.scale = changepoint.prior.scale,
         seasonality.prior.scale = seasonality.prior.scale,
         holidays.prior.scale = holidays.prior.scale,
+        holidays = holidays,
         !!!model_dots
     ))
 
@@ -552,12 +556,22 @@ print.prophet_fit_impl <- function(x, ...) {
 
 # predict.prophet() sorts its input by date and returns yhat in date order.
 # Predict on date-sorted rows and put each value back on its own row, so
-# panel data or unsorted new_data keeps its row order.
+# panel data or unsorted new_data keeps its row order. prophet reads the
+# clock time of `ds` as GMT and sorts by that, which differs from the order in
+# time during the hour that repeats when daylight saving time ends.
 prophet_predict_yhat <- function(model, df) {
-    ord  <- order(df$ds, method = "radix")
+    ord  <- order(prophet_clock_time(df$ds), method = "radix")
     yhat <- numeric(nrow(df))
     yhat[ord] <- stats::predict(model, df[ord, , drop = FALSE])$yhat
     yhat
+}
+
+prophet_clock_time <- function(ds) {
+    if (!inherits(ds, "POSIXct")) return(ds)
+    offset <- as.POSIXlt(ds)$gmtoff
+    if (is.null(offset)) return(ds)
+    offset[is.na(offset)] <- 0
+    as.numeric(ds) + offset
 }
 
 #' @export

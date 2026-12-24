@@ -52,7 +52,7 @@ ARIMA part of the model, but can be used for ETS as well.}
 of the data should be used, while "select" means that a selection using ic should be done, "adapt" will trigger the
 mechanism of time varying parameters for the explanatory variables.}
 
-\item{outliers_treatment}{Defines what to do with outliers: "ignore", so just returning the model, "detect" outliers based
+\item{outliers_treatment}{Defines what to do with outliers: "ignore", so just returning the model, "use" to detect outliers based
 on specified level and include dummies for them in the model, or detect and "select" those of them that reduce ic value.}
 
 \item{outliers_ci}{What confidence level to use for detection of outliers. Default is 99\%.}
@@ -91,7 +91,7 @@ mode will always be "regression".
 The model can be created using the \code{fit()} function using the
 following \emph{engines}:
 \itemize{
-\item "auto_adam" (default) - Connects to \code{\link[smooth:adam]{smooth::auto.adam()}}
+\item "auto_adam" - Connects to \code{\link[smooth:adam]{smooth::auto.adam()}}
 \item "adam" - Connects to \code{\link[smooth:adam]{smooth::adam()}}
 }
 
@@ -125,7 +125,7 @@ set using \code{set_engine()} (See Engine Details below).
 If parameters need to be modified, \code{update()} can be used
 in lieu of recreating the object from scratch.
 
-\strong{auto_adam (default engine)}
+\strong{auto_adam}
 
 The engine uses \code{\link[smooth:adam]{smooth::auto.adam()}}.
 
@@ -137,10 +137,10 @@ Function Parameters:
 #>     "odds-ratio", "inverse-odds-ratio", "direct"), distribution = c("dnorm", 
 #>     "dlaplace", "ds", "dgnorm", "dlnorm", "dinvgauss", "dgamma"), outliers = c("ignore", 
 #>     "use", "select"), level = 0.99, h = 0, holdout = FALSE, persistence = NULL, 
-#>     phi = NULL, initial = c("backcasting", "optimal", "two-stage", "complete"), 
-#>     arma = NULL, ic = c("AICc", "AIC", "BIC", "BICc"), bounds = c("usual", 
-#>         "admissible", "none"), silent = TRUE, parallel = FALSE, ets = c("conventional", 
-#>         "adam"), ...)
+#>     phi = NULL, initial = c("backcasting", "optimal", "two-stage", "complete", 
+#>         "gradient"), arma = NULL, ic = c("AICc", "AIC", "BIC", "BICc"), 
+#>     bounds = c("usual", "admissible", "none"), silent = TRUE, parallel = FALSE, 
+#>     ets = c("conventional", "adam"), ...)
 }\if{html}{\out{</div>}}
 
 The nonseasonal ARIMA orders (p, d, q) and seasonal ARIMA orders
@@ -188,12 +188,13 @@ Function Parameters:
 #>         "fixed", "general", "odds-ratio", "inverse-odds-ratio", "direct"), 
 #>     distribution = c("default", "dnorm", "dlaplace", "ds", "dgnorm", "dlnorm", 
 #>         "dinvgauss", "dgamma"), loss = c("likelihood", "MSE", "MAE", "HAM", 
-#>         "LASSO", "RIDGE", "MSEh", "TMSE", "GTMSE", "MSCE"), outliers = c("ignore", 
+#>         "LASSO", "RIDGE", "MSEh", "TMSE", "GTMSE", "MSCE", "GPL"), outliers = c("ignore", 
 #>         "use", "select"), level = 0.99, h = 0, holdout = FALSE, persistence = NULL, 
-#>     phi = NULL, initial = c("backcasting", "optimal", "two-stage", "complete"), 
-#>     arma = NULL, ic = c("AICc", "AIC", "BIC", "BICc"), bounds = c("usual", 
-#>         "admissible", "none"), silent = TRUE, ets = c("conventional", "adam"), 
-#>     ...)
+#>     phi = NULL, initial = c("backcasting", "optimal", "two-stage", "complete", 
+#>         "gradient"), arma = NULL, ic = c("AICc", "AIC", "BIC", "BICc"), 
+#>     bounds = c("usual", "admissible", "none"), smoother = c("default", 
+#>         "ma", "lowess", "supsmu", "global"), silent = TRUE, ets = c("conventional", 
+#>         "adam"), ...)
 }\if{html}{\out{</div>}}
 
 The nonseasonal ARIMA terms (\code{orders}) and seasonal ARIMA terms (\code{orders})

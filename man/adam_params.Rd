@@ -16,10 +16,7 @@
 \usage{
 ets_model(values = c("ZZZ", "XXX", "YYY", "CCC", "PPP", "FFF"))
 
-loss(
-  values = c("likelihood", "MSE", "MAE", "HAM", "LASSO", "RIDGE", "TMSE", "GTMSE",
-    "MSEh", "MSCE")
-)
+loss(values = c("likelihood", "MSE", "MAE", "HAM", "LASSO", "RIDGE"))
 
 use_constant(values = c(FALSE, TRUE))
 
@@ -103,6 +100,8 @@ The main parameters for ADAM models are:
 \item HAM (Half Absolute Moment),
 \item LASSO - use LASSO to shrink the parameters of the model;
 \item RIDGE - use RIDGE to shrink the parameters of the model;
+\item The next four use several steps ahead. They are not in the default values, because they
+need the horizon: \code{set_engine("adam", h = 12)} with \code{loss(values = c("MSE", "TMSE"))}.
 \item TMSE - Trace Mean Squared Error,
 \item GTMSE - Geometric Trace Mean Squared Error,
 \item MSEh - optimisation using only h-steps ahead error,

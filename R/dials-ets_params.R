@@ -102,6 +102,7 @@ damping_smooth <- function(range = c(0, 2), trans = NULL) {
         type      = "double",
         range     = range,
         inclusive = c(TRUE, TRUE),
+        trans     = trans,
         label     = c(damping_smooth = "Damping Term"),
         finalize  = NULL
     )

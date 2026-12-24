@@ -78,7 +78,7 @@ parse_period_from_index.data.frame <- function(data, period) {
             period <- tolower(period)
             if (period != "none") {
                 idx     <- data %>% timetk::tk_index()
-                period  <- unique(idx) %>% sort() %>% timetk::tk_get_frequency(period, message = TRUE)
+                period  <- unique(idx) %>% sort() %>% index_frequency(period)
             } else {
                 # period = "none"
                 message("Using period = 1 (no seasonal period).")
@@ -86,14 +86,97 @@ parse_period_from_index.data.frame <- function(data, period) {
             }
         }
     }, error = function(e) {
-        rlang::abort("The `period` argument could not be parsed.")
+        rlang::abort("The `period` argument could not be parsed.", parent = e)
     })
 
     return(period)
 
 }
 
+# Number of observations per `period` in the sorted, unique dates `idx`.
+#
+# timetk::tk_get_frequency() takes the median number of rows over the calendar
+# periods, which counts the incomplete first and last ones too. A short series
+# that does not start in January then has a wrong season: 36 months from July
+# give 6, 12, 12 and 6 rows per year, and a period of 9. Here the median leaves
+# out the first and last period. With fewer than three periods, the fullest
+# one counts.
+index_frequency <- function(idx, period) {
+
+    if (!inherits(idx, c("Date", "POSIXct")) || length(idx) <= 1) {
+        return(timetk::tk_get_frequency(idx, period, message = TRUE))
+    }
+
+    count_rows <- function(unit) {
+        bucket <- lubridate::floor_date(idx, unit)
+        n      <- tabulate(match(bucket, unique(bucket)))
+        if (length(n) >= 3) stats::median(n[-c(1, length(n))]) else max(n)
+    }
+    inform <- function(freq, unit) {
+        message("frequency = ", freq, " observations per ", unit)
+        freq
+    }
+
+    if (period != "auto") return(inform(count_rows(period), period))
+
+    # "auto" follows timetk's time scale template: the usual period of the time
+    # scale, or the next shorter one with fewer than three cycles of data
+    template <- timetk::get_tk_time_scale_template()
+    row      <- match(timetk::tk_get_timeseries_summary(idx)$scale, template$time_scale)
+    for (unit in template$frequency[row + 0:1]) {
+        if (is.na(unit)) next
+        freq <- count_rows(unit)
+        if (length(idx) >= 3 * freq) return(inform(freq, unit))
+    }
+    message("frequency = 1 (Number of observations insufficient for higher frequencies.")
+    1
+}
+
+# SKIPPED PERIODS ----
+
+# Period-based engines read the outcome as consecutive periods. When dates are
+# missing inside the series, every later value moves to an earlier season.
+# The usual cause is fit(value ~ date) with missing outcomes: parsnip's
+# formula interface drops those rows before the engine sees them. Calendars
+# whose gaps recur (weekends, nights) are consecutive periods on purpose.
+warn_skipped_periods <- function(idx, period) {
+
+    if (!inherits(idx, c("Date", "POSIXct")) || length(idx) < 5) return(invisible(NULL))
+    if (anyNA(idx) || anyDuplicated(idx) > 0) return(invisible(NULL))
+
+    idx  <- sort(idx)
+    step <- baseline_time_step(idx, period = if (is.finite(period)) round(period) else NULL)
+    if (identical(step$unit, "rows")) return(invisible(NULL))
+
+    spans <- if (identical(step$unit, "months")) {
+        lt <- as.POSIXlt(idx)
+        diff(lt$year * 12 + lt$mon) / step$size
+    } else {
+        diff(baseline_seconds(idx)) / step$size
+    }
+    gaps <- which(spans > 1.5)
+
+    # Gaps in more than a tenth of the rows, or spaced evenly, belong to the
+    # calendar of the series
+    n_gaps <- length(gaps)
+    if (n_gaps == 0 || n_gaps > length(spans) / 10) return(invisible(NULL))
+    if (n_gaps >= 3 && diff(range(diff(gaps))) <= 1) return(invisible(NULL))
+
+    n_missing <- sum(round(spans[gaps]) - 1)
+    rlang::warn(c(
+        paste0("The training data skips ", n_missing, " period(s), the first after ", format(idx[gaps[1]]), "."),
+        "x" = "The model treats the rows as consecutive periods, so the season and trend after a gap are shifted.",
+        "i" = "`fit()` with a formula drops the rows with a missing outcome. Use a workflow with a recipe or `fit_xy()` to keep them, or fill the gaps, for example with `timetk::pad_by_time()` and `timetk::ts_impute_vec()`."
+    ), class = "fc_skipped_periods")
+    invisible(NULL)
+}
+
 switch_period <- function(period) {
+    # timetk and lubridate do not count in several weeks
+    if (is.character(period) && grepl("^\\s*[0-9]+\\s+weeks?\\s*$", period, ignore.case = TRUE)) {
+        n_weeks <- as.integer(gsub("[^0-9]", "", period))
+        if (n_weeks > 1) return(paste(7 * n_weeks, "days"))
+    }
     if (tolower(period) == "daily") {
         period <- "1 day"
     }

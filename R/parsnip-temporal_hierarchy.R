@@ -253,6 +253,7 @@ temporal_hier_fit_impl <- function(x, y,
     period    <- parse_period_from_index(index_tbl, period)
     idx_col   <- names(index_tbl)
     idx       <- timetk::tk_index(index_tbl)
+    warn_skipped_periods(idx, period)
 
     outcome <- stats::ts(y, frequency = period)
 

@@ -24,7 +24,8 @@ calc_accuracy_2 <- function(train_data = NULL, test_data = NULL, metric_set, by_
 
     if (!is.null(test_data)) {
 
-        # By id, a metric that fails for some ids is NA for those ids only
+        # A metric that fails is NA (by id: for the ids it fails for), and the
+        # other metrics are kept
         test_metrics_tbl <- summarize_metrics(
             data               = test_data,
             truth_expr         = rlang::quo(.actual),

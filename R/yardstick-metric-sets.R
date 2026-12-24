@@ -189,7 +189,7 @@ summarize_metrics <- function(data, truth_expr, estimate_expr, metric_set,
     group_nms <- dplyr::group_vars(data_tbl)
 
     metric_errors <- NULL
-    if (length(group_nms) == 0 || !per_group_fallback) {
+    if (!per_group_fallback) {
         metrics_tbl <- data_tbl %>%
             metric_summarizer_fun(!!truth_expr, !!estimate_expr)
     } else {

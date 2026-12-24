@@ -350,10 +350,23 @@ nested_fit_id <- function(x, d, id, id_text, model_list, metric_set,
     }
 
     # Test Accuracy ----
+    # Problems are logged for calibrated models. The others have a row for
+    # the stage that failed.
+    log_accuracy <- function(model_id, text) {
+        rows <- match(model_id, ret$.model_id)
+        ok   <- if (".type" %in% names(ret)) !is.na(ret$.type[rows]) else rep(FALSE, length(rows))
+        for (k in which(ok)) log$add(model_id[k], ret$.model_desc[rows[k]], "accuracy", text[k])
+    }
     acc_tbl <- tryCatch(
-        run_quietly(fc_accuracy(ret, metric_set = metric_set)) %>%
+        withCallingHandlers(
+            run_quietly(fc_accuracy(ret, metric_set = metric_set)),
+            fc_accuracy_problem = function(cnd) log_accuracy(cnd$model_id, cnd$text)
+        ) %>%
             tibble::add_column(!! id_text := id, .before = 1),
-        error = function(e) NULL
+        error = function(e) {
+            if (any(is_fit)) log_accuracy(ret$.model_id, rep(nested_error_text(e), nrow(ret)))
+            NULL
+        }
     )
 
     if (is.null(acc_tbl)) {
@@ -403,7 +416,7 @@ nested_model_desc <- function(models, model_names = NULL) {
 # nested model tables show it: "ETS(M,AD,M)" becomes "ETSMADM"
 short_model_desc <- function(desc) {
     desc <- gsub("[[:punct:][:digit:][:cntrl:]]", "", desc)
-    gsub(" WITH.*$", "", desc)
+    trimws(gsub(" WITH.*$", "", desc))
 }
 
 # The names given to the models of a nested fit (NA for none), named by
@@ -474,7 +487,7 @@ nested_fit_results <- function(nested_data, id_text, results, model_list, metric
 # NESTED ERROR LOGGING ----
 
 # A small logger for one id. Rows have the id, .model_id, .model_desc,
-# .stage ("fit", "calibration", "test_forecast", "future_forecast" or
+# .stage ("fit", "calibration", "accuracy", "test_forecast", "future_forecast" or
 # "forecast") and .error_desc.
 nested_error_log <- function(id_text, id) {
     rows <- list()

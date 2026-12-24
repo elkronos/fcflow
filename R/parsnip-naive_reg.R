@@ -430,7 +430,7 @@ snaive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
     # INDEX & PERIOD
     # Determine Period, Index Col, and Index
     index_tbl <- parse_index_from_data(predictor)
-    period    <- parse_period_from_index(index_tbl, seasonal_period)
+    period    <- parse_snaive_period(index_tbl, seasonal_period)
     idx_col   <- names(index_tbl)
     idx       <- timetk::tk_index(index_tbl)
 
@@ -504,6 +504,25 @@ snaive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
         desc   = desc
     )
 
+}
+
+# The season is a whole number of rows. A period such as 52.18 is rounded, as
+# adam_reg() does.
+parse_snaive_period <- function(index_tbl, seasonal_period) {
+
+    valid <- length(seasonal_period) == 1 && !is.na(seasonal_period)
+    if (valid) {
+        period <- round(parse_period_from_index(index_tbl, seasonal_period))
+        valid  <- is.finite(period) && period >= 1
+    }
+    if (!valid) {
+        period_text <- paste(deparse(seasonal_period), collapse = " ")
+        cli::cli_abort(c(
+            "{.arg seasonal_period} must be a single number of at least 1, {.val auto}, {.val none} or a time-based phrase such as {.val 1 year}.",
+            "x" = "Got {.code {period_text}}."
+        ))
+    }
+    period
 }
 
 #' @export

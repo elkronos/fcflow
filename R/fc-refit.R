@@ -130,6 +130,8 @@ fc_refit.fc_tbl <- function(object, data, ..., control = control_refit()) {
     # Backwards compatibility
     if (is.null(control)) control <- control_refit()
 
+    warn_dropped_case_weights(object$.model, object$.model_id)
+
     # Save current model descriptions
     model_desc_user_vec   <- unname(as.character(object$.model_desc))
     model_desc_fc_old_vec <- unname(purrr::map_chr(object$.model, get_model_description))
@@ -614,6 +616,24 @@ fc_model_refit.model_fit <- function(object, data, ...,  control = NULL) {
 
     return(ret)
 
+}
+
+# A parsnip fit does not keep which case weights it was trained with, only that
+# the engine was called with some. A refit cannot use them again.
+warn_dropped_case_weights <- function(models, model_ids) {
+    weighted <- purrr::map_lgl(models, function(object) {
+        if (!inherits(object, "model_fit") || !is.list(object$fit) || isS4(object$fit)) return(FALSE)
+        call <- object$fit[["call", exact = TRUE]]
+        is.call(call) && !is.null(call[["weights"]])
+    })
+    if (!any(weighted)) return(invisible(NULL))
+    rlang::warn(c(
+        paste0(
+            "Model(s) ", paste(model_ids[weighted], collapse = ", "),
+            " were trained with case weights, but `fc_refit()` refits a parsnip model without them."
+        ),
+        i = "Use a workflow with `workflows::add_case_weights()` to refit with weights."
+    ), class = "fc_refit_drops_weights")
 }
 
 #' @export

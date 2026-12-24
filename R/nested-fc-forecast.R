@@ -355,6 +355,7 @@ nested_forecast_results <- function(object, results, id_text, conf_interval, con
     attr(ret, "conf_interval")       <- conf_interval
     attr(ret, "conf_method")         <- conf_method
     attr(ret, "error_tbl")           <- error_tbl
+    attr(ret, "fit_column")          <- attr(object, "fit_column")
     attr(ret, "time_elapsed")        <- time_elapsed
 
     if (nrow(attr(ret, "error_tbl")) > 0) {

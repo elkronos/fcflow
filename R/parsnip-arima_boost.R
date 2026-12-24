@@ -491,6 +491,7 @@ auto_arima_xgboost_fit_impl <- function(x, y, period = "auto",
     period    <- parse_period_from_index(index_tbl, period)
     idx_col   <- names(index_tbl)
     idx       <- timetk::tk_index(index_tbl)
+    warn_skipped_periods(idx, period)
 
     # XREGS
     # Clean names, get xreg recipe, process predictors
@@ -761,6 +762,7 @@ arima_xgboost_fit_impl <- function(x, y, period = "auto",
     period    <- parse_period_from_index(index_tbl, period)
     idx_col   <- names(index_tbl)
     idx       <- timetk::tk_index(index_tbl)
+    warn_skipped_periods(idx, period)
 
     # XREGS
     # Clean names, get xreg recipe, process predictors

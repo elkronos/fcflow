@@ -9,8 +9,8 @@ Description: Fits classical time series models, such as ARIMA, exponential
     refit on all the data and forecast with prediction intervals. Also covers
     panel data, nested forecasting of many series, recursive forecasts and
     parallel processing.
-URL: https://github.com/elkronos/forecast
-BugReports: https://github.com/elkronos/forecast/issues
+URL: https://github.com/elkronos/fcflow
+BugReports: https://github.com/elkronos/fcflow/issues
 License: MIT + file LICENSE
 Encoding: UTF-8
 LazyData: true
@@ -26,6 +26,7 @@ Imports:
     hardhat (>= 1.1.0),
     rlang (>= 1.0.0),
     glue,
+    lubridate,
     plotly,
     ggplot2,
     tibble,
@@ -53,7 +54,6 @@ Suggests:
     workflowsets,
     rsample,
     tune (>= 0.2.0),
-    lubridate,
     testthat (>= 3.1.7),
     codetools,
     kernlab,

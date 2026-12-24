@@ -160,7 +160,7 @@ juice_xreg_recipe <- function(recipe, format = c("tbl", "matrix")) {
             xreg_juiced <- tibble::as_tibble(xreg_juiced)
         }
         if (format == "matrix") {
-            xreg_juiced <- as.matrix(xreg_juiced)
+            xreg_juiced <- xreg_as_matrix(xreg_juiced)
         }
     }
 
@@ -181,7 +181,7 @@ bake_xreg_recipe <- function(recipe, new_data, format = c("tbl", "matrix")) {
             xreg_baked <- tibble::as_tibble(xreg_baked)
         }
         if (format == "matrix") {
-            xreg_baked <- as.matrix(xreg_baked)
+            xreg_baked <- xreg_as_matrix(xreg_baked)
         }
 
     } else {
@@ -193,6 +193,14 @@ bake_xreg_recipe <- function(recipe, new_data, format = c("tbl", "matrix")) {
 
 
 # XREG HELPERS ----
+
+# as.matrix() gives a logical matrix when every column is logical, which
+# forecast::Arima() and auto.arima() reject
+xreg_as_matrix <- function(data) {
+    mat <- as.matrix(data)
+    if (is.logical(mat)) storage.mode(mat) <- "double"
+    mat
+}
 
 prepare_xreg_recipe_from_predictors <- function(data, prepare = TRUE,
                                                 clean_names = TRUE,

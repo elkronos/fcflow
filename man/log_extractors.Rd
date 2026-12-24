@@ -50,7 +50,7 @@ Extract logged information calculated during the \code{fc_nested_fit()},
 \details{
 \code{extract_nested_error_report()} returns one row per failed model and stage with the
 columns: the id column, \code{.model_id}, \code{.model_desc}, \code{.stage} and \code{.error_desc}.
-The stage is \code{"fit"}, \code{"calibration"} or \code{"test_forecast"} after \code{\link[=fc_nested_fit]{fc_nested_fit()}},
+The stage is \code{"fit"}, \code{"calibration"}, \code{"accuracy"} or \code{"test_forecast"} after \code{\link[=fc_nested_fit]{fc_nested_fit()}},
 \code{"fit"} or \code{"future_forecast"} after \code{\link[=fc_nested_refit]{fc_nested_refit()}}, and \code{"forecast"} in the
 \code{"error_tbl"} attribute of \code{\link[=fc_nested_forecast]{fc_nested_forecast()}} results.
 }

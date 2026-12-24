@@ -16,7 +16,7 @@ fcflow is not on CRAN. It installs from this GitHub repository, which is private
 
 ``` r
 # install.packages("remotes")
-remotes::install_github("elkronos/forecast")
+remotes::install_github("elkronos/fcflow")
 ```
 
 This leaves out the suggested packages that some models need: prophet for `prophet_reg()` and `prophet_boost()`, xgboost for `prophet_boost()`, `arima_boost()` and `boost_tree()` with the xgboost engine, smooth for `adam_reg()` and the smooth_es engine of `exp_smoothing()`, and thief for `temporal_hierarchy()`. The example below uses prophet. Install the ones you need, or all of them:
