@@ -119,12 +119,11 @@ We'll use __short-term lags__, lags with a size that are smaller than the foreca
 lag_roll_transformer <- function(data){
     data %>%
         tk_augment_lags(value, .lags = 1:FORECAST_HORIZON) %>%
-        tk_augment_slidify(
-          contains("lag12"),
-          .f = ~mean(.x, na.rm = TRUE),
-          .period  = 12,
-          .partial = TRUE
-        ) 
+        mutate(across(
+            contains("lag12"),
+            ~ slidify_vec(.x, .f = mean, na.rm = TRUE, .period = 12, .partial = TRUE),
+            .names = "{.col}_roll_12"
+        ))
 }
 ```
 
@@ -298,12 +297,11 @@ lag_roll_transformer_grouped <- function(data){
     data %>%
         group_by(id) %>%
         tk_augment_lags(value, .lags = 1:FORECAST_HORIZON) %>%
-        tk_augment_slidify(
-          .value   = contains("lag12"),
-          .f       = ~mean(.x, na.rm = T),
-          .period  = c(12),
-          .partial = TRUE
-        ) %>%
+        mutate(across(
+            contains("lag12"),
+            ~ slidify_vec(.x, .f = mean, na.rm = TRUE, .period = 12, .partial = TRUE),
+            .names = "{.col}_roll_12"
+        )) %>%
         ungroup()
 }
 ```
