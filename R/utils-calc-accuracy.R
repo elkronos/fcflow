@@ -12,14 +12,21 @@ calc_accuracy_2 <- function(train_data = NULL, test_data = NULL, metric_set, by_
 
     # Check by_id. A model without calibration data (it failed calibration)
     # stops below and is reported as a failed model.
+    group_cols <- character()
     if (by_id) {
-        if (length(names(test_data)) == 5) {
-            id_col_text <- names(test_data)[5]
-            test_data <- test_data %>%
-                dplyr::group_by(!! rlang::ensym(id_col_text))
+        id_cols <- calibration_id_cols(test_data)
+        if (length(id_cols) == 1) {
+            group_cols <- id_cols
         } else if (is.data.frame(test_data)) {
             rlang::warn("The 'id' column in calibration data was not detected. Global accuracy is being returned.")
         }
+    }
+
+    # Resamples are measured one by one, then averaged
+    resampled <- is_resampled_calibration(test_data)
+    if (length(group_cols) > 0 || resampled) {
+        test_data <- test_data %>%
+            dplyr::group_by(dplyr::across(dplyr::all_of(c(group_cols, if (resampled) ".resample"))))
     }
 
     if (!is.null(test_data)) {
@@ -35,6 +42,11 @@ calc_accuracy_2 <- function(train_data = NULL, test_data = NULL, metric_set, by_
         )
         metric_errors    <- attr(test_metrics_tbl, "metric_errors")
         test_metrics_tbl <- dplyr::ungroup(test_metrics_tbl)
+        if (resampled) {
+            test_metrics_tbl <- test_metrics_tbl %>%
+                dplyr::group_by(dplyr::across(dplyr::all_of(group_cols))) %>%
+                dplyr::summarise(dplyr::across(-dplyr::any_of(".resample"), mean), .groups = "drop")
+        }
         metrics_tbl <- dplyr::bind_rows(train_metrics_tbl, test_metrics_tbl)
 
         # Metrics that failed for some ids (see summarize_metrics())

@@ -5,7 +5,8 @@
 #' This is a convenience function to unnest model residuals
 #'
 #' @param object A Model Table
-#' @param new_data A `tibble` to predict and calculate residuals on.
+#' @param new_data A `tibble` to predict and calculate residuals on, or resamples
+#'  (see [fc_calibrate()]).
 #'  If provided, overrides any calibration data.
 #' @param quiet Hide errors (`TRUE`, the default), or display them as they occur?
 #'  Passed to [fc_calibrate()] when `new_data` is provided.
@@ -16,7 +17,9 @@
 #' @return A tibble with residuals. When the table was calibrated with `id`, the
 #'  tibble has the id column, and its name is stored in the attribute
 #'  `fc_id_cols`. [fc_residuals_test()] and
-#'  [plot_fc_residuals()] use it to find the series.
+#'  [plot_fc_residuals()] use it to find the series. A table calibrated on
+#'  resamples also gives the columns `.resample` and `.horizon`, and each resample
+#'  counts as a series.
 #'
 #' @examples
 #' library(dplyr)
@@ -126,7 +129,8 @@ fc_residuals.fc_tbl <- function(object, new_data = NULL, quiet = TRUE, ...) {
     # Record the id columns of calibration with `id`, so that columns added
     # to the residuals later are not taken for series ids
     attr(ret, "fc_id_cols") <- if (is.data.frame(cal_1)) {
-        setdiff(names(cal_1)[-1], c(".actual", ".prediction", ".residuals"))
+        # Each resample is a series of its own
+        c(calibration_id_cols(cal_1), if (is_resampled_calibration(cal_1)) ".resample")
     } else {
         character()
     }

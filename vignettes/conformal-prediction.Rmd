@@ -24,7 +24,7 @@ knitr::opts_chunk$set(
 
 
 
-fcflow integrates Conformal Prediction Intervals as part of its time series forecasting workflow. This tutorial showcases 2 methods for Conformal Prediction Intervals:
+fcflow integrates Conformal Prediction Intervals as part of its time series forecasting workflow. This tutorial showcases 2 methods for Conformal Prediction Intervals, and a third one that widens with the horizon:
 
 
 1. **Conformal Default Method:** Uses `qnorm()` to compute quantiles from out-of-sample (test set) residuals.
@@ -167,7 +167,7 @@ calibration_tbl
 
 ## Conformal Prediction
 
-With the calibration table in hand, we can now implement the conformal prediction interval. Currently, there are 2 methods implemented in `fc_forecast`:
+With the calibration table in hand, we can now implement the conformal prediction interval. Currently, there are 2 methods for one test set in `fc_forecast`:
 
 1. `conformal_default`: Uses `qnorm()` to compute quantiles from out-of-sample (test set) residuals.
 
@@ -272,6 +272,49 @@ forecast_future_tbl %>%
 ```
 
 
+## Intervals That Widen With the Horizon
+
+Both methods above use one test set and one interval width for every step ahead. Forecast errors usually grow with the horizon, so such intervals tend to be too wide at first and too narrow at the end.
+
+To estimate the error at each step, calibrate on several forecast origins. Pass resamples to `fc_calibrate()`: each model is refitted for every origin. The example uses one series and an assessment window as long as the forecast.
+
+```{r, paged.print = FALSE}
+m750_resamples <- time_series_cv(
+    m750,
+    assess      = "12 months",
+    skip        = "6 months",
+    cumulative  = TRUE,
+    slice_limit = 6
+)
+
+model_ets <- exp_smoothing() %>%
+    set_engine("ets") %>%
+    fit(value ~ date, data = m750)
+
+backtest_tbl <- fc_table(model_ets) %>%
+    fc_calibrate(new_data = m750_resamples)
+
+# Mean over the 6 origins
+backtest_tbl %>% fc_accuracy()
+```
+
+`conf_method = "normal_by_horizon"` then gives each step its own width. The model was fitted on all the data, so it needs no refit here.
+
+```{r}
+backtest_tbl %>%
+    fc_forecast(
+        h           = "12 months",
+        actual_data = m750 %>% filter(date >= as.Date("2010-01-01")),
+        conf_method = "normal_by_horizon"
+    ) %>%
+    plot_fc_forecast(
+        .interactive = interactive,
+        .title       = "Normal by Horizon"
+    )
+```
+
+The coverage is still approximate, and with few origins it tends to be below the nominal level.
+
 ## Summary
 
-This article estimated conformal prediction intervals for a global model with both the default and the split conformal methods, then applied them to a future forecast.
+This article estimated conformal prediction intervals for a global model with both the default and the split conformal methods, then applied them to a future forecast. It also calibrated a model on several forecast origins for intervals that widen with the horizon.

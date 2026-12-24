@@ -36,6 +36,9 @@ A single proportion between 0 and 1, such as 0.95.}
 estimated from the out-of-sample (test set) residuals. Despite the name, it is not a
 conformal method.
 \item \code{conformal_split}: Uses the split conformal inference method described by Lei \emph{et al} (2018)
+\item \code{normal_by_horizon}: A normal approximation with one standard deviation per step ahead, so
+intervals widen with the horizon. Needs a table calibrated on resamples (see
+\code{\link[=fc_calibrate]{fc_calibrate()}}). Not available for nested forecasting.
 }}
 
 \item{control}{Used to control verbosity and parallel processing. See \code{\link[=control_nested_fit]{control_nested_fit()}}.}

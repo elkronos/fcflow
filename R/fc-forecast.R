@@ -32,6 +32,10 @@
 #'
 #'  - `conformal_split`: Uses the split conformal inference method described by Lei _et al_ (2018)
 #'
+#'  - `normal_by_horizon`: A normal approximation with one standard deviation per step ahead, so
+#'    intervals widen with the horizon. Needs a table calibrated on resamples (see
+#'    [fc_calibrate()]). Not available for nested forecasting.
+#'
 #' @param keep_data Whether or not to keep the `new_data` and `actual_data` as extra columns in the results.
 #'  This can be useful if there is an important feature in the `new_data` and `actual_data` needed
 #'  when forecasting. A column with the name of a forecast column (`.model_id`, `.model_desc`,
@@ -155,7 +159,8 @@
 #' Confidence intervals (`.conf_lo`, `.conf_hi`) are estimated from the testing errors
 #' (out-of-sample residuals) stored by [fc_calibrate()].
 #' Each model (or each series, with `conf_by_id = TRUE`) gets one interval width, which is
-#' applied to every forecast row, whatever the horizon.
+#' applied to every forecast row, whatever the horizon. Only `conf_method = "normal_by_horizon"`
+#' gives each step ahead its own width.
 #'
 #' The intervals rest on two assumptions:
 #'
@@ -165,6 +170,11 @@
 #'   12-period test set describe errors up to 12 steps ahead. Errors usually grow with the
 #'   horizon, so intervals for later steps are likely too narrow. A message is shown when a
 #'   forecast covers more dates than its calibration data.
+#'
+#' Even within the calibration window, one width for all steps is usually too wide for the
+#' first steps and too narrow for the last ones. The errors of a single test set are also
+#' one draw: the same model can do much worse from the next origin. Calibrate on resamples
+#' (see [fc_calibrate()]) when the intervals matter.
 #'
 #' The confidence interval can be adjusted with the `conf_interval` parameter. The algorithm used
 #' to produce confidence intervals can be changed with the `conf_method` parameter.
@@ -187,7 +197,19 @@
 #' `ceiling(conf_interval * (n + 1))`-th smallest absolute calibration residual. A 95% interval
 #' needs at least 19 residuals; with fewer, the method uses the largest residual and warns.
 #'
-#' Both methods drop `NA` and infinite calibration residuals and warn when they do.
+#' _Normal By Horizon Method:_
+#'
+#' When `conf_method = "normal_by_horizon"`, the interval is a normal approximation like the default,
+#' but the root mean squared error is computed for each step ahead over the resamples.
+#' Where it would fall from one step to the next, it is averaged with its neighbours, so the
+#' intervals never get narrower with the horizon. Steps beyond the assessment window of the
+#' resamples keep its last width.
+#'
+#' The steps of the forecast are counted from its first date (of each series with
+#' `conf_by_id = TRUE`), so the forecast must start right after the data the models are fitted
+#' on. The coverage is approximate. With few resamples it tends to be below `conf_interval`.
+#'
+#' All methods drop `NA` and infinite calibration residuals and warn when they do.
 #'
 #' _What happens to the confidence interval after refitting models?_
 #'
@@ -309,7 +331,12 @@ fc_forecast <- function(object, new_data = NULL, h = NULL, actual_data = NULL,
 
     # Required arguments & messages
     if (is.null(new_data) && is.null(h)) {
-        if (all(c(".type", ".calibration_data") %in% names(object))) {
+        if (is_calibrated_on_resamples(object)) {
+            rlang::abort(c(
+                "Forecast requires `new_data` or `h`.",
+                i = "The table was calibrated on resamples, whose rows overlap the data the models are fitted on, so they are not forecast again."
+            ))
+        } else if (all(c(".type", ".calibration_data") %in% names(object))) {
             message("Using '.calibration_data' to forecast.")
         } else if (!is.null(actual_data)) {
             message("Using 'actual_data' to forecast. This may not be desirable for sequence models such as ARIMA.")
@@ -340,7 +367,11 @@ fc_forecast <- function(object, new_data = NULL, h = NULL, actual_data = NULL,
                 abort_message = abort_msg
             )
         } else {
-            calib_data <- first_calibration_data(object)
+            calib_data <- if (is_calibrated_on_resamples(object)) {
+                latest_resample_window(object)
+            } else {
+                first_calibration_data(object)
+            }
 
             validate_no_overlapping_dates(
                 data          = calib_data,
@@ -359,16 +390,33 @@ fc_forecast <- function(object, new_data = NULL, h = NULL, actual_data = NULL,
 
     check_conf_settings(conf_interval, conf_method)
 
+    if (identical(conf_method, "normal_by_horizon") && !is.null(conf_interval) &&
+        is_calibrated(object) && !is_calibrated_on_resamples(object)) {
+        cli::cli_abort(c(
+            "{.code conf_method = \"normal_by_horizon\"} needs a table calibrated on resamples.",
+            i = "One test set has a single error per horizon. Use {.code fc_calibrate(new_data = timetk::time_series_cv(...))}."
+        ))
+    }
+
     UseMethod("fc_forecast")
+}
+
+# Stops when a nested function is asked for intervals by horizon: nested fits
+# calibrate on one test set, which has no errors by horizon
+check_nested_conf_method <- function(conf_method, call = rlang::caller_env()) {
+    if (identical(conf_method, "normal_by_horizon")) {
+        cli::cli_abort("{.code conf_method = \"normal_by_horizon\"} needs calibration on resamples, which nested forecasting does not do.", call = call)
+    }
+    invisible(NULL)
 }
 
 # Stops unless the interval settings can be used
 check_conf_settings <- function(conf_interval, conf_method, call = rlang::caller_env()) {
 
     # arg_match() alone accepts a permutation of the choices, so require one string
-    conf_methods <- c("conformal_default", "conformal_split")
+    conf_methods <- c("conformal_default", "conformal_split", "normal_by_horizon")
     if (!rlang::is_string(conf_method)) {
-        cli::cli_abort("{.arg conf_method} must be a single string, either {.or {.val {conf_methods}}}.", call = call)
+        cli::cli_abort("{.arg conf_method} must be a single string: {.or {.val {conf_methods}}}.", call = call)
     }
     rlang::arg_match(conf_method, conf_methods, error_call = call)
 
@@ -439,6 +487,11 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
     } else {
         data_calibration <- data %>%
             dplyr::select(.model_id, .calibration_data)
+
+        # `h` extends the latest resample
+        if (is_calibrated_on_resamples(data)) {
+            data$.calibration_data <- rep(list(latest_resample_window(data)), nrow(data))
+        }
     }
 
     # Without intervals there is nothing to compute by id, so do not force
@@ -662,9 +715,9 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
             if (!keep_data) ret <- select_model_id_to_conf_hi(ret)
         }
 
-        # One interval width covers every horizon: say so when the forecast
-        # reaches further than the calibration data
-        inform_horizon_beyond_calibration(ret, data_calibration, id_col = ci_id_col)
+        # Errors are known up to the end of the calibration window: say so
+        # when the forecast reaches further
+        inform_horizon_beyond_calibration(ret, data_calibration, id_col = ci_id_col, conf_method = conf_method)
 
     }
 
@@ -698,7 +751,7 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
 # further out are likely too narrow. Shown on every such forecast: a frequency
 # limit would also count forecasts run inside suppressMessages(), as nested
 # fits and refits do, and hide the message from the user's own forecasts.
-inform_horizon_beyond_calibration <- function(forecast, data_calibration, id_col = NULL) {
+inform_horizon_beyond_calibration <- function(forecast, data_calibration, id_col = NULL, conf_method = "conformal_default") {
 
     pred <- forecast[forecast$.key %in% "prediction", , drop = FALSE]
     if (nrow(pred) == 0) return(invisible(NULL))
@@ -708,6 +761,11 @@ inform_horizon_beyond_calibration <- function(forecast, data_calibration, id_col
 
         cal <- data_calibration$.calibration_data[[i]]
         if (!is.data.frame(cal) || nrow(cal) == 0) next
+
+        # Resamples can overlap: count each horizon once
+        if (is_resampled_calibration(cal)) {
+            cal <- dplyr::distinct(cal[c(".horizon", if (!is.null(id_col)) intersect(id_col, names(cal)))])
+        }
 
         model_id <- data_calibration$.model_id[i]
         pred_i   <- pred[pred$.model_id %in% model_id, , drop = FALSE]
@@ -753,8 +811,10 @@ inform_horizon_beyond_calibration <- function(forecast, data_calibration, id_col
             "Some forecasts reach further than their calibration data.",
             "*" = example,
             i = paste0(
-                "The interval width is the same at every horizon and comes from errors within the ",
-                "calibration window, so intervals beyond it are likely too narrow."
+                "The interval width ",
+                if (conf_method == "normal_by_horizon") "stays the same beyond the calibration window"
+                else "is the same at every horizon and comes from errors within the calibration window",
+                ", so intervals beyond it are likely too narrow."
             )
         )
     )
@@ -849,7 +909,7 @@ select_model_id_to_conf_hi <- function(x) {
 find_calibration_id <- function(calibration_list) {
     for (cal in calibration_list) {
         if (is.data.frame(cal)) {
-            extra <- setdiff(names(cal)[-1], c(".actual", ".prediction", ".residuals"))
+            extra <- calibration_id_cols(cal)
             return(if (length(extra) == 1) extra else NULL)
         }
     }
@@ -965,18 +1025,41 @@ safe_conf_interval_map <- function(data, data_calibration, conf_interval, conf_m
         data <- data[order(model_group), ]
     }
 
-    # A failed calibration (NA) has no residuals to read
-    residuals <- lapply(data_calibration$.calibration_data, function(calibration) {
-        tryCatch(finite_residuals(calibration$.residuals), error = function(e) NULL)
-    })
+    set <- match(data$.model_id, data_calibration$.model_id)
 
-    ci <- conformal_interval_cols(
-        value         = forecast_values(data),
-        residuals     = residuals,
-        set           = match(data$.model_id, data_calibration$.model_id),
-        conf_interval = conf_interval,
-        conf_method   = conf_method
-    )
+    if (conf_method == "normal_by_horizon") {
+
+        cals <- purrr::map(data_calibration$.calibration_data, function(cal) {
+            if (is_resampled_calibration(cal)) cal[is.finite(cal$.residuals), c(".residuals", ".horizon")]
+        })
+        warn_few_resamples(
+            horizons = purrr::map(cals, ".horizon")[data_calibration$.model_id %in% pred_model_ids],
+            labels   = paste("model", used_calibration$.model_id)
+        )
+        ci <- horizon_interval_cols(
+            value         = forecast_values(data),
+            index         = data$.index,
+            residuals     = purrr::map(cals, ".residuals"),
+            horizons      = purrr::map(cals, ".horizon"),
+            set           = set,
+            conf_interval = conf_interval
+        )
+
+    } else {
+
+        # A failed calibration (NA) has no residuals to read
+        residuals <- lapply(data_calibration$.calibration_data, function(calibration) {
+            tryCatch(finite_residuals(calibration$.residuals), error = function(e) NULL)
+        })
+
+        ci <- conformal_interval_cols(
+            value         = forecast_values(data),
+            residuals     = residuals,
+            set           = set,
+            conf_interval = conf_interval,
+            conf_method   = conf_method
+        )
+    }
 
     other_cols <- setdiff(names(data), ".model_id")
     bind_conf_cols(as.list(data)[c(".model_id", other_cols)], ci, nrow(data))
@@ -1048,13 +1131,35 @@ safe_conf_interval_map_by_id <- function(data, data_calibration, conf_interval, 
         ), class = "fc_id_not_calibrated")
     }
 
-    ci <- conformal_interval_cols(
-        value         = forecast_values(data),
-        residuals     = set_residuals,
-        set           = keys[[set_col]],
-        conf_interval = conf_interval,
-        conf_method   = conf_method
-    )
+    if (conf_method == "normal_by_horizon") {
+
+        set_horizons <- unname(split(
+            calibration_tbl$.horizon[finite],
+            factor(set_of_row[finite], levels = sets[[set_col]])
+        ))
+        warn_few_resamples(
+            horizons = set_horizons[used[[set_col]]],
+            labels   = paste0("model ", used$.model_id, " (", used[[id_col]], ")")
+        )
+        ci <- horizon_interval_cols(
+            value         = forecast_values(data),
+            index         = data$.index,
+            residuals     = set_residuals,
+            horizons      = set_horizons,
+            set           = keys[[set_col]],
+            conf_interval = conf_interval
+        )
+
+    } else {
+
+        ci <- conformal_interval_cols(
+            value         = forecast_values(data),
+            residuals     = set_residuals,
+            set           = keys[[set_col]],
+            conf_interval = conf_interval,
+            conf_method   = conf_method
+        )
+    }
 
     other_cols <- setdiff(names(data), group_cols)
     bind_conf_cols(c(as.list(keys)[group_cols], as.list(data)[other_cols]), ci, nrow(data))

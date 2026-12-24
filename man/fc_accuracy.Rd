@@ -16,7 +16,8 @@ fc_accuracy(
 \arguments{
 \item{object}{A Model Table}
 
-\item{new_data}{A \code{tibble} to predict and calculate residuals on.
+\item{new_data}{A \code{tibble} to predict and calculate residuals on, or resamples
+(see \code{\link[=fc_calibrate]{fc_calibrate()}}).
 If provided, overrides any calibration data.}
 
 \item{metric_set}{A \code{yardstick::metric_set()} that is used to summarize one or more
@@ -75,6 +76,12 @@ other cases, which a global model on panel data meets on every call, it is
 shown once per R session. A call wrapped in \code{suppressWarnings()} uses up that
 one showing. Set \code{options(rlib_warning_verbosity = "verbose")} to see it on
 every call.
+
+\strong{Resamples}
+
+For a table calibrated on resamples (see \code{\link[=fc_calibrate]{fc_calibrate()}}), each metric is computed for
+every resample, and \code{fc_accuracy()} returns the mean. A metric that cannot be
+computed for one of them, such as \code{rsq()} of a flat forecast, is \code{NA}.
 
 \strong{Failed Models}
 
