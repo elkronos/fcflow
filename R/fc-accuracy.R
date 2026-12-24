@@ -296,7 +296,7 @@ warn_accuracy_failures <- function(data, acc_results, acc_failed, metric_set,
             paste(failed_ids, collapse = ", "), ". Their metrics are NA."
         ),
         bullets
-    ))
+    ), class = "fc_models_failed")
 }
 
 # Warns about metrics that could not be computed for some ids (see
@@ -333,7 +333,7 @@ warn_accuracy_metric_errors <- function(model_ids, metric_errors, single_row = F
             if (by_group) " for some series", ". They are NA:"
         ),
         bullets
-    ))
+    ), class = "fc_models_failed")
 }
 
 # Warns about models without a prediction for some rows. yardstick leaves these

@@ -211,7 +211,10 @@ test_that("intervals by id handle failed models, unknown ids and id types", {
     cal  <- p2_cal_tbl(p2_cal(c(-2, 1, 3, -1, 2), ids), NA)
 
     for (method in c("conformal_default", "conformal_split")) {
-        ci <- fcflow:::safe_conf_interval_map_by_id(data, cal, 0.8, id = "id", conf_method = method)
+        expect_warning(
+            ci <- fcflow:::safe_conf_interval_map_by_id(data, cal, 0.8, id = "id", conf_method = method),
+            class = "fc_id_not_calibrated"
+        )
         known <- data$.model_id %in% 1 & data$id %in% ids
         expect_false(anyNA(ci$.conf_lo[known]))
         expect_true(all(is.na(ci$.conf_lo[!known])))
@@ -219,9 +222,15 @@ test_that("intervals by id handle failed models, unknown ids and id types", {
     }
 
     # No series has calibration residuals: logical NA with conformal_split
-    ci <- fcflow:::safe_conf_interval_map_by_id(p2_rows(1, 2, "new"), cal, 0.8, id = "id", conf_method = "conformal_split")
+    expect_warning(
+        ci <- fcflow:::safe_conf_interval_map_by_id(p2_rows(1, 2, "new"), cal, 0.8, id = "id", conf_method = "conformal_split"),
+        class = "fc_id_not_calibrated"
+    )
     expect_identical(ci$.conf_lo, rep(NA, 2))
-    ci <- fcflow:::safe_conf_interval_map_by_id(p2_rows(1, 2, "new"), cal, 0.8, id = "id", conf_method = "conformal_default")
+    expect_warning(
+        ci <- fcflow:::safe_conf_interval_map_by_id(p2_rows(1, 2, "new"), cal, 0.8, id = "id", conf_method = "conformal_default"),
+        class = "fc_id_not_calibrated"
+    )
     expect_identical(ci$.conf_lo, rep(NA_real_, 2))
 
     # A factor id is matched to a character calibration id by its labels and

@@ -86,6 +86,9 @@ Changes to defaults and results:
 - `fc_table()` and `as_fc_table()` use the names of their models as descriptions: `fc_table(trend = fit_lm)` gives the description "trend". Models without a name keep the description made from the model.
 - `fc_nested_fit()` uses the names of the models in `...` or `model_list` as their descriptions, exactly as given, in the model tables, accuracy, forecasts and error report, and `fc_nested_refit()` keeps them. Models without a name keep the shortened description, such as "ETSMADM" for "ETS(M,AD,M)".
 - `fc_refit()` keeps a description you chose, as `fc_nested_refit()` does: a name given in `fc_table(my_arima = fit)`, a description set with `update_model_description()`, or a workflow id that `fc_fit_workflowset()` used. Only a description made from the model changes when the refit changes the model: it becomes "UPDATE: " and the new description, and in the model table of a nested fit the shortened description, such as "ETSMAA", becomes the shortened new description. Before, a refit that changed the model replaced any description. The `.model_desc` column of the refit table no longer carries the names given to the models.
+- The default range of `damping_smooth()` changes from 0 to 2 to 0.8 to 1. With a damping parameter above 1 the forecast grows without bound.
+- Tuning `season` of `prophet_reg()` and `prophet_boost()` tries "additive" and "multiplicative". It also tried "none", which prophet fits as "additive".
+- `recursive()` for panel data forecasts an id without rows in `train_tail` from its own earlier predictions, when they are all the lags need. These rows used to be `NA`.
 
 Fixes for results that were wrong without any warning:
 
@@ -124,6 +127,16 @@ Fixes for results that were wrong without any warning:
 - `fc_accuracy()` warns when a model has no prediction for some test rows, and `fc_nested_fit()` logs it. Its metrics cover fewer rows than those of the other models, so it could be selected as the best model.
 - In-sample calibration warns when `new_data` has other outcome values than the training data, because it uses the stored training values.
 - `fc_refit()` warns when a parsnip model was trained with case weights, which the refit does not have. Workflows keep theirs. xgboost fits do not record their weights, so they give no warning.
+- Engines that read rows as consecutive periods (ARIMA, ETS, smooth, ADAM, Croston, Theta, STLM, TBATS, NNETAR, THIEF and boosted ARIMA) sort the training rows by date. Rows in another order, such as newest first, were modeled backwards: on AirPassengers an ETS forecast had a MAE of 355 instead of 23.
+- Panel `recursive()` models used wrong history for ids whose part of `train_tail` is shorter than the longest one, and a short `train_tail` could hide rows that a lag needs.
+- `seasonal_reg()` with the stlm engines added a season twice when two periods resolve to the same number, such as "auto" and "weekly" for daily data.
+- Period and window phrases of several months, quarters, hours or minutes count that many units. `window_size = "8 months"` used 6 rows of monthly data. "18 months" and "48 hours" gave an error.
+- "1 year" and similar phrases count a whole year for a series that touches only two calendar years. 22 months from February gave a season of 11.
+- A regressor named `t` was replaced by prophet's scaled time in `prophet_reg()`. Regressors with a name that prophet reserves, such as `trend`, now work.
+- `fc_nested_select_best()` finds the direction of a metric made with `yardstick::metric_tweak()` under another name. It minimized such metrics and could select the worst model.
+- `fc_nested_refit()` logs an error for an id without `.future_data`. It used to log a forecast of the test dates as the future forecast.
+- `nest_timeseries()` with a quoted id and `.length_actual` dropped every id but the last.
+- The `durbin_watson` statistic of `fc_residuals_test()` is not biased by missing residuals.
 
 Fixes for errors and lost output:
 
@@ -170,6 +183,15 @@ Fixes for errors and lost output:
 - The print methods of model tables, forecasts, nested tables, nested forecasts and nested splits return the object invisibly. They returned a copy without its class, or for nested splits the printed text.
 - `predict()` on a recursive object that is neither a parsnip model nor a workflow stops with a clear error instead of "object 'ret' not found".
 - Printing an `arima_boost()` or `prophet_boost()` fit without regressors shows "None (no external regressors)" for the XGBoost model instead of a bare `NULL`.
+- A character or factor regressor with one level in the training data is dropped alone. It used to make the model drop every regressor.
+- Combined ADAM and smooth models, models with a `probability_model` and models with a multistep loss forecast after `saveRDS()` and `readRDS()`, and when fitted on a parallel worker.
+- A regressor named `drift` works with the `arima` and `auto_arima` engines.
+- Dates of class `yearmon` and `yearqtr` work with "auto" and time-based periods.
+- `predict()` with a zero-row `new_data` returns zero rows for the engines that forecast by horizon.
+- `plot_fc_forecast()` shows one-step forecasts as points when the panels of a grouped plot end at different dates, and a small `.legend_max_width` no longer turns actual values into a model.
+- `fc_nested_forecast()` keeps `conf_interval = NULL` from `fc_nested_fit()`.
+- After a failed `parallel_start()`, no stopped workers stay registered, and `.export_vars` finds variables of the calling function.
+- `fc_refit()` detects ranger `case.weights`, and a failed refit keeps its description.
 
 New warnings and messages:
 
@@ -186,6 +208,13 @@ New warnings and messages:
 - `fc_forecast()` warns about arguments in `...` that it does not use: every argument when `h` is not used, and with `h` every argument other than the `timetk::future_frame()` arguments it passes on. A misspelled argument such as `conf_level` used to be ignored without a word.
 - `fc_calibrate()` warns about any argument in `...`, which it never used. Its help page had said they were passed to `fc_forecast()`.
 - `fc_accuracy()`, `fc_residuals()` and `fc_residuals_test()` warn under their own name about arguments in `...` that they do not use. They pass `id` to `fc_calibrate()`, and `fc_residuals_test()` also `quiet`, only when they calibrate `new_data`. A misspelled argument, such as `metric_sett` in `fc_accuracy()`, used to be ignored without a word.
+- Fitting one of the engines above on data that repeats dates, such as several series in one table, gives a warning. These engines fit one series.
+- `fc_nested_fit()`, `fc_nested_refit()` and `fc_nested_forecast()` warn when dates or intervals of a result are not reliable. They used to drop every warning of the steps inside.
+- `fc_calibrate()` and `fc_forecast()` warn when a recipe step with `skip = TRUE` transforms the outcome, because predictions and actual values can then be on different scales.
+- `fc_forecast(conf_by_id = TRUE)` names the ids without calibration rows.
+- Failed calibrations give the reason, and warnings of `fc_refit()` and `fc_fit_workflowset()` name the model, also from parallel workers.
+- `naive_reg()` and `window_reg()` name an id or date column that clashes with a column of the stored model.
+- `fc_nested_fit()` checks `conf_interval` and `conf_method` before it fits models.
 
 Parallel processing:
 
@@ -212,6 +241,7 @@ New functions, arguments and attributes:
 - `prophet_reg()` and `prophet_boost()` accept `growth = "flat"` for a constant trend, which needs prophet 1.0 or later. Before, "flat" was replaced by "linear" with a message. The `growth()` tuning parameter keeps its values, "linear" and "logistic", so existing grids do not change; to tune a flat trend, add it with `growth(values = c("linear", "logistic", "flat"))`.
 - `fc_forecast()` passes the `timetk::future_frame()` arguments `.inspect_weekdays`, `.inspect_months`, `.skip_values` and `.insert_values` from `...` to the new data that `h` builds, for example to skip holidays. `.date_var` is not among them: the date column comes from the data.
 - `arima_args` engine argument for `arima_boost()`: a named list passed to `forecast::Arima()` or `forecast::auto.arima()`, for example `optim.control` or `fixed`. `set_engine()` sends the arguments that the engine does not name to XGBoost, so these options had no way to reach the ARIMA model. A value in `arima_args` takes precedence over an engine argument of the same name. The `arima_xgboost` engine still fits with `method = "CSS-ML"`, so existing fits do not change; `arima_args = list(method = "ML")` matches the `arima` engine of `arima_reg()`.
+- `extract_nested_warning_report()` returns the warnings of a nested fit, refit or forecast per id, model and stage.
 
 Internal changes:
 

@@ -149,7 +149,10 @@ fc_refit.fc_tbl <- function(object, data, ..., control = control_refit()) {
     ret$.model_desc <- refit_model_desc(
         desc = model_desc_user_vec,
         old  = model_desc_fc_old_vec,
-        new  = unname(purrr::map_chr(ret$.model, get_model_description))
+        # A model that failed to refit keeps its description
+        new  = unname(purrr::map_chr(ret$.model, function(m) {
+            if (is.null(m)) NA_character_ else get_model_description(m)
+        }))
     )
 
     # Record the dates of the refit data, and whether the calibration in the
@@ -368,12 +371,13 @@ fc_refit_sequential <- function(object, data, ..., control) {
             cli::cli_alert_info(cli::col_grey("Refitting Model: Model ID {id}"))
         }
 
-        ret <- with_task_seed(seed, rng_kind = rng_kind, safe_fc_refit(
+        ret <- with_task_warnings(with_task_seed(seed, rng_kind = rng_kind, safe_fc_refit(
             obj,
             data    = new_data,
             control = control,
             ...
-        ))
+        )))
+        signal_task_warnings(ret$warnings, id)
 
         res <- ret %>% purrr::pluck("result")
 
@@ -390,12 +394,10 @@ fc_refit_sequential <- function(object, data, ..., control) {
         return(res)
     }
 
-    ret <- data %>%
-        dplyr::ungroup() %>%
-        dplyr::mutate(.model = purrr::pmap(
-            .l         = list(.model, .model_id, .env$seeds),
-            .f         = .env$refit_one
-        ))
+    # Refit outside dplyr::mutate(), which would wrap the warnings
+    ret    <- dplyr::ungroup(data)
+    models <- purrr::pmap(list(ret$.model, ret$.model_id, seeds), refit_one)
+    ret    <- dplyr::mutate(ret, .model = .env$models)
 
     # PRINT TOTAL TIME
     if (control$verbose) {
@@ -468,6 +470,8 @@ fc_refit_parallel <- function(object, data, ..., control) {
             if (!is.null(e)) message(stringr::str_glue("Model {id} Error: {conditionMessage(e)}"))
         }
     )
+
+    purrr::walk2(mod_list, ret$.model_id, function(x, id) signal_task_warnings(x$warnings, id))
 
     # Recombine models with model table
     ret <- ret %>%
@@ -544,7 +548,8 @@ refit_models_foreach <- function(models, seeds, new_data, control, dots,
                                  rng_kind, safe_refit, `%op%`) {
 
     # foreach exports objects from this frame only, so bind the helper here
-    with_task_seed <- with_task_seed
+    with_task_seed     <- with_task_seed
+    with_task_warnings <- with_task_warnings
 
     if (!refit_model_tasks(control$allow_par)) {
         return(
@@ -556,12 +561,12 @@ refit_models_foreach <- function(models, seeds, new_data, control, dots,
                 .verbose  = FALSE
             ) %op% {
 
-                mod <- with_task_seed(seed, rng_kind = rng_kind, do.call(
+                mod <- with_task_warnings(with_task_seed(seed, rng_kind = rng_kind, do.call(
                     safe_refit,
                     c(list(models[[i]], new_data, control = control), dots)
-                ))
+                )))
 
-                list(res = mod$result, err = mod$error)
+                list(res = mod$result, err = mod$error, warnings = mod$warnings)
 
             }
         )
@@ -581,12 +586,12 @@ refit_models_foreach <- function(models, seeds, new_data, control, dots,
         .verbose  = FALSE
     ) %op% {
 
-        mod <- with_task_seed(seed, rng_kind = rng_kind, do.call(
+        mod <- with_task_warnings(with_task_seed(seed, rng_kind = rng_kind, do.call(
             safe_refit,
             c(list(model_env$model, new_data, control = control), dots)
-        ))
+        )))
 
-        list(res = mod$result, err = mod$error)
+        list(res = mod$result, err = mod$error, warnings = mod$warnings)
 
     }
 }
@@ -652,7 +657,7 @@ warn_dropped_case_weights <- function(models, model_ids) {
     weighted <- purrr::map_lgl(models, function(object) {
         if (!inherits(object, "model_fit") || !is.list(object$fit) || isS4(object$fit)) return(FALSE)
         call <- object$fit[["call", exact = TRUE]]
-        is.call(call) && !is.null(call[["weights"]])
+        is.call(call) && any(c("weights", "case.weights") %in% names(call))
     })
     if (!any(weighted)) return(invisible(NULL))
     rlang::warn(c(

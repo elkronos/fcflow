@@ -49,7 +49,10 @@ parse_index_from_data.data.frame <- function(data) {
         idx_col <- timetk::tk_get_timeseries_variables(data)[1]
         idx     <- data %>% timetk::tk_index() # Will generate an error if no time series index
     }, error = function(e) {
-        rlang::abort("No date or date-time variable provided. Please supply a date or date-time variable as a predictor.")
+        rlang::abort(c(
+            "No date or date-time variable provided. Please supply a date or date-time variable as a predictor.",
+            i = "In a workflow, use `add_recipe()`: `add_formula()` converts dates to numbers."
+        ))
     })
 
     return(tibble::tibble(!! idx_col := idx))
@@ -103,29 +106,31 @@ parse_period_from_index.data.frame <- function(data, period) {
 # one counts.
 index_frequency <- function(idx, period) {
 
+    # timetk knows the periods of dates only. Both classes count in years.
+    if (inherits(idx, c("yearmon", "yearqtr"))) {
+        months <- round(as.numeric(idx) * 12)
+        idx    <- as.Date(sprintf("%04d-%02d-01", months %/% 12, months %% 12 + 1))
+    }
+
     if (!inherits(idx, c("Date", "POSIXct")) || length(idx) <= 1) {
         return(timetk::tk_get_frequency(idx, period, message = TRUE))
     }
 
     count_rows <- function(unit) {
-        n_days <- several_days(unit)
-        bucket <- if (is.null(n_days)) {
-            lubridate::floor_date(idx, unit)
-        } else {
-            # floor_date() starts such periods again every month
-            day <- if (inherits(idx, "POSIXct")) {
-                as.numeric(lubridate::force_tz(idx, "UTC")) / 86400
-            } else {
-                as.numeric(idx)
-            }
-            # A tenth of a second, against rounding at the window ends
-            floor((day - day[1]) / n_days + 1e-6 / n_days)
-        }
+        # floor_date() starts periods of several units again every month, day or
+        # hour: it cuts a year into 8 and 4 months for "8 months"
+        window <- period_windows(idx, unit)
+        bucket <- if (is.null(window) || window$n == 1) lubridate::floor_date(idx, unit) else window$number
         n      <- tabulate(match(bucket, unique(bucket)))
-        if (length(n) < 3) return(max(n))
+        if (length(n) < 3) {
+            # 11 + 11 months in two calendar years: count the first 12 months
+            first <- if (!is.null(window) && max(window$number) >= 1) sum(window$number == 0) else 0
+            return(min(max(n, first), window$most))
+        }
         # Between two whole numbers, such as 13 and 14 weeks per quarter or
         # days of 24 and 25 hours, the lower one: ets() drops a season of 13.5
-        floor(stats::median(n[-c(1, length(n))]))
+        count <- floor(stats::median(n[-c(1, length(n))]))
+        if (is.null(window) || window$n == 1) count else min(count, window$most)
     }
     inform <- function(freq, unit) {
         message("frequency = ", freq, " observations per ", unit)
@@ -147,14 +152,87 @@ index_frequency <- function(idx, period) {
     1
 }
 
-# Length in days of a period of several days or weeks, such as "2 weeks".
-# NULL for other periods and for a single day or week, which floor_date() counts.
-several_days <- function(unit) {
-    parts <- regmatches(unit, regexec("^\\s*([0-9]+)\\s*(day|week)s?\\s*$", unit, ignore.case = TRUE))[[1]]
+# Windows of a period such as "8 months", counted from the first of the sorted
+# dates: the window number of each date, from 0, `n`, the number of units, and
+# `most`, the most rows a window can hold.
+# NULL for a period that is not a whole number of units.
+period_windows <- function(idx, unit) {
+
+    parts <- regmatches(unit, regexec(
+        "^\\s*([0-9]*)\\s*(sec|second|min|minute|hour|day|week|month|quarter|year)s?\\s*$",
+        unit, ignore.case = TRUE
+    ))[[1]]
     if (length(parts) == 0) return(NULL)
-    n <- as.numeric(parts[2]) * if (tolower(parts[3]) == "week") 7 else 1
-    if (as.numeric(parts[2]) < 2) return(NULL)
-    n
+    n    <- if (nzchar(parts[2])) as.numeric(parts[2]) else 1
+    size <- tolower(parts[3])
+    if (n < 1) return(NULL)
+
+    # A window that starts on a date holds 53 weekly dates of a year with 52.2
+    # weeks. Months have no fixed length, so monthly data has no such limit.
+    lt     <- as.POSIXlt(idx)
+    months <- lt$year * 12 + lt$mon
+    sparse <- anyDuplicated(months) == 0
+    step   <- stats::median(diff(as.numeric(as.POSIXct(idx)))) / 86400
+    days   <- n * c(
+        sec = 1 / 86400, second = 1 / 86400, min = 1 / 1440, minute = 1 / 1440, hour = 1 / 24,
+        day = 1, week = 7, month = 365.25 / 12, quarter = 365.25 / 4, year = 365.25
+    )[[size]]
+    most   <- if (sparse || step <= 1.01) Inf else max(floor(days / step + 0.01), 1)
+
+    if (size %in% c("month", "quarter", "year")) {
+        # Whole months since the first date. A series of month ends reaches the
+        # next month at its last day, also when that month is shorter. The day
+        # of data with at most one row per month does not matter: the last
+        # business day varies from the 28th to the 31st.
+        day     <- lt$mday + (lt$hour * 3600 + lt$min * 60 + lt$sec) / 86400
+        start   <- pmin(day[1], lubridate::days_in_month(idx) + day[1] %% 1)
+        elapsed <- months - months[1] - (!sparse & day < start - 1e-6)
+        return(list(number = elapsed %/% (n * c(month = 1, quarter = 3, year = 12)[[size]]), n = n, most = most))
+    }
+
+    # Clock time, so that a day with a time change is one day
+    secs <- if (inherits(idx, "POSIXct")) {
+        as.numeric(lubridate::force_tz(idx, "UTC"))
+    } else {
+        as.numeric(idx) * 86400
+    }
+    length_secs <- n * c(
+        sec = 1, second = 1, min = 60, minute = 60, hour = 3600, day = 86400, week = 604800
+    )[[size]]
+    # A tenth of a second, against rounding at the window ends
+    list(number = floor((secs - secs[1] + 0.1) / length_secs), n = n, most = most)
+}
+
+# ROW ORDER ----
+
+# The order that puts the rows of `x` in date order, or NULL when they are, or
+# when missing or repeated dates (several series) leave no single order. Rows
+# that are in order of any date column stay as they are.
+training_date_order <- function(x) {
+    is_sorted <- vapply(x, function(col) {
+        timetk::is_date_class(col) && !anyNA(col) && !is.unsorted(col, strictly = TRUE)
+    }, logical(1))
+    if (any(is_sorted)) return(NULL)
+
+    idx <- parse_index_from_data(x)[[1]]
+    if (anyNA(idx)) return(NULL)
+    if (anyDuplicated(idx) > 0) {
+        rlang::warn(c(
+            "The training data repeats dates.",
+            "x" = "The model takes the rows as consecutive periods of one series.",
+            "i" = "For several series, fit one model per series, for example with `fc_nested_fit()`."
+        ), class = "fc_repeated_dates")
+        return(NULL)
+    }
+    if (!is.unsorted(idx)) return(NULL)
+    order(idx)
+}
+
+# Puts the stored rows of a fit back in the order of the training data. `kept`:
+# the rows of the date-ordered data that `data` holds.
+restore_row_order <- function(data, row_order, kept = seq_len(nrow(data))) {
+    if (is.null(row_order)) return(data)
+    data[order(row_order[kept]), ]
 }
 
 # SKIPPED PERIODS ----

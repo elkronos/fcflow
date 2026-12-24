@@ -26,7 +26,7 @@ season(values = c("additive", "multiplicative", "none"))
 
 damping(values = c("none", "damped"))
 
-damping_smooth(range = c(0, 2), trans = NULL)
+damping_smooth(range = c(0.8, 1), trans = NULL)
 
 smooth_level(range = c(0.001, 0.999), trans = NULL)
 
@@ -60,6 +60,8 @@ If the error is multiplicative, the data must be non-negative.
 \item \code{smooth_level}: This is often called the "alpha" parameter used as the base level smoothing factor for exponential smoothing models.
 \item \code{smooth_trend}: This is often called the "beta" parameter used as the trend smoothing factor for exponential smoothing models.
 \item \code{smooth_seasonal}: This is often called the "gamma" parameter used as the seasonal smoothing factor for exponential smoothing models.
+\item \code{damping_smooth}: The damping parameter "phi" of a damped trend in the \code{smooth_es} engine.
+It must be above 0 and at most 1: the forecast grows without bound for larger values.
 }
 
 The smoothing parameters default to a range of 0.001 to 0.999 because

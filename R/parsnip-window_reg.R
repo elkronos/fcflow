@@ -350,6 +350,7 @@ window_function_fit_impl <- function(x, y, id = NULL,
     }
     idx_col   <- names(index_tbl)
     idx       <- timetk::tk_index(index_tbl)
+    check_reserved_columns(c(id, idx_col), "value")
 
 
     # VALUE COLUMN

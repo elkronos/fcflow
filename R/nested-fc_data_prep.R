@@ -165,7 +165,7 @@ extend_timeseries <- function(.data, .id_var, .date_var, .length_future, ...) {
 #' @rdname prep_nested
 nest_timeseries <- function(.data, .id_var, .length_future, .length_actual = NULL) {
 
-    id_var_expr    <- rlang::enquo(.id_var)
+    id_var_expr    <- unquoted_name(rlang::enquo(.id_var))
 
     # SPLIT FUTURE AND ACTUAL DATA
 
@@ -268,6 +268,7 @@ split_nested_timeseries <- function(.data, .length_test, .length_train = NULL, .
     if (!is.numeric(.length_test) || length(.length_test) != 1 || is.na(.length_test)) {
         rlang::abort("`.length_test` must be a single number of rows.")
     }
+    if (.length_test < 1) rlang::abort("`.length_test` must be 1 row or more.")
     use_dots(rlang::enquos(...), fn = "split_nested_timeseries")
 
     id_text <- nested_id_text(.data)

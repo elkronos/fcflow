@@ -6,9 +6,14 @@
 #' @param transform A transformation performed on `new_data` after
 #' each step of recursive algorithm.
 #'
-#' * __Transformation Function:__ Must have one argument `data` (see examples)
+#' * __Transformation Function:__ Must have one argument `data` (see examples).
+#'   It may only look back. A feature that uses later rows, such as a centered
+#'   rolling mean, differs between training and forecasting, because later rows are
+#'   not known yet.
 #'
-#' @param train_tail A tibble with tail of training data set.
+#' @param train_tail A tibble with tail of training data set. It must cover the longest
+#'  lag or window of `transform`. With fewer rows, a rolling mean with `.partial = TRUE`
+#'  or `na.rm = TRUE` is computed from too few values without a message.
 #' In most cases it'll be required to create some variables
 #' based on dependent variable.
 #' @param ... Not currently used.
@@ -16,9 +21,8 @@
 #'  A single quoted column name (e.g. `id = "id"`).
 #' @param chunk_size The size of the smallest lag used in `transform`. If the
 #' smallest lag necessary is n, the forecasts can be computed in chunks of n,
-#' which can dramatically improve performance. Defaults to 1. Non-integers are
-#' coerced to integer, e.g. `chunk_size = 3.5` will be coerced to integer via
-#' `as.integer()`.
+#' which can dramatically improve performance. Defaults to 1. Must be a whole
+#' number; other values stop with an error.
 #'
 #' `chunk_size` must not be larger than the smallest lag. The rows of a chunk
 #' are predicted together, so a lag that points to an earlier row of the same
@@ -263,11 +267,13 @@ recursive.model_fit <- function(object, transform, train_tail, id = NULL, chunk_
     .class_obj <- if(!is.null(id)){"recursive_panel"} else {"recursive"}
 
     check_chunk_size(chunk_size)
+    transform <- if (!is.null(id)) .prepare_panel_transform(transform) else .prepare_transform(transform)
+    check_recursive_id(id, train_tail)
 
     warn_recursive_outcome(outcome_transform_model_fit(object, train_tail))
 
     object$spec[["forecast"]]   <- .class_obj
-    object$spec[["transform"]]  <- if(!is.null(id)){.prepare_panel_transform(transform)} else {.prepare_transform(transform)}
+    object$spec[["transform"]]  <- transform
     object$spec[["train_tail"]] <- train_tail
     object$spec[["id"]]         <- id
     object$spec[["chunk_size"]] <- as.integer(chunk_size)
@@ -292,6 +298,8 @@ recursive.workflow <- function(object, transform, train_tail, id = NULL, chunk_s
 
     mld         <- object %>% workflows::extract_mold()
     y_var       <- names(mld$outcomes)
+
+    check_recursive_id(id, train_tail)
 
     warn_recursive_outcome(outcome_transform_workflow(mld, train_tail))
 
@@ -486,6 +494,7 @@ predict_recursive_model_fit <- function(object, new_data, type = NULL, opts = li
      )
 
      n_train_tail <- nrow(train_tail)
+     lag_cols     <- if (is.null(raw)) setdiff(model_fit_predictors(object, names(.first_slice)), y_var) else raw$used
 
      if (length(idx_sets) > 1){
          for (i in 2:length(idx_sets)) {
@@ -493,8 +502,17 @@ predict_recursive_model_fit <- function(object, new_data, type = NULL, opts = li
              transform_window_start <- min(idx_sets[[i]])
              transform_window_end   <- max(idx_sets[[i]]) + n_train_tail
 
-             #.nth_slice <- .transform(.temp_new_data[transform_window_start:transform_window_end,], nrow(new_data), idx_sets[[i]])
-             .nth_slice <- .transform(.temp_new_data[transform_window_start:transform_window_end,], length(idx_sets[[i]]))
+             transform_from <- function(start) {
+                 .transform(.temp_new_data[start:transform_window_end,], length(idx_sets[[i]]))
+             }
+             .nth_slice <- transform_from(transform_window_start)
+
+             # The window holds as many earlier rows as train_tail. When
+             # train_tail is shorter than the longest lag, a lag can point to
+             # an earlier row that is known but outside the window.
+             if (transform_window_start > 1 && lacks_history(.nth_slice, lag_cols)) {
+                 .nth_slice <- transform_from(1L)
+             }
 
              .nth_slice <- if (is.null(raw)) {
                  .nth_slice[names(.first_slice)]
@@ -674,23 +692,38 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
     # Row positions of each id in .temp_new_data (train tail first, then new
     # data), computed once instead of regrouping on every step
     temp_grp_rows <- split(seq_len(nrow(.temp_new_data)), .temp_new_data[[id]])
+    n_tail_by_id  <- purrr::map_int(temp_grp_rows, function(r) sum(r <= n_tail_rows))
+    lag_cols      <- if (is.null(raw)) setdiff(model_fit_predictors(object, names(.first_slice)), y_var) else raw$used
 
     if (length(idx_sets) > 1){
         for (i in 2:length(idx_sets)) {
 
-            transform_window_start <- min(idx_sets[[i]])
-            transform_window_end   <- max(idx_sets[[i]]) + n_train_tail
-
-            window_rows <- unlist(lapply(temp_grp_rows, function(r) {
-                if (transform_window_start > length(r)) return(integer(0))
-                r[transform_window_start:min(transform_window_end, length(r))]
-            }), use.names = FALSE)
+            # The rows of the chunk and up to `n_before` rows before them,
+            # counted from the end of each id's own tail: the tails can have
+            # different lengths
+            window_rows <- function(n_before) {
+                unlist(purrr::map2(temp_grp_rows, n_tail_by_id, function(r, n_tail) {
+                    first <- n_tail + min(idx_sets[[i]])
+                    last  <- min(n_tail + max(idx_sets[[i]]), length(r))
+                    if (first > last) return(integer(0))
+                    r[max(1, first - n_before):last]
+                }), use.names = FALSE)
+            }
 
             .temp_new_data[[y_var]] <- y_temp
 
-            .nth_slice <- .transform(.temp_new_data[window_rows, ] %>%
-                                         dplyr::group_by(!! .id),
-                                     idx_sets[[i]], id)
+            transform_window <- function(n_before) {
+                .transform(.temp_new_data[window_rows(n_before), ] %>%
+                               dplyr::group_by(!! .id),
+                           idx_sets[[i]], id)
+            }
+            .nth_slice <- transform_window(n_train_tail)
+
+            # When every tail is shorter than the longest lag, a lag can point
+            # to an earlier row that is known but outside the window
+            if (min(idx_sets[[i]]) > 1 && lacks_history(.nth_slice, lag_cols)) {
+                .nth_slice <- transform_window(Inf)
+            }
 
             target_rows <- row_lookup(.nth_slice)
 
@@ -882,6 +915,20 @@ check_chunk_size <- function(chunk_size) {
     invisible(NULL)
 }
 
+check_recursive_id <- function(id, train_tail) {
+    if (is.null(id)) return(invisible(NULL))
+    if (!rlang::is_string(id)) {
+        rlang::abort("`id` must be a quoted character string that is the name of an identifier column.", call = NULL)
+    }
+    if (!id %in% names(train_tail)) {
+        cli::cli_abort(c(
+            "`id` is not a column of `train_tail`: {.val {id}}.",
+            i = "The columns of `train_tail` are {.val {names(train_tail)}}."
+        ), call = NULL)
+    }
+    invisible(NULL)
+}
+
 abort_recursive_transform <- function(expected, transform) {
     cli::cli_abort(
         "{.arg transform} must be {expected}, not {.obj_type_friendly {transform}}.",
@@ -936,6 +983,12 @@ is_row_wise_step <- function(step) {
     )))
 }
 
+# TRUE for a recipe step that cleans or imputes values, or picks rows. These
+# keep the scale of the outcome.
+is_scale_keeping_step <- function(step) {
+    grepl("impute|ts_clean|smooth|window|slidify|naomit|filter|slice|sample", class(step)[1])
+}
+
 # TRUE when `processed` holds values that are not in `raw`
 has_other_values <- function(processed, raw) {
     processed <- processed[!is.na(processed)]
@@ -975,10 +1028,8 @@ outcome_transform_workflow <- function(mld, train_tail) {
     if (!y_var %in% names(train_tail) || !is.numeric(train_tail[[y_var]])) return(FALSE)
 
     blueprint$recipe$steps <- lapply(blueprint$recipe$steps, function(step) {
-        # Imputation and cleaning keep the scale of the outcome. Removing rows
-        # would remove those without lags.
-        cleans    <- grepl("impute|ts_clean|smooth|slidify|naomit|filter|slice|sample", class(step)[1])
-        step$skip <- cleans
+        # Removing rows would remove those without lags
+        step$skip <- is_scale_keeping_step(step)
         step
     })
     processed <- tryCatch(
@@ -1054,9 +1105,14 @@ recursive_raw_data <- function(new_data, predictors, blueprint, y_var, outcomes 
             if (!index_types_combine(train_tail[[nm]], data[[nm]])) data[[nm]] <- NULL
         }
 
+        used <- setdiff(names(blueprint$ptypes$predictors), y_var)
+
         forge <- function(slice, rows) {
 
-            for (nm in setdiff(intersect(names(slice), names(current)), y_var)) {
+            # The recipe reads only its own predictors. Other columns can have
+            # types that differ between windows, such as the levels of an
+            # ordered factor that `transform` creates.
+            for (nm in intersect(intersect(names(slice), names(current)), used)) {
                 current[[nm]] <<- replace_rows(current[[nm]], rows, slice[[nm]])
             }
 
@@ -1077,13 +1133,18 @@ recursive_raw_data <- function(new_data, predictors, blueprint, y_var, outcomes 
             out
         }
 
-        list(data = data, forge = forge)
+        list(data = data, forge = forge, used = used)
     }
 }
 
 # x[rows] <- value with the common type of both. Unchanged values keep x as is.
 replace_rows <- function(x, rows, value) {
     if (identical(vctrs::vec_slice(x, rows), value)) return(x)
+    # Ordered factors with other levels have no common type. The values are
+    # matched by label.
+    if (is.ordered(x) && is.factor(value) && !identical(levels(x), levels(value))) {
+        value <- factor(as.character(value), levels = levels(x), ordered = TRUE)
+    }
     ptype <- vctrs::vec_ptype_common(x, value)
     vctrs::vec_assign(vctrs::vec_cast(x, ptype), rows, vctrs::vec_cast(value, ptype))
 }
@@ -1112,6 +1173,28 @@ recursive_pred_column <- function(ret) {
         rlang::abort("Recursive models need a numeric `.pred` column from the model's `predict()` method.")
     }
     ret$.pred
+}
+
+# TRUE when a predictor that `transform` returned for the current chunk is
+# missing, so a longer window may fill it
+#
+# Columns of `slice` that a fitted parsnip model predicts from, or all of them
+# when the model does not say
+model_fit_predictors <- function(object, columns) {
+    preproc <- object$preproc
+    used    <- if (!is.null(preproc$ptype)) {
+        names(preproc$ptype)
+    } else if (!is.null(preproc$terms)) {
+        all.vars(stats::delete.response(stats::terms(preproc$terms)))
+    } else {
+        preproc$x_var %||% preproc$x_names
+    }
+    used <- intersect(columns, used)
+    if (length(used) > 0) used else columns
+}
+
+lacks_history <- function(slice, cols) {
+    any(vapply(intersect(cols, names(slice)), function(nm) anyNA(slice[[nm]]), logical(1)))
 }
 
 # NA PREDICTIONS ----

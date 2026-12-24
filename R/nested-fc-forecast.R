@@ -58,7 +58,7 @@
 #'
 #' @export
 fc_nested_forecast <- function(object, h = NULL, include_actual = TRUE,
-                                      conf_interval = attr(object, "conf_interval") %||% 0.95,
+                                      conf_interval = logged_conf_interval(object),
                                       conf_method = attr(object, "conf_method") %||% "conformal_default",
                                       id_subset = NULL,
                                       control = control_nested_forecast()) {
@@ -74,9 +74,16 @@ fc_nested_forecast <- function(object, h = NULL, include_actual = TRUE,
 
 }
 
+# The interval level of the fit: NULL when it was fitted without intervals, and
+# 0.95 for objects without the attribute
+logged_conf_interval <- function(object) {
+    if (isTRUE(attr(object, "no_conf_interval"))) return(NULL)
+    attr(object, "conf_interval") %||% 0.95
+}
+
 #' @export
 fc_nested_forecast.fc_nested_tbl <- function(object, h = NULL, include_actual = TRUE,
-                                                      conf_interval = attr(object, "conf_interval") %||% 0.95,
+                                                      conf_interval = logged_conf_interval(object),
                                                       conf_method = attr(object, "conf_method") %||% "conformal_default",
                                                       id_subset = NULL,
                                                       control = control_nested_forecast()) {
@@ -85,7 +92,7 @@ fc_nested_forecast.fc_nested_tbl <- function(object, h = NULL, include_actual = 
     force(conf_interval)
     force(conf_method)
 
-    logged_settings <- isTRUE(all.equal(conf_interval, attr(object, "conf_interval") %||% 0.95)) &&
+    logged_settings <- isTRUE(all.equal(conf_interval, logged_conf_interval(object))) &&
         identical(conf_method, attr(object, "conf_method") %||% "conformal_default")
 
     # New h is not used and the interval settings are the logged ones: return logged forecasts
@@ -323,7 +330,7 @@ nested_forecast_id <- function(x, d, f, id, id_text, h, conf_interval, conf_meth
         )
     }
 
-    list(fcast_tbl = fcast_tbl, error_list = log$get())
+    list(fcast_tbl = fcast_tbl, error_list = log$get(), warning_list = log$get_warnings())
 }
 
 nested_forecast_results <- function(object, results, id_text, conf_interval, conf_method, control, t1) {
@@ -337,6 +344,8 @@ nested_forecast_results <- function(object, results, id_text, conf_interval, con
     ret <- fcast_list %>% dplyr::bind_rows()
 
     error_tbl <- bind_nested_errors(error_list, id_text, object[[id_text]])
+
+    warning_tbl <- bind_nested_warnings(results, id_text, object[[id_text]])
 
     # FINISH TIMING ----
 
@@ -355,12 +364,14 @@ nested_forecast_results <- function(object, results, id_text, conf_interval, con
     attr(ret, "conf_interval")       <- conf_interval
     attr(ret, "conf_method")         <- conf_method
     attr(ret, "error_tbl")           <- error_tbl
+    attr(ret, "warning_tbl")         <- warning_tbl
     attr(ret, "fit_column")          <- attr(object, "fit_column")
     attr(ret, "time_elapsed")        <- time_elapsed
 
     if (nrow(attr(ret, "error_tbl")) > 0) {
         rlang::warn("Some .model_tables had errors during forecasting. Use `extract_nested_error_report()` to review errors.")
     }
+    signal_nested_warnings(warning_tbl)
 
     return(ret)
 

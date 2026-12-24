@@ -68,6 +68,9 @@
 parallel_start <- function(..., .method = c("parallel", "spark", "future"),
                            .export_vars = NULL, .packages = NULL) {
 
+    # Exported variables are looked up where the user called from
+    export_env <- parent.frame()
+
     meth <- tolower(.method[1])
 
     if (!meth %in% c("parallel","spark","future")) {
@@ -117,8 +120,10 @@ parallel_start <- function(..., .method = c("parallel", "spark", "future"),
             !requireNamespace("doParallel", quietly = TRUE)) {
             rlang::abort("The 'parallel' and 'doParallel' packages are required for `.method = 'parallel'`.")
         }
-        # If we previously created a cluster, stop it before creating a new one
-        stop_tracked_cluster()
+        # If we previously created a cluster, stop it before creating a new one.
+        # parallel_stop() also resets the future plan and the foreach backend,
+        # so nothing points to the stopped cluster if a later step fails.
+        if (isTRUE(.fc_parallel$created)) parallel_stop()
 
         # Step 1: Create the cluster and track it at once, so parallel_stop()
         #   can close it even when a later step fails
@@ -141,7 +146,7 @@ parallel_start <- function(..., .method = c("parallel", "spark", "future"),
             }
             # Step 4: Export variables (if provided)
             if (!is.null(.export_vars)) {
-                parallel::clusterExport(cl, varlist = .export_vars)
+                parallel::clusterExport(cl, varlist = .export_vars, envir = export_env)
                 # Futures erase the workers' global environment but not the
                 #   environments attached to their search path. Only the
                 #   names are sent, so each worker attaches the values that
@@ -505,6 +510,30 @@ with_task_seed <- function(seed, expr, rng_kind = RNGkind()) {
     suppressWarnings(do.call(set.seed, task_seed_args(seed, rng_kind)))
 
     expr
+}
+
+# Runs `expr` (a task that returns a list, as purrr::safely() does) and adds
+# the warnings it gave as `warnings`. Workers of a doParallel cluster drop
+# warnings, so tasks return them and signal_task_warnings() gives them in the
+# main session.
+with_task_warnings <- function(expr) {
+    caught <- list()
+    ret <- withCallingHandlers(expr, warning = function(w) {
+        caught[[length(caught) + 1]] <<- list(
+            message = conditionMessage(w),
+            class   = setdiff(class(w), c("simpleWarning", "rlang_warning", "warning", "condition"))
+        )
+        invokeRestart("muffleWarning")
+    })
+    ret$warnings <- unique(caught)
+    ret
+}
+
+signal_task_warnings <- function(warnings, label) {
+    for (w in warnings) {
+        rlang::warn(paste0("Model ", label, ": ", w$message), class = w$class, call = NULL)
+    }
+    invisible(NULL)
 }
 
 # Arguments of set.seed() for a seed and the kinds from RNGkind(). R 4.7.0 adds

@@ -264,7 +264,7 @@ calibration_tbl %>%
 From visualizing the test set forecast:
 
 - __Models 1&2: ARIMA & ARIMA Boost__ are performing well. Both models have "auto" components because we used Auto ARIMA. The XGBoost component has parameters that were specified. We can possibly get better accuracy by tuning, but because the ARIMA component is working well on this data, additional improvement may be low. 
-- __Model 3: ETS(M,A,A)__ is performing the best. The 80% confidence interval is the most narrow of the bunch, indicating the hold out set is modeled well. 
+- __Model 3: ETS(M,A,A)__ is performing the best. The 95% confidence interval is the most narrow of the bunch, indicating the hold out set is modeled well. 
 - __Model 4: PROPHET__ is comparable to the ARIMA models, but has a slightly wider test error confidence interval. 
 - __Model 5: LM__ is over-shooting the local trend. This is because the trend component is a simple linear line, which doesn't account for the change points. 
 - __Model 6: EARTH__ is overfitting the local trend. This is because we did not tune the number of change points, so the algorithm is auto-calculating the change points. 
@@ -280,7 +280,7 @@ We can use `fc_accuracy()` to collect common accuracy metrics. The default repor
 - __RMSE__ - Root mean squared error, `rmse()`
 - __RSQ__ - R-squared, `rsq()`
 
-These of course can be customized following the rules for creating new yardstick metrics, but the defaults are very useful. Refer to `default_forecast_accuracy_metrics()` to learn more.
+These of course can be customized following the rules for creating new yardstick metrics, but the defaults are very useful. Refer to `default_forecast_accuracy_metric_set()` to learn more.
 
 `table_fc_accuracy()` formats the results as an interactive (`reactable`) or static (`gt`) table. 
 

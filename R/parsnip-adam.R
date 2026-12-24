@@ -409,6 +409,13 @@ adam_fit_impl <- function(x, y, period = "auto", p = 0, d = 0, q = 0, P = 0, D =
                            ...) {
 
 
+    # The engine takes the rows as consecutive periods
+    row_order <- training_date_order(x)
+    if (!is.null(row_order)) {
+        x <- x[row_order, , drop = FALSE]
+        y <- y[row_order]
+    }
+
     # X & Y
     # Expect outcomes  = vector
     # Expect predictor = data.frame
@@ -516,12 +523,12 @@ adam_fit_impl <- function(x, y, period = "auto", p = 0, d = 0, q = 0, P = 0, D =
         ),
 
         # Data - Date column (matches original), .actual, .fitted, and .residuals columns
-        data = tibble::tibble(
+        data = restore_row_order(tibble::tibble(
             !! idx_col  := idx,
             .actual      =  as.numeric(fit_adam$data[,1]),
             .fitted      =  as.numeric(fit_adam$fitted),
             .residuals   =  as.numeric(fit_adam$residuals)
-        ),
+        ), row_order),
 
         # Preprocessing Recipe (prepped) - Used in predict method
         extras = list(
@@ -554,17 +561,47 @@ predict.Adam_fit_impl <- function(object, new_data, ...) {
 # model: smooth::adam() with a fitted model as `model` reuses its parameters
 # without estimating them again. Fits from older smooth versions have no
 # such object and are returned as they are.
-refresh_adam_cpp <- function(model) {
+#
+# A combined model has such an object in each of its models, and a model with
+# an occurrence part has one there ("general" has two, in modelA and modelB).
+# An occurrence part keeps only the outcome, so it takes `data`, with the
+# regressors, from the model it belongs to.
+refresh_adam_cpp <- function(model, data = NULL) {
 
-    cpp <- if (is.list(model)) model[["adamCpp", exact = TRUE]] else NULL
-    if (is.null(cpp) || !isS4(cpp)) return(model)
+    if (!is.list(model)) return(model)
 
-    pointer <- tryCatch(get(".pointer", envir = cpp@.xData), error = function(e) NULL)
-    stale   <- inherits(pointer, "externalptr") && identical(pointer, methods::new("externalptr"))
-    if (!stale || is.null(model[["data", exact = TRUE]])) return(model)
+    if (is.list(model[["models", exact = TRUE]])) {
+        model$models[] <- lapply(model$models, refresh_adam_cpp)
+    }
+    for (part in c("occurrence", "modelA", "modelB")) {
+        if (is.list(model[[part, exact = TRUE]])) {
+            model[[part]] <- refresh_adam_cpp(model[[part]], data = data %||% model[["data", exact = TRUE]])
+        }
+    }
 
-    model$adamCpp <- smooth::adam(model$data, model = model)$adamCpp
+    if (!is_stale_adam_cpp(model[["adamCpp", exact = TRUE]]) || is.null(model[["data", exact = TRUE]])) {
+        return(model)
+    }
+
+    if (inherits(model, "om")) {
+        model$adamCpp <- smooth::om(data %||% model$data, model = model)$adamCpp
+        return(model)
+    }
+
+    # The object depends on the components of the model, not on its occurrence
+    # part or loss. The multistep losses would need the horizon of the fit.
+    bare            <- model
+    bare$occurrence <- NULL
+    one_step        <- c("likelihood", "MSE", "MAE", "HAM", "LASSO", "RIDGE", "custom")
+    if (is.character(bare$loss) && !bare$loss[1] %in% one_step) bare$loss <- "MSE"
+    model$adamCpp <- smooth::adam(bare$data, model = bare)$adamCpp
     model
+}
+
+is_stale_adam_cpp <- function(cpp) {
+    if (is.null(cpp) || !isS4(cpp)) return(FALSE)
+    pointer <- tryCatch(get(".pointer", envir = cpp@.xData), error = function(e) NULL)
+    inherits(pointer, "externalptr") && identical(pointer, methods::new("externalptr"))
 }
 
 # With outliers = "use" or "select", smooth adds one dummy regressor for each
@@ -594,6 +631,8 @@ add_outlier_columns <- function(newdata, model, h) {
 #' @keywords internal
 #' @export
 Adam_predict_impl <- function(object, new_data, ...) {
+
+    if (nrow(new_data) == 0) return(numeric())
 
     # PREPARE INPUTS
     model       <- refresh_adam_cpp(object$models$model_1)
@@ -674,6 +713,13 @@ auto_adam_fit_impl <- function(
       select_order = NULL,
       ...) {
 
+
+    # The engine takes the rows as consecutive periods
+    row_order <- training_date_order(x)
+    if (!is.null(row_order)) {
+        x <- x[row_order, , drop = FALSE]
+        y <- y[row_order]
+    }
 
     # X & Y
     # Expect outcomes  = vector
@@ -797,12 +843,12 @@ auto_adam_fit_impl <- function(
         ),
 
         # Data - Date column (matches original), .actual, .fitted, and .residuals columns
-        data = tibble::tibble(
+        data = restore_row_order(tibble::tibble(
             !! idx_col  := idx,
             .actual      =  as.numeric(fit_adam$data[,1]),
             .fitted      =  as.numeric(fit_adam$fitted),
             .residuals   =  as.numeric(fit_adam$residuals)
-        ),
+        ), row_order),
 
         # Preprocessing Recipe (prepped) - Used in predict method
         extras = list(
@@ -851,6 +897,8 @@ predict.Auto_adam_fit_impl <- function(object, new_data, ...) {
 #' @keywords internal
 #' @export
 Auto_adam_predict_impl <- function(object, new_data, ...) {
+
+    if (nrow(new_data) == 0) return(numeric())
 
     # PREPARE INPUTS
     model       <- refresh_adam_cpp(object$models$model_1)

@@ -723,13 +723,25 @@ test_that("recursive predict handles integer outcomes, zero rows and ids without
         )
 
         # Id C has no history: its first prediction uses the lag in new_data,
-        # the later ones are NA
-        expect_warning(
-            preds <- predict(model, panel_test)$.pred,
-            "`train_tail` has no rows for id C\\."
-        )
-        expect_equal(preds, c(21:25, 121:125, 221, NA, NA, NA, NA))
+        # and each later one the prediction before it
+        expect_equal(predict(model, panel_test)$.pred, c(21:25, 121:125, 221:225))
     }
+
+    # A lag of 2 has no value for the second row of an id without history
+    lag2_full  <- p1_linear_panel() %>% p1_lag2_panel()
+    lag2_train <- lag2_full %>% dplyr::filter(date <= as.Date("2020-01-20")) %>% tidyr::drop_na()
+    lag2_test  <- lag2_full %>% dplyr::filter(date > as.Date("2020-01-20"), date <= as.Date("2020-01-25"))
+    fit_lag2   <- p1_lm_spec() %>%
+        fit(value ~ value_lag2, data = lag2_train) %>%
+        recursive(
+            id = "id", transform = p1_lag2_panel,
+            train_tail = panel_tail(lag2_train %>% dplyr::filter(id != "C"), id, 3)
+        )
+    expect_warning(
+        preds <- predict(fit_lag2, lag2_test)$.pred,
+        "`train_tail` has no rows for id C\\."
+    )
+    expect_equal(preds, c(21:25, 121:125, 221, NA, 223, NA, 225))
 })
 
 test_that("recursive panel predict needs no train_tail rows when every id fits in the first chunk", {

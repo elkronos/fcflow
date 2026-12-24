@@ -5,6 +5,7 @@
 \alias{extract_nested_test_accuracy}
 \alias{extract_nested_test_forecast}
 \alias{extract_nested_error_report}
+\alias{extract_nested_warning_report}
 \alias{extract_nested_best_model_report}
 \alias{extract_nested_future_forecast}
 \alias{extract_nested_fc_table}
@@ -17,6 +18,8 @@ extract_nested_test_accuracy(object)
 extract_nested_test_forecast(object, .include_actual = TRUE, .id_subset = NULL)
 
 extract_nested_error_report(object)
+
+extract_nested_warning_report(object)
 
 extract_nested_best_model_report(object)
 
@@ -53,4 +56,9 @@ columns: the id column, \code{.model_id}, \code{.model_desc}, \code{.stage} and 
 The stage is \code{"fit"}, \code{"calibration"}, \code{"accuracy"} or \code{"test_forecast"} after \code{\link[=fc_nested_fit]{fc_nested_fit()}},
 \code{"fit"} or \code{"future_forecast"} after \code{\link[=fc_nested_refit]{fc_nested_refit()}}, and \code{"forecast"} in the
 \code{"error_tbl"} attribute of \code{\link[=fc_nested_forecast]{fc_nested_forecast()}} results.
+
+\code{extract_nested_warning_report()} returns one row per warning, with the text in
+\code{.warning_desc}. \code{.model_id} is \code{NA} for a warning of a step that runs all models of
+an id together; the text then names the model. It also takes a result of
+\code{\link[=fc_nested_forecast]{fc_nested_forecast()}}.
 }

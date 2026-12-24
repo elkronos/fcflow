@@ -61,7 +61,14 @@ fc_nested_select_best <- function(object, metric = "rmse", minimize = NULL,
     metric_expr <- rlang::sym(metric[[1]])
 
     # Lower scores are better
-    direction <- metric_direction(attr(object, "metric_set"), metric[[1]])
+    direction <- if (is.null(minimize)) {
+        metric_direction(attr(object, "metric_set"), metric[[1]])
+    } else {
+        suppressWarnings(
+            metric_direction(attr(object, "metric_set"), metric[[1]]),
+            classes = "fc_metric_direction_unknown"
+        )
+    }
 
     if (is.null(minimize)) {
         score_fun <- switch(
@@ -252,11 +259,33 @@ fc_nested_select_best <- function(object, metric = "rmse", minimize = NULL,
 
 # "minimize", "maximize" or "zero" from the yardstick metric set; "minimize"
 # when the metric set or the metric's direction is unknown.
+#
+# `metric` is a column of the accuracy table, so it is the name that the metric
+# reports. The names in the metric set can differ: a metric made with
+# metric_tweak("ccc_b", ccc) is `my_ccc` in metric_set(my_ccc).
 metric_direction <- function(metric_set, metric) {
     metrics   <- attr(metric_set, "metrics")
-    direction <- if (!is.null(metrics) && metric %in% names(metrics)) {
-        attr(metrics[[metric]], "direction")
+    truth     <- 10 + seq_len(50) / 5 + sin(seq_len(50))
+    probe     <- tibble::tibble(truth = truth, estimate = truth + cos(seq_len(50)) / 2)
+    reported  <- purrr::map_chr(metrics, function(fn) {
+        name <- tryCatch(
+            suppressWarnings(suppressMessages(fn(probe, truth = "truth", estimate = "estimate")$.metric)),
+            error = function(e) NULL
+        )
+        if (rlang::is_string(name)) name else NA_character_
+    })
+    # accuracy tables number repeated names: rmse, rmse_1
+    known            <- !is.na(reported)
+    reported[known]  <- make.unique(reported[known], sep = "_")
+    pos <- match(metric, reported)
+    if (is.na(pos)) pos <- match(metric, names(metrics))
+    if (is.na(pos) && length(metrics) > 0) {
+        rlang::warn(c(
+            paste0("The metric set does not tell whether a small or a large `", metric, "` is best."),
+            "i" = "The smallest value is selected. Set `minimize` to choose."
+        ), class = "fc_metric_direction_unknown")
     }
+    direction <- if (!is.na(pos)) attr(metrics[[pos]], "direction")
     if (is.null(direction) || !direction %in% c("minimize", "maximize", "zero")) {
         direction <- "minimize"
     }

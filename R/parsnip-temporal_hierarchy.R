@@ -241,6 +241,13 @@ temporal_hier_fit_impl <- function(x, y,
 
     others <- list(...)
 
+    # The engine takes the rows as consecutive periods
+    row_order <- training_date_order(x)
+    if (!is.null(row_order)) {
+        x <- x[row_order, , drop = FALSE]
+        y <- y[row_order]
+    }
+
     # X & Y
     # Expect outcomes  = vector
     # Expect predictor = data.frame
@@ -259,6 +266,9 @@ temporal_hier_fit_impl <- function(x, y,
 
     fit_thief <- thief::thief(y = outcome, comb = comb, usemodel = usemodel, ...)
 
+    # Rows of the date-ordered data that thief keeps
+    kept <- seq_along(idx)
+
     if (length(idx) != length(as.numeric(fit_thief$fitted))){
 
         # SUPPRESS WARNING MESSAGE FROM tk_tbl()
@@ -276,6 +286,8 @@ temporal_hier_fit_impl <- function(x, y,
               dplyr::rename(x = value.x, fitted = value.y) %>%
               dplyr::inner_join(residuals, by = "index") %>%
               dplyr::rename(residuals = value)
+
+        kept <- val$rowid
 
         idx <- idx %>%
             timetk::tk_tbl(preserve_index = FALSE) %>%
@@ -310,7 +322,7 @@ temporal_hier_fit_impl <- function(x, y,
         ),
 
         # Data - Date column (matches original), .actual, .fitted, and .residuals columns
-        data = data,
+        data = restore_row_order(data, row_order, kept),
 
         # Preprocessing Recipe (prepped) - Used in predict method
         extras = list(
@@ -347,6 +359,8 @@ predict.temporal_hier_fit_impl <- function(object, new_data, ...) {
 #' @keywords internal
 #' @export
 temporal_hier_predict_impl <- function(object, new_data, ...) {
+    if (nrow(new_data) == 0) return(numeric())
+
     # PREPARE INPUTS
     model         <- object$models$model_1
     outcome       <- object$extras$outcome

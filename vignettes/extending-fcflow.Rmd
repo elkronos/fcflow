@@ -263,7 +263,7 @@ bridge_stlm_ets_fit_impl <- function(x, y, period_seasonal_1 = NULL, period_seas
     class  = "bridge_stlm_ets_fit_impl",
     models = list(model_1 = model_1),
     data   = tibble(
-      idx_col   := idx,
+      !!idx_col := idx,
       .actual    = y,
       .fitted    = model_1$fitted,
       .residuals = model_1$residuals

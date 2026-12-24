@@ -185,14 +185,17 @@ fc_calibrate.fc_tbl <- function(object, new_data, id = NULL,
 
     # Calibrate outside dplyr::mutate(), so that warnings from the models reach
     # the user as they are instead of wrapped in a dplyr warning
-    calibration_list <- purrr::map(data$.model, function(obj) {
-        ret <- safe_calc_residuals(
+    calibration_results <- purrr::map(data$.model, function(obj) {
+        safe_calc_residuals(
             obj,
             test_data = new_data,
             id        = id
         )
-        ret %>% purrr::pluck("result")
     })
+    calibration_list <- purrr::map(calibration_results, "result")
+
+    # Why each failed model failed, for the messages below
+    failure_text <- calibration_failure_text(data, calibration_results)
 
     ret <- unnest_model_results(data, calibration_list)
     if (is.null(ret)) {
@@ -204,7 +207,7 @@ fc_calibrate.fc_tbl <- function(object, new_data, id = NULL,
 
     # Stop when errors are Fatal (all calibrations fail)
     # - Example: New levels in the testing(splits) are present
-    validate_fc_calibration(ret)
+    validate_fc_calibration(ret, failure_text)
 
     # Remove .nested_col - happens some model fail, but not all models
     if (".nested.col" %in% names(ret)) {
@@ -239,12 +242,22 @@ fc_calibrate.fc_tbl <- function(object, new_data, id = NULL,
         )
     )
 
+    warn_skipped_outcome_steps(
+        models    = ret$.model[ret$.type %in% "Test"],
+        model_ids = ret$.model_id[ret$.type %in% "Test"],
+        data      = new_data,
+        result    = "The residuals, accuracy and intervals compare the two scales and are wrong."
+    )
+
     # Alert Failures
     if (!quiet) {
         alert_fc_calibration(ret)
     } else {
         failed_type <- if (".type" %in% names(ret)) is.na(ret$.type) else check_type_not_missing(ret)$fail_check
-        if (any(failed_type)) rlang::warn("Some models failed during calibration. Re-run with `fc_calibrate(quiet = FALSE)` to find the exact cause.")
+        if (any(failed_type)) rlang::warn(c(
+            "Some models failed during calibration. Re-run with `fc_calibrate(quiet = FALSE)` to find the exact cause.",
+            failure_text
+        ), class = "fc_models_failed")
     }
 
     if (!"fc_tbl" %in% class(ret)) {
@@ -597,6 +610,71 @@ warn_outcome_cleaning_steps <- function(models, model_ids, data, data_name, resu
         i = "Set `skip = TRUE` on these steps so that only the training data is processed."
     ))
 
+    invisible(NULL)
+}
+
+# Classes of the skip = TRUE recipe steps that put the outcome on another scale,
+# such as step_log(value, skip = TRUE). They ran on the training data, so the
+# predictions are on the new scale, but the actual values of `data` are not.
+# Steps that clean the outcome or remove rows keep the scale and are left out.
+skipped_outcome_steps <- function(object, data) {
+
+    if (!inherits(object, "workflow")) return(character(0))
+
+    mld       <- get_workflow_mold(object)
+    blueprint <- mld$blueprint
+    y_var     <- names(mld$outcomes)
+    if (!inherits(blueprint$recipe, "recipe") || length(y_var) != 1 ||
+        !y_var %in% names(data) || !is.numeric(data[[y_var]])) {
+        return(character(0))
+    }
+
+    steps     <- blueprint$recipe$steps
+    candidate <- which(purrr::map_lgl(steps, function(step) {
+        isTRUE(step$skip) && !is_scale_keeping_step(step)
+    }))
+    if (length(candidate) == 0) return(character(0))
+
+    outcome_with <- function(run) {
+        blueprint$recipe$steps[run] <- lapply(steps[run], function(step) {
+            step$skip <- FALSE
+            step
+        })
+        tryCatch(
+            suppressWarnings(suppressMessages(
+                hardhat::forge(data, blueprint, outcomes = TRUE)$outcomes[[1]]
+            )),
+            error = function(e) NULL
+        )
+    }
+
+    as_given <- outcome_with(integer(0))
+    if (!is.numeric(as_given)) return(character(0))
+    changes <- purrr::map_lgl(candidate, function(i) {
+        run <- outcome_with(i)
+        is.numeric(run) && has_other_values(run, as_given)
+    })
+    unique(purrr::map_chr(steps[candidate[changes]], function(step) class(step)[1]))
+}
+
+# One warning for the models with such steps. `result` says what is affected.
+warn_skipped_outcome_steps <- function(models, model_ids, data, result) {
+
+    steps <- purrr::map(models, function(m) {
+        tryCatch(skipped_outcome_steps(m, data), error = function(e) character(0))
+    })
+    found <- lengths(steps) > 0
+    if (!any(found)) return(invisible(NULL))
+
+    lines <- paste0("Model ", model_ids[found], ": ", purrr::map_chr(steps[found], function(x) {
+        paste0(x, "()", collapse = ", ")
+    }))
+    rlang::warn(c(
+        "Recipe steps with `skip = TRUE` transformed the outcome of the training data only, so the predictions and the actual values can be on different scales:",
+        stats::setNames(lines, rep("*", length(lines))),
+        "x" = result,
+        "i" = "Set `skip = FALSE` on these steps, or transform the outcome in the data before you fit the model."
+    ), class = "fc_outcome_step_skipped")
     invisible(NULL)
 }
 

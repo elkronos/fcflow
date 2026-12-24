@@ -479,6 +479,13 @@ auto_arima_xgboost_fit_impl <- function(x, y, period = "auto",
                                         early_stop = NULL,
                                         ...) {
 
+    # The engine takes the rows as consecutive periods
+    row_order <- training_date_order(x)
+    if (!is.null(row_order)) {
+        x <- x[row_order, , drop = FALSE]
+        y <- y[row_order]
+    }
+
     # X & Y
     # Expect outcomes  = vector
     # Expect predictor = data.frame
@@ -604,7 +611,7 @@ auto_arima_xgboost_fit_impl <- function(x, y, period = "auto",
     new_fc_bridge(
         class  = class,
         models = models,
-        data   = data,
+        data   = restore_row_order(data, row_order),
         extras = extras,
         desc   = desc
     )
@@ -750,6 +757,13 @@ arima_xgboost_fit_impl <- function(x, y, period = "auto",
                                    early_stop = NULL,
                                    ...) {
 
+    # The engine takes the rows as consecutive periods
+    row_order <- training_date_order(x)
+    if (!is.null(row_order)) {
+        x <- x[row_order, , drop = FALSE]
+        y <- y[row_order]
+    }
+
     # X & Y
     # Expect outcomes  = vector
     # Expect predictor = data.frame
@@ -874,7 +888,7 @@ arima_xgboost_fit_impl <- function(x, y, period = "auto",
     new_fc_bridge(
         class  = class,
         models = models,
-        data   = data,
+        data   = restore_row_order(data, row_order),
         extras = extras,
         desc   = desc
     )
@@ -916,6 +930,8 @@ predict.arima_xgboost_fit_impl <- function(object, new_data, ...) {
 #' @keywords internal
 #' @export
 arima_xgboost_predict_impl <- function(object, new_data, ...) {
+
+    if (nrow(new_data) == 0) return(numeric())
 
     # PREPARE INPUTS
     arima_model   <- object$models$model_1

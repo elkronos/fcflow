@@ -229,15 +229,15 @@ plot_fc_forecast_multi <- function(
 
     # Isolate just the forecast data
     data_prepared_forecast_only <- data_prepared %>%
-        dplyr::filter(.model_desc != "ACTUAL")
+        dplyr::filter(.key != "actual")
 
-    # Check for only 1 forecast
-    #  if 1 forecast, n_forecast_timestamps == 1
-    n_forecast_timestamps <- data_prepared_forecast_only %>%
-        dplyr::ungroup() %>%
-        dplyr::pull(.index) %>%
-        unique() %>%
-        length()
+    # Models with a forecast for one date, in the panel of a grouped plot: a
+    # line or ribbon needs two dates to show
+    one_step_data <- data_prepared_forecast_only %>%
+        dplyr::group_by(.model_desc, .add = TRUE) %>%
+        dplyr::filter(dplyr::n_distinct(.index) == 1) %>%
+        dplyr::group_by(!!! rlang::syms(group_names))
+    all_one_step <- nrow(one_step_data) == nrow(data_prepared_forecast_only)
 
     # Make the plot
     g <- timetk::plot_time_series(
@@ -256,19 +256,22 @@ plot_fc_forecast_multi <- function(
         ...
     )
 
-    # If forecast timestamps are 1, add geom_point()
-    if (n_forecast_timestamps == 1) {
+    # Forecasts of one date are points
+    if (nrow(one_step_data) > 0) {
         g <- g +
             ggplot2::geom_point(
                 ggplot2::aes(color = .model_desc),
-                data = . %>% dplyr::filter(.model_desc != "ACTUAL")
+                data = . %>% dplyr::semi_join(
+                    dplyr::ungroup(one_step_data),
+                    by = c(group_names, ".key", ".model_desc", ".index")
+                )
             )
     }
 
     # Add ribbon
     if (.conf_interval_show) {
 
-        if (n_forecast_timestamps > 1) {
+        if (!all_one_step) {
 
             # Add ribbon
             g <- g +

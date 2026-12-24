@@ -15,6 +15,8 @@
 #' - `smooth_level`: This is often called the "alpha" parameter used as the base level smoothing factor for exponential smoothing models.
 #' - `smooth_trend`: This is often called the "beta" parameter used as the trend smoothing factor for exponential smoothing models.
 #' - `smooth_seasonal`: This is often called the "gamma" parameter used as the seasonal smoothing factor for exponential smoothing models.
+#' - `damping_smooth`: The damping parameter "phi" of a damped trend in the `smooth_es` engine.
+#'  It must be above 0 and at most 1: the forecast grows without bound for larger values.
 #'
 #' The smoothing parameters default to a range of 0.001 to 0.999 because
 #' `forecast::ets()` rejects 0 and 1. `forecast::ets()` also needs
@@ -97,7 +99,7 @@ damping <- function(values = c("none", "damped")) {
 
 #' @export
 #' @rdname exp_smoothing_params
-damping_smooth <- function(range = c(0, 2), trans = NULL) {
+damping_smooth <- function(range = c(0.8, 1), trans = NULL) {
     dials::new_quant_param(
         type      = "double",
         range     = range,

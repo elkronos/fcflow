@@ -134,5 +134,5 @@ models_tbl \%>\%
 
 }
 \seealso{
-\code{\link[stats:shapiro.test]{stats::shapiro.test()}}, \code{\link[stats:box.test]{stats::Box.test()}}
+\code{\link[stats:shapiro.test]{stats::shapiro.test()}}, \code{\link[stats:Box.test]{stats::Box.test()}}
 }
