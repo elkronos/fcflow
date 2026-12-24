@@ -11,7 +11,9 @@
 #'   rolling mean, differs between training and forecasting, because later rows are
 #'   not known yet.
 #'
-#' @param train_tail A tibble with tail of training data set.
+#' @param train_tail A tibble with tail of training data set. It must cover the longest
+#'  lag or window of `transform`. With fewer rows, a rolling mean with `.partial = TRUE`
+#'  or `na.rm = TRUE` is computed from too few values without a message.
 #' In most cases it'll be required to create some variables
 #' based on dependent variable.
 #' @param ... Not currently used.
@@ -492,7 +494,7 @@ predict_recursive_model_fit <- function(object, new_data, type = NULL, opts = li
      )
 
      n_train_tail <- nrow(train_tail)
-     lag_cols     <- if (is.null(raw)) setdiff(names(.first_slice), y_var) else raw$used
+     lag_cols     <- if (is.null(raw)) setdiff(model_fit_predictors(object, names(.first_slice)), y_var) else raw$used
 
      if (length(idx_sets) > 1){
          for (i in 2:length(idx_sets)) {
@@ -691,7 +693,7 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
     # data), computed once instead of regrouping on every step
     temp_grp_rows <- split(seq_len(nrow(.temp_new_data)), .temp_new_data[[id]])
     n_tail_by_id  <- purrr::map_int(temp_grp_rows, function(r) sum(r <= n_tail_rows))
-    lag_cols      <- if (is.null(raw)) setdiff(names(.first_slice), y_var) else raw$used
+    lag_cols      <- if (is.null(raw)) setdiff(model_fit_predictors(object, names(.first_slice)), y_var) else raw$used
 
     if (length(idx_sets) > 1){
         for (i in 2:length(idx_sets)) {
@@ -984,7 +986,7 @@ is_row_wise_step <- function(step) {
 # TRUE for a recipe step that cleans or imputes values, or picks rows. These
 # keep the scale of the outcome.
 is_scale_keeping_step <- function(step) {
-    grepl("impute|ts_clean|smooth|slidify|naomit|filter|slice|sample", class(step)[1])
+    grepl("impute|ts_clean|smooth|window|slidify|naomit|filter|slice|sample", class(step)[1])
 }
 
 # TRUE when `processed` holds values that are not in `raw`
@@ -1175,6 +1177,22 @@ recursive_pred_column <- function(ret) {
 
 # TRUE when a predictor that `transform` returned for the current chunk is
 # missing, so a longer window may fill it
+#
+# Columns of `slice` that a fitted parsnip model predicts from, or all of them
+# when the model does not say
+model_fit_predictors <- function(object, columns) {
+    preproc <- object$preproc
+    used    <- if (!is.null(preproc$ptype)) {
+        names(preproc$ptype)
+    } else if (!is.null(preproc$terms)) {
+        all.vars(stats::delete.response(stats::terms(preproc$terms)))
+    } else {
+        preproc$x_var %||% preproc$x_names
+    }
+    used <- intersect(columns, used)
+    if (length(used) > 0) used else columns
+}
+
 lacks_history <- function(slice, cols) {
     any(vapply(intersect(cols, names(slice)), function(nm) anyNA(slice[[nm]]), logical(1)))
 }

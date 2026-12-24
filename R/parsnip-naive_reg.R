@@ -279,7 +279,8 @@ naive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
     # period    <- parse_period_from_index(index_tbl, seasonal_period)
     idx_col   <- names(index_tbl)
     idx       <- timetk::tk_index(index_tbl)
-    check_reserved_columns(c(id, idx_col), c("value", ".last"))
+    check_reserved_columns(id, c("value", ".last"))
+    check_reserved_columns(idx_col, "value")
 
     # VALUE COLUMN
     value_tbl <- tibble::tibble(value = y)
@@ -434,7 +435,8 @@ snaive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
     period    <- parse_snaive_period(index_tbl, seasonal_period)
     idx_col   <- names(index_tbl)
     idx       <- timetk::tk_index(index_tbl)
-    check_reserved_columns(c(id, idx_col), c("value", ".last", ".slot", ".grp", ".offset"))
+    check_reserved_columns(id, c("value", ".last", ".slot"))
+    check_reserved_columns(idx_col, c("value", ".last", ".grp"))
 
     # VALUE COLUMN
     value_tbl <- tibble::tibble(value = y)

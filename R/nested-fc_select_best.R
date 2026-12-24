@@ -61,7 +61,14 @@ fc_nested_select_best <- function(object, metric = "rmse", minimize = NULL,
     metric_expr <- rlang::sym(metric[[1]])
 
     # Lower scores are better
-    direction <- metric_direction(attr(object, "metric_set"), metric[[1]])
+    direction <- if (is.null(minimize)) {
+        metric_direction(attr(object, "metric_set"), metric[[1]])
+    } else {
+        suppressWarnings(
+            metric_direction(attr(object, "metric_set"), metric[[1]]),
+            classes = "fc_metric_direction_unknown"
+        )
+    }
 
     if (is.null(minimize)) {
         score_fun <- switch(
@@ -258,10 +265,11 @@ fc_nested_select_best <- function(object, metric = "rmse", minimize = NULL,
 # metric_tweak("ccc_b", ccc) is `my_ccc` in metric_set(my_ccc).
 metric_direction <- function(metric_set, metric) {
     metrics   <- attr(metric_set, "metrics")
-    probe     <- tibble::tibble(truth = c(1, 2, 3.5, 5), estimate = c(1.1, 2.5, 2.9, 5.2))
+    truth     <- 10 + seq_len(50) / 5 + sin(seq_len(50))
+    probe     <- tibble::tibble(truth = truth, estimate = truth + cos(seq_len(50)) / 2)
     reported  <- purrr::map_chr(metrics, function(fn) {
         name <- tryCatch(
-            suppressWarnings(suppressMessages(fn(probe, truth = truth, estimate = estimate)$.metric)),
+            suppressWarnings(suppressMessages(fn(probe, truth = "truth", estimate = "estimate")$.metric)),
             error = function(e) NULL
         )
         if (rlang::is_string(name)) name else NA_character_
@@ -271,6 +279,12 @@ metric_direction <- function(metric_set, metric) {
     reported[known]  <- make.unique(reported[known], sep = "_")
     pos <- match(metric, reported)
     if (is.na(pos)) pos <- match(metric, names(metrics))
+    if (is.na(pos) && length(metrics) > 0) {
+        rlang::warn(c(
+            paste0("The metric set does not tell whether a small or a large `", metric, "` is best."),
+            "i" = "The smallest value is selected. Set `minimize` to choose."
+        ), class = "fc_metric_direction_unknown")
+    }
     direction <- if (!is.na(pos)) attr(metrics[[pos]], "direction")
     if (is.null(direction) || !direction %in% c("minimize", "maximize", "zero")) {
         direction <- "minimize"

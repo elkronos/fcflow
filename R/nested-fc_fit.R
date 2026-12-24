@@ -515,6 +515,8 @@ nested_error_log <- function(id_text, id) {
     seen     <- character()
     list(
         warn = function(model_id, model_desc, stage, w) {
+            # The error report has these
+            if (inherits(w, "fc_models_failed")) return(invisible(NULL))
             text <- nested_error_text(w)
             key  <- paste(model_id, text)
             if (key %in% seen) return(invisible(NULL))
@@ -578,7 +580,7 @@ signal_nested_warnings <- function(warning_tbl) {
     what <- c(
         fc_forecast_dates          = "Forecasts are attached to the wrong dates, because dates are skipped, repeated or out of order.",
         fc_conformal_few_residuals = "Split conformal intervals cover less than requested, because there are too few test rows.",
-        fc_outcome_step_skipped    = "Predictions and actual values are on different scales, because recipe steps with `skip = TRUE` transform the outcome."
+        fc_outcome_step_skipped    = "Predictions and actual values can be on different scales, because recipe steps with `skip = TRUE` transform the outcome."
     )
     found <- intersect(names(what), warning_tbl$.class)
     if (length(found) > 0) {

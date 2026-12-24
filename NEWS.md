@@ -210,7 +210,7 @@ New warnings and messages:
 - `fc_accuracy()`, `fc_residuals()` and `fc_residuals_test()` warn under their own name about arguments in `...` that they do not use. They pass `id` to `fc_calibrate()`, and `fc_residuals_test()` also `quiet`, only when they calibrate `new_data`. A misspelled argument, such as `metric_sett` in `fc_accuracy()`, used to be ignored without a word.
 - Fitting one of the engines above on data that repeats dates, such as several series in one table, gives a warning. These engines fit one series.
 - `fc_nested_fit()`, `fc_nested_refit()` and `fc_nested_forecast()` warn when dates or intervals of a result are not reliable. They used to drop every warning of the steps inside.
-- `fc_calibrate()` and `fc_forecast()` warn when a recipe step with `skip = TRUE` transforms the outcome, because predictions and actual values are then on different scales.
+- `fc_calibrate()` and `fc_forecast()` warn when a recipe step with `skip = TRUE` transforms the outcome, because predictions and actual values can then be on different scales.
 - `fc_forecast(conf_by_id = TRUE)` names the ids without calibration rows.
 - Failed calibrations give the reason, and warnings of `fc_refit()` and `fc_fit_workflowset()` name the model, also from parallel workers.
 - `naive_reg()` and `window_reg()` name an id or date column that clashes with a column of the stored model.

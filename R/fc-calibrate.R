@@ -257,7 +257,7 @@ fc_calibrate.fc_tbl <- function(object, new_data, id = NULL,
         if (any(failed_type)) rlang::warn(c(
             "Some models failed during calibration. Re-run with `fc_calibrate(quiet = FALSE)` to find the exact cause.",
             failure_text
-        ))
+        ), class = "fc_models_failed")
     }
 
     if (!"fc_tbl" %in% class(ret)) {
@@ -670,7 +670,7 @@ warn_skipped_outcome_steps <- function(models, model_ids, data, result) {
         paste0(x, "()", collapse = ", ")
     }))
     rlang::warn(c(
-        "Recipe steps with `skip = TRUE` transformed the outcome of the training data only, so the predictions and the actual values are on different scales:",
+        "Recipe steps with `skip = TRUE` transformed the outcome of the training data only, so the predictions and the actual values can be on different scales:",
         stats::setNames(lines, rep("*", length(lines))),
         "x" = result,
         "i" = "Set `skip = FALSE` on these steps, or transform the outcome in the data before you fit the model."

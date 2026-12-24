@@ -243,9 +243,11 @@ prepare_xreg_recipe_from_predictors <- function(data, prepare = TRUE,
             }
 
             # Remove constant columns first: step_dummy() fails on a column
-            # with one level, and the model would lose every regressor
+            # with one level, and the model would lose every regressor. The
+            # `id` keeps recipes from drawing a random one, which would change
+            # the results of engines that use random numbers.
             recipe_spec <- recipe_spec %>%
-                recipes::step_zv(!!xreg_selector(recipes::all_predictors()))
+                recipes::step_zv(!!xreg_selector(recipes::all_predictors()), id = "zv_constant")
 
             # Convert any ordered factors to factors
             names_ordered <- names(data_copy)[purrr::map_lgl(data_copy, is.ordered)]

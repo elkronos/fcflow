@@ -535,7 +535,7 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
             rlang::abort(c("All models failed to forecast.", error_lines))
         }
 
-        rlang::warn(c("Some models failed to forecast and are not in the results:", error_lines))
+        rlang::warn(c("Some models failed to forecast and are not in the results:", error_lines), class = "fc_models_failed")
     }
 
     # If errors occur, .nested.col remains - needs removed

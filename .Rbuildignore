@@ -20,3 +20,5 @@ vignettes/logs
 ^CRAN-SUBMISSION$
 ^temp$
 ^data-raw$
+^tests/testthat/_problems$
+^tests/testthat/testthat-problems\.rds$

@@ -113,6 +113,34 @@ test_that("phrases of several units count that many units", {
     expect_equal(rows(quarterly, "6 months"), 2)
 })
 
+test_that("business month ends and weeks have whole counts per year", {
+    rows <- function(idx, phrase) suppressMessages(parse_period_from_index(tibble::tibble(date = idx), phrase))
+    starts <- seq(as.Date("2008-02-01"), by = "month", length.out = 24)
+    for (start in as.list(starts)) {
+        last    <- seq(start, by = "month", length.out = 60) - 1
+        weekday <- (as.integer(last) + 3) %% 7  # 0 is Monday
+        last    <- last - pmax(weekday - 4, 0)
+        expect_equal(rows(last, "12 months"), 12)
+        expect_equal(rows(last[1:18], "1 year"), 12)
+        expect_equal(rows(last[1:18], "6 months"), 6)
+        expect_equal(rows(last, "2 years"), 24)
+
+        weekly <- seq(start, by = "week", length.out = 104)
+        expect_equal(rows(weekly[1:80], "1 year"), 52)
+        expect_equal(rows(weekly, "12 months"), 52)
+        expect_equal(rows(weekly, "4 weeks"), 4)
+    }
+})
+
+test_that("rows in order of one date column are not sorted by another", {
+    d <- tibble::tibble(updated = rev(air$date), date = air$date, value = 1:144)
+    spec   <- parsnip::set_engine(arima_reg(seasonal_period = 1, non_seasonal_differences = 1), "arima")
+    fitted <- quiet(parsnip::fit(spec, value ~ updated + date, d))
+    expect_equal(predict(fitted, dplyr::mutate(air_nd(1), updated = date))$.pred, 144)
+    same <- dplyr::mutate(d, updated = as.Date("2000-01-01"))
+    expect_no_warning(suppressMessages(parsnip::fit(spec, value ~ updated + date, same)))
+})
+
 test_that("one year is counted in a series that touches two calendar years", {
     rows <- function(idx, phrase) suppressMessages(parse_period_from_index(tibble::tibble(date = idx), phrase))
     expect_equal(rows(seq(as.Date("2020-02-01"), by = "month", length.out = 22), "1 year"), 12)
@@ -137,14 +165,24 @@ test_that("saved adam fits forecast when parts of the model hold a C++ object", 
         list(spec = parsnip::set_engine(adam_reg(ets_model = "CCC"), "adam"), data = air),
         list(spec = parsnip::set_engine(adam_reg(ets_model = "MNN", probability_model = "fixed"), "adam"), data = counts),
         list(spec = parsnip::set_engine(adam_reg(ets_model = "MNN", probability_model = "general"), "adam"), data = counts),
-        list(spec = parsnip::set_engine(adam_reg(ets_model = "AAA", loss = "MSEh"), "adam", h = 6), data = air)
+        list(spec = parsnip::set_engine(adam_reg(ets_model = "AAA", loss = "MSEh"), "adam", h = 6), data = air),
+        list(spec = parsnip::set_engine(adam_reg(ets_model = "AAA"), "adam", loss = "MAEh", h = 6), data = air)
     )
+    # The occurrence part of a model with regressors uses them too
+    z <- rnorm(144)
+    for (type in c("fixed", "odds-ratio", "inverse-odds-ratio", "direct", "general")) {
+        cases[[length(cases) + 1]] <- list(
+            spec = parsnip::set_engine(adam_reg(ets_model = "MNN", probability_model = type), "adam"),
+            data = dplyr::mutate(counts, z = z), formula = value ~ date + z
+        )
+    }
+    nd <- dplyr::mutate(air_nd(6), z = z[1:6])
     file <- withr::local_tempfile(fileext = ".rds")
     for (case in cases) {
-        fitted <- quiet(parsnip::fit(case$spec, value ~ date, case$data))
-        before <- quiet(predict(fitted, air_nd(6)))
+        fitted <- quiet(parsnip::fit(case$spec, if (is.null(case$formula)) value ~ date else case$formula, case$data))
+        before <- quiet(predict(fitted, nd))
         saveRDS(fitted, file)
-        expect_equal(quiet(predict(readRDS(file), air_nd(6))), before)
+        expect_equal(quiet(predict(readRDS(file), nd)), before)
     }
 })
 

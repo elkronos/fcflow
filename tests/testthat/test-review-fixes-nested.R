@@ -29,6 +29,7 @@ test_that("a tweaked metric keeps its direction under any name", {
     expect_equal(metric_direction(set_b, "rmse"), "minimize")
     expect_equal(metric_direction(default_forecast_accuracy_metric_set(), "rsq"), "maximize")
     expect_equal(metric_direction(NULL, "rsq"), "minimize")
+    expect_warning(metric_direction(set_b, "unknown"), class = "fc_metric_direction_unknown")
 
     fitted <- suppressWarnings(fc_nested_fit(
         nest_panel(daily_panel()), mean_wflw(), lm_wflw(), metric_set = set_b, control = control_nested_fit(verbose = FALSE)
@@ -123,4 +124,14 @@ test_that("one-step forecasts show as points in a grouped plot", {
     points <- which(purrr::map_lgl(g$layers, ~ inherits(.x$geom, "GeomPoint")))
     expect_length(points, 1)
     expect_equal(nrow(ggplot2::layer_data(g, points)), 2)
+})
+
+test_that("a model that failed is in the error report only", {
+    failing <- lm_wflw() %>%
+        workflows::update_recipe(
+            recipes::recipe(value ~ date, data = daily_panel()[-1]) %>% recipes::step_mutate(date = stop("boom"))
+        )
+    fitted <- suppressWarnings(fc_nested_fit(nest_panel(daily_panel()), lm_wflw(), failing, control = control_nested_fit(verbose = FALSE)))
+    expect_equal(extract_nested_error_report(fitted)$.model_id, c(2L, 2L))
+    expect_equal(nrow(extract_nested_warning_report(fitted)), 0)
 })

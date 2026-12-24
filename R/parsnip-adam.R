@@ -564,7 +564,9 @@ predict.Adam_fit_impl <- function(object, new_data, ...) {
 #
 # A combined model has such an object in each of its models, and a model with
 # an occurrence part has one there ("general" has two, in modelA and modelB).
-refresh_adam_cpp <- function(model) {
+# An occurrence part keeps only the outcome, so it takes `data`, with the
+# regressors, from the model it belongs to.
+refresh_adam_cpp <- function(model, data = NULL) {
 
     if (!is.list(model)) return(model)
 
@@ -573,7 +575,7 @@ refresh_adam_cpp <- function(model) {
     }
     for (part in c("occurrence", "modelA", "modelB")) {
         if (is.list(model[[part, exact = TRUE]])) {
-            model[[part]] <- refresh_adam_cpp(model[[part]])
+            model[[part]] <- refresh_adam_cpp(model[[part]], data = data %||% model[["data", exact = TRUE]])
         }
     }
 
@@ -582,7 +584,7 @@ refresh_adam_cpp <- function(model) {
     }
 
     if (inherits(model, "om")) {
-        model$adamCpp <- smooth::om(model$data, model = model)$adamCpp
+        model$adamCpp <- smooth::om(data %||% model$data, model = model)$adamCpp
         return(model)
     }
 
@@ -590,7 +592,8 @@ refresh_adam_cpp <- function(model) {
     # part or loss. The multistep losses would need the horizon of the fit.
     bare            <- model
     bare$occurrence <- NULL
-    if (isTRUE(bare$loss %in% c("MSEh", "TMSE", "GTMSE", "MSCE", "GPL"))) bare$loss <- "MSE"
+    one_step        <- c("likelihood", "MSE", "MAE", "HAM", "LASSO", "RIDGE", "custom")
+    if (is.character(bare$loss) && !bare$loss[1] %in% one_step) bare$loss <- "MSE"
     model$adamCpp <- smooth::adam(bare$data, model = bare)$adamCpp
     model
 }

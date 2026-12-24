@@ -165,7 +165,7 @@ future_data
 We'll make 2 models for comparison purposes:
 
 1. __Straight-Line Forecast Model__ using Linear Regression with the Date feature
-2. __Autoregressive Forecast Model__ using Linear Regression with the Date feature, Lags 1-12, and Rolling Mean Lag 12
+2. __Autoregressive Forecast Model__ using Linear Regression with the Date feature, Lags 1-24, and Rolling Mean Lag 12
 
 ### Model 1 (Baseline): Straight-Line Forecast Model
 
@@ -183,10 +183,10 @@ model_fit_lm
 
 The autoregressive forecast model is simply a `parsnip` model with one additional step: using `recursive()`. The key components are:
 
-- `transform`: A transformation function. We use the function previously made that generated Lags 1 to 12 and the Rolling Mean Lag 12 features. 
+- `transform`: A transformation function. We use the function previously made that generated Lags 1 to 24 and the Rolling Mean Lag 12 features. 
 
-- `train_tail`: The tail of the training data, which must be as large as the lags used in the transform function (i.e. lag 12). 
-    - Train tail can be larger than the lag size used. Notice that we use the Forecast Horizon, which is size 24. 
+- `train_tail`: The tail of the training data, which must be as large as the longest lag or window used in the transform function (i.e. lag 24, which also covers the 12 values of the rolling mean of lag 12). 
+    - Train tail can be larger than the size needed. Notice that we use the Forecast Horizon, which is size 24. 
     - For Panel Data, we need to include the tail for each group. We have provided a convenient `panel_tail()` function. 
     
 - `id` (Optional): This is used to identify groups for Recursive Panel Data. 

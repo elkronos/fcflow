@@ -18,7 +18,9 @@ rolling mean, differs between training and forecasting, because later rows are
 not known yet.
 }}
 
-\item{train_tail}{A tibble with tail of training data set.
+\item{train_tail}{A tibble with tail of training data set. It must cover the longest
+lag or window of \code{transform}. With fewer rows, a rolling mean with \code{.partial = TRUE}
+or \code{na.rm = TRUE} is computed from too few values without a message.
 In most cases it'll be required to create some variables
 based on dependent variable.}
 

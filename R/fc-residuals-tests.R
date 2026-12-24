@@ -298,9 +298,13 @@ durbin_watson_test <- function(x, lag = 1) {
     x[!is.finite(x)] <- NA
     if (sum(!is.na(x)) <= lag) return(NA_real_)
 
+    # Missing residuals at the ends, such as the first season of a seasonal
+    # model, are not part of the series
+    x <- x[min(which(!is.na(x))):max(which(!is.na(x)))]
+
     x <- x - mean(x, na.rm = TRUE)
 
-    # Means instead of sums: a missing residual removes one term from the
+    # Means instead of sums: a missing residual inside the series removes one term from the
     # denominator, but up to two from the numerator. Without missing values
     # this is the usual ratio of sums.
     n      <- length(x)

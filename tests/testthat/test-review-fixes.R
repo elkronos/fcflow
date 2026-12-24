@@ -276,3 +276,28 @@ test_that("parallel_start() exports variables of the calling function", {
     out <- foreach::foreach(i = 1:2) %dopar% get("review_local_value")
     expect_equal(unlist(out), c(3, 3))
 })
+
+test_that("missing residuals at the ends do not change the Durbin-Watson statistic", {
+    set.seed(1)
+    x <- rnorm(30)
+    e <- x - mean(x)
+    by_hand <- sum(diff(e)^2) / sum(e^2)
+    expect_equal(durbin_watson_test(c(rep(NA, 12), x, NA)), by_hand)
+})
+
+test_that("an unused column with missing values does not repeat the transform", {
+    calls     <- 0
+    transform <- function(x) {
+        calls <<- calls + 1
+        review_lags(x)
+    }
+    full  <- review_lags(review_series(60, 1))
+    train <- full[13:60, ]
+    model <- parsnip::fit(parsnip::set_engine(parsnip::linear_reg(), "lm"), value ~ l1 + l12, train)
+    rec   <- recursive(model, transform, utils::tail(train, 12))
+    plain <- predict(rec, full[61:72, ])
+    n     <- calls
+    noted <- predict(rec, dplyr::mutate(full[61:72, ], note = NA))
+    expect_equal(calls, 2 * n)
+    expect_equal(noted, plain)
+})
