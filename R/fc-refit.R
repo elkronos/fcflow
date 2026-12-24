@@ -190,6 +190,30 @@ refit_model_desc <- function(desc, old, new) {
 # REFIT INFO HELPERS ----
 
 # First and last date of the refit data, or NULL when it has no date column
+# The refit dates of two combined tables: the dates that either refit used
+combine_refit_info <- function(x, y) {
+
+    before <- isTRUE(x$calibration_before_refit) || isTRUE(y$calibration_before_refit)
+    if (is.null(x$index_range) || !identical(class(x$index_range), class(y$index_range))) {
+        if (is.null(x$index_range)) x <- y
+        x$calibration_before_refit <- before
+        return(x)
+    }
+
+    # A column of one refit only does not rule rows of the other out
+    cols   <- intersect(names(x$series_ranges), names(y$series_ranges))
+    ranges <- purrr::map(rlang::set_names(as.character(cols)), function(col) {
+        dplyr::bind_rows(x$series_ranges[[col]], y$series_ranges[[col]]) %>%
+            dplyr::group_by(.data$value) %>%
+            dplyr::summarise(min = min(.data$min), max = max(.data$max), .groups = "drop")
+    })
+    list(
+        index_range              = range(c(x$index_range, y$index_range)),
+        series_ranges            = ranges,
+        calibration_before_refit = before
+    )
+}
+
 refit_index_range <- function(data) {
     idx <- tryCatch(timetk::tk_index(data), error = function(e) NULL)
     if (length(idx) == 0 || all(is.na(idx))) return(NULL)

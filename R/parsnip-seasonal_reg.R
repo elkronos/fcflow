@@ -630,7 +630,6 @@ stlm_arima_fit_impl <- function(x, y, period_1 = "auto", period_2 = NULL, period
     xreg_recipe <- drop_recipe_training_data(xreg_recipe)
 
     # FIT
-    check_missing_stretch(y, "STLM + ARIMA")
     outcome  <- forecast::msts(outcome, seasonal.periods = c(period_1, period_2, period_3))
 
     if (!is.null(xreg_matrix)) {

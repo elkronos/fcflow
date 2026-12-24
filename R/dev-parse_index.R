@@ -108,7 +108,19 @@ index_frequency <- function(idx, period) {
     }
 
     count_rows <- function(unit) {
-        bucket <- lubridate::floor_date(idx, unit)
+        n_days <- several_days(unit)
+        bucket <- if (is.null(n_days)) {
+            lubridate::floor_date(idx, unit)
+        } else {
+            # floor_date() starts such periods again every month
+            day <- if (inherits(idx, "POSIXct")) {
+                as.numeric(lubridate::force_tz(idx, "UTC")) / 86400
+            } else {
+                as.numeric(idx)
+            }
+            # A tenth of a second, against rounding at the window ends
+            floor((day - day[1]) / n_days + 1e-6 / n_days)
+        }
         n      <- tabulate(match(bucket, unique(bucket)))
         if (length(n) >= 3) stats::median(n[-c(1, length(n))]) else max(n)
     }
@@ -123,13 +135,23 @@ index_frequency <- function(idx, period) {
     # scale, or the next shorter one with fewer than three cycles of data
     template <- timetk::get_tk_time_scale_template()
     row      <- match(timetk::tk_get_timeseries_summary(idx)$scale, template$time_scale)
-    for (unit in template$frequency[row + 0:1]) {
+    for (unit in template$frequency[row - 0:1]) {
         if (is.na(unit)) next
         freq <- count_rows(unit)
         if (length(idx) >= 3 * freq) return(inform(freq, unit))
     }
     message("frequency = 1 (Number of observations insufficient for higher frequencies.")
     1
+}
+
+# Length in days of a period of several days or weeks, such as "2 weeks".
+# NULL for other periods and for a single day or week.
+several_days <- function(unit) {
+    parts <- regmatches(unit, regexec("^\\s*([0-9]+)\\s*(day|week)s?\\s*$", unit, ignore.case = TRUE))[[1]]
+    if (length(parts) == 0) return(NULL)
+    n <- as.numeric(parts[2]) * if (tolower(parts[3]) == "week") 7 else 1
+    if (n < 2 || n == 7) return(NULL)
+    n
 }
 
 # SKIPPED PERIODS ----
@@ -156,6 +178,12 @@ warn_skipped_periods <- function(idx, period) {
     }
     gaps <- which(spans > 1.5)
 
+    # Data within the day often stops at night, on weekends or on holidays
+    if (inherits(idx, "POSIXct") && identical(step$unit, "secs") && step$size < 86400) {
+        day  <- lubridate::as_date(idx)
+        gaps <- gaps[day[gaps] == day[gaps + 1]]
+    }
+
     # Gaps in more than a tenth of the rows, or spaced evenly, belong to the
     # calendar of the series
     n_gaps <- length(gaps)
@@ -172,11 +200,6 @@ warn_skipped_periods <- function(idx, period) {
 }
 
 switch_period <- function(period) {
-    # timetk and lubridate do not count in several weeks
-    if (is.character(period) && grepl("^\\s*[0-9]+\\s+weeks?\\s*$", period, ignore.case = TRUE)) {
-        n_weeks <- as.integer(gsub("[^0-9]", "", period))
-        if (n_weeks > 1) return(paste(7 * n_weeks, "days"))
-    }
     if (tolower(period) == "daily") {
         period <- "1 day"
     }

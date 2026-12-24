@@ -767,7 +767,7 @@ model_outcome <- function(object, data) {
         if (any(purrr::map_lgl(steps, ~ isTRUE(.x$skip) || is_row_order_step(.x)))) return(NULL)
         forged <- hardhat::forge(data, mld$blueprint, outcomes = TRUE)
         if (nrow(forged$outcomes) != nrow(data)) return(NULL)
-        return(forged$outcomes[[1]])
+        return(check_forged_outcome(forged, data, mld)$outcomes[[1]])
     }
 
     if (length(object$preproc$y_var) == 0) return(NULL)
@@ -777,7 +777,7 @@ model_outcome <- function(object, data) {
     if (is.null(rlang::f_lhs(form)) || is_unchanged_outcome(rlang::f_lhs(form), rlang::sym(nm), data)) {
         return(data[[nm]])
     }
-    transform_outcome(form, data)
+    transform_outcome(form, data, nm, training_outcome(object))
 }
 
 # Calibration data from predictions of test_data ("Test")

@@ -1438,7 +1438,9 @@ fc_model_forecast.model_fit <- function(object, calibration_data, new_data = NUL
                 outcome_formula <- find_formula(object$preproc)
                 if (!is.null(rlang::f_lhs(outcome_formula))) {
                     if (!is_unchanged_outcome(rlang::f_lhs(outcome_formula), target_sym, actual_data)) {
-                        actual_data[[nm_target]] <- transform_outcome(outcome_formula, actual_data)
+                        actual_data[[nm_target]] <- transform_outcome(
+                            outcome_formula, actual_data, nm_target, training_outcome(object)
+                        )
                     }
                 } else {
                     warning(call. = FALSE, paste0("Cannot determine if transformation is required on 'actual_data'"))
@@ -1453,7 +1455,9 @@ fc_model_forecast.model_fit <- function(object, calibration_data, new_data = NUL
                 outcome_formula <- find_formula(object$fit)
                 if (!is.null(rlang::f_lhs(outcome_formula))) {
                     if (!is_unchanged_outcome(rlang::f_lhs(outcome_formula), target_sym, actual_data)) {
-                        actual_data[[nm_target]] <- transform_outcome(outcome_formula, actual_data)
+                        actual_data[[nm_target]] <- transform_outcome(
+                            outcome_formula, actual_data, nm_target, training_outcome(object)
+                        )
                     }
                 } else {
                     warning(call. = FALSE, paste0("Cannot determine if transformation is required on 'actual_data'"))
@@ -1669,6 +1673,8 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
         } else {
             hardhat::forge(new_data = actual_data, blueprint = mld$blueprint, outcomes = TRUE)
         }
+
+        actual_data_forged <- check_forged_outcome(actual_data_forged, actual_data, mld)
 
         # The usual shapes are bound with vctrs (see bind_actual_values()).
         # The dates are then needed first; binding these shapes with the
@@ -2141,14 +2147,8 @@ outcome_column <- function(object, data) {
 # The left-hand side of a model formula, computed from `data` as the fit did:
 # with the variables and functions where the formula was written. A formula
 # from another session can miss these, so the package's own search path is
-# the second try.
-#
-# A transformation that estimates its parameters from all values, such as
-# standardize_vec(value) or box_cox_vec(value) without a lambda, would estimate
-# them again from `data`, on another scale than the predictions. The result is
-# then NA with a warning. Such a transformation changes most of the first
-# values when the last ones are left out; log(), differences and lags do not.
-transform_outcome <- function(form, data) {
+# the second try. `trained` is the outcome the model was trained on, when known.
+transform_outcome <- function(form, data, y_var, trained = NULL) {
 
     lhs <- rlang::f_lhs(form)
     env <- rlang::f_env(form) %||% globalenv()
@@ -2163,28 +2163,97 @@ transform_outcome <- function(form, data) {
         )
     }
 
-    values <- evaluate(data)
-    n      <- nrow(data)
-    if (!is.numeric(values) || length(values) != n || n < 2) return(values)
+    drop_estimated_outcome(evaluate(data), evaluate, data, y_var, lhs, trained)
+}
 
-    first <- seq_len(ceiling(n / 2))
-    part  <- tryCatch(
-        suppressWarnings(suppressMessages(evaluate(data[first, , drop = FALSE]))),
-        error = function(e) NULL
+# The same check for the outcome of a workflow with a formula, which hardhat
+# computes from the new data. Recipes keep their trained parameters.
+check_forged_outcome <- function(forged, data, mld) {
+
+    blueprint <- mld$blueprint
+    if (!inherits(blueprint, "formula_blueprint") || length(forged$outcomes) != 1) return(forged)
+    lhs   <- rlang::f_lhs(blueprint$formula)
+    y_var <- intersect(all.vars(lhs), names(data))
+    if (!is.call(lhs) || length(y_var) == 0) return(forged)
+
+    # The check changes the outcome to values that need not be whole numbers
+    ptypes <- blueprint$ptypes$outcomes
+    is_int <- vapply(ptypes, function(x) is.integer(x) && !is.object(x), logical(1))
+    ptypes[is_int] <- lapply(ptypes[is_int], as.double)
+    blueprint$ptypes$outcomes <- ptypes
+
+    forged$outcomes[[1]] <- drop_estimated_outcome(
+        forged$outcomes[[1]],
+        evaluate = function(d) hardhat::forge(d, blueprint, outcomes = TRUE)$outcomes[[1]],
+        data = data, y_var = y_var[1], lhs = lhs, trained = mld$outcomes[[1]]
     )
-    estimated <- estimates_box_cox_lambda(lhs) || (
-        length(part) == length(first) &&
-            sum(outcome_values_differ(as.numeric(values[first]), as.numeric(part))) > length(first) / 2
-    )
-    if (estimated) {
-        rlang::warn(c(
-            paste0("The outcome transformation `", rlang::expr_deparse(lhs)[1], "` depends on all values of the data."),
-            "x" = "Its parameters for the training data are not known, so the actual values cannot be put on the scale of the predictions. They are NA.",
-            "i" = "Set the parameters in the formula (for example `box_cox_vec(value, lambda = 0.5)`), or use a recipe step such as `step_BoxCox()`, `step_normalize()` or `step_log()` in a workflow."
-        ), class = "fc_outcome_transform_estimated")
-        values <- rep(NA_real_, n)
+    forged
+}
+
+# A transformation that estimates its parameters from the values, such as
+# standardize_vec(value) or box_cox_vec(value) without a lambda, estimates them
+# again from `data`, on another scale than the predictions. `values` are then
+# NA with a warning, unless they are the values the model was trained on.
+drop_estimated_outcome <- function(values, evaluate, data, y_var, lhs, trained = NULL) {
+
+    n <- nrow(data)
+    if (!is.numeric(values) || length(values) != n || n == 0) return(values)
+
+    if (is.numeric(trained)) {
+        known <- sort(as.numeric(trained))
+        given <- sort(as.numeric(values))
+        if (length(known) == length(given) && !any(outcome_values_differ(known, given))) return(values)
     }
-    values
+    if (!estimates_box_cox_lambda(lhs) && !depends_on_other_rows(values, evaluate, data, y_var)) return(values)
+
+    rlang::warn(c(
+        paste0("The outcome transformation `", rlang::expr_deparse(lhs)[1], "` depends on all values of the data."),
+        "x" = "Its parameters for the training data are not known, so the actual values cannot be put on the scale of the predictions. They are NA.",
+        "i" = "Set the parameters in the formula (for example `box_cox_vec(value, lambda = 0.5)`), or use a recipe step such as `step_BoxCox()`, `step_normalize()` or `step_log()` in a workflow."
+    ), class = "fc_outcome_transform_estimated")
+    rep(NA_real_, n)
+}
+
+# TRUE when most of `values` change with other rows before and after them.
+# log() changes none, and lags and differences only the first ones.
+depends_on_other_rows <- function(values, evaluate, data, y_var) {
+
+    n      <- nrow(data)
+    known  <- !is.na(values)
+    differ <- function(rows, d) {
+        part <- tryCatch(suppressWarnings(suppressMessages(evaluate(d))), error = function(e) NULL)
+        if (!is.numeric(part) || length(part) != nrow(d)) return(NA)
+        ref <- as.numeric(values[rows])
+        new <- as.numeric(if (nrow(d) > n) part[n + rows] else part)
+        ok  <- known[rows]
+        any(ok) && sum(outcome_values_differ(ref[ok], new[ok])) > sum(ok) / 2
+    }
+
+    # The same rows between copies with doubled and halved outcomes
+    if (is.numeric(data[[y_var]])) {
+        wide          <- data[rep(seq_len(n), 3), , drop = FALSE]
+        wide[[y_var]] <- as.numeric(data[[y_var]])[rep(seq_len(n), 3)] * rep(c(2, 1, 0.5), each = n)
+        out           <- differ(seq_len(n), wide)
+        if (!is.na(out)) return(out)
+    }
+
+    # The transformation does not take such values: each half on its own
+    if (n < 2) return(FALSE)
+    half <- ceiling(n / 2)
+    any(vapply(list(seq_len(half), (half + 1):n), function(rows) {
+        isTRUE(differ(rows, data[rows, , drop = FALSE]))
+    }, logical(1)))
+}
+
+# The outcome a parsnip fit was trained on, on the scale of the model, or NULL
+training_outcome <- function(object) {
+    fit <- object$fit
+    if (!is.list(fit) || isS4(fit)) return(NULL)
+    if (is.data.frame(fit[["data"]]) && ".actual" %in% names(fit[["data"]])) return(fit[["data"]][[".actual"]])
+    if (is.data.frame(fit[["model"]])) {
+        return(tryCatch(stats::model.response(fit[["model"]]), error = function(e) NULL))
+    }
+    NULL
 }
 
 # TRUE for a call of box_cox_vec() without a fixed lambda, also inside other

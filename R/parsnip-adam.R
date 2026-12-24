@@ -573,7 +573,9 @@ refresh_adam_cpp <- function(model) {
 # forecast. No future row is a training outlier: the dummies are zero.
 add_outlier_columns <- function(newdata, model, h) {
 
+    # With regressors and outliers = "use" the formula is `y ~ .`
     model_vars <- tryCatch(all.vars(stats::formula(model))[-1], error = function(e) character())
+    model_vars <- union(model_vars, colnames(model$data)[-1])
     is_dummy   <- grepl("^outlier[0-9]+(Lead[0-9]*|Lag[0-9]*)?$", model_vars)
     missing    <- setdiff(model_vars[is_dummy], colnames(newdata))
     if (length(missing) == 0) return(newdata)

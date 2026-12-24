@@ -110,9 +110,28 @@ test_that("recursive() warns when the model transforms the outcome", {
     expect_no_warning(recursive(fit_wf, lag_fun, tail_12))
 })
 
+test_that("recursive() finds outcome steps when train_tail has no lags", {
+
+    raw_tail <- utils::tail(m750_all[1:294, ], 12)
+    rec <- recipes::recipe(value ~ ., lags_train) %>% recipes::step_rm(date)
+    fit_with <- function(rec) {
+        workflows::workflow(rec, lm_spec()) %>% parsnip::fit(lags_train)
+    }
+    logged <- recipes::step_log(rec, value, skip = TRUE)
+    scaled <- recipes::step_normalize(rec, recipes::all_numeric())
+    expect_warning(recursive(fit_with(logged), lag_fun, raw_tail), class = "fc_recursive_outcome_transformed")
+    expect_warning(recursive(fit_with(scaled), lag_fun, raw_tail), class = "fc_recursive_outcome_transformed")
+    expect_no_warning(recursive(fit_with(recipes::step_naomit(rec, lag1)), lag_fun, raw_tail))
+
+    dropping <- recursive(
+        fit_with(recipes::step_naomit(rec, lag1, lag12, skip = FALSE)), lag_fun, raw_tail
+    )
+    expect_warning(predict(dropping, lags_new), class = "fc_recursive_rows_removed")
+})
+
 test_that("recursive() checks its arguments", {
     fit_plain <- lm_spec() %>% parsnip::fit(value ~ lag1 + lag12, lags_train)
-    for (bad in list(c(1, 2), Inf, NA_real_, 0, "1")) {
+    for (bad in list(c(1, 2), Inf, NA_real_, 0, 1.5, "1")) {
         expect_error(recursive(fit_plain, lag_fun, lags_train, chunk_size = bad), "chunk_size")
     }
     expect_error(recursive(fit_plain, "lag_fun", lags_train), "must be a function or a recipe")
@@ -141,6 +160,30 @@ test_that("periods do not depend on the month a series starts in", {
     expect_equal(period_of("2020-07-01", "month", 36, "none"), 1)
 })
 
+test_that("auto falls back to a shorter period on short series", {
+
+    auto <- function(...) suppressMessages(parse_period_from_index(tibble::tibble(date = seq(...)), "auto"))
+    time <- as.POSIXct("2024-01-01", tz = "UTC")
+    expect_equal(auto(time, by = 60, length.out = 600), 60)
+    expect_equal(auto(time, by = 300, length.out = 300), 12)
+    expect_equal(auto(time, by = 900, length.out = 200), 4)
+    expect_equal(auto(as.Date("2020-01-01"), by = "month", length.out = 30), 3)
+    expect_equal(auto(as.Date("2020-01-01"), by = "day", length.out = 15), 1)
+})
+
+test_that("periods of several days do not start again every month", {
+
+    for (start in c("2024-01-03", "2024-03-01")) for (n in c(60, 90, 400)) {
+        tbl <- tibble::tibble(date = seq(as.Date(start), by = "day", length.out = n))
+        for (phrase in c("2 weeks", "3 weeks", "4 weeks", "28 days", "30 days")) {
+            days <- as.numeric(sub(" .*", "", phrase)) * if (grepl("week", phrase)) 7 else 1
+            expect_equal(suppressMessages(parse_period_from_index(tbl, phrase)), days)
+        }
+    }
+    hours <- tibble::tibble(date = as.POSIXct("2024-01-03 05:00", tz = "UTC") + 3600 * 0:499)
+    expect_equal(suppressMessages(parse_period_from_index(hours, "2 weeks")), 336)
+})
+
 test_that("snaive_fit_impl() checks the seasonal period", {
     x <- m750_all["date"]
     for (bad in list(0, 0.5, -3, NA, c(1, 12))) {
@@ -163,6 +206,10 @@ test_that("period-based models warn when the training data skips periods", {
     days <- days[!format(days, "%u") %in% c("6", "7")]
     expect_no_warning(warn_skipped_periods(days, 5))
     expect_no_warning(warn_skipped_periods(days, 1))
+    # Markets close at the weekend
+    hours <- as.POSIXct("2024-01-01", tz = "UTC") + 3600 * 0:479
+    expect_no_warning(warn_skipped_periods(hours[!format(hours, "%u") %in% c("6", "7")], 24))
+    expect_warning(warn_skipped_periods(hours[-(30:34)], 24), class = "fc_skipped_periods")
     # Months have different numbers of days
     expect_no_warning(warn_skipped_periods(m750_all$date, 12))
 })
@@ -213,6 +260,15 @@ test_that("smooth outliers do not return in the forecast", {
         parsnip::fit(value ~ date, df)
     expect_true(all(predict(fit_adam, new)$.pred < 600))
 
+    # With regressors the model formula does not name the outliers
+    set.seed(1)
+    df$x  <- stats::rnorm(144)
+    new$x <- 0
+    fit_x <- adam_reg(outliers_treatment = "use", seasonal_period = 12) %>%
+        parsnip::set_engine("adam") %>%
+        parsnip::fit(value ~ date + x, df)
+    expect_true(all(predict(fit_x, new)$.pred < 600))
+
     fit_es <- exp_smoothing(seasonal_period = 12) %>%
         parsnip::set_engine("smooth_es", outliers = "use") %>%
         parsnip::fit(value ~ date, df)
@@ -261,7 +317,12 @@ test_that("seasonal_reg() handles missing values and periods without a season", 
 
     y_gap <- replace(y, 200, NA)
     expect_error(tbats_fit_impl(x, y_gap, period_1 = 12), "longest stretch")
-    expect_error(stlm_arima_fit_impl(x, y_gap, period_1 = 12), "longest stretch")
+    # stlm() interpolates
+    gap <- stlm_arima_fit_impl(x, y_gap, period_1 = 12)
+    expect_equal(
+        predict(gap, x[1:6, ])[1:6],
+        as.numeric(forecast::forecast(forecast::stlm(forecast::msts(y_gap, 12), method = "arima"), h = 6)$mean)
+    )
 
     y_lead <- replace(y, 1:3, NA)
     lead   <- stlm_arima_fit_impl(x, y_lead, period_1 = 12)
@@ -304,6 +365,52 @@ test_that("actual values use the variables of the formula, not new parameters", 
     cal <- expect_no_warning(fc_calibrate(fc_table(fit_lam, fit_fun), test))
     expect_equal(cal$.calibration_data[[1]]$.actual, (test$value^lam - 1) / lam)
     expect_equal(cal$.calibration_data[[2]]$.actual, log(test$value) / lam)
+})
+
+test_that("estimated outcome transformations are found in every form", {
+
+    train <- m750_all[1:282, ]
+    test  <- m750_all[283:306, ]
+    forms <- list(
+        timetk::standardize_vec(value) ~ date,
+        timetk::normalize_vec(value) ~ date,
+        I(value / value[1]) ~ date,
+        I(value / max(value)) ~ date,
+        timetk::box_cox_vec(value) ~ date
+    )
+    actuals <- function(model, data) {
+        suppressMessages(fc_calibrate(fc_table(model), data))$.calibration_data[[1]]$.actual
+    }
+    for (form in forms) {
+        fit_p <- suppressMessages(lm_spec() %>% parsnip::fit(form, train))
+        models <- list(fit_p)
+        # hardhat takes no operators on the left-hand side
+        if (!identical(rlang::f_lhs(form)[[1]], quote(I))) {
+            models[[2]] <- suppressMessages(
+                workflows::workflow(form, lm_spec()) %>% parsnip::fit(train)
+            )
+        }
+        truth <- suppressMessages(rlang::eval_tidy(rlang::f_lhs(form), train))
+        for (model in models) {
+            expect_warning(out <- actuals(model, test), class = "fc_outcome_transform_estimated")
+            expect_true(all(is.na(out)))
+            # One row (standardize_vec() and normalize_vec() give NaN anyway)
+            expect_true(is.na(suppressWarnings(actuals(model, test[1, ]))))
+            # On the training data the parameters are the right ones
+            out <- expect_no_warning(actuals(model, train))
+            expect_equal(as.numeric(out), as.numeric(truth))
+        }
+    }
+
+    # These do not estimate anything
+    for (form in list(log(value) ~ date, I(value / 1000) ~ date, timetk::diff_vec(value, silent = TRUE) ~ date)) {
+        fit_p <- suppressWarnings(lm_spec() %>% parsnip::fit(form, train))
+        truth <- as.numeric(rlang::eval_tidy(rlang::f_lhs(form), test))
+        expect_equal(as.numeric(expect_no_warning(actuals(fit_p, test))), truth)
+        if (identical(rlang::f_lhs(form)[[1]], quote(I))) next
+        fit_w <- suppressWarnings(workflows::workflow(form, lm_spec()) %>% parsnip::fit(train))
+        expect_equal(as.numeric(expect_no_warning(actuals(fit_w, test))), truth)
+    }
 })
 
 test_that("calibration pairs rows when the recipe removes some", {
@@ -432,6 +539,12 @@ test_that("combine_fc_tables() keeps the refit dates in either order", {
         attr(combine_fc_tables(refit, plain), "fc_refit")
     )
     expect_null(attr(combine_fc_tables(plain, plain), "fc_refit"))
+
+    # Both refit, on different dates
+    short <- fc_refit(plain, m750_all[1:100, ])
+    for (tbl in list(combine_fc_tables(short, refit), combine_fc_tables(refit, short))) {
+        expect_warning(fc_calibrate(tbl, m750_all[283:306, ]), "24 of 24 rows")
+    }
 })
 
 # NESTED ----

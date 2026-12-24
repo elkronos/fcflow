@@ -158,7 +158,7 @@ fc_nested_select_best <- function(object, metric = "rmse", minimize = NULL,
     dropped   <- !is.na(chosen) & !purrr::map2_lgl(chosen, available, function(id, ids) id %in% ids)
     if (any(dropped)) {
         rlang::abort(c(
-            "The best models are no longer in the model tables, because `fc_nested_select_best()` was already used on `object`.",
+            "The best models are not in the model tables, for example because `fc_nested_select_best()` was already used on `object`.",
             i = "Select again from the result of `fc_nested_fit()`, which holds every model."
         ))
     }

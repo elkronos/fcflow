@@ -101,7 +101,7 @@ combine_fc_tables <- function(...) {
     # bind_rows() keeps the attributes of the first table only. fc_calibrate()
     # needs the refit dates whichever table was refit.
     refit_info <- purrr::compact(purrr::map(unname(list(...)), ~ attr(.x, "fc_refit", exact = TRUE)))
-    attr(ret, "fc_refit") <- if (length(refit_info) > 0) refit_info[[1]] else NULL
+    attr(ret, "fc_refit") <- if (length(refit_info) > 0) purrr::reduce(refit_info, combine_refit_info)
 
     return(ret)
 
