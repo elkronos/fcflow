@@ -22,12 +22,8 @@ jobs:
     steps:
       - uses: actions/checkout@v6
 
-      # A stalled Ubuntu mirror once used up the whole job. Give up on a
-      # stalled download after 30 seconds and try it again.
-      - name: Retry stalled apt downloads
-        run: |
-          printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' 'Acquire::https::Timeout "30";' \
-            | sudo tee /etc/apt/apt.conf.d/99-ci-retries > /dev/null
+      - name: Avoid slow apt mirrors
+        run: bash .github/scripts/prepare-apt.sh
 
       - uses: r-lib/actions/setup-pandoc@v2
 
