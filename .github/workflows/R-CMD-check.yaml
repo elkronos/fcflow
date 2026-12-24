@@ -40,21 +40,31 @@ permissions:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.event.pull_request.number || github.ref }}-${{ inputs.set || 'auto' }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' }}
+  # Only a newer push to the same pull request replaces a run
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
   GITHUB_PAT: ${{ secrets.GITHUB_TOKEN }}
   R_KEEP_PKG_SOURCE: yes
   NOT_CRAN: true
 
+# Time limits leave room for slow package mirrors; a normal job takes 5 to 15
+# minutes.
 jobs:
   check:
     name: check (ubuntu, release)
     if: github.event_name == 'pull_request' || inputs.set == 'pr'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6
+
+      # A stalled Ubuntu mirror once used up the whole job. Give up on a
+      # stalled download after 30 seconds and try it again.
+      - name: Retry stalled apt downloads
+        run: |
+          printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' 'Acquire::https::Timeout "30";' \
+            | sudo tee /etc/apt/apt.conf.d/99-ci-retries > /dev/null
 
       - uses: r-lib/actions/setup-r@v2
         with:
@@ -77,9 +87,14 @@ jobs:
     name: roxygen up to date
     if: github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v6
+
+      - name: Retry stalled apt downloads
+        run: |
+          printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' 'Acquire::https::Timeout "30";' \
+            | sudo tee /etc/apt/apt.conf.d/99-ci-retries > /dev/null
 
       - uses: r-lib/actions/setup-r@v2
         with:
@@ -131,7 +146,7 @@ jobs:
     name: full check needed
     if: github.event_name == 'push'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       actions: read
       contents: read
@@ -170,13 +185,18 @@ jobs:
     needs: tree-gate
     if: ${{ !cancelled() && github.event_name != 'pull_request' && inputs.set != 'pr' && needs.tree-gate.outputs.skip != 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         r: ${{ fromJSON((github.event_name == 'schedule' && '["release", "oldrel-1"]') || ((inputs.set == 'matrix' || inputs.set == 'all-os') && '["release", "oldrel-1", "devel"]') || '["release"]') }}
     steps:
       - uses: actions/checkout@v6
+
+      - name: Retry stalled apt downloads
+        run: |
+          printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' 'Acquire::https::Timeout "30";' \
+            | sudo tee /etc/apt/apt.conf.d/99-ci-retries > /dev/null
 
       - uses: r-lib/actions/setup-pandoc@v2
 
@@ -207,9 +227,14 @@ jobs:
     name: hard dependencies only
     if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.set != 'pr')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v6
+
+      - name: Retry stalled apt downloads
+        run: |
+          printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "30";' 'Acquire::https::Timeout "30";' \
+            | sudo tee /etc/apt/apt.conf.d/99-ci-retries > /dev/null
 
       - uses: r-lib/actions/setup-r@v2
         with:
@@ -254,7 +279,7 @@ jobs:
     name: ${{ matrix.os }} (release)
     if: inputs.set == 'all-os'
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
