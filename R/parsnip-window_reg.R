@@ -345,7 +345,8 @@ window_function_fit_impl <- function(x, y, id = NULL,
         message("window_reg: Using window_size = Inf")
         period = Inf
     } else {
-        period    <- parse_period_from_index(index_tbl, window_size)
+        # A phrase such as "12 months" can give a median like 10.5 rows
+        period    <- round(parse_period_from_index(index_tbl, window_size))
     }
     idx_col   <- names(index_tbl)
     idx       <- timetk::tk_index(index_tbl)

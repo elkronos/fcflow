@@ -21,7 +21,7 @@ R, and run:
 
 ``` r
 # install.packages("remotes")
-remotes::install_github("elkronos/forecast")
+remotes::install_github("elkronos/fcflow")
 ```
 
 This leaves out the suggested packages that some models need: prophet

@@ -69,8 +69,8 @@ of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time v
 \item{ic}{The information criterion to use in the model selection / combination procedure.}
 
 \item{select_order}{If TRUE, then the function will select the most appropriate order using a
-mechanism similar to auto.msarima(), but implemented in auto.adam(). The values list(ar=...,i=...,ma=...)
-specify the maximum orders to check in this case}
+mechanism similar to auto.msarima(), but implemented in auto.adam(). The orders are then the maximums
+to check, and orders that are not set use the maximums of \code{auto.adam()}.}
 
 \item{...}{Additional arguments passed to \code{smooth::adam}}
 }

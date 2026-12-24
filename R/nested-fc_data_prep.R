@@ -65,13 +65,14 @@
 #'
 #' ### Step 3: Split the Actual Data into Train/Test Splits
 #'
-#' `split_nested_timeseries()`: A wrapper for [timetk::time_series_split()] that generates
+#' `split_nested_timeseries()`: Similar to [timetk::time_series_split()], it generates
 #'   training/testing splits from the `.actual_data` column.
 #'
 #'   - The `.length_test` is the primary argument that identifies the size of the
 #'     testing sample. This is typically the same size as the `.future_data`.
 #'   - The `.length_train` is an optional size of the training data.
-#'   - The `...` (dots) are additional arguments that can be passed to [timetk::time_series_split()].
+#'   - Both are numbers of rows. The test split holds the last rows of `.actual_data`.
+#'   - The `...` (dots) are not used. A warning names the arguments passed in them.
 #'
 #'   An id whose `.actual_data` has no more than `.length_test` rows, or whose training split
 #'   has fewer than 2 rows, gets a `NULL` split and a warning. [fc_nested_fit()] logs
@@ -122,8 +123,8 @@ NULL
 extend_timeseries <- function(.data, .id_var, .date_var, .length_future, ...) {
 
     # val_expr <- rlang::enquo(.value)
-    id_expr   <- rlang::enquo(.id_var)
-    date_expr <- rlang::enquo(.date_var)
+    id_expr   <- unquoted_name(rlang::enquo(.id_var))
+    date_expr <- unquoted_name(rlang::enquo(.date_var))
 
     # if (rlang::quo_is_missing(val_expr)) rlang::abort("`.value` is missing with no default. This should be a target variable.")
     if (rlang::quo_is_missing(id_expr)) rlang::abort("`.id_var` is missing with no default. This should be a column that identifies time series groupings.")
@@ -147,7 +148,7 @@ extend_timeseries <- function(.data, .id_var, .date_var, .length_future, ...) {
     # EXTEND
 
     .data %>%
-        dplyr::group_by(!! enquo(.id_var)) %>%
+        dplyr::group_by(!! id_expr) %>%
         dplyr::arrange(!! date_expr) %>%
         timetk::future_frame(
             .date_var      = !! date_expr,
@@ -264,6 +265,11 @@ split_nested_timeseries <- function(.data, .length_test, .length_train = NULL, .
 
     if (!".actual_data" %in% names(.data)) rlang::abort("`.actual_data` column is not found. Try using `nest_timeseries()` to create a nested data frame with columns `.actual_data` and `.future_data`.")
 
+    if (!is.numeric(.length_test) || length(.length_test) != 1 || is.na(.length_test)) {
+        rlang::abort("`.length_test` must be a single number of rows.")
+    }
+    use_dots(rlang::enquos(...), fn = "split_nested_timeseries")
+
     id_text <- nested_id_text(.data)
 
     # cum <- FALSE
@@ -303,6 +309,13 @@ split_nested_timeseries <- function(.data, .length_test, .length_train = NULL, .
 
 
 # Helpers ----
+
+# A column name given as a string, as a symbol. group_by() would otherwise make
+# a new column that holds the string.
+unquoted_name <- function(quo) {
+    expr <- rlang::quo_get_expr(quo)
+    if (rlang::is_string(expr)) rlang::new_quosure(rlang::sym(expr), rlang::quo_get_env(quo)) else quo
+}
 
 # Name of the id column of nested data. nest_timeseries() and
 # split_nested_timeseries() store it in the "id" attribute, as does

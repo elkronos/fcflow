@@ -112,9 +112,35 @@ Fixes for results that were wrong without any warning:
 - `fc_forecast()` gave wrong intervals when a column kept from `new_data` (with `keep_data = TRUE` or `conf_by_id = TRUE`) was named `s`, `q_val` or `conf_interval`. Those columns no longer change the intervals.
 - `update()` on the ARIMA part of an `auto_arima_xgboost` model refit on any object named `outcome` in the user's workspace. It now stops with an error.
 - A column named `.pred` in `new_data` or `actual_data` replaced the actual values in `fc_calibrate()` and `fc_forecast()`, which gave wrong residuals, accuracy and intervals. It no longer does, and a column named `.pred_res` no longer makes every model fail calibration.
+- Recursive workflows preprocessed only the first `chunk_size` rows with their recipe. Later rows went to the model with raw lags, so a recipe with `step_normalize()` or another step on a lag gave wrong forecasts from the second step on. Each chunk now goes through the recipe, and forecasts match a recursion by hand. `recursive()` models also warn when the recipe removes future rows.
+- `recursive()` warns when the model transforms its outcome, as `log(value) ~ .` or `step_log(value)` do. Its predictions then became lags next to the untransformed values of `train_tail`.
+- `prophet_reg()` with `set_engine("prophet", holidays = )` ignored the holidays: R matched the argument to `holidays.prior.scale`.
+- `seasonal_period` and `window_size` as "auto" or a phrase such as "1 year" counted the incomplete first and last calendar periods. A monthly series of 36 rows from July got a period of 9 instead of 12. With three or more calendar periods, the first and last are now left out. This changes models on short series that start or end inside a year, week or day. Phrases of several days or weeks, such as "28 days", count from the first date instead of starting again every month.
+- `fc_calibrate()` and `fc_forecast()` estimated the parameters of an outcome transformation such as `standardize_vec(value) ~ date` or `box_cox_vec(value) ~ date` again from the test data, so the actual values were on another scale than the predictions. This applied to workflows with such a formula too. These actual values are now `NA`, with a warning that names the alternatives. They are kept when they equal the training outcome, which workflows, `lm()` fits and the forecast engines store.
+- `fc_calibrate()` with a recipe that removes rows (`step_naomit(skip = FALSE)`) failed, or with one row left gave every row the same prediction. It now leaves the removed rows out, with a warning. Actual rows of a recipe that sorts and removes rows keep their own dates.
+- `adam_reg(outliers_treatment = "use")` or `"select"`, and `outliers` for the `smooth_es` engine, repeated outliers from the end of the training data in the forecast, or failed with regressors.
+- `prophet_reg()` and `prophet_boost()` mixed up rows in the hour that repeats when daylight saving time ends.
+- Period-based models warn when the training data skips periods. `fit(value ~ date)` drops rows with a missing outcome, and the season after such a gap was shifted. Gaps that look like a calendar (weekends, nights, evenly spaced gaps, or gaps in more than a tenth of the rows) give no warning.
+- `fc_accuracy()` warns when a model has no prediction for some test rows, and `fc_nested_fit()` logs it. Its metrics cover fewer rows than those of the other models, so it could be selected as the best model.
+- In-sample calibration warns when `new_data` has other outcome values than the training data, because it uses the stored training values.
+- `fc_refit()` warns when a parsnip model was trained with case weights, which the refit does not have. Workflows keep theirs. xgboost fits do not record their weights, so they give no warning.
 
 Fixes for errors and lost output:
 
+- `fc_nested_fit()` logs accuracy failures in the error report under the stage "accuracy". One failing metric, such as `mase()` with a single test row, no longer removes the other metrics, also in `fc_accuracy()`.
+- `fc_nested_select_best()` stops when an earlier selection already removed the model it would choose. It used to leave empty models without a warning.
+- `smooth_es` models can forecast after `saveRDS()`, and accept a period that is not a whole number.
+- `arima_reg()`, `arima_boost()` and the `stlm_arima` engine accept logical regressors.
+- `seasonal_reg()`: `tbats` stops with an explanation when its longest stretch without missing values is not at the end of the series. `tbats` and `stlm_arima` fit when the values are missing at the start. A second or third period that resolves to 1 is left out.
+- `adam_reg(select_order = TRUE)` with the `adam` engine selects orders when none are set, and the `auto_adam` engine accepts `orders` as a numeric vector.
+- `naive_reg()` with the `snaive` engine checks `seasonal_period` and rounds it to a whole number. A value of 0 used to forecast `NA`.
+- Phrases of several weeks, such as "2 weeks" from the help pages, work as a period, and an unknown phrase shows the reason it failed.
+- `loss()` no longer offers "TMSE", "GTMSE", "MSEh" and "MSCE" by default. They need the engine argument `h` and failed without it.
+- `fc_calibrate()` and `fc_forecast()` accept grouped data for parsnip models, and find variables on the left-hand side of the formula, such as `box_cox_vec(value, lambda)`.
+- `fc_residuals_test()` works with an id column named `data`.
+- `split_nested_timeseries()` warns about arguments in `...`, which it never used, and `extend_timeseries()` accepts quoted column names.
+- `combine_fc_tables()` keeps the refit dates of its tables in any order.
+- `recursive()` checks `chunk_size` and `transform`, and recursive panel workflows accept a recipe that changes the id.
 - `fc_calibrate()` on a fitted workflow or `model_fit` now passes `id` on. `conf_by_id = TRUE` finds the id column by name and keeps the id when `new_data = NULL`. When the calibration data or the forecast rows (for example from `h`) have no id, it warns once and returns global intervals, and printing the forecast shows GLOBAL CONFIDENCE.
 - `fc_forecast()` warns with each failed model's id and error message. Failed models are still left out of the results, but no longer without notice. The errors are stored in the `"error_tbl"` attribute, and the actual data stays in the results when model 1 fails.
 - Workflow forecasts use the mold stored in the fitted workflow without a zero-row test, which failed for some valid recipes and every formula with inline `factor()`. Requires hardhat >= 1.1.0.

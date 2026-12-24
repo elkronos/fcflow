@@ -295,6 +295,37 @@ parse_seasonal_period_1 <- function(index_tbl, period_1) {
     period
 }
 
+# A second or third period that resolves to 1 ("none", or "weekly" for monthly
+# data) is no season. forecast::stlm() fails on it, so it is left out.
+parse_optional_period <- function(index_tbl, period) {
+    if (is.null(period)) return(NULL)
+    period <- parse_period_from_index(index_tbl, period)
+    if (is.numeric(period) && length(period) == 1 && isTRUE(period <= 1)) return(NULL)
+    period
+}
+
+# forecast::tbats() and stlm(method = "arima") fit only the longest stretch
+# without missing values, and forecast from its end. That end must be the last
+# training row. Shorter fitted values are filled with NA for the first rows.
+check_missing_stretch <- function(y, model) {
+    if (!anyNA(y)) return(invisible(NULL))
+    runs    <- rle(!is.na(y))
+    longest <- which.max(ifelse(runs$values, runs$lengths, 0L))
+    if (!runs$values[longest] || longest != length(runs$lengths)) {
+        cli::cli_abort(c(
+            "{model} cannot use an outcome with missing values inside the series.",
+            x = "It fits only the longest stretch without missing values, so its forecasts would start at the wrong date.",
+            i = "Impute the outcome first, for example with {.fn timetk::ts_impute_vec}."
+        ))
+    }
+    invisible(NULL)
+}
+
+pad_front <- function(x, n) {
+    x <- as.numeric(x)
+    c(rep(NA_real_, max(n - length(x), 0)), x)
+}
+
 # FIT - TBATS -----
 
 #' Low-Level tbats function for translating fcflow to forecast
@@ -326,11 +357,12 @@ tbats_fit_impl <- function(x, y, period_1 = "auto", period_2 = NULL, period_3 = 
     index_tbl <- parse_index_from_data(predictor)
 
     period_1  <- parse_seasonal_period_1(index_tbl, period_1)
-    if (!is.null(period_2)) period_2 <- parse_period_from_index(index_tbl, period_2)
-    if (!is.null(period_3)) period_3 <- parse_period_from_index(index_tbl, period_3)
+    period_2  <- parse_optional_period(index_tbl, period_2)
+    period_3  <- parse_optional_period(index_tbl, period_3)
 
     idx_col   <- names(index_tbl)
     idx       <- timetk::tk_index(index_tbl)
+    warn_skipped_periods(idx, period_1)
 
     # XREGS - NOT USED FOR TBATS METHOD
     # Clean names, get xreg recipe, process predictors
@@ -341,6 +373,7 @@ tbats_fit_impl <- function(x, y, period_1 = "auto", period_2 = NULL, period_3 = 
     }
 
     # FIT
+    check_missing_stretch(y, "TBATS")
     outcome   <- forecast::msts(outcome,
                                 seasonal.periods = c(period_1, period_2, period_3))
     fit_tbats <- forecast::tbats(y = outcome, use.parallel = use.parallel, ...)
@@ -358,8 +391,8 @@ tbats_fit_impl <- function(x, y, period_1 = "auto", period_2 = NULL, period_3 = 
         data = tibble::tibble(
             !! idx_col  := idx,
             .actual      =  as.numeric(y),
-            .fitted      =  as.numeric(fit_tbats$fitted.values),
-            .residuals   =  as.numeric(y) - as.numeric(fit_tbats$fitted.values)
+            .fitted      =  pad_front(fit_tbats$fitted.values, length(y)),
+            .residuals   =  .actual - .fitted
         ),
 
         # Preprocessing Recipe (prepped) - Used in predict method
@@ -448,11 +481,12 @@ stlm_ets_fit_impl <- function(x, y, period_1 = "auto", period_2 = NULL, period_3
     index_tbl <- parse_index_from_data(predictor)
 
     period_1  <- parse_seasonal_period_1(index_tbl, period_1)
-    if (!is.null(period_2)) period_2 <- parse_period_from_index(index_tbl, period_2)
-    if (!is.null(period_3)) period_3 <- parse_period_from_index(index_tbl, period_3)
+    period_2  <- parse_optional_period(index_tbl, period_2)
+    period_3  <- parse_optional_period(index_tbl, period_3)
 
     idx_col   <- names(index_tbl)
     idx       <- timetk::tk_index(index_tbl)
+    warn_skipped_periods(idx, period_1)
 
     # XREGS - NOT USED FOR ETS METHOD
     # Clean names, get xreg recipe, process predictors
@@ -582,11 +616,12 @@ stlm_arima_fit_impl <- function(x, y, period_1 = "auto", period_2 = NULL, period
     index_tbl <- parse_index_from_data(predictor)
 
     period_1  <- parse_seasonal_period_1(index_tbl, period_1)
-    if (!is.null(period_2)) period_2 <- parse_period_from_index(index_tbl, period_2)
-    if (!is.null(period_3)) period_3 <- parse_period_from_index(index_tbl, period_3)
+    period_2  <- parse_optional_period(index_tbl, period_2)
+    period_3  <- parse_optional_period(index_tbl, period_3)
 
     idx_col   <- names(index_tbl)
     idx       <- timetk::tk_index(index_tbl)
+    warn_skipped_periods(idx, period_1)
 
     # XREGS - NOT USED FOR ETS METHOD
     # Clean names, get xreg recipe, process predictors
@@ -615,9 +650,9 @@ stlm_arima_fit_impl <- function(x, y, period_1 = "auto", period_2 = NULL, period
         # Data - Date column (matches original), .actual, .fitted, and .residuals columns
         data = tibble::tibble(
             !! idx_col  := idx,
-            .actual      =  as.numeric(fit_stlm$x),
-            .fitted      =  as.numeric(fit_stlm$fitted),
-            .residuals   =  as.numeric(fit_stlm$residuals)
+            .actual      =  pad_front(fit_stlm$x, length(y)),
+            .fitted      =  pad_front(fit_stlm$fitted, length(y)),
+            .residuals   =  pad_front(fit_stlm$residuals, length(y))
         ),
 
         # Preprocessing Recipe (prepped) - Used in predict method

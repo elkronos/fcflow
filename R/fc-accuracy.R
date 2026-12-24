@@ -185,7 +185,9 @@ fc_accuracy.fc_tbl <- function(object, new_data = NULL,
         if (is.data.frame(r$result)) attr(r$result, "metric_errors") <- NULL
         r
     })
-    warn_accuracy_metric_errors(data$.model_id, metric_errors)
+    single_row <- "mase" %in% names(attr(metrics, "metrics")) && !acc_by_id &&
+        any(purrr::map_lgl(data$.calibration_data, ~ is.data.frame(.x) && nrow(.x) == 1))
+    warn_accuracy_metric_errors(data$.model_id, metric_errors, single_row = single_row)
 
     # The verbs keep the expression of the former code (see
     # safe_fc_forecast_map())
@@ -209,6 +211,14 @@ fc_accuracy.fc_tbl <- function(object, new_data = NULL,
         warn_accuracy_failures(data, acc_results, acc_failed, metrics, replaced)
     }
 
+    # All models failed: no result had the metric columns
+    metric_names <- names(attr(metrics, "metrics"))
+    if (all(acc_failed)) {
+        for (nm in setdiff(metric_names, names(ret))) ret[[nm]] <- rep(NA_real_, nrow(ret))
+    }
+
+    warn_partial_predictions(data)
+
     # MASE Check: several series pooled ----
     warn_pooled_mase(data$.calibration_data, metrics, acc_by_id)
 
@@ -218,7 +228,6 @@ fc_accuracy.fc_tbl <- function(object, new_data = NULL,
     # 0 / 0, other metrics such as SMAPE or rsq can be NA too, so one finite
     # metric is enough to show that the row was computed.
     if ("mape" %in% names(ret)) {
-        metric_names <- names(attr(metrics, "metrics"))
         other_cols   <- setdiff(intersect(metric_names, names(ret)), "mape")
         ok_rows      <- !ret$.model_id %in% data$.model_id[acc_failed]
 
@@ -236,6 +245,8 @@ fc_accuracy.fc_tbl <- function(object, new_data = NULL,
 
     return(ret)
 }
+
+single_forecast_hint <- "Some metrics like `mase()` cannot be calculated with a single forecast observation. Try removing `mase` from the metrics by using: `fc_accuracy(metric_set = yardstick::metric_set( mae, mape, smape, rmse, rsq ))`."
 
 # Rows of models replaced with update_fc_model() after calibration:
 # no .type, but a calibration data frame
@@ -274,8 +285,10 @@ warn_accuracy_failures <- function(data, acc_results, acc_failed, metric_set,
         if (is.data.frame(cal)) nrow(cal) else NA_integer_
     })
     if (isTRUE(any(n_forecast[acc_failed] == 1)) && "mase" %in% names(attr(metric_set, "metrics"))) {
-        bullets <- c(bullets, i = "Some metrics like `mase()` cannot be calculated with a single forecast observation. Try removing `mase` from the metrics by using: `fc_accuracy(metric_set = yardstick::metric_set( mae, mape, smape, rmse, rsq ))`.")
+        bullets <- c(bullets, i = single_forecast_hint)
     }
+
+    signal_accuracy_problems(failed_ids, reasons[acc_failed])
 
     rlang::warn(c(
         paste0(
@@ -288,26 +301,75 @@ warn_accuracy_failures <- function(data, acc_results, acc_failed, metric_set,
 
 # Warns about metrics that could not be computed for some ids (see
 # summarize_metrics()). The other ids keep their metrics.
-warn_accuracy_metric_errors <- function(model_ids, metric_errors) {
+warn_accuracy_metric_errors <- function(model_ids, metric_errors, single_row = FALSE) {
 
-    bullets <- character()
+    bullets    <- character()
+    bullet_ids <- integer()
+    by_group   <- FALSE
     for (i in seq_along(metric_errors)) {
         for (err in metric_errors[[i]]) {
             group <- paste(names(err$group), vapply(err$group, function(x) as.character(x), character(1)), collapse = ", ")
             msg   <- gsub("\\s+", " ", trimws(gsub("\n! ", "\n", err$message, fixed = TRUE)))
-            bullets <- c(bullets, paste0("Model ", model_ids[i], ", ", group, ": `", err$metric, "()`: ", msg))
+            if (nzchar(group)) {
+                group    <- paste0(", ", group)
+                by_group <- TRUE
+            }
+            bullets    <- c(bullets, paste0("Model ", model_ids[i], group, ": `", err$metric, "()`: ", msg))
+            bullet_ids <- c(bullet_ids, model_ids[i])
         }
     }
     if (length(bullets) == 0) return(invisible(NULL))
 
+    signal_accuracy_problems(bullet_ids, sub("^Model [0-9]+(, |: )", "", bullets))
+
     n_more <- length(bullets) - 10
     if (n_more > 0) bullets <- c(bullets[1:10], paste0("... and ", n_more, " more"))
     names(bullets) <- rep("*", length(bullets))
+    if (isTRUE(single_row)) bullets <- c(bullets, i = single_forecast_hint)
 
     rlang::warn(c(
-        "fc_accuracy(): Some metrics could not be calculated for some series. They are NA:",
+        paste0(
+            "fc_accuracy(): Some metrics could not be calculated",
+            if (by_group) " for some series", ". They are NA:"
+        ),
         bullets
     ))
+}
+
+# Warns about models without a prediction for some rows. yardstick leaves these
+# rows out, so the metrics of such a model cover other rows than those of the
+# other models. Fitted values are not checked: the first ones are often NA.
+warn_partial_predictions <- function(data) {
+
+    n_missing <- purrr::map_int(data$.calibration_data, function(cal) {
+        if (!is.data.frame(cal) || !all(c(".actual", ".prediction") %in% names(cal))) return(0L)
+        sum(!is.na(cal$.actual) & is.na(cal$.prediction))
+    })
+    n_actual <- purrr::map_int(data$.calibration_data, function(cal) {
+        if (is.data.frame(cal)) sum(!is.na(cal$.actual)) else 0L
+    })
+    type    <- if (".type" %in% names(data)) data$.type else rep(NA_character_, nrow(data))
+    partial <- which(n_missing > 0 & n_missing < n_actual & type %in% "Test")
+    if (length(partial) == 0) return(invisible(NULL))
+
+    text <- paste0("no prediction for ", n_missing[partial], " of ", n_actual[partial], " actual values")
+    signal_accuracy_problems(data$.model_id[partial], paste0("The accuracy covers only some rows: ", text, "."))
+
+    bullets <- paste0("Model ", data$.model_id[partial], ": ", text)
+    rlang::warn(c(
+        "fc_accuracy(): Some models did not predict every row. Their metrics leave these rows out, so they are not comparable with those of the other models:",
+        stats::setNames(bullets, rep("*", length(bullets)))
+    ), class = "fc_partial_predictions")
+}
+
+# Tells a caller that mutes warnings, fc_nested_fit(), about accuracy problems.
+# Without a handler for the class this does nothing.
+signal_accuracy_problems <- function(model_id, message) {
+    signalCondition(structure(
+        class = c("fc_accuracy_problem", "condition"),
+        list(message = "Accuracy problem", call = NULL, model_id = model_id, text = message)
+    ))
+    invisible(NULL)
 }
 
 # Warns when MASE is computed over several series at once. The default mase()

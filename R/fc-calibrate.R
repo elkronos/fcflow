@@ -692,6 +692,8 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ...) {
                     }
                     # (a panel with same_rows keeps every stored row in training order)
 
+                    warn_other_actuals(object, test_data, residual_tbl$.actual)
+
                     # Recompute residuals on the data scale. Some bridges store
                     # residuals on a relative or Box-Cox scale (multiplicative ETS,
                     # smooth/ADAM, stlm, ARIMA with lambda), which made the intervals
@@ -733,6 +735,51 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ...) {
 }
 
 
+# In-sample calibration compares the stored fitted values with the stored
+# training outcome. Warn when test_data has other values for these dates: a
+# revised series, or another series with the same dates.
+warn_other_actuals <- function(object, test_data, stored) {
+
+    given <- tryCatch(suppressWarnings(suppressMessages(model_outcome(object, test_data))), error = function(e) NULL)
+    if (!is.numeric(given) || !is.numeric(stored) || length(given) != length(stored)) return(invisible(NULL))
+
+    both  <- !is.na(given) & !is.na(stored)
+    n_off <- sum(outcome_values_differ(given[both], stored[both]))
+    if (n_off == 0) return(invisible(NULL))
+
+    model_desc <- tryCatch(get_model_description(object), error = function(e) "A model")
+    rlang::warn(c(
+        paste0(model_desc, " was trained on the dates of `new_data`, but with other outcome values in ", n_off, " of ", sum(both), " rows."),
+        "x" = "The calibration uses the training values and the stored fitted values, not the outcome of `new_data`.",
+        "i" = "Calibrate on the series the model was trained on, or refit the model with `fc_refit()`."
+    ), class = "fc_other_actuals")
+    invisible(NULL)
+}
+
+# The outcome of `data` as the model sees it, one value per row, or NULL when
+# this cannot be told
+model_outcome <- function(object, data) {
+
+    if (inherits(object, "workflow")) {
+        mld   <- get_workflow_mold(object)
+        steps <- mld$blueprint$recipe$steps
+        # The training outcome also went through the steps with skip = TRUE
+        if (any(purrr::map_lgl(steps, ~ isTRUE(.x$skip) || is_row_order_step(.x)))) return(NULL)
+        forged <- hardhat::forge(data, mld$blueprint, outcomes = TRUE)
+        if (nrow(forged$outcomes) != nrow(data)) return(NULL)
+        return(check_forged_outcome(forged, data, mld)$outcomes[[1]])
+    }
+
+    if (length(object$preproc$y_var) == 0) return(NULL)
+    nm <- outcome_column(object, data)
+    if (!nm %in% names(data)) return(NULL)
+    form <- find_formula(object$preproc)
+    if (is.null(rlang::f_lhs(form)) || is_unchanged_outcome(rlang::f_lhs(form), rlang::sym(nm), data)) {
+        return(data[[nm]])
+    }
+    transform_outcome(form, data, nm, training_outcome(object))
+}
+
 # Calibration data from predictions of test_data ("Test")
 calc_residuals_by_prediction <- function(object, test_data, idx_var_text, id) {
 
@@ -756,6 +803,32 @@ calc_residuals_by_prediction <- function(object, test_data, idx_var_text, id) {
             ))
         }
     )
+
+    # A recipe can drop rows (step_naomit() with skip = FALSE). Their actual
+    # values are kept, but there is no prediction to compare them with.
+    key    <- forecast_tbl$.key
+    n_act  <- sum(key == "actual")
+    n_pred <- sum(key == "prediction")
+    if (n_act != n_pred) {
+        maps  <- attr(forecast_tbl, "fc_row_maps", exact = TRUE)
+        pairs <- match(maps$prediction, maps$actual)
+        if (is.null(maps) || n_act != length(maps$actual) || n_pred != length(maps$prediction) || anyNA(pairs)) {
+            rlang::abort(c(
+                "`fc_calibrate()` could not pair the predictions with the actual values.",
+                x = paste0("The recipe gives ", n_pred, " predictions and ", n_act, " actual values for ", nrow(test_data), " rows of `new_data`."),
+                i = "Filter or impute `new_data` before calibrating instead of in the recipe."
+            ))
+        }
+        rlang::warn(paste0(
+            "The recipe removed ", nrow(test_data) - n_pred, " of ", nrow(test_data),
+            " rows of `new_data`. The calibration leaves them out."
+        ), class = "fc_calibration_rows_removed")
+        forecast_tbl <- dplyr::bind_rows(
+            dplyr::dplyr_row_slice(forecast_tbl, which(key == "actual")[pairs]),
+            dplyr::dplyr_row_slice(forecast_tbl, which(key == "prediction"))
+        )
+        test_data <- test_data[maps$prediction, , drop = FALSE]
+    }
 
     forecast_tbl %>%
         fc_model_forecast_to_residuals(

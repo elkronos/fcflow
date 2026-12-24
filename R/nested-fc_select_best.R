@@ -151,6 +151,18 @@ fc_nested_select_best <- function(object, metric = "rmse", minimize = NULL,
     #
     # }
 
+    # An earlier selection leaves one model per id in the tables, while the
+    # accuracy log still lists all of them
+    available <- purrr::map(object$.model_tables, ".model_id")
+    chosen    <- best_model_by_id_tbl$.model_id
+    dropped   <- !is.na(chosen) & !purrr::map2_lgl(chosen, available, function(id, ids) id %in% ids)
+    if (any(dropped)) {
+        rlang::abort(c(
+            "The best models are not in the model tables, for example because `fc_nested_select_best()` was already used on `object`.",
+            i = "Select again from the result of `fc_nested_fit()`, which holds every model."
+        ))
+    }
+
     # Log best selections ----
 
     attr(object, "best_selection_tbl")  <- best_model_by_id_tbl

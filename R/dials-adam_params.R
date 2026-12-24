@@ -22,6 +22,8 @@
 #'      - HAM (Half Absolute Moment),
 #'      - LASSO - use LASSO to shrink the parameters of the model;
 #'      - RIDGE - use RIDGE to shrink the parameters of the model;
+#'      - The next four use several steps ahead. They are not in the default values, because they
+#'        need the horizon: `set_engine("adam", h = 12)` with `loss(values = c("MSE", "TMSE"))`.
 #'      - TMSE - Trace Mean Squared Error,
 #'      - GTMSE - Geometric Trace Mean Squared Error,
 #'      - MSEh - optimisation using only h-steps ahead error,
@@ -73,7 +75,7 @@ ets_model <- function(values = c("ZZZ", "XXX", "YYY", "CCC", "PPP", "FFF")) {
 #' @export
 #' @return A parameter
 #' @rdname adam_params
-loss <- function(values = c("likelihood", "MSE", "MAE", "HAM", "LASSO", "RIDGE", "TMSE", "GTMSE", "MSEh", "MSCE")) {
+loss <- function(values = c("likelihood", "MSE", "MAE", "HAM", "LASSO", "RIDGE")) {
     dials::new_qual_param(
         type      = "character",
         # default   = FALSE,

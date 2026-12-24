@@ -130,6 +130,8 @@ fc_refit.fc_tbl <- function(object, data, ..., control = control_refit()) {
     # Backwards compatibility
     if (is.null(control)) control <- control_refit()
 
+    warn_dropped_case_weights(object$.model, object$.model_id)
+
     # Save current model descriptions
     model_desc_user_vec   <- unname(as.character(object$.model_desc))
     model_desc_fc_old_vec <- unname(purrr::map_chr(object$.model, get_model_description))
@@ -188,6 +190,20 @@ refit_model_desc <- function(desc, old, new) {
 # REFIT INFO HELPERS ----
 
 # First and last date of the refit data, or NULL when it has no date column
+# The refit dates of two combined tables. `parts` holds those of each refit.
+combine_refit_info <- function(x, y) {
+
+    ranges <- purrr::compact(list(x$index_range, y$index_range))
+    if (length(ranges) == 2 && identical(class(ranges[[1]]), class(ranges[[2]]))) {
+        ranges <- list(range(c(ranges[[1]], ranges[[2]])))
+    }
+    list(
+        index_range              = if (length(ranges) > 0) ranges[[1]] else NULL,
+        calibration_before_refit = isTRUE(x$calibration_before_refit) || isTRUE(y$calibration_before_refit),
+        parts                    = unique(c(x$parts %||% list(x), y$parts %||% list(y)))
+    )
+}
+
 refit_index_range <- function(data) {
     idx <- tryCatch(timetk::tk_index(data), error = function(e) NULL)
     if (length(idx) == 0 || all(is.na(idx))) return(NULL)
@@ -256,23 +272,17 @@ refit_key_string <- function(x) {
 # own series, so new rows of a series that ended early do not count.
 warn_calibration_in_refit_data <- function(new_data, refit_info) {
 
-    index_range <- refit_info$index_range
-    if (is.null(index_range)) return(invisible(NULL))
-
     idx <- tryCatch(timetk::tk_index(new_data), error = function(e) NULL)
-    if (length(idx) == 0 || !identical(class(idx), class(index_range))) return(invisible(NULL))
+    if (length(idx) == 0) return(invisible(NULL))
 
-    inside <- !is.na(idx) & idx >= index_range[1] & idx <= index_range[2]
-
-    for (col in intersect(names(refit_info$series_ranges), names(new_data))) {
-        ranges    <- refit_info$series_ranges[[col]]
-        key       <- refit_key_string(new_data[[col]])
-        pos       <- match(key, ranges$value)
-        in_series <- !is.na(pos) & idx >= ranges$min[pos] & idx <= ranges$max[pos]
-        # Values missing from new_data do not rule a row out
-        inside    <- inside & (is.na(key) | in_series)
-    }
-    inside[is.na(inside)] <- FALSE
+    # Combined tables can hold models from several refits
+    parts  <- refit_info$parts %||% list(refit_info)
+    inside <- purrr::map(parts, ~ rows_in_refit_data(new_data, idx, .x))
+    n_rows <- purrr::map_int(inside, sum)
+    if (length(n_rows) == 0) return(invisible(NULL))
+    worst       <- which.max(n_rows)
+    inside      <- inside[[worst]]
+    index_range <- parts[[worst]]$index_range
 
     if (any(inside)) {
         rlang::warn(c(
@@ -289,6 +299,26 @@ warn_calibration_in_refit_data <- function(new_data, refit_info) {
     }
 
     invisible(NULL)
+}
+
+# TRUE for each row of new_data within the dates of one refit
+rows_in_refit_data <- function(new_data, idx, refit_info) {
+
+    index_range <- refit_info$index_range
+    if (is.null(index_range) || !identical(class(idx), class(index_range))) return(rep(FALSE, length(idx)))
+
+    inside <- !is.na(idx) & idx >= index_range[1] & idx <= index_range[2]
+
+    for (col in intersect(names(refit_info$series_ranges), names(new_data))) {
+        ranges    <- refit_info$series_ranges[[col]]
+        key       <- refit_key_string(new_data[[col]])
+        pos       <- match(key, ranges$value)
+        in_series <- !is.na(pos) & idx >= ranges$min[pos] & idx <= ranges$max[pos]
+        # Values missing from new_data do not rule a row out
+        inside    <- inside & (is.na(key) | in_series)
+    }
+    inside[is.na(inside)] <- FALSE
+    inside
 }
 
 # Shown by fc_accuracy() and fc_residuals() when the calibration
@@ -614,6 +644,24 @@ fc_model_refit.model_fit <- function(object, data, ...,  control = NULL) {
 
     return(ret)
 
+}
+
+# A parsnip fit does not keep which case weights it was trained with, only that
+# the engine was called with some. A refit cannot use them again.
+warn_dropped_case_weights <- function(models, model_ids) {
+    weighted <- purrr::map_lgl(models, function(object) {
+        if (!inherits(object, "model_fit") || !is.list(object$fit) || isS4(object$fit)) return(FALSE)
+        call <- object$fit[["call", exact = TRUE]]
+        is.call(call) && !is.null(call[["weights"]])
+    })
+    if (!any(weighted)) return(invisible(NULL))
+    rlang::warn(c(
+        paste0(
+            "Model(s) ", paste(model_ids[weighted], collapse = ", "),
+            " were trained with case weights, but `fc_refit()` refits a parsnip model without them."
+        ),
+        i = "Use a workflow with `workflows::add_case_weights()` to refit with weights."
+    ), class = "fc_refit_drops_weights")
 }
 
 #' @export

@@ -48,7 +48,7 @@ navbar:
       href: news/index.html
   right:
   - icon: fab fa-github
-    href: https://github.com/elkronos/forecast
+    href: https://github.com/elkronos/fcflow
 reference:
 - title: fcflow Workflow
   desc: The main workflow functions for time series modeling.
@@ -164,7 +164,7 @@ reference:
   contents: starts_with("m750")
 repo:
   url:
-    home: https://github.com/elkronos/forecast
-    source: https://github.com/elkronos/forecast/blob/main/
-    issue: https://github.com/elkronos/forecast/issues/
+    home: https://github.com/elkronos/fcflow
+    source: https://github.com/elkronos/fcflow/blob/main/
+    issue: https://github.com/elkronos/fcflow/issues/
 

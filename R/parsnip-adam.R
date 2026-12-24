@@ -24,7 +24,7 @@
 #' @param regressors_treatment 	The variable defines what to do with the provided explanatory variables: "use" means that all
 #' of the data should be used, while "select" means that a selection using ic should be done, "adapt" will trigger the
 #' mechanism of time varying parameters for the explanatory variables.
-#' @param outliers_treatment Defines what to do with outliers: "ignore", so just returning the model, "detect" outliers based
+#' @param outliers_treatment Defines what to do with outliers: "ignore", so just returning the model, "use" to detect outliers based
 #' on specified level and include dummies for them in the model, or detect and "select" those of them that reduce ic value.
 #' @param outliers_ci What confidence level to use for detection of outliers. Default is 99%.
 #' @param probability_model The type of model used in probability estimation. Can be "none" - none, "fixed" - constant
@@ -49,7 +49,7 @@
 #' The model can be created using the `fit()` function using the
 #'  following _engines_:
 #'
-#'  - "auto_adam" (default) - Connects to [smooth::auto.adam()]
+#'  - "auto_adam" - Connects to [smooth::auto.adam()]
 #'  - "adam" - Connects to [smooth::adam()]
 #'
 #' __Main Arguments__
@@ -82,7 +82,7 @@
 #'  in lieu of recreating the object from scratch.
 #'
 #'
-#' __auto_adam (default engine)__
+#' __auto_adam__
 #'
 #' The engine uses [smooth::auto.adam()].
 #'
@@ -388,8 +388,8 @@ translate.adam_reg <- function(x, engine = x$engine, ...) {
 #' @param loss The type of Loss Function used in optimization.
 #' @param ic The information criterion to use in the model selection / combination procedure.
 #' @param select_order If TRUE, then the function will select the most appropriate order using a
-#' mechanism similar to auto.msarima(), but implemented in auto.adam(). The values list(ar=...,i=...,ma=...)
-#' specify the maximum orders to check in this case
+#' mechanism similar to auto.msarima(), but implemented in auto.adam(). The orders are then the maximums
+#' to check, and orders that are not set use the maximums of `auto.adam()`.
 #' @param ... Additional arguments passed to `smooth::adam`
 #'
 #' @keywords internal
@@ -418,6 +418,17 @@ adam_fit_impl <- function(x, y, period = "auto", p = 0, d = 0, q = 0, P = 0, D =
     args <- list(...)
 
     if (!any(names(args) == "orders")){
+        # smooth reads the orders as maximums while it selects, so orders of
+        # zero would leave nothing to select from
+        if (isTRUE(select_order)) {
+            max_orders <- auto_adam_default_orders()
+            if (missing(p)) p <- max_orders$ar[1]
+            if (missing(d)) d <- max_orders$i[1]
+            if (missing(q)) q <- max_orders$ma[1]
+            if (missing(P)) P <- max_orders$ar[2]
+            if (missing(D)) D <- max_orders$i[2]
+            if (missing(Q)) Q <- max_orders$ma[2]
+        }
         args[["orders"]] <- list(ar = c(p, P), i = c(d, D), ma = c(q, Q), select = select_order)
     }
 
@@ -464,6 +475,7 @@ adam_fit_impl <- function(x, y, period = "auto", p = 0, d = 0, q = 0, P = 0, D =
     period    <- parse_period_from_index(index_tbl, period)
     idx_col   <- names(index_tbl)
     idx       <- timetk::tk_index(index_tbl)
+    warn_skipped_periods(idx, period)
 
     # smooth defaults to lags = frequency(data), which is 1 for the data.frame
     # passed below, so the seasonal period and seasonal orders were ignored.
@@ -555,6 +567,25 @@ refresh_adam_cpp <- function(model) {
     model
 }
 
+# With outliers = "use" or "select", smooth adds one dummy regressor for each
+# outlier (outlier1, outlier2, ...). Without them in newdata, its forecast
+# takes the last training rows, so an outlier near the end returns in the
+# forecast. No future row is a training outlier: the dummies are zero.
+add_outlier_columns <- function(newdata, model, h) {
+
+    # With regressors and outliers = "use" the formula is `y ~ .`
+    model_vars <- tryCatch(all.vars(stats::formula(model))[-1], error = function(e) character())
+    model_vars <- union(model_vars, colnames(model$data)[-1])
+    is_dummy   <- grepl("^outlier[0-9]+(Lead[0-9]*|Lag[0-9]*)?$", model_vars)
+    missing    <- setdiff(model_vars[is_dummy], colnames(newdata))
+    if (length(missing) == 0) return(newdata)
+
+    zeros <- matrix(0, nrow = h, ncol = length(missing), dimnames = list(NULL, missing))
+    if (is.null(newdata))   return(as.data.frame(zeros))
+    if (is.matrix(newdata)) return(cbind(newdata, zeros))
+    tibble::as_tibble(cbind(as.data.frame(newdata), zeros))
+}
+
 #' Bridge prediction function for ADAM models
 #'
 #' @inheritParams parsnip::predict.model_fit
@@ -571,6 +602,7 @@ Adam_predict_impl <- function(object, new_data, ...) {
 
     # XREG
     xreg_tbl <- bake_xreg_recipe(xreg_recipe, new_data, format = "tbl")
+    xreg_tbl <- add_outlier_columns(xreg_tbl, model, h_horizon)
 
     # PREDICTIONS
     if (!is.null(xreg_tbl)) {
@@ -677,7 +709,7 @@ auto_adam_fit_impl <- function(
 
     # While selecting orders, auto.adam() also chooses the constant and
     # errors if one is passed on
-    selecting <- isTRUE(args[["orders"]][["select"]])
+    selecting <- is.list(args[["orders"]]) && isTRUE(args[["orders"]][["select"]])
     if (selecting && !is.null(constant %||% args[["constant"]])) {
         cli::cli_warn(c(
             "{.arg use_constant} is ignored by the auto_adam engine while it selects orders.",
@@ -727,6 +759,7 @@ auto_adam_fit_impl <- function(
     period    <- parse_period_from_index(index_tbl, period)
     idx_col   <- names(index_tbl)
     idx       <- timetk::tk_index(index_tbl)
+    warn_skipped_periods(idx, period)
 
     # smooth defaults to lags = frequency(data), which is 1 for the data.frame
     # passed below, so the seasonal period and seasonal orders were ignored.
@@ -826,6 +859,7 @@ Auto_adam_predict_impl <- function(object, new_data, ...) {
 
     # XREG
     xreg_tbl <- bake_xreg_recipe(xreg_recipe, new_data, format = "tbl")
+    xreg_tbl <- add_outlier_columns(xreg_tbl, model, h_horizon)
 
     # PREDICTIONS
     if (!is.null(xreg_tbl)) {

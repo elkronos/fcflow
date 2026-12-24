@@ -16,7 +16,7 @@
 #' @details
 #' `extract_nested_error_report()` returns one row per failed model and stage with the
 #' columns: the id column, `.model_id`, `.model_desc`, `.stage` and `.error_desc`.
-#' The stage is `"fit"`, `"calibration"` or `"test_forecast"` after [fc_nested_fit()],
+#' The stage is `"fit"`, `"calibration"`, `"accuracy"` or `"test_forecast"` after [fc_nested_fit()],
 #' `"fit"` or `"future_forecast"` after [fc_nested_refit()], and `"forecast"` in the
 #' `"error_tbl"` attribute of [fc_nested_forecast()] results.
 #'

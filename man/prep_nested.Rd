@@ -84,13 +84,14 @@ and when ids have no rows left for \code{.actual_data}. Those ids are dropped.
 
 \subsection{Step 3: Split the Actual Data into Train/Test Splits}{
 
-\code{split_nested_timeseries()}: A wrapper for \code{\link[timetk:time_series_split]{timetk::time_series_split()}} that generates
+\code{split_nested_timeseries()}: Similar to \code{\link[timetk:time_series_split]{timetk::time_series_split()}}, it generates
 training/testing splits from the \code{.actual_data} column.
 \itemize{
 \item The \code{.length_test} is the primary argument that identifies the size of the
 testing sample. This is typically the same size as the \code{.future_data}.
 \item The \code{.length_train} is an optional size of the training data.
-\item The \code{...} (dots) are additional arguments that can be passed to \code{\link[timetk:time_series_split]{timetk::time_series_split()}}.
+\item Both are numbers of rows. The test split holds the last rows of \code{.actual_data}.
+\item The \code{...} (dots) are not used. A warning names the arguments passed in them.
 }
 
 An id whose \code{.actual_data} has no more than \code{.length_test} rows, or whose training split

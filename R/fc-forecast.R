@@ -1341,6 +1341,11 @@ fc_model_forecast.model_fit <- function(object, calibration_data, new_data = NUL
         h_provided <- TRUE
     }
 
+    # Rows are handled by position. Groups only matter for the future frame
+    # above, and would split the rows in dplyr::mutate().
+    if (dplyr::is_grouped_df(new_data))    new_data    <- dplyr::ungroup(new_data)
+    if (dplyr::is_grouped_df(actual_data)) actual_data <- dplyr::ungroup(actual_data)
+
     # For combining new data
     actual_data_unprocessed <- actual_data
     new_data_unprocessed    <- new_data
@@ -1417,11 +1422,11 @@ fc_model_forecast.model_fit <- function(object, calibration_data, new_data = NUL
         vctrs_bind <- FALSE
 
         if (fit_interface == "formula") {
-            nm_target <- object$preproc$y_var
+            nm_target <- outcome_column(object, actual_data)
 
             # Get the index and target variable symbol
             idx        <- actual_data %>% timetk::tk_index()
-            target_sym <- rlang::sym(object$preproc$y_var)
+            target_sym <- rlang::sym(nm_target)
 
             # Set ID & Index
             actual_data <- add_actual_key_index(actual_data, idx)
@@ -1430,11 +1435,12 @@ fc_model_forecast.model_fit <- function(object, calibration_data, new_data = NUL
             # If preproc, rename first variable the target name
             pp_names <- names(object$preproc)
             if (any(pp_names == "terms") | any(pp_names == "x_var")) {
-                formula_lhs <- find_formula_lhs(object$preproc)
-                if (!is.null(formula_lhs)) {
-                    if (!is_unchanged_outcome(formula_lhs, target_sym, actual_data)) {
-                        actual_data <- actual_data %>%
-                            dplyr::mutate(!! target_sym := eval(.env$formula_lhs))
+                outcome_formula <- find_formula(object$preproc)
+                if (!is.null(rlang::f_lhs(outcome_formula))) {
+                    if (!is_unchanged_outcome(rlang::f_lhs(outcome_formula), target_sym, actual_data)) {
+                        actual_data[[nm_target]] <- transform_outcome(
+                            outcome_formula, actual_data, nm_target, training_outcome(object)
+                        )
                     }
                 } else {
                     warning(call. = FALSE, paste0("Cannot determine if transformation is required on 'actual_data'"))
@@ -1446,11 +1452,12 @@ fc_model_forecast.model_fit <- function(object, calibration_data, new_data = NUL
             # - Use find_formula_lhs() to search first level for formula
             if (object$spec$method$fit$interface == "formula") {
 
-                formula_lhs <- find_formula_lhs(object$fit)
-                if (!is.null(formula_lhs)) {
-                    if (!is_unchanged_outcome(formula_lhs, target_sym, actual_data)) {
-                        actual_data <- actual_data %>%
-                            dplyr::mutate(!! target_sym := eval(.env$formula_lhs))
+                outcome_formula <- find_formula(object$fit)
+                if (!is.null(rlang::f_lhs(outcome_formula))) {
+                    if (!is_unchanged_outcome(rlang::f_lhs(outcome_formula), target_sym, actual_data)) {
+                        actual_data[[nm_target]] <- transform_outcome(
+                            outcome_formula, actual_data, nm_target, training_outcome(object)
+                        )
                     }
                 } else {
                     warning(call. = FALSE, paste0("Cannot determine if transformation is required on 'actual_data'"))
@@ -1652,6 +1659,9 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
 
     # COMBINE ACTUAL DATA
 
+    # Row of actual_data behind each actual row
+    actual_map <- NULL
+
     if (!is.null(actual_data) && bind_actual) {
 
         nms_final <- names(data_formatted)
@@ -1663,6 +1673,8 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
         } else {
             hardhat::forge(new_data = actual_data, blueprint = mld$blueprint, outcomes = TRUE)
         }
+
+        actual_data_forged <- check_forged_outcome(actual_data_forged, actual_data, mld)
 
         # The usual shapes are bound with vctrs (see bind_actual_values()).
         # The dates are then needed first; binding these shapes with the
@@ -1742,8 +1754,19 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
             if (nrow(actual_data_reconcile_prepped) == nrow(actual_data) ) {
                 # message("Reconciliation successful.")
 
+                # Rows can come back reordered as well (step_arrange)
+                actual_map <- forged_row_map(
+                    actual_data_fill_missing, actual_data_reconcile_forged$predictors,
+                    timetk::tk_get_timeseries_variables(actual_data_reconcile_forged$predictors)[1],
+                    mld$blueprint
+                )
+            }
+
+            if (!is.null(actual_map)) {
+
                 actual_data_prepped <- actual_data_reconcile_prepped %>%
-                    dplyr::mutate(.index = .env$idx_actual)
+                    dplyr::mutate(.index = .env$idx_actual[.env$actual_map])
+                actual_data_unprocessed <- actual_data_unprocessed[actual_map, , drop = FALSE]
 
             } else {
                 rlang::warn("Could not reconcile actual data. To reconcile, please remove actual data from fc_forecast() and add manually using bind_rows().")
@@ -1827,6 +1850,10 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
     if (arrange_index) {
         ret <- ret %>%
             dplyr::arrange(.key, .index)
+    } else if (!is.null(actual_map) && !is.null(row_map) && length(actual_map) != length(row_map)) {
+        # The recipe dropped rows of new_data. fc_calibrate() pairs the actual
+        # and prediction rows with these maps.
+        attr(ret, "fc_row_maps") <- list(actual = actual_map, prediction = row_map)
     }
 
     return(ret)
@@ -1946,8 +1973,9 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
 
     # Issue - hardhat::forge defaults to outcomes = FALSE, which creates an error at predict.workflow()
     # Reuse the forge above (same data, blueprint and outcomes = TRUE)
-    forged    <- new_data_forged
-    new_data  <- forged$predictors
+    forged      <- new_data_forged
+    forge_input <- new_data
+    new_data    <- forged$predictors
     fit       <- object$fit$fit
 
     # PREDICTIONS ----
@@ -1974,6 +2002,15 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
         }
     }
 
+    # Recursive models compute lags from the raw rows and forge each chunk
+    raw <- NULL
+    if (inherits(fit, recursive_classes)) {
+        raw <- recursive_raw_data(
+            forge_input, forged$predictors, mld$blueprint,
+            y_var = fit$spec$y_var, outcomes = TRUE, row_map = row_map
+        )
+    }
+
     # Single-series bridges ignore the dates of new_data
     warn_positional_bridge_dates(fit, time_stamp_predictors_tbl$.index)
 
@@ -1982,10 +2019,10 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
     # forged predictors often do not include the date column
     if (inherits(fit, "recursive")) {
         check_recursive_continuity(fit$spec$train_tail, new_data_unprocessed)
-        data_formatted <- fit %>% predict.recursive(new_data = df, .check_order = FALSE)
+        data_formatted <- fit %>% predict.recursive(new_data = df, .check_order = FALSE, .raw = raw)
     } else if (inherits(fit, "recursive_panel")) {
         check_recursive_continuity(fit$spec$train_tail, new_data_unprocessed, id = fit$spec$id)
-        data_formatted <- fit %>% predict.recursive_panel(new_data = df, .check_order = FALSE)
+        data_formatted <- fit %>% predict.recursive_panel(new_data = df, .check_order = FALSE, .raw = raw)
     } else {
         data_formatted <- predict_known_ids(fit, df, raw_ids = raw_ids)
     }
@@ -2096,6 +2133,163 @@ index_types_combine <- function(actual_index, pred_index) {
 # `data` itself, so evaluating it would leave the column unchanged
 is_unchanged_outcome <- function(formula_lhs, target_sym, data) {
     identical(formula_lhs, target_sym) && rlang::as_string(target_sym) %in% names(data)
+}
+
+# Name of the outcome column of a parsnip formula fit. `y_var` holds every
+# variable on the left-hand side, such as "value" and "lambda" for
+# box_cox_vec(value, lambda) ~ date.
+outcome_column <- function(object, data) {
+    y_var <- object$preproc$y_var
+    found <- intersect(y_var, names(data))
+    if (length(found) > 0) found[1] else y_var[1]
+}
+
+# The left-hand side of a model formula, computed from `data` as the fit did:
+# with the variables and functions where the formula was written. A formula
+# from another session can miss these, so the package's own search path is
+# the second try. `trained` is the outcome the model was trained on, when known.
+transform_outcome <- function(form, data, y_var, trained = NULL) {
+
+    lhs <- rlang::f_lhs(form)
+    env <- rlang::f_env(form) %||% globalenv()
+
+    evaluate <- function(d) {
+        tryCatch(
+            rlang::eval_tidy(lhs, data = d, env = env),
+            error = function(e) tryCatch(
+                rlang::eval_tidy(lhs, data = d, env = rlang::ns_env("fcflow")),
+                error = function(e2) stop(e)
+            )
+        )
+    }
+
+    drop_estimated_outcome(evaluate(data), evaluate, data, y_var, lhs, trained)
+}
+
+# The same check for the outcome of a workflow with a formula, which hardhat
+# computes from the new data. Recipes keep their trained parameters.
+check_forged_outcome <- function(forged, data, mld) {
+
+    blueprint <- mld$blueprint
+    if (!inherits(blueprint, "formula_blueprint") || length(forged$outcomes) != 1) return(forged)
+    lhs   <- rlang::f_lhs(blueprint$formula)
+    y_var <- intersect(all.vars(lhs), names(data))
+    if (!is.call(lhs) || length(y_var) == 0) return(forged)
+
+    # The check changes the outcome to values that need not be whole numbers
+    ptypes <- blueprint$ptypes$outcomes
+    is_int <- vapply(ptypes, function(x) is.integer(x) && !is.object(x), logical(1))
+    ptypes[is_int] <- lapply(ptypes[is_int], as.double)
+    blueprint$ptypes$outcomes <- ptypes
+
+    forged$outcomes[[1]] <- drop_estimated_outcome(
+        forged$outcomes[[1]],
+        evaluate = function(d) hardhat::forge(d, blueprint, outcomes = TRUE)$outcomes[[1]],
+        data = data, y_var = y_var[1], lhs = lhs, trained = mld$outcomes[[1]]
+    )
+    forged
+}
+
+# A transformation that estimates its parameters from the values, such as
+# standardize_vec(value) or box_cox_vec(value) without a lambda, estimates them
+# again from `data`, on another scale than the predictions. `values` are then
+# NA with a warning, unless they are the values the model was trained on.
+drop_estimated_outcome <- function(values, evaluate, data, y_var, lhs, trained = NULL) {
+
+    n <- nrow(data)
+    if (!is.numeric(values) || length(values) != n || n == 0) return(values)
+
+    if (is.numeric(trained)) {
+        known <- sort(as.numeric(trained))
+        given <- sort(as.numeric(values))
+        if (length(known) == length(given) && !any(outcome_values_differ(known, given))) return(values)
+    }
+    if (!estimates_box_cox_lambda(lhs) && !depends_on_other_rows(values, evaluate, data, y_var, lhs)) return(values)
+
+    rlang::warn(c(
+        paste0("The outcome transformation `", rlang::expr_deparse(lhs)[1], "` depends on all values of the data."),
+        "x" = "Its parameters for the training data are not known, so the actual values cannot be put on the scale of the predictions. They are NA.",
+        "i" = "Set the parameters in the formula (for example `box_cox_vec(value, lambda = 0.5)`), or use a recipe step such as `step_BoxCox()`, `step_normalize()` or `step_log()` in a workflow."
+    ), class = "fc_outcome_transform_estimated")
+    rep(NA_real_, n)
+}
+
+# TRUE when most of `values` change with other rows before and after them.
+# log() changes none, and lags and differences only the first ones.
+depends_on_other_rows <- function(values, evaluate, data, y_var, lhs) {
+
+    n      <- nrow(data)
+    # A zero stays zero on many scales
+    known  <- !is.na(values) & values != 0
+    differ <- function(rows, d, offset = 0) {
+        part <- tryCatch(suppressWarnings(suppressMessages(evaluate(d))), error = function(e) NULL)
+        if (!is.numeric(part) || length(part) != nrow(d)) return(NA)
+        ref <- as.numeric(values[rows])
+        new <- as.numeric(part[offset + seq_along(rows)])
+        ok  <- known[rows]
+        if (!any(ok)) ok <- !is.na(ref)
+        any(ok) && sum(outcome_values_differ(ref[ok], new[ok])) > sum(ok) / 2
+    }
+
+    # The same rows between two copies with other numbers. A column with one
+    # value, such as a lambda, is a parameter and keeps it.
+    is_varying <- function(nm) {
+        x <- data[[nm]]
+        is.numeric(x) && !is.object(x) && (nm == y_var || length(unique(x)) > 1)
+    }
+    vars <- Filter(is_varying, intersect(all.vars(lhs), names(data)))
+    is_time <- vapply(data, inherits, logical(1), what = c("Date", "POSIXct"))
+    copies  <- rep(c(-1, 0, 1), each = n)
+    between <- function(before, after) {
+        wide <- data[rep(seq_len(n), 3), , drop = FALSE]
+        for (nm in vars) {
+            wide[[nm]] <- as.numeric(wide[[nm]]) * rep(c(before, 1, after), each = n)
+        }
+        # The copies are 400 years earlier and later: the same calendar
+        for (nm in names(data)[is_time]) {
+            days       <- 146097 * copies
+            wide[[nm]] <- wide[[nm]] + if (inherits(data[[nm]], "Date")) days else days * 86400
+        }
+        differ(seq_len(n), wide, offset = n)
+    }
+    # Larger and smaller copies: each leaves some statistics as they are, such
+    # as the minimum or the maximum
+    if (length(vars) > 0) {
+        out <- c(between(3, 7), between(1 / 3, 1 / 7))
+        if (!all(is.na(out))) return(any(out, na.rm = TRUE))
+    }
+
+    # The transformation does not take such values: each half on its own
+    if (n < 2) return(FALSE)
+    half <- ceiling(n / 2)
+    any(vapply(list(seq_len(half), (half + 1):n), function(rows) {
+        isTRUE(differ(rows, data[rows, , drop = FALSE]))
+    }, logical(1)))
+}
+
+# The outcome a parsnip fit was trained on, on the scale of the model, or NULL
+training_outcome <- function(object) {
+    fit <- object$fit
+    if (!is.list(fit) || isS4(fit)) return(NULL)
+    if (is.data.frame(fit[["data"]]) && ".actual" %in% names(fit[["data"]])) return(fit[["data"]][[".actual"]])
+    if (is.data.frame(fit[["model"]])) {
+        return(tryCatch(stats::model.response(fit[["model"]]), error = function(e) NULL))
+    }
+    NULL
+}
+
+# TRUE for a call of box_cox_vec() without a fixed lambda, also inside other
+# calls. The estimated lambda is often at the end of its range (-1 or 2), so
+# two parts of the data can give the same one by chance.
+estimates_box_cox_lambda <- function(expr) {
+    if (!is.call(expr)) return(FALSE)
+    fn <- expr[[1]]
+    if (is.call(fn) && length(fn) == 3) fn <- fn[[3]]
+    if (identical(fn, quote(box_cox_vec))) {
+        lambda <- tryCatch(match.call(timetk::box_cox_vec, expr)$lambda, error = function(e) 0)
+        if (is.null(lambda) || identical(lambda, "auto")) return(TRUE)
+    }
+    any(vapply(as.list(expr)[-1], estimates_box_cox_lambda, logical(1)))
 }
 
 # IDS WITHOUT TRAINING DATA ----

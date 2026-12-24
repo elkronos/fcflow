@@ -413,6 +413,15 @@ ets_fit_impl <- function(x, y, period = "auto",
                          season = "auto", damping = "auto",
                          alpha = NULL, beta = NULL, gamma = NULL, ...) {
 
+    # forecast::ets() arguments that the main arguments already set
+    clash <- intersect(names(list(...)), c("model", "damped"))
+    if (length(clash) > 0) {
+        cli::cli_abort(c(
+            "The ets engine does not take {.arg {clash}} in {.fn set_engine}.",
+            i = "Use the {.arg error}, {.arg trend}, {.arg season} and {.arg damping} arguments of {.fn exp_smoothing}."
+        ))
+    }
+
     # X & Y
     # Expect outcomes  = vector
     # Expect predictor = data.frame
@@ -425,6 +434,7 @@ ets_fit_impl <- function(x, y, period = "auto",
     period    <- parse_period_from_index(index_tbl, period)
     idx_col   <- names(index_tbl)
     idx       <- timetk::tk_index(index_tbl)
+    warn_skipped_periods(idx, period)
 
     outcome   <- stats::ts(outcome, frequency = period)
 
@@ -581,6 +591,7 @@ smooth_fit_impl <- function(x, y, period = "auto",
     period    <- parse_period_from_index(index_tbl, period)
     idx_col   <- names(index_tbl)
     idx       <- timetk::tk_index(index_tbl)
+    warn_skipped_periods(idx, period)
 
     # XREGS
     # Clean names, get xreg recipe, process predictors
@@ -588,7 +599,8 @@ smooth_fit_impl <- function(x, y, period = "auto",
     xreg_matrix <- juice_xreg_recipe(xreg_recipe, format = "matrix")
     xreg_recipe <- drop_recipe_training_data(xreg_recipe)
 
-    outcome   <- stats::ts(outcome, frequency = period)
+    # smooth needs a whole number of rows per season
+    outcome   <- stats::ts(outcome, frequency = max(round(period), 1))
 
     error  <- tolower(error)
     trend  <- tolower(trend)
@@ -725,7 +737,8 @@ predict.smooth_fit_impl <- function(object, new_data, ...) {
 smooth_predict_impl <- function(object, new_data, ...) {
 
     # PREPARE INPUTS
-    model       <- object$models$model_1
+    # smooth::es() returns an adam model, with the same C++ object
+    model       <- refresh_adam_cpp(object$models$model_1)
     idx_train   <- object$data %>% timetk::tk_index()
     h_horizon   <- nrow(new_data)
     xreg_recipe <- object$extras$xreg_recipe
@@ -733,17 +746,26 @@ smooth_predict_impl <- function(object, new_data, ...) {
     #PREDICTIONS
 
     if (is.null(xreg_recipe)){
-        preds <- as.numeric(greybox::forecast(model, h = h_horizon, ...)$mean)
+        newdata <- add_outlier_columns(NULL, model, h_horizon)
+        preds   <- if (is.null(newdata)) {
+            as.numeric(greybox::forecast(model, h = h_horizon, ...)$mean)
+        } else {
+            as.numeric(greybox::forecast(model, h = h_horizon, newdata = newdata, ...)$mean)
+        }
     } else {
         xreg_matrix <- bake_xreg_recipe(xreg_recipe, new_data, format = "matrix")
 
         # smooth::es() names a single xreg column after the subsetting
         # expression it uses internally, so its name no longer matches the
         # recipe output. Match columns to the model's regressors by position.
+        # With outliers = "use" the formula is `y ~ .`; the data has the names.
         xreg_names <- setdiff(all.vars(stats::formula(model))[-1], "trend")
+        if (identical(xreg_names, ".")) xreg_names <- colnames(model$data)[-1]
+        xreg_names <- xreg_names[!grepl("^outlier[0-9]+", xreg_names) | xreg_names %in% colnames(xreg_matrix)]
         if (length(xreg_names) == ncol(xreg_matrix) && !all(xreg_names %in% colnames(xreg_matrix))) {
             colnames(xreg_matrix) <- xreg_names
         }
+        xreg_matrix <- add_outlier_columns(xreg_matrix, model, h_horizon)
 
         preds <- as.numeric(greybox::forecast(model, h = h_horizon, newdata = xreg_matrix, ...)$mean)
     }
@@ -871,6 +893,7 @@ theta_fit_impl <- function(x, y, period = "auto", ...){
     period    <- fcflow::parse_period_from_index(index_tbl, period)
     idx_col   <- names(index_tbl)
     idx       <- timetk::tk_index(index_tbl)
+    warn_skipped_periods(idx, period)
 
     outcome   <- stats::ts(outcome, frequency = period)
 

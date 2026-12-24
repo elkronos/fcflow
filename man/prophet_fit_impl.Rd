@@ -22,6 +22,7 @@ prophet_fit_impl(
   regressors.mode = NULL,
   logistic_cap = NULL,
   logistic_floor = NULL,
+  holidays = NULL,
   ...
 )
 }
@@ -30,8 +31,8 @@ prophet_fit_impl(
 
 \item{y}{A numeric vector of values to fit}
 
-\item{growth}{String 'linear', 'logistic', or 'flat' to specify a linear, logistic
-or flat trend.}
+\item{growth}{String 'linear', 'logistic', or 'flat' to specify a linear,
+logistic or flat trend.}
 
 \item{n.changepoints}{Number of potential changepoints to include. Not used
 if input `changepoints` is supplied. If `changepoints` is not supplied,
@@ -42,14 +43,14 @@ first `changepoint.range` proportion of df$ds.}
 will be estimated. Defaults to 0.8 for the first 80%. Not used if
 `changepoints` is specified.}
 
-\item{yearly.seasonality}{Fit yearly seasonality. Can be 'auto', TRUE,
-FALSE, or a number of Fourier terms to generate.}
+\item{yearly.seasonality}{Fit yearly seasonality. Can be 'auto', TRUE, FALSE,
+or a number of Fourier terms to generate.}
 
-\item{weekly.seasonality}{Fit weekly seasonality. Can be 'auto', TRUE,
-FALSE, or a number of Fourier terms to generate.}
+\item{weekly.seasonality}{Fit weekly seasonality. Can be 'auto', TRUE, FALSE,
+or a number of Fourier terms to generate.}
 
-\item{daily.seasonality}{Fit daily seasonality. Can be 'auto', TRUE,
-FALSE, or a number of Fourier terms to generate.}
+\item{daily.seasonality}{Fit daily seasonality. Can be 'auto', TRUE, FALSE,
+or a number of Fourier terms to generate.}
 
 \item{seasonality.mode}{'additive' (default) or 'multiplicative'.}
 
@@ -80,6 +81,9 @@ Defaults to \code{seasonality.mode}.}
 \item{logistic_cap}{When growth is logistic, the upper-bound for "saturation".}
 
 \item{logistic_floor}{When growth is logistic, the lower-bound for "saturation".}
+
+\item{holidays}{A data frame with the columns \code{holiday} (character) and \code{ds} (date), and
+optionally \code{lower_window} and \code{upper_window}. See \code{prophet::prophet()}.}
 
 \item{...}{Additional arguments passed to \code{prophet::prophet}. Arguments that
 \code{prophet::prophet()} does not take are passed to Stan through \code{prophet::fit.prophet()}.}

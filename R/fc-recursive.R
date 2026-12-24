@@ -262,9 +262,9 @@ recursive.model_fit <- function(object, transform, train_tail, id = NULL, chunk_
 
     .class_obj <- if(!is.null(id)){"recursive_panel"} else {"recursive"}
 
-    if (!is.numeric(chunk_size) || chunk_size < 1){
-        rlang::abort("'chunk_size' must be an integer >= 1.")
-    }
+    check_chunk_size(chunk_size)
+
+    warn_recursive_outcome(outcome_transform_model_fit(object, train_tail))
 
     object$spec[["forecast"]]   <- .class_obj
     object$spec[["transform"]]  <- if(!is.null(id)){.prepare_panel_transform(transform)} else {.prepare_transform(transform)}
@@ -293,9 +293,9 @@ recursive.workflow <- function(object, transform, train_tail, id = NULL, chunk_s
     mld         <- object %>% workflows::extract_mold()
     y_var       <- names(mld$outcomes)
 
-    if (!is.numeric(chunk_size) || chunk_size < 1){
-        rlang::abort("'chunk_size' must be an integer >= 1.")
-    }
+    warn_recursive_outcome(outcome_transform_workflow(mld, train_tail))
+
+    check_chunk_size(chunk_size)
 
     if (is.null(id)){
 
@@ -416,8 +416,13 @@ predict.recursive_panel <- function(object, new_data, type = NULL, opts = list()
 
 # SINGLE TIME SERIES DISPATCH ----
 
+# `new_data` holds the predictors of the parsnip fit. For a workflow these are
+# the forged ones, and `.raw` is a function that returns the raw rows behind
+# them and forges updated rows (see recursive_raw_data()). `transform` works on
+# raw rows, like the ones it was written for, and each later chunk then goes
+# through the workflow's preprocessing before it is predicted.
 predict_recursive_model_fit <- function(object, new_data, type = NULL, opts = list(), ...,
-                                        .check_order = TRUE) {
+                                        .check_order = TRUE, .raw = NULL) {
 
     # SETUP ----
     y_var <- object$spec$y_var
@@ -432,10 +437,6 @@ predict_recursive_model_fit <- function(object, new_data, type = NULL, opts = li
     if (.check_order) {
         check_recursive_continuity(train_tail, new_data)
     }
-
-    # Predictions are written into the outcome column
-    new_data   <- recursive_double_outcome(new_data, y_var)
-    train_tail <- recursive_double_outcome(train_tail, y_var)
 
     idx_sets <- split(x = seq_len(nrow(new_data)),
                       f = (seq_len(nrow(new_data)) - 1) %/% chunk_size)
@@ -461,6 +462,16 @@ predict_recursive_model_fit <- function(object, new_data, type = NULL, opts = li
     .first_slice <- new_data %>%
         dplyr::slice_head(n = chunk_size)
 
+    raw <- NULL
+    if (!is.null(.raw) && length(idx_sets) > 1) {
+        raw      <- .raw(train_tail)
+        new_data <- raw$data
+    }
+
+    # Predictions are written into the outcome column
+    new_data   <- recursive_double_outcome(new_data, y_var)
+    train_tail <- recursive_double_outcome(train_tail, y_var)
+
     .preds[idx_sets[[1]],] <- new_data[idx_sets[[1]], y_var] <- pred_values(.first_slice)
 
     # Rows after the first chunk are not predicted yet. Their outcome values
@@ -485,8 +496,14 @@ predict_recursive_model_fit <- function(object, new_data, type = NULL, opts = li
              #.nth_slice <- .transform(.temp_new_data[transform_window_start:transform_window_end,], nrow(new_data), idx_sets[[i]])
              .nth_slice <- .transform(.temp_new_data[transform_window_start:transform_window_end,], length(idx_sets[[i]]))
 
+             .nth_slice <- if (is.null(raw)) {
+                 .nth_slice[names(.first_slice)]
+             } else {
+                 raw$forge(.nth_slice, idx_sets[[i]])
+             }
+
              .preds[idx_sets[[i]],] <- .temp_new_data[idx_sets[[i]] + n_train_tail, y_var] <-
-                 pred_values(.nth_slice[names(.first_slice)])
+                 pred_values(.nth_slice)
          }
      }
 
@@ -511,15 +528,18 @@ predict_recursive_workflow <- function(object, new_data, type = NULL, opts = lis
 
     mld          <- get_workflow_mold(workflow)
     forged       <- hardhat::forge(new_data, mld$blueprint)
-    new_data     <- forged$predictors
+    raw          <- recursive_raw_data(new_data, forged$predictors, mld$blueprint, y_var = fit$spec$y_var)
 
-    predict_recursive_model_fit(fit, new_data, type = type, opts = opts, ..., .check_order = FALSE)
+    predict_recursive_model_fit(
+        fit, forged$predictors, type = type, opts = opts, ..., .check_order = FALSE, .raw = raw
+    )
 }
 
 # PANEL DISPATCH ----
 
+# See predict_recursive_model_fit() for `.raw`
 predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opts = list(), ...,
-                                              .check_order = TRUE) {
+                                              .check_order = TRUE, .raw = NULL) {
 
     # SETUP ----
     y_var <- object$spec$y_var
@@ -535,6 +555,16 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
     chunk_size <- object$spec$chunk_size
 
     .id <- dplyr::ensym(id)
+
+    # Rows are grouped and looked up by the raw ids, because a recipe can
+    # change the ids (factor(), step_normalize() on a numeric id)
+    raw         <- NULL
+    forged_data <- NULL
+    if (!is.null(.raw)) {
+        raw         <- .raw(train_tail)
+        forged_data <- new_data
+        new_data    <- raw$data
+    }
 
     unique_id_new_data <- new_data %>% dplyr::select(!! .id) %>% unique() %>% dplyr::pull()
 
@@ -611,6 +641,8 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
 
     target_rows <- row_lookup(.first_slice)
 
+    if (!is.null(raw)) .first_slice <- forged_data[target_rows, , drop = FALSE]
+
     # Fix - When ID is dummied
     if (!is.null(object$spec$remove_id)) {
         if (object$spec$remove_id) {
@@ -662,19 +694,11 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
 
             target_rows <- row_lookup(.nth_slice)
 
-            # Fix - When ID is dummied
-            if (!is.null(object$spec$remove_id)) {
-                if (object$spec$remove_id) {
-                    .nth_slice <- .nth_slice %>%
-                        dplyr::select(-(!! .id))
-                }
+            .nth_slice <- if (is.null(raw)) {
+                .nth_slice[names(.first_slice)]
+            } else {
+                raw$forge(.nth_slice, target_rows)
             }
-
-            if ("rowid.." %in% names(.nth_slice)) {
-                .nth_slice <- .nth_slice %>% dplyr::select(-rowid..)
-            }
-
-            .nth_slice <- .nth_slice[names(.first_slice)]
 
             preds_i <- pred_values(.nth_slice)
             .preds[target_rows] <- preds_i
@@ -705,6 +729,12 @@ predict_recursive_panel_workflow <- function(object, new_data, type = NULL, opts
 
     mld          <- get_workflow_mold(workflow)
     forged       <- hardhat::forge(new_data, mld$blueprint)
+    row_map      <- recursive_row_map(new_data, forged$predictors, mld$blueprint)
+    df_id        <- df_id[row_map, , drop = FALSE]
+    raw          <- recursive_raw_data(
+        new_data, forged$predictors, mld$blueprint,
+        y_var = workflow$fit$fit$spec$y_var, row_map = row_map
+    )
     new_data     <- forged$predictors
 
     # Fix - When ID is dummied
@@ -720,7 +750,9 @@ predict_recursive_panel_workflow <- function(object, new_data, type = NULL, opts
 
     fit <- workflow$fit$fit
 
-    predict_recursive_panel_model_fit(fit, new_data, type = type, opts = opts, ..., .check_order = FALSE)
+    predict_recursive_panel_model_fit(
+        fit, new_data, type = type, opts = opts, ..., .check_order = FALSE, .raw = raw
+    )
 }
 
 
@@ -810,6 +842,8 @@ panel_tail <- function(data, id, n){
                 #dplyr::slice_tail(n = as.integer(new_data_size)) %>%
                 #.[slice_idx, ]
         }
+    } else {
+        abort_recursive_transform("a function or a recipe", .transform)
     }
     .transform_fun
 }
@@ -831,9 +865,227 @@ panel_tail <- function(data, id, n){
         }
     } else if (inherits(.transform, "recipe")) {
         rlang::abort("Recursive Panel Data cannot use a recipe. Please use a transform function.")
+    } else {
+        abort_recursive_transform("a function", .transform)
     }
 
     .transform_fun
+}
+
+# ARGUMENT CHECKS ----
+
+check_chunk_size <- function(chunk_size) {
+    if (!is.numeric(chunk_size) || length(chunk_size) != 1 || !is.finite(chunk_size) ||
+        chunk_size < 1 || chunk_size %% 1 != 0) {
+        rlang::abort("'chunk_size' must be an integer >= 1.")
+    }
+    invisible(NULL)
+}
+
+abort_recursive_transform <- function(expected, transform) {
+    cli::cli_abort(
+        "{.arg transform} must be {expected}, not {.obj_type_friendly {transform}}.",
+        call = NULL
+    )
+}
+
+# TRANSFORMED OUTCOMES ----
+# Predictions are on the scale of the model's outcome and become lags of the
+# rows in train_tail. When the model transforms the outcome itself (a formula
+# such as log(value) ~ ., or step_log() on the outcome), train_tail holds
+# untransformed values, and the lags mix both scales.
+
+warn_recursive_outcome <- function(transformed) {
+    if (!isTRUE(transformed)) return(invisible(NULL))
+    rlang::warn(c(
+        "The model transforms its outcome, so its recursive predictions are on the transformed scale.",
+        "x" = "`transform` computes the lags after the first chunk from these predictions and from the outcome in `train_tail`. If `train_tail` holds untransformed values, the lags mix two scales and the forecast is wrong.",
+        "i" = "Transform the outcome in the data before you compute the lags, fit the model and create `train_tail`, and leave the transformation out of the formula or recipe."
+    ), class = "fc_recursive_outcome_transformed")
+}
+
+outcome_transform_model_fit <- function(object, train_tail) {
+    lhs <- find_formula_lhs(object$preproc)
+    # The formula interface keeps the formula in the fit only. A workflow's fit
+    # has the outcome name `..y` there, and is checked by recursive.workflow().
+    if (is.null(lhs) && identical(object$spec$method$fit$interface, "formula")) {
+        lhs <- find_formula_lhs(object$fit)
+    }
+    if (is.null(lhs) || is.symbol(lhs)) return(FALSE)
+
+    # as.numeric(value) is not another scale
+    y_var  <- intersect(all.vars(lhs), names(train_tail))
+    values <- if (length(y_var) > 0) tryCatch(
+        suppressWarnings(suppressMessages(rlang::eval_tidy(lhs, data = train_tail, env = globalenv()))),
+        error = function(e) NULL
+    )
+    if (!is.numeric(values)) return(TRUE)
+    has_other_values(values, train_tail[[y_var[1]]])
+}
+
+# TRUE for a trained recipe step that is not run on new data, or that gives a
+# row the same result whatever the other rows are. Steps not listed, such as
+# step_mutate() and step_lag(), can use other rows.
+is_row_wise_step <- function(step) {
+    isTRUE(step$skip) || inherits(step, paste0("step_", c(
+        "normalize", "center", "scale", "range", "log", "sqrt", "BoxCox", "YeoJohnson", "box_cox",
+        "date", "time", "holiday", "timeseries_signature", "holiday_signature", "fourier",
+        "dummy", "novel", "other", "unknown", "string2factor", "num2factor", "zv", "nzv", "corr", "lincomb",
+        "rm", "select", "rename", "interact", "ns", "bs", "poly", "pca",
+        "impute_mean", "impute_median", "impute_mode"
+    )))
+}
+
+# TRUE when `processed` holds values that are not in `raw`
+has_other_values <- function(processed, raw) {
+    processed <- processed[!is.na(processed)]
+    length(processed) > 0 &&
+        !all(signif(as.numeric(processed), 10) %in% signif(as.numeric(raw), 10))
+}
+
+# TRUE when the preprocessing of a workflow changes the outcome values of
+# train_tail. Steps with skip = TRUE run on the training data only, but the
+# model learns from their result, so they count. Values are compared as a set,
+# because steps can also drop or reorder rows. FALSE when this cannot be told.
+outcome_transform_workflow <- function(mld, train_tail) {
+
+    y_var     <- names(mld$outcomes)
+    blueprint <- mld$blueprint
+    if (length(y_var) != 1) return(FALSE)
+
+    # `train_tail` can lack the lags that `transform` computes
+    ptypes <- blueprint$ptypes$predictors
+    for (nm in setdiff(names(ptypes), names(train_tail))) {
+        train_tail[[nm]] <- vctrs::vec_init(ptypes[[nm]], nrow(train_tail))
+    }
+
+    if (!inherits(blueprint$recipe, "recipe")) {
+        # A formula names a transformed outcome by its expression
+        if (y_var %in% names(train_tail)) return(FALSE)
+        processed <- tryCatch(
+            suppressWarnings(suppressMessages(
+                hardhat::forge(train_tail, blueprint, outcomes = TRUE)$outcomes[[1]]
+            )),
+            error = function(e) NULL
+        )
+        raw <- intersect(names(blueprint$ptypes$outcomes), names(train_tail))
+        if (!is.numeric(processed) || length(raw) == 0) return(TRUE)
+        return(has_other_values(processed, train_tail[[raw[1]]]))
+    }
+    if (!y_var %in% names(train_tail) || !is.numeric(train_tail[[y_var]])) return(FALSE)
+
+    blueprint$recipe$steps <- lapply(blueprint$recipe$steps, function(step) {
+        # Imputation and cleaning keep the scale of the outcome. Removing rows
+        # would remove those without lags.
+        cleans    <- grepl("impute|ts_clean|smooth|slidify|naomit|filter|slice|sample", class(step)[1])
+        step$skip <- cleans
+        step
+    })
+    processed <- tryCatch(
+        suppressWarnings(suppressMessages(
+            hardhat::forge(train_tail, blueprint, outcomes = TRUE)$outcomes[[1]]
+        )),
+        error = function(e) NULL
+    )
+    is.numeric(processed) && has_other_values(processed, train_tail[[y_var]])
+}
+
+# RAW ROWS OF A WORKFLOW ----
+
+# Row of new_data behind each forged row. Recursion needs it to continue the
+# right rows.
+recursive_row_map <- function(new_data, predictors, blueprint) {
+    ts_col <- timetk::tk_get_timeseries_variables(predictors)[1]
+    map    <- forged_row_map(new_data, predictors, ts_col, blueprint)
+    if (is.null(map)) {
+        rlang::abort(c(
+            "Recursive prediction could not match the preprocessed rows to the rows of `new_data`.",
+            i = "The recipe removed, added or reordered rows. Sort and filter `new_data` before predicting instead."
+        ))
+    }
+    map
+}
+
+# Returns a function of train_tail that gives
+# - data: the raw rows behind `predictors`, in the same order, for `transform`
+# - forge(slice, rows): the predictors of `rows` after their columns took the
+#   values that `transform` returned in `slice`
+# All rows are forged again for each chunk, so steps that look at other rows
+# see the same rows as in the first forge.
+recursive_raw_data <- function(new_data, predictors, blueprint, y_var, outcomes = FALSE, row_map = NULL) {
+
+    force(new_data); force(predictors); force(blueprint); force(y_var); force(outcomes)
+
+    if (nrow(predictors) < nrow(new_data)) {
+        rlang::warn(c(
+            paste0("The recipe removed ", nrow(new_data) - nrow(predictors), " of ", nrow(new_data), " rows of `new_data`, which get no prediction."),
+            "i" = "Lags of future rows are missing until the recursion fills them in. Use `step_naomit(skip = TRUE)`, the default, for a recursive model."
+        ), class = "fc_recursive_rows_removed")
+    }
+
+    function(train_tail) {
+
+        if (is.null(row_map)) row_map <- recursive_row_map(new_data, predictors, blueprint)
+
+        current <- tibble::as_tibble(dplyr::ungroup(new_data))[row_map, , drop = FALSE]
+        forged  <- tibble::as_tibble(predictors)
+
+        # The rows are in the order of the forged rows already
+        if (inherits(blueprint$recipe, "recipe")) blueprint <- without_row_order_steps(blueprint)
+
+        # Steps that treat each row on its own need only the rows of the chunk
+        by_row <- inherits(blueprint$recipe, "recipe") &&
+            all(purrr::map_lgl(blueprint$recipe$steps, is_row_wise_step))
+
+        # Lags of an integer outcome become double with the first prediction
+        ptypes <- blueprint$ptypes$predictors
+        is_int <- vapply(ptypes, function(x) is.integer(x) && !is.object(x), logical(1))
+        ptypes[is_int] <- lapply(ptypes[is_int], as.double)
+        blueprint$ptypes$predictors <- ptypes
+
+        # `transform` also sees the columns that only the recipe creates
+        data        <- current
+        forged_only <- setdiff(names(forged), names(current))
+        data[forged_only] <- forged[forged_only]
+
+        # A column that the model does not use may have another type in train_tail
+        needed <- c(names(blueprint$ptypes$predictors), y_var)
+        for (nm in setdiff(intersect(names(data), names(train_tail)), needed)) {
+            if (!index_types_combine(train_tail[[nm]], data[[nm]])) data[[nm]] <- NULL
+        }
+
+        forge <- function(slice, rows) {
+
+            for (nm in setdiff(intersect(names(slice), names(current)), y_var)) {
+                current[[nm]] <<- replace_rows(current[[nm]], rows, slice[[nm]])
+            }
+
+            # The first forge raised the warnings of the recipe already
+            input <- if (by_row) current[rows, , drop = FALSE] else current
+            out   <- suppressWarnings(suppressMessages(
+                hardhat::forge(input, blueprint, outcomes = outcomes)$predictors
+            ))
+            if (nrow(out) != nrow(input)) {
+                rlang::abort("The recipe removed or added rows during the recursion. Recursive prediction needs one row for each row of `new_data`.")
+            }
+            if (!by_row) out <- out[rows, , drop = FALSE]
+
+            # Columns that new_data does not have, but `transform` computes
+            for (nm in intersect(forged_only, names(slice))) {
+                if (!identical(slice[[nm]], forged[[nm]][rows])) out[[nm]] <- slice[[nm]]
+            }
+            out
+        }
+
+        list(data = data, forge = forge)
+    }
+}
+
+# x[rows] <- value with the common type of both. Unchanged values keep x as is.
+replace_rows <- function(x, rows, value) {
+    if (identical(vctrs::vec_slice(x, rows), value)) return(x)
+    ptype <- vctrs::vec_ptype_common(x, value)
+    vctrs::vec_assign(vctrs::vec_cast(x, ptype), rows, vctrs::vec_cast(value, ptype))
 }
 
 # PREDICTION TYPE ----

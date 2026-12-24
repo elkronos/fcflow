@@ -78,7 +78,7 @@ parse_period_from_index.data.frame <- function(data, period) {
             period <- tolower(period)
             if (period != "none") {
                 idx     <- data %>% timetk::tk_index()
-                period  <- unique(idx) %>% sort() %>% timetk::tk_get_frequency(period, message = TRUE)
+                period  <- unique(idx) %>% sort() %>% index_frequency(period)
             } else {
                 # period = "none"
                 message("Using period = 1 (no seasonal period).")
@@ -86,11 +86,136 @@ parse_period_from_index.data.frame <- function(data, period) {
             }
         }
     }, error = function(e) {
-        rlang::abort("The `period` argument could not be parsed.")
+        rlang::abort("The `period` argument could not be parsed.", parent = e)
     })
 
     return(period)
 
+}
+
+# Number of observations per `period` in the sorted, unique dates `idx`.
+#
+# timetk::tk_get_frequency() takes the median number of rows over the calendar
+# periods, which counts the incomplete first and last ones too. A short series
+# that does not start in January then has a wrong season: 36 months from July
+# give 6, 12, 12 and 6 rows per year, and a period of 9. Here the median leaves
+# out the first and last period. With fewer than three periods, the fullest
+# one counts.
+index_frequency <- function(idx, period) {
+
+    if (!inherits(idx, c("Date", "POSIXct")) || length(idx) <= 1) {
+        return(timetk::tk_get_frequency(idx, period, message = TRUE))
+    }
+
+    count_rows <- function(unit) {
+        n_days <- several_days(unit)
+        bucket <- if (is.null(n_days)) {
+            lubridate::floor_date(idx, unit)
+        } else {
+            # floor_date() starts such periods again every month
+            day <- if (inherits(idx, "POSIXct")) {
+                as.numeric(lubridate::force_tz(idx, "UTC")) / 86400
+            } else {
+                as.numeric(idx)
+            }
+            # A tenth of a second, against rounding at the window ends
+            floor((day - day[1]) / n_days + 1e-6 / n_days)
+        }
+        n      <- tabulate(match(bucket, unique(bucket)))
+        if (length(n) < 3) return(max(n))
+        # Between two whole numbers, such as 13 and 14 weeks per quarter or
+        # days of 24 and 25 hours, the lower one: ets() drops a season of 13.5
+        floor(stats::median(n[-c(1, length(n))]))
+    }
+    inform <- function(freq, unit) {
+        message("frequency = ", freq, " observations per ", unit)
+        freq
+    }
+
+    if (period != "auto") return(inform(count_rows(period), period))
+
+    # "auto" follows timetk's time scale template: the usual period of the time
+    # scale, or the next shorter one with fewer than three cycles of data
+    template <- timetk::get_tk_time_scale_template()
+    row      <- match(timetk::tk_get_timeseries_summary(idx)$scale, template$time_scale)
+    for (unit in template$frequency[row - 0:1]) {
+        if (is.na(unit)) next
+        freq <- count_rows(unit)
+        if (length(idx) >= 3 * freq) return(inform(freq, unit))
+    }
+    message("frequency = 1 (Number of observations insufficient for higher frequencies.")
+    1
+}
+
+# Length in days of a period of several days or weeks, such as "2 weeks".
+# NULL for other periods and for a single day or week, which floor_date() counts.
+several_days <- function(unit) {
+    parts <- regmatches(unit, regexec("^\\s*([0-9]+)\\s*(day|week)s?\\s*$", unit, ignore.case = TRUE))[[1]]
+    if (length(parts) == 0) return(NULL)
+    n <- as.numeric(parts[2]) * if (tolower(parts[3]) == "week") 7 else 1
+    if (as.numeric(parts[2]) < 2) return(NULL)
+    n
+}
+
+# SKIPPED PERIODS ----
+
+# Period-based engines read the outcome as consecutive periods. When dates are
+# missing inside the series, every later value moves to an earlier season.
+# The usual cause is fit(value ~ date) with missing outcomes: parsnip's
+# formula interface drops those rows before the engine sees them. Calendars
+# whose gaps recur (weekends, nights) are consecutive periods on purpose.
+warn_skipped_periods <- function(idx, period) {
+
+    if (!inherits(idx, c("Date", "POSIXct")) || length(idx) < 5) return(invisible(NULL))
+    if (anyNA(idx) || anyDuplicated(idx) > 0) return(invisible(NULL))
+
+    idx  <- sort(idx)
+    step <- baseline_time_step(idx, period = if (is.finite(period)) round(period) else NULL)
+    if (identical(step$unit, "rows")) return(invisible(NULL))
+
+    spans <- if (identical(step$unit, "months")) {
+        lt <- as.POSIXlt(idx)
+        diff(lt$year * 12 + lt$mon) / step$size
+    } else {
+        diff(baseline_seconds(idx)) / step$size
+    }
+    gaps <- which(spans > 1.5)
+
+    # Gaps in more than a tenth of the rows, or spaced evenly, belong to the
+    # calendar of the series
+    n_gaps <- length(gaps)
+    if (n_gaps == 0 || n_gaps > length(spans) / 10) return(invisible(NULL))
+    if (n_gaps >= 3 && diff(range(diff(gaps))) <= 1) return(invisible(NULL))
+
+    if (inherits(idx, "POSIXct") && identical(step$unit, "secs") && step$size < 86400) {
+        gaps <- gaps[!vapply(gaps, is_closed_time, logical(1), idx = idx, size = step$size, period = period)]
+        if (length(gaps) == 0) return(invisible(NULL))
+    }
+
+    n_missing <- sum(round(spans[gaps]) - 1)
+    rlang::warn(c(
+        paste0("The training data skips ", n_missing, " period(s), the first after ", format(idx[gaps[1]]), "."),
+        "x" = "The model treats the rows as consecutive periods, so the season and trend after a gap are shifted.",
+        "i" = "`fit()` with a formula drops the rows with a missing outcome. Use a workflow with a recipe or `fit_xy()` to keep them, or fill the gaps, for example with `timetk::pad_by_time()` and `timetk::ts_impute_vec()`."
+    ), class = "fc_skipped_periods")
+    invisible(NULL)
+}
+
+# TRUE for a gap in data within the day that does not shift the season: the
+# series never has rows at these hours (nights) or at these hours of a
+# weekend, or the gap is a whole number of seasons long (a closed day).
+is_closed_time <- function(gap, idx, size, period) {
+
+    missing <- idx[gap] + size * seq_len(round(as.numeric(idx[gap + 1] - idx[gap], units = "secs") / size) - 1)
+    if (is.finite(period) && period > 1 && length(missing) %% period == 0) return(TRUE)
+
+    hour    <- function(x) format(x, "%H:%M")
+    weekday <- function(x) format(x, "%u")
+    closed  <- !hour(missing) %in% hour(idx) |
+        (weekday(missing) %in% c("6", "7") &
+             !paste(weekday(missing), hour(missing)) %in% paste(weekday(idx), hour(idx)))
+    # Friday evening and Sunday evening belong to the weekend of a market
+    mean(closed) > 0.5
 }
 
 switch_period <- function(period) {
