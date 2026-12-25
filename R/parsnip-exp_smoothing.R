@@ -699,7 +699,7 @@ smooth_fit_impl <- function(x, y, period = "auto",
         data = restore_row_order(tibble::tibble(
             !! idx_col  := idx,
             .actual      =  greybox::actuals(fit_ets) %>% as.numeric(),
-            .fitted      =  as.numeric(fit_ets$fitted),
+            .fitted      =  smooth_fitted_values(fit_ets, y),
             .residuals   =  as.numeric(fit_ets$residuals)
         ), row_order),
 

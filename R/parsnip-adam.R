@@ -488,7 +488,7 @@ adam_fit_impl <- function(x, y, period = "auto", p = 0, d = 0, q = 0, P = 0, D =
         data = restore_row_order(tibble::tibble(
             !! idx_col  := idx,
             .actual      =  as.numeric(fit_adam$data[,1]),
-            .fitted      =  as.numeric(fit_adam$fitted),
+            .fitted      =  smooth_fitted_values(fit_adam, y),
             .residuals   =  as.numeric(fit_adam$residuals)
         ), row_order),
 
@@ -502,6 +502,15 @@ adam_fit_impl <- function(x, y, period = "auto", p = 0, d = 0, q = 0, P = 0, D =
         desc = "ADAM Model"
     )
 
+}
+
+# smooth fits a missing outcome as a period without demand, with a fitted value of
+# 0. That is not an estimate. A model for the occurrence of demand has fitted
+# values there, which stay.
+smooth_fitted_values <- function(model, outcome) {
+    fitted <- as.numeric(model$fitted)
+    fitted[is.na(outcome) & fitted %in% 0] <- NA_real_
+    fitted
 }
 
 #' @export
@@ -883,7 +892,7 @@ auto_adam_fit_impl <- function(
         data = restore_row_order(tibble::tibble(
             !! idx_col  := idx,
             .actual      =  as.numeric(fit_adam$data[,1]),
-            .fitted      =  as.numeric(fit_adam$fitted),
+            .fitted      =  smooth_fitted_values(fit_adam, y),
             .residuals   =  as.numeric(fit_adam$residuals)
         ), row_order),
 
