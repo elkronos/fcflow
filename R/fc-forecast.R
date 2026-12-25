@@ -1487,20 +1487,20 @@ series_future_dates <- function(idx, future, dots = NULL) {
     typical <- stats::median(diff(as.numeric(idx))) / if (inherits(idx, "Date")) 1 else 86400
     counted <- length(dots) == 0 ||
         (typical != 1 && all(dots %in% c(".inspect_weekdays", ".inspect_months")))
-    if (counted) future <- exact_future_dates(idx, future)
+    future  <- exact_future_dates(idx, future, counted)
 
     # Future dates never repeat, and are later than those of the series
     given <- future[!is.na(future)]
     if (!anyDuplicated(given) && all(given > idx[length(idx)])) return(out(future))
     if (!counted) return(out(future, "invalid"))
 
-    days <- list(unit = "day", step = max(1, round(typical)))
-    if (inherits(idx, "Date")) return(out(count_dates(c(days, last = idx[length(idx)]), length(future)), "median"))
-    if (has_one_clock_time(idx)) {
-        days$last <- clock_day(idx[length(idx)])
-        return(out(at_clock_time(count_dates(days, length(future)), idx, future), "median"))
+    last <- idx[length(idx)]
+    if (inherits(idx, "Date")) return(out(last + max(1, round(typical)) * seq_along(future), "median"))
+    if (is_daily_or_longer(idx)) {
+        days <- clock_day(last) + max(1, round(typical)) * seq_along(future)
+        return(out(at_clock_time(days, idx, future), "median"))
     }
-    future[] <- idx[length(idx)] + typical * 86400 * seq_along(future)
+    future[] <- last + typical * 86400 * seq_along(future)
     out(future, "median")
 }
 
@@ -1527,21 +1527,31 @@ report_future_dates <- function(status, ids = NULL) {
     }
 }
 
-# `future`, counted after the dates `idx` when these have one step
-exact_future_dates <- function(idx, future) {
-    if (!inherits(idx, "POSIXct")) return(regular_future_dates(idx, future))
+# `future`, counted after the dates `idx` when these have one step. With
+# `counted = FALSE`, only the time of the day is corrected.
+exact_future_dates <- function(idx, future, counted = TRUE) {
+    if (!inherits(idx, "POSIXct")) return(if (counted) regular_future_dates(idx, future) else future)
 
-    future <- elapsed_future_dates(idx, future)
-
-    # Midnights, or another time of the day, are counted as days
-    if (has_one_clock_time(idx)) {
-        days  <- clock_day(future)
-        exact <- regular_future_dates(clock_day(idx), days)
-        return(if (identical(exact, days)) future else at_clock_time(exact, idx, future))
+    if (counted) {
+        future <- elapsed_future_dates(idx, future)
+        step   <- if (!has_one_clock_time(idx)) long_time_step(idx)
+        if (!is.null(step)) {
+            future[] <- count_times(step, length(future))
+            return(future)
+        }
     }
-    step <- long_time_step(idx)
-    if (!is.null(step)) future[] <- count_times(step, length(future))
-    future
+    if (!is_daily_or_longer(idx)) return(future)
+
+    # timetk continues these date-times with midnights, and gives NA for one that does
+    # not exist
+    given <- clock_day(future)
+    for (i in which(is.na(given))) {
+        before   <- if (i > 1) given[i - 1] else clock_day(idx[length(idx)])
+        given[i] <- before + max(1, round(stats::median(diff(as.numeric(idx))) / 86400))
+    }
+    days  <- if (counted) regular_future_dates(clock_day(idx), given) else given
+    out   <- at_clock_time(days, idx, future)
+    if (identical(as.numeric(out), as.numeric(future))) future else out
 }
 
 has_one_clock_time <- function(idx) {
@@ -1549,14 +1559,25 @@ has_one_clock_time <- function(idx) {
     length(clock) == 1 && !is.na(clock)
 }
 
+# TRUE for date-times that are counted as days: their median step is a day or longer,
+# or they are all at one time of the day
+is_daily_or_longer <- function(idx) {
+    stats::median(diff(as.numeric(idx))) >= 86400 || has_one_clock_time(idx)
+}
+
 clock_day <- function(idx) as.Date(format(idx, "%Y-%m-%d"))
 
-# `days` at the clock time of `idx`, with the time zone attribute of `future`
+# `days` at the time of the day of `idx`, with the time zone attribute of `future`.
+# This is the time of the last date, which can have changed with the clocks, or the
+# most common one when only the last date has it.
 at_clock_time <- function(days, idx, future) {
-    out <- as.POSIXct(
-        paste(days, format(idx[1], "%H:%M:%OS6")),
-        tz = attr(idx, "tzone")[1] %||% "", format = "%Y-%m-%d %H:%M:%OS"
-    )
+    clock <- format(idx, "%H:%M:%OS6")
+    time  <- clock[length(clock)]
+    count <- table(clock)
+    if (count[[time]] == 1 && max(count) > 1) time <- names(count)[which.max(count)]
+
+    text <- ifelse(is.na(days), NA_character_, paste(days, time))
+    out  <- as.POSIXct(text, tz = attr(idx, "tzone")[1] %||% "", format = "%Y-%m-%d %H:%M:%OS")
     attr(out, "tzone") <- attr(future, "tzone")
     out
 }
@@ -1675,21 +1696,25 @@ count_times <- function(step, n) {
 exact_horizon <- function(idx, h) {
     if (!rlang::is_string(h) || !inherits(idx, c("Date", "POSIXct"))) return(h)
     idx <- idx[!is.na(idx)]
-    if (length(idx) == 0) return(h)
     end_after <- function(last) {
         end <- tryCatch(seq(last, by = h, length.out = 2)[2], error = function(e) NULL)
         if (!is.null(end) && !is.na(end)) end
     }
 
-    if (inherits(idx, "POSIXct") && !has_one_clock_time(idx)) {
-        step <- long_time_step(idx)
-        end  <- if (!is.null(step)) end_after(step$last)
+    idx <- sort(unique(idx))
+    if (length(idx) < 2) return(h)
+    step <- if (inherits(idx, "POSIXct") && !has_one_clock_time(idx)) long_time_step(idx)
+    if (!is.null(step)) {
+        end <- end_after(step$last)
         if (is.null(end)) return(h)
         n <- ceiling(as.numeric(end - step$last, units = "secs") / step$step) + 1
         return(max(1L, sum(count_times(step, max(1, n)) <= end)))
     }
 
-    if (inherits(idx, "POSIXct")) idx <- clock_day(idx)
+    if (inherits(idx, "POSIXct")) {
+        if (!is_daily_or_longer(idx)) return(h)
+        idx <- clock_day(idx)
+    }
     step <- regular_step(idx)
     if (is.null(step)) return(h)
     common <- if (step$unit == "day") c(1, 7) else if (length(step$days) == 1) c(1, 3, 12)

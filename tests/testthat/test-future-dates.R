@@ -186,3 +186,91 @@ test_that("a text horizon gives each series of a panel what it gets alone", {
         expect_identical(attributes(out)[c("class", "names")], attributes(rows)[c("class", "names")])
     }
 })
+
+test_that("future date-times keep the time of the day", {
+    six <- utc_fd("2024-01-01 06:00:00") + 86400 * 0:63
+    expect_continued(six)
+    expect_continued(six, c(10, 30))
+    expect_continued(six[1 + 2 * 0:27], 5)
+    expect_continued(six[1 + 7 * 0:8])
+    expect_continued(lubridate::force_tz(as.POSIXct(paste(months_fd("2020-01-31", "2 months") - 5, "06:30"), tz = "UTC")), 9)
+
+    # In local time across a clock change
+    ny <- as.POSIXct(paste(as.Date("2024-02-20") + 0:40, "08:00:00"), tz = "America/New_York")
+    expect_continued(ny)
+    expect_continued(ny, 5)
+    # The same instants in UTC: 13:00, then 12:00
+    in_utc <- ny
+    attr(in_utc, "tzone") <- "UTC"
+    expect_continued(in_utc)
+    # Two dates before the hour that does not exist
+    expect_equal(
+        suppressMessages(future_frame_h(tibble::tibble(date = ny[19:20]), 2))$date,
+        ny[21:22]
+    )
+
+    # A day without midnight
+    chile <- as.POSIXct(paste(as.Date("2024-08-20") + 0:21, "06:00:00"), tz = "America/Santiago")
+    expect_continued(chile, 5)
+
+    # One other time does not count, also when it is the last one
+    for (i in c(20, 60)) {
+        odd    <- six[1:60]
+        odd[i] <- odd[i] + 300
+        expect_equal(suppressMessages(future_frame_h(tibble::tibble(date = odd), 2))$date, six[61:62])
+    }
+
+    # The days are those of timetk
+    days   <- six[!format(six, "%u") %in% c("6", "7")]
+    timetk <- quiet_fd(timetk::future_frame(tibble::tibble(date = as.Date(days)), date, 9, .inspect_weekdays = TRUE))$date
+    out    <- quiet_fd(future_frame_h(tibble::tibble(date = days), 9, .inspect_weekdays = TRUE))$date
+    expect_equal(out, utc_fd(paste(timetk, "06:00:00")))
+    expect_equal(
+        suppressMessages(future_frame_h(tibble::tibble(date = six[1:30]), "2 weeks"))$date,
+        six[31:44]
+    )
+})
+
+test_that("a seasonal model gives each future date-time its own value", {
+    snaive <- parsnip::set_engine(naive_reg(seasonal_period = 7), "snaive")
+    recipe <- function(d) recipes::recipe(value ~ date, dplyr::select(d, date, value))
+    for (time in c("00:00:00", "06:00:00", "12:00:00", "16:00:00")) {
+        dates <- as.POSIXct(paste(as.Date("2024-01-01") + 0:76, time), tz = "UTC")
+        d     <- tibble::tibble(id = "a", date = dates[1:70], value = rep(10 * 1:7, 10))
+        check <- function(fc) {
+            fc <- dplyr::filter(fc, .key == "prediction")
+            expect_equal(fc$.index, dates[71:77])
+            expect_equal(fc$.value, 10 * 1:7)
+        }
+
+        fit <- quiet_fd(parsnip::fit(snaive, value ~ date, d))
+        check(quiet_fd(fc_forecast(fc_table(fit), h = 7, actual_data = d)))
+        fit   <- quiet_fd(parsnip::fit(snaive, value ~ date, d[1:63, ]))
+        refit <- quiet_fd(fc_refit(fc_calibrate(fc_table(fit), d[64:70, ]), d))
+        check(quiet_fd(fc_forecast(refit, h = 7, actual_data = d)))
+
+        nested <- quiet_fd(
+            extend_timeseries(d, id, date, 7) %>%
+                nest_timeseries(id, 7) %>%
+                split_nested_timeseries(7) %>%
+                fc_nested_fit(workflows::workflow(recipe(d), snaive), control = control_nested_fit(verbose = FALSE)) %>%
+                fc_nested_refit(control = control_nested_refit(verbose = FALSE))
+        )
+        check(extract_nested_future_forecast(nested))
+        check(quiet_fd(fc_nested_forecast(nested, h = 7, control = control_nested_forecast(verbose = FALSE))))
+    }
+})
+
+test_that("weekly to yearly date-times keep their time and season", {
+    steps <- list(week = 4, month = 12, quarter = 4, year = 3)
+    for (by in names(steps)) {
+        k     <- steps[[by]]
+        dates <- as.POSIXct(paste(months_fd("1980-01-01", by, 6 * k + k), "16:00:00"), tz = "UTC")
+        d     <- tibble::tibble(date = dates[1:(6 * k)], value = rep(10 * 1:k, 6))
+        fit   <- quiet_fd(parsnip::fit(parsnip::set_engine(naive_reg(seasonal_period = k), "snaive"), value ~ date, d))
+        fc    <- quiet_fd(fc_forecast(fc_table(fit), h = k, actual_data = d))
+        fc    <- dplyr::filter(fc, .key == "prediction")
+        expect_equal(fc$.index, utils::tail(dates, k))
+        expect_equal(fc$.value, 10 * 1:k)
+    }
+})

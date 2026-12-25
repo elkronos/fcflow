@@ -66,6 +66,8 @@ training and testing rows.
 \code{extend_timeseries()} sorts the data by date and adds the future dates.
 They continue the step of the dates, also when some dates are missing. Dates without a
 regular step can continue with the median step, with a warning.
+Date-times that are a day or more apart keep the time of the day of the last one, or the
+most common time when only the last one has it.
 }
 
 \subsection{Step 2: Nest the time series}{
