@@ -1207,7 +1207,7 @@ outcome_transform_workflow <- function(mld, train_tail) {
 # Row of new_data behind each forged row. Recursion needs it to continue the
 # right rows.
 recursive_row_map <- function(new_data, predictors, blueprint) {
-    ts_col <- timetk::tk_get_timeseries_variables(predictors)[1]
+    ts_col <- forged_date_name(predictors, blueprint, new_data)
     map    <- forged_row_map(new_data, predictors, ts_col, blueprint)
     if (is.null(map)) {
         rlang::abort(c(

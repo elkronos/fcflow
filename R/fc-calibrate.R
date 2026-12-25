@@ -557,7 +557,7 @@ outcome_cleaning_changes <- function(object, data, actual = NULL, recipe_order =
             error = function(e) NULL
         )
         if (is.null(forged) || nrow(forged$outcomes) != n) return(NULL)
-        ts_col <- timetk::tk_get_timeseries_variables(forged$predictors)[1]
+        ts_col <- forged_date_name(forged$predictors, blueprint, data)
         map    <- forged_row_map(data, forged$predictors, ts_col, blueprint)
         if (is.null(map)) return(NULL)
         list(values = forged$outcomes[[1]], map = as.integer(map))
@@ -998,7 +998,7 @@ grouped_baseline_test_rows <- function(object, test_data, id_col) {
         )
         if (!is.null(forged)) {
             map <- forged_row_map(
-                test_data, forged, timetk::tk_get_timeseries_variables(forged)[1], blueprint
+                test_data, forged, forged_date_name(forged, blueprint, test_data), blueprint
             )
             if (is.null(map)) return(list(map = NULL, ids = NULL))
             if (id_col %in% names(forged)) return(list(map = map, ids = refit_key_string(forged[[id_col]])))

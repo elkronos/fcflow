@@ -2042,7 +2042,7 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
             } else {
                 forged_row_map(
                     actual_data, actual_data_forged$predictors,
-                    timetk::tk_get_timeseries_variables(actual_data_forged$predictors)[1],
+                    forged_date_name(actual_data_forged$predictors, mld$blueprint, actual_data),
                     mld$blueprint
                 )
             }
@@ -2088,7 +2088,7 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
                 # Rows can come back reordered as well (step_arrange)
                 actual_map <- forged_row_map(
                     actual_data_fill_missing, actual_data_reconcile_forged$predictors,
-                    timetk::tk_get_timeseries_variables(actual_data_reconcile_forged$predictors)[1],
+                    forged_date_name(actual_data_reconcile_forged$predictors, mld$blueprint, actual_data_fill_missing),
                     mld$blueprint
                 )
             }
@@ -2246,7 +2246,9 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
 
     # TIMESTAMP + PREDICTORS
 
-    nms_time_stamp_predictors <- timetk::tk_get_timeseries_variables(new_data_forged$predictors)[1]
+    # A date that the recipe derives, such as due = date + 30, is not the date
+    # of the row. Without the date of new_data the index comes from new_data.
+    nms_time_stamp_predictors <- forged_date_name(new_data_forged$predictors, mld$blueprint, new_data)
 
     # Row of new_data behind each forged row (NULL if unknown). Recipes can
     # drop rows (step_naomit) or reorder them (step_arrange).
@@ -2344,8 +2346,13 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
         )
     }
 
-    # Single-series bridges ignore the dates of new_data
-    warn_positional_bridge_dates(fit, time_stamp_predictors_tbl$.index)
+    # Single-series bridges ignore the dates of new_data. They stored the date
+    # that the recipe gave them, which can be a derived one.
+    model_date <- timetk::tk_get_timeseries_variables(forged$predictors)[1]
+    warn_positional_bridge_dates(
+        fit,
+        if (is.na(model_date)) time_stamp_predictors_tbl$.index else forged$predictors[[model_date]]
+    )
 
     # PREDICT
     # Recursive models check the date order on the raw new_data, because the
@@ -2973,6 +2980,17 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
 }
 
 # WORKFLOW FORGE HELPERS ----
+
+# Name of the first date column of the forged predictors that the recipe or
+# formula took from the data, NA without one. Columns that it created are left
+# out: they need not hold the date of the row. Only when `data` has no date at
+# all, such as months stored as text, the created date is the one of the row.
+forged_date_name <- function(predictors, blueprint, data) {
+    dates <- timetk::tk_get_timeseries_variables(predictors)
+    given <- intersect(dates, names(blueprint$ptypes$predictors))
+    if (length(given) == 0 && length(timetk::tk_get_timeseries_variables(data)) == 0) given <- dates
+    given[1]
+}
 
 # Positions in `new_data` of the rows a recipe returned, or NULL when they
 # cannot be told apart. Recipes can drop rows (step_naomit) or reorder them
