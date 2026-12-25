@@ -784,7 +784,7 @@ smooth_predict_impl <- function(object, new_data, ...) {
         }
         xreg_matrix <- add_outlier_columns(xreg_matrix, model, h_horizon)
 
-        preds <- forecast_with_regressors(model, h_horizon, xreg_matrix, ...)
+        preds <- forecast_adam_xreg(model, h = h_horizon, newdata = xreg_matrix, ...)
     }
 
     return(preds)
