@@ -9,7 +9,7 @@ Description: Fits classical time series models, such as ARIMA, exponential
     refit on all the data and forecast with prediction intervals. Also covers
     panel data, nested forecasting of many series, recursive forecasts and
     parallel processing.
-URL: https://github.com/elkronos/fcflow
+URL: https://elkronos.github.io/fcflow/, https://github.com/elkronos/fcflow
 BugReports: https://github.com/elkronos/fcflow/issues
 License: MIT + file LICENSE
 Encoding: UTF-8

@@ -35,8 +35,7 @@ jobs:
           needs: coverage
           cache: always
 
-      # Codecov rejects uploads from a private repository without a token,
-      # so nothing is uploaded.
+      # The result is printed in the log. Nothing is uploaded to Codecov.
       - name: Test coverage
         run: |
           cov <- covr::package_coverage(

@@ -2,7 +2,7 @@
 
 Documentation:
 
-- Nine new articles replace the eight from modeltime, the README and the help pages are rewritten, and the site has a new layout. Start with `vignette("fcflow")`.
+- Nine new articles replace the eight from modeltime, the README and the help pages are rewritten, and the site has a new layout. Read it at <https://elkronos.github.io/fcflow/>, or start with `vignette("fcflow")`.
 
 Breaking changes:
 
