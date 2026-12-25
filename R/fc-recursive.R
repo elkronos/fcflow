@@ -660,10 +660,11 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
     new_ids    <- refit_key_string(new_data[[id]])
     grp_rows   <- split(seq_len(nrow(new_data)), factor(new_ids, levels = unique(new_ids)))
     flat_rows  <- unlist(grp_rows, use.names = FALSE)
-    grp_offset <- stats::setNames(c(0L, cumsum(lengths(grp_rows)))[seq_along(grp_rows)], names(grp_rows))
+    grp_offset <- c(0L, cumsum(lengths(grp_rows, use.names = FALSE)))[seq_along(grp_rows)]
 
     row_lookup <- function(data) {
-        flat_rows[grp_offset[refit_key_string(data[[id]])] + data$rowid..]
+        # match(), because an empty string finds no element by name
+        flat_rows[grp_offset[match(refit_key_string(data[[id]]), names(grp_rows))] + data$rowid..]
     }
 
     pred_values <- function(new_data) {
