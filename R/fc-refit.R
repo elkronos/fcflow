@@ -139,9 +139,12 @@ fc_refit.fc_tbl <- function(object, data, ..., control = control_refit()) {
     # table was made before this refit. fc_calibrate() warns when its
     # new_data falls inside these dates, and fc_accuracy() and
     # fc_residuals() note results that predate the refit.
+    refit_index_name <- table_index_name(ret$.model, new_data)
+    refit_index      <- if (!is.na(refit_index_name)) new_data[[refit_index_name]]
     attr(ret, "fc_refit") <- list(
-        index_range              = refit_index_range(new_data),
-        series_ranges            = refit_series_ranges(new_data),
+        index_range              = refit_index_range(refit_index),
+        index_name               = refit_index_name,
+        series_ranges            = refit_series_ranges(new_data, refit_index),
         # Resampled calibration describes refits of its own, not these models
         calibration_before_refit = is_calibrated(ret) && !is_calibrated_on_resamples(ret)
     )
@@ -188,8 +191,7 @@ combine_refit_info <- function(x, y) {
     )
 }
 
-refit_index_range <- function(data) {
-    idx <- tryCatch(timetk::tk_index(data), error = function(e) NULL)
+refit_index_range <- function(idx) {
     if (length(idx) == 0 || all(is.na(idx))) return(NULL)
     range(idx, na.rm = TRUE)
 }
@@ -200,9 +202,8 @@ refit_index_range <- function(data) {
 # the refit data when its date is within the dates of each of its values.
 # Columns with more distinct values than half the rows are left out to keep
 # this small.
-refit_series_ranges <- function(data) {
+refit_series_ranges <- function(data, idx = timetk::tk_index(data)) {
 
-    idx <- tryCatch(timetk::tk_index(data), error = function(e) NULL)
     if (length(idx) == 0 || all(is.na(idx))) return(list())
 
     is_key <- purrr::map_lgl(data, function(x) {
@@ -256,12 +257,9 @@ refit_key_string <- function(x) {
 # own series, so new rows of a series that ended early do not count.
 warn_calibration_in_refit_data <- function(new_data, refit_info) {
 
-    idx <- tryCatch(timetk::tk_index(new_data), error = function(e) NULL)
-    if (length(idx) == 0) return(invisible(NULL))
-
     # Combined tables can hold models from several refits
     parts  <- refit_info$parts %||% list(refit_info)
-    inside <- purrr::map(parts, ~ rows_in_refit_data(new_data, idx, .x))
+    inside <- purrr::map(parts, ~ rows_in_refit_data(new_data, .x))
     n_rows <- purrr::map_int(inside, sum)
     if (length(n_rows) == 0) return(invisible(NULL))
     worst       <- which.max(n_rows)
@@ -271,7 +269,7 @@ warn_calibration_in_refit_data <- function(new_data, refit_info) {
     if (any(inside)) {
         rlang::warn(c(
             paste0(
-                sum(inside), " of ", length(idx), " rows of `new_data` fall within the data passed to ",
+                sum(inside), " of ", length(inside), " rows of `new_data` fall within the data passed to ",
                 "fc_refit() (", format(index_range[1]), " to ", format(index_range[2]), ")."
             ),
             i = paste0(
@@ -286,9 +284,13 @@ warn_calibration_in_refit_data <- function(new_data, refit_info) {
 }
 
 # TRUE for each row of new_data within the dates of one refit
-rows_in_refit_data <- function(new_data, idx, refit_info) {
+rows_in_refit_data <- function(new_data, refit_info) {
 
     index_range <- refit_info$index_range
+    # Tables refit by earlier versions have no index_name
+    idx <- if (isTRUE(refit_info$index_name %in% names(new_data))) new_data[[refit_info$index_name]] else {
+        tryCatch(timetk::tk_index(new_data), error = function(e) NULL)
+    }
     if (is.null(index_range) || !identical(class(idx), class(index_range))) return(rep(FALSE, length(idx)))
 
     inside <- !is.na(idx) & idx >= index_range[1] & idx <= index_range[2]
@@ -664,7 +666,9 @@ fc_model_refit.recursive <- function(object, data, ..., control = NULL) {
         train_tail_old <- object$spec$train_tail
 
         # The new tail is the end of the refit data in date order
-        object$spec$train_tail <- recursive_refit_tail(data, n = nrow(train_tail_old))
+        object$spec$train_tail <- recursive_refit_tail(
+            data, n = nrow(train_tail_old), idx_col = recursive_refit_index_col(object)
+        )
 
         # Refit
         object <- fc_model_refit.model_fit(object, data, ..., control = control)
@@ -683,7 +687,9 @@ fc_model_refit.recursive <- function(object, data, ..., control = NULL) {
         train_tail_old <- object$fit$fit$spec$train_tail
         chunk_size_old <- object$fit$fit$spec$chunk_size
 
-        train_tail_new <- recursive_refit_tail(data, n = nrow(train_tail_old))
+        train_tail_new <- recursive_refit_tail(
+            data, n = nrow(train_tail_old), idx_col = recursive_refit_index_col(object)
+        )
 
         # Refit
         object <- fc_model_refit.workflow(object, data, ..., control = control)
@@ -717,7 +723,9 @@ fc_model_refit.recursive_panel <- function(object, data, ..., control = NULL) {
         # the same size, and a shorter tail leaves lags of long series NA.
         n <- as.integer(max(table(train_tail_old[[object$spec$id]])))
 
-        object$spec$train_tail <- recursive_refit_tail(data, n = n, id = object$spec$id)
+        object$spec$train_tail <- recursive_refit_tail(
+            data, n = n, id = object$spec$id, idx_col = recursive_refit_index_col(object)
+        )
 
         # Refit
         object <- fc_model_refit.model_fit(object, data, ..., control = control)
@@ -741,7 +749,9 @@ fc_model_refit.recursive_panel <- function(object, data, ..., control = NULL) {
         # Keep as many rows per id as the longest stored tail (see above)
         n <- as.integer(max(table(train_tail_old[[object$fit$fit$spec$id]])))
 
-        train_tail_new <- recursive_refit_tail(data, n = n, id = object$fit$fit$spec$id)
+        train_tail_new <- recursive_refit_tail(
+            data, n = n, id = object$fit$fit$spec$id, idx_col = recursive_refit_index_col(object)
+        )
 
         id_old <- object$fit$fit$spec$id
         chunk_size_old <- object$fit$fit$spec$chunk_size

@@ -20,7 +20,9 @@
 #'      - "MSE" is the mean squared error.
 #'      - "MAE" is the mean absolute error.
 #'      - "HAM" is the half absolute moment.
-#'      - "LASSO" and "RIDGE" shrink the parameters of the model.
+#'      - "LASSO" and "RIDGE" shrink the parameters of the model. The default values omit
+#'        them because they need the penalty: combine `set_engine("adam", lambda = 0.1)` with
+#'        `loss(values = c("likelihood", "LASSO"))`. With `lambda = 0` they do not shrink.
 #'      - "TMSE" (trace mean squared error), "GTMSE" (geometric trace mean squared error),
 #'        "MSEh" (error h steps ahead) and "MSCE" (mean squared cumulative error) use several
 #'        steps ahead. The default values omit them because they need the horizon:
@@ -69,12 +71,12 @@ ets_model <- function(values = c("ZZZ", "XXX", "YYY", "CCC", "PPP", "FFF")) {
 
 #' @export
 #' @rdname adam_params
-loss <- function(values = c("likelihood", "MSE", "MAE", "HAM", "LASSO", "RIDGE")) {
+loss <- function(values = c("likelihood", "MSE", "MAE", "HAM")) {
     dials::new_qual_param(
         type      = "character",
         # default   = FALSE,
         values    = values,
-        label     = c(ets_model = "Loss Function"),
+        label     = c(loss = "Loss Function"),
         finalize  = NULL
     )
 }

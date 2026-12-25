@@ -18,8 +18,10 @@
 #'  - `"parallel"` (default) uses the `parallel` and `doParallel` packages.
 #'  - `"spark"` uses the `sparklyr` package.
 #'  - `"future"` uses the `future` package, and `doFuture` when it is installed.
-#' @param .export_vars Names of variables to copy to the workers. Used by
-#'  `"parallel"` only. `"future"` finds the variables it needs.
+#' @param .export_vars Names of variables to copy to the workers, such as those that the
+#'  `transform` function of a [recursive()] model takes from your workspace. Used by
+#'  `"parallel"` only. `"future"` finds the variables that its own calls name, but not
+#'  those used inside a fitted model.
 #' @param .packages Names of packages to load on the workers. Used by
 #'  `"parallel"` only. `"future"` loads the packages it needs.
 #'

@@ -168,7 +168,8 @@ test_that("a workflow warns about an id whose training values are all missing", 
         workflows::workflow() %>%
             workflows::add_model(spec) %>%
             workflows::add_recipe(rec) %>%
-            parsnip::fit(sp$train)
+            parsnip::fit(sp$train) %>%
+            suppressWarnings(classes = "fc_window_na")
     }
     tbl <- fc_table(
         fit_wflw(naive_reg(id = "id") %>% parsnip::set_engine("naive")),

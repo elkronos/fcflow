@@ -90,7 +90,8 @@
 #'
 #' - `error`, `trend` and `season` form the `model` argument with the letters of the
 #'    `ets` engine. "additive_damped" is "Ad" and "multiplicative_damped" is "Md".
-#' - `damping` sets `phi`. Leave it out to estimate it for a damped trend.
+#' - `damping` sets `phi`. Leave it out to estimate it for a damped trend. A value other
+#'   than 1 damps `trend = "additive"` and `"multiplicative"` as well.
 #' - `smooth_level`, `smooth_trend` and `smooth_seasonal` form `persistence`.
 #'    `smooth::es()` estimates those you leave out. They need a fixed model:
 #'    while `error`, `trend` or `season` is "auto", the engine ignores them with a warning.
@@ -121,6 +122,7 @@
 #' - `"auto"`: the usual season of the time scale, such as 12 for monthly
 #'    and 7 for daily data. A series with fewer than three such cycles gets the
 #'    next shorter period (3 for monthly data), or 1 when that is too long as well.
+#'    Yearly data gets 1, and half-yearly data 2.
 #' - A number of rows, such as `12` for a yearly season in monthly data.
 #' - A time-based phrase, such as `"1 year"` or `"12 months"`, which gives 12 for
 #'    monthly data. `"daily"`, `"weekly"` and `"yearly"` also work.
@@ -534,6 +536,7 @@ smooth_fit_impl <- function(x, y, period = "auto",
                          alpha = NULL, beta = NULL, gamma = NULL, ...) {
 
     args <- list(...)
+    check_no_holdout(args)
 
     # The engine takes the rows as consecutive periods
     row_order <- training_date_order(x)
@@ -605,6 +608,29 @@ smooth_fit_impl <- function(x, y, period = "auto",
     )
 
 
+    if (length(damping) == 1 && is.na(damping)) damping <- NULL
+
+    # The words of the ets engine: only a trend that is set can be damped
+    if (is.character(damping) && length(damping) == 1) {
+        damping <- tolower(damping)
+        if (damping == "damped" && trend_ets %in% c("A", "M")) trend_ets <- paste0(trend_ets, "d")
+        if (damping == "damped" && !is.null(args$model)) damping <- NULL
+        else if (damping == "damped" && trend_ets %in% c("Z", "N")) {
+            cli::cli_warn(c(
+                "{.code damping = \"damped\"} has no effect with {.code trend = \"{trend}\"} for the {.val smooth_es} engine.",
+                i = "Set {.code trend = \"additive_damped\"} for a damped trend."
+            ))
+            damping <- NULL
+        }
+        else if (damping %in% c("auto", "none") || (damping == "damped" && trend_ets %in% c("Ad", "Md"))) damping <- NULL
+    }
+    if (!is.null(damping) && (!is.numeric(damping) || length(damping) != 1 || is.na(damping))) {
+        cli::cli_abort(c(
+            "{.arg damping} must be a single number, \"damped\", \"none\" or \"auto\" for the {.val smooth_es} engine.",
+            i = "Choose a damped trend with {.code trend = \"additive_damped\"}."
+        ))
+    }
+
     model_ets <- stringr::str_c(error_ets, trend_ets, season_ets)
 
     #If the model is passed through set_engine, we use this option (this is because there are 30 options
@@ -612,6 +638,13 @@ smooth_fit_impl <- function(x, y, period = "auto",
     if (any(names(args) == "model")){
         model_ets <- args$model
         args$model <- NULL
+    }
+
+    # smooth also damps the trend of "AAA" when it gets a damping parameter. Name
+    # the model that is fitted.
+    phi <- args$phi %||% damping
+    if (is.numeric(phi) && length(phi) == 1 && !is.na(phi) && phi != 1 && length(model_ets) == 1) {
+        model_ets <- sub("^([A-Z])([AM])([A-Z])$", "\\1\\2d\\3", model_ets)
     }
 
     # Name each smoothing parameter so a missing one does not shift the
@@ -640,7 +673,7 @@ smooth_fit_impl <- function(x, y, period = "auto",
         args$phi <- damping
     }
     if (!is.null(xreg_matrix)) {
-        args$xreg <- xreg_matrix
+        args$xreg <- rename_es_regressors(xreg_matrix)
     }
 
     # FIT
@@ -690,6 +723,15 @@ predict.smooth_fit_impl <- function(object, new_data, ...) {
     smooth_predict_impl(object, new_data, ...)
 }
 
+# smooth::es() puts the outcome next to the regressors as a column named "y"
+rename_es_regressors <- function(xreg_matrix) {
+    if ("y" %in% colnames(xreg_matrix)) {
+        others <- setdiff(colnames(xreg_matrix), "y")
+        colnames(xreg_matrix)[colnames(xreg_matrix) == "y"] <- utils::tail(make.unique(c(others, "xreg_y")), 1)
+    }
+    xreg_matrix
+}
+
 #' Predict from a smooth::es() model
 #'
 #' @inheritParams parsnip::predict.model_fit
@@ -720,7 +762,7 @@ smooth_predict_impl <- function(object, new_data, ...) {
             as.numeric(greybox::forecast(model, h = h_horizon, newdata = newdata, ...)$mean)
         }
     } else {
-        xreg_matrix <- bake_xreg_recipe(xreg_recipe, new_data, format = "matrix")
+        xreg_matrix <- rename_es_regressors(bake_xreg_recipe(xreg_recipe, new_data, format = "matrix"))
 
         # smooth::es() names a single xreg column after the subsetting
         # expression it uses internally, so its name no longer matches the
@@ -749,13 +791,15 @@ smooth_predict_impl <- function(object, new_data, ...) {
 #' @inheritParams forecast::croston
 #' @param x A data frame of predictors: a date or date-time column. The model ignores other columns.
 #' @param y A numeric vector of values to fit
+#' @param h The number of steps to store. `NULL` stores as many as there are training rows.
+#'  A longer forecast fits the model again.
 #' @param ... Additional arguments passed to `forecast::croston()`
 #'
 #' @return An object of class `croston_fit_impl`, made with [new_fc_bridge()].
 #'
 #' @keywords internal
 #' @export
-croston_fit_impl <- function(x, y, alpha = 0.1, ...){
+croston_fit_impl <- function(x, y, alpha = 0.1, h = NULL, ...){
 
     others <- list(...)
 
@@ -769,7 +813,7 @@ croston_fit_impl <- function(x, y, alpha = 0.1, ...){
     outcome    <- y # Comes in as a vector
     predictors <- x # Comes in as a data.frame (dates and possible xregs)
 
-    fit_croston <- forecast::croston(y = outcome, h = length(outcome), alpha = alpha, ...)
+    fit_croston <- forecast::croston(y = outcome, h = h %||% length(outcome), alpha = alpha, ...)
 
     # 2. Predictors - Handle Dates
     index_tbl <- fcflow::parse_index_from_data(predictors)
@@ -857,13 +901,15 @@ croston_predict_impl <- function(object, new_data, ...) {
 #'  time-based phrase such as `"2 weeks"`.
 #'  `thetaf()` removes the seasonality when a seasonality test on the series is
 #'  significant.
+#' @param h The number of steps to store. `NULL` stores as many as there are training rows.
+#'  A longer forecast fits the model again.
 #' @param ... Additional arguments passed to `forecast::thetaf()`
 #'
 #' @return An object of class `theta_fit_impl`, made with [new_fc_bridge()].
 #'
 #' @keywords internal
 #' @export
-theta_fit_impl <- function(x, y, period = "auto", ...){
+theta_fit_impl <- function(x, y, period = "auto", h = NULL, ...){
 
     others <- list(...)
 
@@ -886,7 +932,7 @@ theta_fit_impl <- function(x, y, period = "auto", ...){
 
     outcome   <- stats::ts(outcome, frequency = period)
 
-    fit_theta <- forecast::thetaf(y = outcome, h = length(outcome), ...)
+    fit_theta <- forecast::thetaf(y = outcome, h = h %||% length(outcome), ...)
 
     fcflow::new_fc_bridge(
 

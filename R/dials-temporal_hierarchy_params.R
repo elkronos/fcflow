@@ -24,7 +24,7 @@ combination_method <- function(values = c("struc", "mse", "ols", "bu", "shr", "s
     dials::new_qual_param(
         type      = "character",
         values    = values,
-        label     = c(method = "Combination method of temporal hierarchies."),
+        label     = c(combination_method = "Combination method of temporal hierarchies."),
         finalize  = NULL
     )
 }
@@ -36,7 +36,7 @@ use_model <- function() {
     dials::new_qual_param(
         type      = "character",
         values    = c("ets", "arima", "theta", "naive", "snaive"),
-        label     = c(method = "Model used for forecasting each aggregation level."),
+        label     = c(use_model = "Model used for forecasting each aggregation level."),
         finalize  = NULL
     )
 }

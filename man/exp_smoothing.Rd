@@ -117,7 +117,8 @@ data and estimates the smoothing parameters.
 \itemize{
 \item \code{error}, \code{trend} and \code{season} form the \code{model} argument with the letters of the
 \code{ets} engine. "additive_damped" is "Ad" and "multiplicative_damped" is "Md".
-\item \code{damping} sets \code{phi}. Leave it out to estimate it for a damped trend.
+\item \code{damping} sets \code{phi}. Leave it out to estimate it for a damped trend. A value other
+than 1 damps \code{trend = "additive"} and \code{"multiplicative"} as well.
 \item \code{smooth_level}, \code{smooth_trend} and \code{smooth_seasonal} form \code{persistence}.
 \code{smooth::es()} estimates those you leave out. They need a fixed model:
 while \code{error}, \code{trend} or \code{season} is "auto", the engine ignores them with a warning.
@@ -157,6 +158,7 @@ Set \code{seasonal_period} to one of:
 \item \code{"auto"}: the usual season of the time scale, such as 12 for monthly
 and 7 for daily data. A series with fewer than three such cycles gets the
 next shorter period (3 for monthly data), or 1 when that is too long as well.
+Yearly data gets 1, and half-yearly data 2.
 \item A number of rows, such as \code{12} for a yearly season in monthly data.
 \item A time-based phrase, such as \code{"1 year"} or \code{"12 months"}, which gives 12 for
 monthly data. \code{"daily"}, \code{"weekly"} and \code{"yearly"} also work.

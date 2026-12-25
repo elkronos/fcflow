@@ -117,6 +117,7 @@
 #' - `"auto"`: the usual season of the time scale, such as 12 for monthly
 #'   and 7 for daily data. A series with fewer than three such cycles gets the
 #'   next shorter period (3 for monthly data), or 1 when that is too long as well.
+#'   Yearly data gets 1, and half-yearly data 2.
 #' - A number of rows, such as `12` for a yearly season in monthly data.
 #' - A time-based phrase, such as `"1 year"` or `"12 months"`, which gives 12 for
 #'   monthly data. `"daily"`, `"weekly"` and `"yearly"` also work.
@@ -372,6 +373,7 @@ adam_fit_impl <- function(x, y, period = "auto", p = 0, d = 0, q = 0, P = 0, D =
     predictor  <- x
 
     args <- list(...)
+    check_no_holdout(args)
 
     if (!any(names(args) == "orders")){
         # smooth reads the orders as maximums while it selects, so orders of
@@ -454,6 +456,8 @@ adam_fit_impl <- function(x, y, period = "auto", p = 0, d = 0, q = 0, P = 0, D =
         xreg_tbl
     ) %>%
         as.data.frame()
+
+    warn_adam_season_dropped(args)
 
     fit_call <- parsnip::make_call(fun  = "adam",
                                    ns   = "smooth",
@@ -675,6 +679,7 @@ auto_adam_fit_impl <- function(
     predictor  <- x
 
     args <- list(...)
+    check_no_holdout(args)
 
     # With no order set, auto.adam() selects the orders up to its own
     # maximums. Orders the user sets are fixed, and unset ones are 0, unless
@@ -774,11 +779,20 @@ auto_adam_fit_impl <- function(
     ) %>%
         as.data.frame()
 
-    fit_call <- parsnip::make_call(fun  = "auto.adam",
-                                   ns   = "smooth",
-                                   args = args)
+    warn_adam_season_dropped(args)
 
-    fit_adam <- rlang::eval_tidy(fit_call)
+    if (!selecting && has_only_regular_orders(args)) {
+        # auto.adam() drops the seasonal lag when the seasonal ARIMA orders are
+        # 0, and with it the season of the ETS part. With fixed orders it only
+        # compares the distributions, which adam() can do one at a time.
+        fit_adam <- fit_adam_distributions(args)
+    } else {
+        fit_call <- parsnip::make_call(fun  = "auto.adam",
+                                       ns   = "smooth",
+                                       args = args)
+
+        fit_adam <- rlang::eval_tidy(fit_call)
+    }
 
     # RETURN
     new_fc_bridge(
@@ -806,6 +820,130 @@ auto_adam_fit_impl <- function(
         desc = "AUTO ADAM Model"
     )
 
+}
+
+# ORDERS AND SEASON ----
+
+# smooth keeps the last rows out of the fit with holdout = TRUE. The fitted
+# values then have fewer rows than the training data.
+check_no_holdout <- function(args, call = rlang::caller_env()) {
+    if (isTRUE(args[["holdout"]])) {
+        cli::cli_abort(c(
+            "{.code holdout = TRUE} is not supported.",
+            i = "Split the data before the fit, and measure the accuracy with {.fn fc_calibrate}."
+        ), call = call)
+    }
+}
+
+# The ARIMA orders of `args` for the lag of 1 and for the seasonal lags. smooth
+# takes the orders as a list, or as c(p, d, q) for the lag of 1.
+split_adam_orders <- function(args) {
+    orders <- args[["orders"]]
+    if (is.list(orders)) {
+        parts <- unname(orders[intersect(c("ar", "i", "ma"), names(orders))])
+        return(list(
+            regular  = unlist(lapply(parts, function(x) x[1])),
+            seasonal = unlist(lapply(parts, function(x) x[-1]))
+        ))
+    }
+    list(regular = orders, seasonal = NULL)
+}
+
+# TRUE for orders that make smooth drop the seasonal lags, and with them the
+# season of the ETS part: some for the lag of 1, and none for the seasonal ones.
+# It does so in auto.adam(), which adam() also calls to select orders or to
+# find outliers.
+has_only_regular_orders <- function(args) {
+    lags <- args[["lags"]]
+    if (!is.numeric(lags) || max(lags) <= 1) return(FALSE)
+    orders <- split_adam_orders(args)
+    is.numeric(orders$regular) && any(orders$regular != 0) && all(orders$seasonal == 0)
+}
+
+selects_adam_orders <- function(args) {
+    is.list(args[["orders"]]) && isTRUE(args[["orders"]][["select"]])
+}
+
+# Warns when the model loses its season. It matters only for a model that can
+# have one: "MAN" has none.
+warn_adam_season_dropped <- function(args) {
+
+    treats_outliers <- !identical(args[["outliers"]], "ignore")
+    model           <- args[["model"]]
+    dropped <- (selects_adam_orders(args) || treats_outliers) && has_only_regular_orders(args) &&
+        is.character(model) && any(!grepl("N$", model))
+    if (!dropped) return(invisible(NULL))
+
+    rlang::warn(c(
+        "The model has no season, also not in its ETS part.",
+        "x" = paste0(
+            "smooth drops the seasonal period when it ",
+            if (selects_adam_orders(args)) "selects ARIMA orders" else "looks for outliers",
+            " with seasonal orders of 0."
+        ),
+        "i" = paste0(
+            "Allow a seasonal order, such as `seasonal_ar = 1`, or use ",
+            if (selects_adam_orders(args)) "`select_order = FALSE`" else "`outliers_treatment = \"ignore\"`", "."
+        )
+    ), class = "fc_adam_season_dropped")
+}
+
+# smooth::adam() for each distribution in `args`, and the fit with the lowest
+# information criterion
+fit_adam_distributions <- function(args) {
+
+    # As auto.adam() does: these need positive values
+    positive_only <- c("dlnorm", "dinvgauss", "dgamma")
+    outcome       <- args[["data"]][[1]]
+    if (identical(args[["occurrence"]], "none") && any(outcome <= 0, na.rm = TRUE)) {
+        invalid <- intersect(args[["distribution"]], positive_only)
+        if (length(invalid) > 0) {
+            args[["distribution"]] <- setdiff(args[["distribution"]], invalid)
+            text <- paste0("The outcome has values of 0 or less, which {.val {invalid}} cannot fit.")
+            if (length(args[["distribution"]]) == 0) cli::cli_abort(text)
+            cli::cli_warn(text)
+        }
+    }
+
+    criterion <- switch(
+        args[["ic"]], AIC = stats::AIC, BIC = stats::BIC, BICc = greybox::BICc, greybox::AICc
+    )
+    args[["parallel"]] <- NULL
+    best       <- NULL
+    best_score <- Inf
+    failed     <- character()
+    for (distribution in args[["distribution"]]) {
+        args_one <- utils::modifyList(args, list(distribution = distribution))
+        # adam() cannot fit some models that auto.adam() fits without the season
+        fit <- tryCatch(
+            rlang::eval_tidy(parsnip::make_call(fun = "adam", ns = "smooth", args = args_one)),
+            error = function(e) {
+                failed[distribution] <<- conditionMessage(e)
+                NULL
+            }
+        )
+        if (is.null(fit)) next
+        score <- criterion(fit)
+        if (!is.finite(score)) score <- Inf
+        if (is.null(best) || score < best_score) {
+            best       <- fit
+            best_score <- score
+        }
+    }
+    if (is.null(best)) {
+        best <- rlang::eval_tidy(parsnip::make_call(fun = "auto.adam", ns = "smooth", args = args))
+        rlang::warn(c(
+            "The model has no season, also not in its ETS part.",
+            "x" = "smooth could not fit these ARIMA orders together with a season.",
+            "i" = "Set `ets_model`, or allow a seasonal order, such as `seasonal_ar = 1`."
+        ), class = "fc_adam_season_dropped")
+    } else if (length(failed) > 0) {
+        rlang::warn(c(
+            paste0("Left out distributions that could not be fitted: ", paste(names(failed), collapse = ", "), "."),
+            stats::setNames(unique(unname(failed)), rep("x", length(unique(failed))))
+        ), class = "fc_adam_distribution_failed")
+    }
+    best
 }
 
 # Maximum ARIMA orders that smooth::auto.adam() searches by default

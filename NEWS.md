@@ -95,6 +95,9 @@ Changes to defaults and results:
 - The default range of `damping_smooth()` changes from 0 to 2 to 0.8 to 1. With a damping parameter above 1 the forecast grows without bound.
 - Tuning `season` of `prophet_reg()` and `prophet_boost()` tries "additive" and "multiplicative". It also tried "none", which prophet fits as "additive".
 - `recursive()` for panel data forecasts an id without rows in `train_tail` from its own earlier predictions, when they are all the lags need. These rows used to be `NA`.
+- `"auto"` periods give 1 for yearly data, which has no season. They gave 5, timetk's span for smoothing, so ARIMA on the `lynx` series got a season of 5 years. Set `seasonal_period = 5` for the old models. Engines that need a season, such as `tbats`, now stop for yearly data. Half-yearly data gets 2 and 4-monthly data 3.
+- `loss()` no longer offers "LASSO" and "RIDGE" by default. Without the engine argument `lambda` they do not shrink, and give the same models as "MSE".
+- `extract_nested_*()` functions and `fc_nested_forecast()` return the logs of the series that are still in the table. After `dplyr::filter()` they returned every series.
 
 Fixes for results that were wrong without any warning:
 
@@ -149,6 +152,19 @@ Fixes for results that were wrong without any warning:
 - `fc_forecast(h = )` after a calibration on resamples finds the frequency from the training dates too. With one or two assessment dates it failed or skipped dates.
 - Periods of hourly data count a day of a clock change as 24 hours. "weekly" could give 167 for a short series that spans the change in spring.
 - `.horizon` was `NA` or wrong for resamples when the recipe changes the dates, for example to the first of the month, and so were the `normal_by_horizon` intervals.
+- `fc_calibrate()` gave grouped `naive_reg()` and `window_reg()` workflows the values of another series when the recipe sorts the rows, as `step_arrange()` does, and `new_data` overlaps the training dates of a series. In a test, the MAE of one series was 304 instead of 5, and the intervals were 80 times too wide. With a recipe that removes rows, the calibration failed.
+- "1 year", "1 week" and "1 day" count a whole period in a series that is not longer than one. 12 months from July gave a period of 6, so SNAIVE repeated half a year and `window_reg()` averaged 6 rows.
+- `adam_reg()` with the `auto_adam` engine lost its season when only non-seasonal orders were set, because `smooth::auto.adam()` drops the seasonal period for the ETS part as well. On AirPassengers with `non_seasonal_ar = 1` the 24-step MAE drops from 86.8 to 22.1. Selecting orders with seasonal maximums of 0, or looking for outliers without seasonal orders, now warns about it.
+- The `smooth_es` engine mixed up a regressor named `y` with the outcome when there was more than one regressor.
+- `fc_nested_select_best()` chose the first model when a metric was infinite for all of them, for example `mape` with a test value of 0. The model of such a series is now chosen by `rmse`, `mae` or another metric, with a warning.
+- Data with more than one date column: `fc_calibrate()` and `fc_forecast()` use the date column of the model, also with resamples and after `fc_refit()`. They took the first one for the actual values and for parsnip models. A refit `recursive()` model continued from the wrong rows.
+- `fc_forecast(h = )` and `extend_timeseries()` gave `NA` for the hour that does not exist when clocks go forward, and left out the hour that repeats when they go back.
+- `fc_forecast(h = )` after a calibration on fewer than 10 rows reads the frequency from the earlier dates too. A test set of a Friday and a Monday gave steps of three days, and a test set of one row failed.
+- `fc_forecast(h = )` and `extend_timeseries()` continue series with an exact step in days or months. `timetk::future_frame()` guesses the step: dates every two months continued with every three, the ends of quarters moved by a month, and steps of two weeks or ten days gave one repeated date. `timetk::future_frame()` itself still does. A horizon given as text, such as `"1 year"`, now gets the right number of rows for these series.
+- The stlm engines round their periods to whole numbers. With periods such as 4.348 and 52.18 the last forecasts were `NA`.
+- `exp_smoothing(trend = "additive", damping = 0.8)` with the `smooth_es` engine describes its model as damped, which it is.
+- The id 100000 is the same id whether it is integer, double or text. As a double it was compared as "1e+05", so its predictions or intervals were `NA`.
+- `fc_calibrate()` with `id` matched ids by position when `new_data` had a column named `.key`, `.index` or `.value`.
 
 Fixes for errors and lost output:
 
@@ -208,6 +224,13 @@ Fixes for errors and lost output:
 - `recursive()` works with grouped data, also in a refit, and matches integer and double ids such as 100000. It stops for a model fitted with `fit_xy()`, which does not store the name of the outcome. The forecast used to fail.
 - `fc_nested_refit()` prints its result at the console.
 - A calibration on resamples gives the reason of a failed refit in its warning or error, and `control_refit(verbose = TRUE)` shows the progress of every resample.
+- `transform` of a `recursive()` model can leave out columns that the model does not use. This failed after the first chunk, and for panel data always.
+- Tuning grids made with `dials::grid_regular()` have the names of the arguments for `loss()`, `damping_smooth()`, `combination_method()`, `use_model()` and `seasonal_period()`. `tune_grid()` rejected the old names, and grids of two such parameters failed.
+- `predict()` with a zero-row `new_data` returns zero rows for the prophet engines.
+- `plot_fc_forecast()` shows the interval of a one-step forecast.
+- A regressor named `intercept` works with the `arima` engine and differencing.
+- The `theta` and `croston` engines accept `h`, and `holdout = TRUE` for the smooth engines stops with an explanation.
+- `damping = "damped"` and `damping = "none"` work with the `smooth_es` engine when the trend is set. With other words it stops with a message that names the alternatives.
 
 New warnings and messages:
 
@@ -227,6 +250,9 @@ New warnings and messages:
 - Fitting one of the engines above on data that repeats dates, such as several series in one table, gives a warning. These engines fit one series.
 - `fc_nested_fit()`, `fc_nested_refit()` and `fc_nested_forecast()` warn when dates or intervals of a result are not reliable. They used to drop every warning of the steps inside.
 - `fc_calibrate()` and `fc_forecast()` warn when a recipe step with `skip = TRUE` transforms the outcome, because predictions and actual values can then be on different scales.
+- `window_reg()` warns when its window gives `NA`, for example because of a missing value.
+- `naive_reg()` warns about arguments in `set_engine()`, which it does not use.
+- `fc_nested_forecast()` and the extractors warn about ids in `id_subset` that are not in the table.
 - `fc_forecast(conf_by_id = TRUE)` names the ids without calibration rows.
 - Failed calibrations give the reason, and warnings of `fc_refit()` and `fc_fit_workflowset()` name the model, also from parallel workers.
 - `naive_reg()` and `window_reg()` name an id or date column that clashes with a column of the stored model.

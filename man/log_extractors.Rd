@@ -77,4 +77,6 @@ The stage is \code{"fit"}, \code{"calibration"}, \code{"accuracy"} or \code{"tes
 \code{extract_nested_warning_report()} returns one row per warning, with the text in
 \code{.warning_desc}. \code{.model_id} is \code{NA} for a warning of a step that runs all models of
 an id together.
+
+The logs cover the series in the table: after \code{dplyr::filter()}, they leave out the others.
 }

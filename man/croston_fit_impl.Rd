@@ -4,7 +4,7 @@
 \alias{croston_fit_impl}
 \title{Fit a Croston model with forecast::croston()}
 \usage{
-croston_fit_impl(x, y, alpha = 0.1, ...)
+croston_fit_impl(x, y, alpha = 0.1, h = NULL, ...)
 }
 \arguments{
 \item{x}{A data frame of predictors: a date or date-time column. The model ignores other columns.}
@@ -15,6 +15,9 @@ croston_fit_impl(x, y, alpha = 0.1, ...)
 (the default, \code{0.1}) is shared by the demand and interval SES applications. A
 length-2 vector uses \code{alpha[1]} for the demand and \code{alpha[2]} for the
 interval.}
+
+\item{h}{The number of steps to store. \code{NULL} stores as many as there are training rows.
+A longer forecast fits the model again.}
 
 \item{...}{Additional arguments passed to \code{forecast::croston()}}
 }

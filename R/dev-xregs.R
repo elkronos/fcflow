@@ -95,7 +95,8 @@ create_xreg_recipe.data.frame <- function(data, prepare = TRUE,
 #' @param format One of:
 #'  - `"tbl"` (default): Returns a tibble.
 #'  - `"matrix"`: Returns a matrix. Logical data become numeric, and a column named
-#'    `drift` becomes `xreg_drift`, because the forecast package reserves that name.
+#'    `drift` or `intercept` becomes `xreg_drift` or `xreg_intercept`, because ARIMA
+#'    models reserve these names.
 #'
 #' @return A tibble or a matrix, or `NULL` when `recipe` is `NULL`.
 #'
@@ -205,7 +206,9 @@ xreg_as_matrix <- function(data) {
     mat <- as.matrix(data)
     if (is.logical(mat)) storage.mode(mat) <- "double"
     # forecast.Arima() takes a coefficient named "drift" as its own drift term
-    colnames(mat)[colnames(mat) == "drift"] <- "xreg_drift"
+    # and predict.Arima() one named "intercept" as the mean
+    reserved <- colnames(mat) %in% c("drift", "intercept")
+    colnames(mat)[reserved] <- paste0("xreg_", colnames(mat)[reserved])
     mat
 }
 

@@ -110,7 +110,7 @@ parse_period_from_index.data.frame <- function(data, period) {
 # that does not start in January then has a wrong season: 36 months from July
 # give 6, 12, 12 and 6 rows per year, and a period of 9. Here the median leaves
 # out the first and last period. With fewer than three periods, the fullest
-# one counts.
+# one counts, or the first full period from the first date.
 index_frequency <- function(idx, period) {
 
     # timetk knows the periods of dates only. Both classes count in years.
@@ -132,8 +132,9 @@ index_frequency <- function(idx, period) {
         bucket <- if (is.null(window) || window$n == 1) lubridate::floor_date(idx, unit) else window$number
         n      <- as.vector(rowsum(rows, match(bucket, unique(bucket))))
         if (length(n) < 3) {
-            # 11 + 11 months in two calendar years: count the first 12 months
-            first <- if (!is.null(window) && max(window$number) >= 1) sum(rows[window$number == 0]) else 0
+            # 11 + 11 months in two calendar years, or 12 from July to June:
+            # count the first 12 months from the first date
+            first <- if (!is.null(window)) sum(rows[window$number == 0]) else 0
             return(min(max(n, first), window$most))
         }
         # Between two whole numbers, such as 13 and 14 weeks per quarter or
@@ -152,6 +153,17 @@ index_frequency <- function(idx, period) {
     # scale, or the next shorter one with fewer than three cycles of data
     template <- timetk::get_tk_time_scale_template()
     row      <- match(timetk::tk_get_timeseries_summary(idx)$scale, template$time_scale)
+
+    # Yearly data has no season. timetk's "5 years" is a span for smoothing. A
+    # template that the user changed is followed. timetk also gives this scale to
+    # half-yearly and 4-monthly data, whose season is the year.
+    if (identical(template$time_scale[row], "year") && identical(template$frequency[row], "5 years")) {
+        per_year <- count_rows("1 year")
+        if (per_year > 1 && length(idx) >= 3 * per_year) return(inform(per_year, "1 year"))
+        message("frequency = 1 (Yearly data has no season within the year.")
+        return(1)
+    }
+
     for (unit in template$frequency[row - 0:1]) {
         if (is.na(unit)) next
         freq <- count_rows(unit)

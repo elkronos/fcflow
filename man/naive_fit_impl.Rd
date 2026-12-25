@@ -15,7 +15,7 @@ naive_fit_impl(x, y, id = NULL, seasonal_period = "auto", ...)
 
 \item{seasonal_period}{Not used. Present for consistency with SNAIVE.}
 
-\item{...}{Not used.}
+\item{...}{Not used. Arguments here give a warning.}
 }
 \description{
 Low-level NAIVE fit function

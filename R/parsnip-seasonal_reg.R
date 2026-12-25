@@ -76,6 +76,7 @@
 #' - `"auto"`: the usual season of the time scale, such as 12 for monthly
 #'    and 7 for daily data. A series with fewer than three such cycles gets the
 #'    next shorter period (3 for monthly data), or 1 when that is too long as well.
+#'    Yearly data gets 1, and half-yearly data 2.
 #' - A number of rows, such as `12` for a yearly season in monthly data.
 #' - A time-based phrase, such as `"1 year"` or `"12 months"`, which gives 12 for
 #'    monthly data. `"daily"`, `"weekly"` and `"yearly"` also work.
@@ -268,7 +269,15 @@ parse_optional_period <- function(index_tbl, period) {
 
 # Two periods can give the same number, such as "auto" and "weekly" for daily
 # data. forecast.stlm() then adds the season twice.
-distinct_periods <- function(...) unique(c(...))
+# stlm() needs whole numbers: with a period such as 52.18, forecast.stlm()
+# repeats the season too few times and the last forecasts are NA.
+distinct_periods <- function(..., whole = FALSE) {
+    periods <- c(...)
+    if (whole) periods <- pmax(round(periods), 1)
+    # A second period that rounds to 1 has no season
+    if (any(periods > 1)) periods <- periods[periods > 1]
+    unique(periods)
+}
 
 # forecast::tbats() and stlm(method = "arima") fit only the longest stretch
 # without missing values, and forecast from its end. That end must be the last
@@ -489,7 +498,7 @@ stlm_ets_fit_impl <- function(x, y, period_1 = "auto", period_2 = NULL, period_3
     }
 
     # FIT
-    outcome  <- forecast::msts(outcome, seasonal.periods = distinct_periods(period_1, period_2, period_3))
+    outcome  <- forecast::msts(outcome, seasonal.periods = distinct_periods(period_1, period_2, period_3, whole = TRUE))
     fit_stlm <- forecast::stlm(y = outcome, method = "ets", ...)
 
     # RETURN
@@ -637,7 +646,7 @@ stlm_arima_fit_impl <- function(x, y, period_1 = "auto", period_2 = NULL, period
     xreg_recipe <- drop_recipe_training_data(xreg_recipe)
 
     # FIT
-    outcome  <- forecast::msts(outcome, seasonal.periods = distinct_periods(period_1, period_2, period_3))
+    outcome  <- forecast::msts(outcome, seasonal.periods = distinct_periods(period_1, period_2, period_3, whole = TRUE))
 
     if (!is.null(xreg_matrix)) {
         fit_stlm   <- forecast::stlm(outcome, method = "arima", xreg = xreg_matrix, ...)

@@ -285,7 +285,8 @@ fc_forecast <- function(object, new_data = NULL, h = NULL, actual_data = NULL,
         if (using_actual) {
             validate_no_overlapping_dates(
                 data          = actual_data,
-                abort_message = abort_msg
+                abort_message = abort_msg,
+                date_var      = model_index_name(object$.model[[1]], actual_data)
             )
         } else {
             calib_data <- if (is_calibrated_on_resamples(object)) {
@@ -379,6 +380,9 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
     # only the arguments in use are evaluated.
     future_frame_args <- lapply(future_frame_dots(rlang::enquos(...), h = h), rlang::eval_tidy)
 
+    new_data    <- table_index_first(data$.model, new_data)
+    actual_data <- table_index_first(data$.model, actual_data)
+
     # Forecasts, actual rows and calibration data are matched on .model_id
     dup_ids <- unique(data$.model_id[duplicated(data$.model_id)])
     if (length(dup_ids) > 0) {
@@ -412,6 +416,9 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
         # `h` extends the latest resample
         if (is_calibrated_on_resamples(data)) {
             data$.calibration_data <- rep(list(latest_resample_window(data)), nrow(data))
+        }
+        if (!is.null(h)) {
+            data$.calibration_data <- fill_short_indexes(data$.model, data$.calibration_data, actual_data)
         }
     }
 
@@ -694,8 +701,8 @@ inform_horizon_beyond_calibration <- function(forecast, data_calibration, id_col
 
         if (!is.null(id_col) && id_col %in% names(pred_i) && id_col %in% names(cal)) {
             # Per series: forecast rows against calibration rows of the same id
-            n_pred <- table(as.character(pred_i[[id_col]]))
-            n_cal  <- table(as.character(cal[[id_col]]))[names(n_pred)]
+            n_pred <- table(refit_key_string(pred_i[[id_col]]))
+            n_cal  <- table(refit_key_string(cal[[id_col]]))[names(n_pred)]
             n_cal[is.na(n_cal)] <- 0
             hit <- which(n_cal > 0 & n_pred > n_cal)
             for (j in hit) {
@@ -747,8 +754,13 @@ inform_horizon_beyond_calibration <- function(forecast, data_calibration, id_col
 # of the refit data, so that it overlaps observed data
 inform_h_inside_data <- function(calibration_data, actual_data, refit_range) {
 
+    # Data can have several date columns: the calibration data starts with the
+    # one that the model uses
+    idx_name  <- names(calibration_data)[1]
     last_date <- function(x) {
-        idx <- tryCatch(timetk::tk_index(x), error = function(e) NULL)
+        idx <- if (idx_name %in% names(x)) x[[idx_name]] else {
+            tryCatch(timetk::tk_index(x), error = function(e) NULL)
+        }
         if (length(idx) == 0 || all(is.na(idx))) NULL else max(idx, na.rm = TRUE)
     }
 
@@ -1003,8 +1015,8 @@ safe_conf_interval_map_by_id <- function(data, data_calibration, conf_interval, 
     # Ids of types that cannot be joined, such as integer and character, are
     # matched as text
     if (!index_types_combine(calibration_tbl[[id_col]], data[[id_col]])) {
-        calibration_tbl[[id_col]] <- as.character(calibration_tbl[[id_col]])
-        data[[id_col]]            <- as.character(data[[id_col]])
+        calibration_tbl[[id_col]] <- refit_key_string(calibration_tbl[[id_col]])
+        data[[id_col]]            <- refit_key_string(data[[id_col]])
     }
 
     # One calibration set per model and id, in order of first appearance
@@ -1044,7 +1056,7 @@ safe_conf_interval_map_by_id <- function(data, data_calibration, conf_interval, 
     no_set     <- data$.key %in% "prediction" & is.na(keys[[set_col]]) &
         !is.na(keys[[id_col]]) & keys$.model_id %in% calibrated
     if (any(no_set)) {
-        ids   <- unique(as.character(keys[[id_col]][no_set]))
+        ids   <- unique(refit_key_string(keys[[id_col]][no_set]))
         shown <- paste(utils::head(ids, 10), collapse = ", ")
         if (length(ids) > 10) shown <- paste0(shown, " and ", length(ids) - 10, " more")
         rlang::warn(paste0(
@@ -1257,6 +1269,291 @@ conformal_interval_cols <- function(value, residuals, set, conf_interval, conf_m
 # outside such a call
 future_frame_cache <- new.env(parent = emptyenv())
 
+# The date column of `data` that a model uses. Data can have several, such as
+# the date a row was loaded. The first date column when the model does not tell.
+model_index_name <- function(object, data) {
+    idx_cols <- timetk::tk_get_timeseries_variables(data)
+    if (length(idx_cols) <= 1) return(idx_cols[1])
+    c(model_date_columns(object, idx_cols), idx_cols)[1]
+}
+
+# Same, for the models of a table: the first one that tells
+table_index_name <- function(models, data) {
+    idx_cols <- timetk::tk_get_timeseries_variables(data)
+    if (length(idx_cols) <= 1) return(idx_cols[1])
+    for (object in models) {
+        used <- model_date_columns(object, idx_cols)
+        if (length(used) > 0) return(used[1])
+    }
+    idx_cols[1]
+}
+
+table_index <- function(models, data) {
+    name <- table_index_name(models, data)
+    if (is.na(name)) timetk::tk_index(data) else data[[name]]
+}
+
+# Those of the date columns `idx_cols` that a model uses: an fcflow model stores
+# the name of its own, and others name them in their predictors
+model_date_columns <- function(object, idx_cols) {
+
+    used <- character()
+    if (is.null(object)) return(used)
+
+    # Recursive models store the one that orders their rows
+    if (inherits(object, c("recursive", "recursive_panel"))) {
+        spec <- if (inherits(object, "workflow")) object$fit$fit$spec else object$spec
+        used <- c(used, spec$index_col)
+    }
+    if (is_fc_model(object)) {
+        fit_obj <- if (inherits(object, "workflow")) object$fit$fit else object
+        used <- c(used, names(fit_obj$fit$data)[1])
+    }
+    if (inherits(object, "workflow")) {
+        mld  <- get_workflow_mold(object)
+        used <- c(
+            used,
+            timetk::tk_get_timeseries_variables(mld$predictors),
+            names(mld$blueprint$ptypes$predictors)
+        )
+    } else if (is.list(object$preproc)) {
+        # The formula interface keeps the formula in the fit only
+        form <- find_formula(object$preproc) %||% find_formula(object$fit)
+        if (rlang::is_formula(form)) used <- c(used, formula_predictors(form))
+    }
+    intersect(used, idx_cols)
+}
+
+# Variables in the predictors of a formula, without those it subtracts. A `.` that
+# is still in the formula cannot be expanded here.
+formula_predictors <- function(form) {
+    labels <- tryCatch(attr(stats::terms(form), "term.labels"), error = function(e) NULL)
+    if (length(labels) == 0) return(all.vars(rlang::f_rhs(form)))
+    # The variables of the formula hold those of offsets as well
+    vars    <- attr(stats::terms(form), "variables")
+    offsets <- as.list(vars)[-1][attr(stats::terms(form), "offset")]
+    unique(c(unlist(lapply(labels, function(x) all.vars(str2lang(x)))), unlist(lapply(offsets, all.vars))))
+}
+
+# `data` with the date column of the table before the others, for the models that do
+# not tell which one is theirs: they take the first one
+table_index_first <- function(models, data) {
+    if (!is.data.frame(data)) return(data)
+    idx_cols <- timetk::tk_get_timeseries_variables(data)
+    if (length(idx_cols) <= 1) return(data)
+    name <- table_index_name(models, data)
+    if (name == idx_cols[1]) return(data)
+    others <- setdiff(names(data), name)
+    data[append(others, name, match(idx_cols[1], others) - 1)]
+}
+
+model_index <- function(object, data) {
+    name <- model_index_name(object, data)
+    if (is.na(name)) timetk::tk_index(data) else data[[name]]
+}
+
+# New data for `h`: the calibration data of a model, or else `actual_data`,
+# extended `h` periods.
+extend_by_h <- function(object, calibration_data, actual_data, h, ...) {
+
+    if (is.data.frame(calibration_data)) {
+        name <- "'.calibration_data'"
+        data <- fill_short_index(object, calibration_data, actual_data)
+    } else if (is.data.frame(actual_data)) {
+        name <- "'actual_data'"
+        data <- actual_data
+        # future_frame() extends the first date column
+        idx_cols <- timetk::tk_get_timeseries_variables(data)
+        if (length(idx_cols) > 1 && !dplyr::is_grouped_df(data)) {
+            data <- data[setdiff(names(data), setdiff(idx_cols, model_index_name(object, data)))]
+        }
+    } else {
+        rlang::abort("Forecast requires 'new_data', '.calibration_data', or 'actual_data'.")
+    }
+
+    if (nrow(data) == 1) {
+        rlang::abort(c(
+            paste0("Attempt to extend ", name, " into the future using 'h' has failed."),
+            x = "It has one date, which does not show the frequency of the series.",
+            i = "Supply `actual_data` with earlier rows, or use `new_data` instead of `h`."
+        ))
+    }
+
+    tryCatch(
+        future_frame_h(data, h, ...),
+        error = function(e) {
+            rlang::abort(paste0("Attempt to extend ", name, " into the future using 'h' has failed."), parent = e)
+        }
+    )
+}
+
+# A test set of a few dates does not show the frequency of the series: a Friday
+# and a Monday look like steps of three days. Earlier dates of the training or
+# actual data fill it up to 10 dates, as origin_dates() does for resamples.
+fill_short_index <- function(object, calibration_data, actual_data) {
+
+    if (dplyr::is_grouped_df(calibration_data) || nrow(calibration_data) >= 10) return(calibration_data)
+
+    idx <- calibration_data[[1]]
+    if (length(idx) == 0 || anyNA(idx)) return(calibration_data)
+
+    fit_obj <- if (inherits(object, "workflow")) object$fit$fit else object
+    sources <- list(
+        if (is_fc_model(object)) fit_obj$fit$data,
+        if (inherits(object, "workflow")) get_workflow_mold(object)$predictors,
+        actual_data
+    )
+    for (data in sources) {
+        if (!is.data.frame(data)) next
+        name <- model_index_name(object, data)
+        if (is.na(name) || !identical(class(data[[name]]), class(idx))) next
+        earlier <- sort(unique(data[[name]][data[[name]] < min(idx)]))
+        if (length(earlier) == 0) next
+        dates <- c(utils::tail(earlier, 10 - length(idx)), idx)
+        # c() keeps the time zone of the first dates only
+        attr(dates, "tzone") <- attr(idx, "tzone")
+        return(tibble::tibble(!!names(calibration_data)[1] := dates))
+    }
+    calibration_data
+}
+
+# fill_short_index() for the models of a table. A model that stores no dates,
+# such as a linear regression, gets those of a model with the same test dates, so
+# that `h` gives all models the same future dates.
+fill_short_indexes <- function(models, calibration_data, actual_data) {
+
+    filled <- purrr::map2(models, calibration_data, function(object, cal) {
+        if (is.data.frame(cal) && !is.null(object)) fill_short_index(object, cal, actual_data) else cal
+    })
+    sizes  <- function(x) purrr::map_int(x, function(cal) if (is.data.frame(cal)) nrow(cal) else 0L)
+    longer <- sizes(filled) > sizes(calibration_data)
+
+    for (i in which(!longer & sizes(calibration_data) > 0)) {
+        for (j in which(longer)) {
+            if (!identical(calibration_data[[i]][[1]], calibration_data[[j]][[1]])) next
+            filled[[i]] <- stats::setNames(filled[[j]], names(calibration_data[[i]])[1])
+            break
+        }
+    }
+    filled
+}
+
+# timetk::future_frame() guesses the step of the dates. For some series it gives
+# wrong dates without a warning: it continues dates every two months with every
+# three, repeats one date for steps of two weeks, and moves the ends of quarters by
+# a month. Dates with an exact step in days or months are counted here.
+#
+# It also counts in local clock time. When clocks go forward it
+# gives NA for the hour that does not exist, and when they go back it leaves out
+# the hour that occurs twice. A single series with a fixed step within the day
+# is counted in elapsed time instead.
+repair_future_dates <- function(data, value, ...) {
+
+    name <- timetk::tk_get_timeseries_variables(data)[1]
+    if (is.na(name) || !inherits(data[[name]], c("Date", "POSIXct")) || !name %in% names(value)) return(value)
+
+    if (...length() == 0 && !dplyr::is_grouped_df(data)) {
+        value[[name]] <- exact_future_dates(data[[name]], value[[name]])
+    }
+    if (!inherits(data[[name]], "POSIXct")) return(value)
+    if (anyNA(value[[name]])) warn_missing_future_dates()
+    value
+}
+
+# `future`, counted after the dates `idx` when these have one step
+exact_future_dates <- function(idx, future) {
+    if (!inherits(idx, "POSIXct")) return(regular_future_dates(idx, future))
+
+    future <- elapsed_future_dates(idx, future)
+
+    # Midnights, or another time of the day, are counted as days
+    clock <- unique(format(idx, "%H:%M:%OS6"))
+    if (length(clock) != 1 || is.na(clock)) return(future)
+    tz     <- attr(idx, "tzone")[1] %||% ""
+    to_day <- function(x) as.Date(format(x, "%Y-%m-%d"))
+    days   <- to_day(future)
+    exact  <- regular_future_dates(to_day(idx), days)
+    if (identical(exact, days)) return(future)
+    out <- as.POSIXct(paste(exact, clock), tz = tz, format = "%Y-%m-%d %H:%M:%OS")
+    attr(out, "tzone") <- attr(future, "tzone")
+    out
+}
+
+# The exact step of the dates `idx`, or NULL: a number of months between the same days
+# of the month (or its last ones), or the same number of days between four or more
+# dates
+regular_step <- function(idx) {
+
+    idx <- sort(unique(idx))
+    n   <- length(idx)
+    if (n < 2) return(NULL)
+
+    lt    <- as.POSIXlt(idx)
+    month <- lt$year * 12 + lt$mon
+    step  <- diff(month)
+    if (step[1] > 0 && all(step == step[1])) {
+        last <- days_in_month(month)
+        day  <- if (all(lt$mday == last)) 31 else max(lt$mday)
+        if (all(lt$mday == pmin(day, last))) {
+            return(list(unit = "month", step = step[1], day = day, last = month[n]))
+        }
+    }
+
+    days <- as.numeric(diff(idx))
+    if (n >= 4 && all(days == days[1])) return(list(unit = "day", step = days[1], last = idx[n]))
+    NULL
+}
+
+# `month` counts from January 1900
+month_start   <- function(month) as.Date(sprintf("%04d-%02d-01", 1900 + month %/% 12, month %% 12 + 1))
+days_in_month <- function(month) as.integer(month_start(month + 1) - month_start(month))
+
+# `future`, counted after the dates `idx` when these have an exact step
+regular_future_dates <- function(idx, future) {
+    step <- regular_step(idx)
+    if (is.null(step) || length(future) == 0) return(future)
+    if (step$unit == "day") return(step$last + step$step * seq_along(future))
+    month <- step$last + step$step * seq_along(future)
+    month_start(month) + pmin(step$day, days_in_month(month)) - 1
+}
+
+# The number of rows of a horizon given as text, such as "1 year". timetk counts them
+# with the step that it guesses, which is right for the common ones only.
+exact_horizon <- function(idx, h) {
+    if (!rlang::is_string(h) || !inherits(idx, c("Date", "POSIXct"))) return(h)
+    idx  <- as.Date(format(idx[!is.na(idx)], "%Y-%m-%d"))
+    step <- regular_step(idx)
+    if (is.null(step) || step$step %in% (if (step$unit == "day") c(1, 7) else c(1, 3, 12))) return(h)
+    last <- max(idx)
+    end  <- tryCatch(seq(last, by = h, length.out = 2)[2], error = function(e) NULL)
+    if (is.null(end) || is.na(end)) return(h)
+    days <- if (step$unit == "day") step$step else 30 * step$step
+    dates <- regular_future_dates(idx, rep(last, ceiling(as.numeric(end - last) / days) + 1))
+    # The end of a month can be some days after the same day of an earlier one
+    max(1L, sum(dates <= end + if (step$unit == "month") 3 else 0))
+}
+
+# `future`, counted in elapsed time after the dates `idx` when these have one
+# fixed step of an hour or less. Longer steps within the day keep the time on the
+# clock, and only an hour that does not exist is counted.
+elapsed_future_dates <- function(idx, future) {
+    steps <- diff(as.numeric(idx))
+    fixed <- length(steps) > 0 && !anyNA(steps) && steps[1] > 0 && all(abs(steps - steps[1]) < 1e-3)
+    if (!fixed || steps[1] >= 86400) return(future)
+    elapsed <- idx[length(idx)] + steps[1] * seq_along(future)
+    if (steps[1] <= 3600) return(elapsed)
+    missing         <- is.na(future)
+    future[missing] <- elapsed[missing]
+    future
+}
+
+warn_missing_future_dates <- function() {
+    rlang::warn(c(
+        "Some future dates are NA, because their clock time does not exist when daylight saving time starts.",
+        i = "Create the future dates yourself, or use dates in UTC."
+    ), class = "fc_future_dates_missing")
+}
+
 # New data for `h`: `data` extended `h` periods after its date column, with
 # timetk::future_frame() and its date column message suppressed. For an
 # ungrouped data frame, future_frame() reads only the date column, so within
@@ -1264,12 +1561,17 @@ future_frame_cache <- new.env(parent = emptyenv())
 # column name and values. Other future_frame() arguments skip the reuse.
 future_frame_h <- function(data, h, ...) {
 
+    if (is.character(h) && ...length() == 0 && !dplyr::is_grouped_df(data)) {
+        name <- timetk::tk_get_timeseries_variables(data)[1]
+        if (!is.na(name)) h <- exact_horizon(data[[name]], h)
+    }
+
     cache    <- future_frame_cache$entries
     reusable <- !is.null(cache) && ...length() == 0 && !inherits(data, "grouped_df")
     date_col <- if (reusable) timetk::tk_get_timeseries_variables(data)[1] else NA_character_
 
     if (is.na(date_col)) {
-        return(suppressMessages(timetk::future_frame(data, .length_out = h, ...)))
+        return(repair_future_dates(data, suppressMessages(timetk::future_frame(data, .length_out = h, ...)), ...))
     }
 
     key <- list(date_col, data[[date_col]], h)
@@ -1282,7 +1584,7 @@ future_frame_h <- function(data, h, ...) {
     # the warning still reaches the caller.
     warned <- FALSE
     value <- withCallingHandlers(
-        suppressMessages(timetk::future_frame(data, .length_out = h)),
+        repair_future_dates(data, suppressMessages(timetk::future_frame(data, .length_out = h))),
         warning = function(w) warned <<- TRUE
     )
     if (!warned) {
@@ -1381,22 +1683,7 @@ fc_model_forecast.model_fit <- function(object, calibration_data, new_data = NUL
 
     # Convert 'h' to 'new_data'
     if (!is.null(h)) {
-        if (is.data.frame(calibration_data)) {
-            tryCatch({
-                new_data <- future_frame_h(calibration_data, h, ...)
-            }, error = function(e) {
-                rlang::abort("Attempt to extend '.calibration_data' into the future using 'h' has failed.", parent = e)
-            })
-        } else if (is.data.frame(actual_data)) {
-            tryCatch({
-                new_data <- future_frame_h(actual_data, h, ...)
-            }, error = function(e) {
-                rlang::abort("Attempt to extend 'actual_data' into the future using 'h' has failed.", parent = e)
-            })
-        } else {
-            rlang::abort("Forecast requires 'new_data', '.calibration_data', or 'actual_data'.")
-        }
-
+        new_data   <- extend_by_h(object, calibration_data, actual_data, h, ...)
         h_provided <- TRUE
     }
 
@@ -1410,7 +1697,7 @@ fc_model_forecast.model_fit <- function(object, calibration_data, new_data = NUL
     new_data_unprocessed    <- new_data
 
     # Setup data for predictions
-    nms_time_stamp_predictors <- timetk::tk_get_timeseries_variables(new_data)[1]
+    nms_time_stamp_predictors <- model_index_name(object, new_data)
     if (!is.na(nms_time_stamp_predictors) && is_tbl_df_class(new_data)) {
         time_stamp_predictors_tbl <- tibble::new_tibble(
             list(.index = new_data[[nms_time_stamp_predictors]]),
@@ -1484,7 +1771,7 @@ fc_model_forecast.model_fit <- function(object, calibration_data, new_data = NUL
             nm_target <- outcome_column(object, actual_data)
 
             # Get the index and target variable symbol
-            idx        <- actual_data %>% timetk::tk_index()
+            idx        <- model_index(object, actual_data)
             target_sym <- rlang::sym(nm_target)
 
             # Set ID & Index
@@ -1667,22 +1954,7 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
 
     # Convert 'h' to 'new_data'
     if (!is.null(h)) {
-        if (is.data.frame(calibration_data)) {
-            tryCatch({
-                new_data <- future_frame_h(calibration_data, h, ...)
-            }, error = function(e) {
-                rlang::abort("Attempt to extend '.calibration_data' into the future using 'h' has failed.", parent = e)
-            })
-        } else if (is.data.frame(actual_data)) {
-            tryCatch({
-                new_data <- future_frame_h(actual_data, h, ...)
-            }, error = function(e) {
-                rlang::abort("Attempt to extend 'actual_data' into the future using 'h' has failed.", parent = e)
-            })
-        } else {
-            rlang::abort("Forecast requires 'new_data', '.calibration_data', or 'actual_data'.")
-        }
-
+        new_data   <- extend_by_h(object, calibration_data, actual_data, h, ...)
         h_provided <- TRUE
     }
 
@@ -1741,7 +2013,7 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
         idx_actual <- NULL
         vctrs_bind <- is_simple_actual_forge(actual_data_forged, new_data_forged, data_formatted)
         if (vctrs_bind) {
-            idx_actual <- timetk::tk_index(actual_data)
+            idx_actual <- model_index(object, actual_data)
             vctrs_bind <- index_types_combine(idx_actual, data_formatted$.index)
         }
 
@@ -1759,7 +2031,7 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
 
         nrow_before <- nrow(actual_data)
         nrow_after  <- nrow(actual_data_forged$outcomes)
-        if (is.null(idx_actual)) idx_actual <- timetk::tk_index(actual_data)
+        if (is.null(idx_actual)) idx_actual <- model_index(object, actual_data)
 
         if (nrow_after == nrow_before) {
 
@@ -1995,7 +2267,7 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
         }
     } else {
         # Most ML algorithms won't have time stamp
-        idx <- new_data %>% timetk::tk_index()
+        idx <- model_index(object, new_data)
 
         if (is.null(row_map)) {
             cli::cli_abort("Problem occurred combining processed data with timestamps. Most likely cause is rows being added, removed or reordered during preprocessing. Try imputing missing values to retain the full number of rows.", call = call)
@@ -2077,10 +2349,12 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
     # Recursive models check the date order on the raw new_data, because the
     # forged predictors often do not include the date column
     if (inherits(fit, "recursive")) {
-        check_recursive_continuity(fit$spec$train_tail, new_data_unprocessed)
+        check_recursive_continuity(fit$spec$train_tail, new_data_unprocessed, idx_col = fit$spec$index_col)
         data_formatted <- fit %>% predict.recursive(new_data = df, .check_order = FALSE, .raw = raw)
     } else if (inherits(fit, "recursive_panel")) {
-        check_recursive_continuity(fit$spec$train_tail, new_data_unprocessed, id = fit$spec$id)
+        check_recursive_continuity(
+            fit$spec$train_tail, new_data_unprocessed, id = fit$spec$id, idx_col = fit$spec$index_col
+        )
         data_formatted <- fit %>% predict.recursive_panel(new_data = df, .check_order = FALSE, .raw = raw)
     } else {
         data_formatted <- predict_known_ids(fit, df, raw_ids = raw_ids)
@@ -2377,7 +2651,7 @@ grouped_model_known_ids <- function(object, id) {
     if (is.null(ids) && is.data.frame(bridge$models$model_1)) ids <- bridge$models$model_1[[id]]
     if (is.null(ids) && is.list(object$preproc)) ids <- object$preproc$xlevels[[id]]
     if (is.null(ids)) return(NULL)
-    unique(as.character(ids))
+    unique(refit_key_string(ids))
 }
 
 # predict() of a parsnip model, also the parsnip fit of a workflow with the
@@ -2402,11 +2676,11 @@ predict_known_ids <- function(object, new_data, raw_ids = NULL) {
     }
 
     id_values <- new_data[[id]]
-    unknown   <- !is.na(id_values) & !as.character(id_values) %in% known
-    labels    <- as.character(id_values)
+    unknown   <- !is.na(id_values) & !refit_key_string(id_values) %in% known
+    labels    <- refit_key_string(id_values)
     if (!is.null(raw_ids) && length(raw_ids) == length(id_values)) {
         unknown <- unknown | (is.na(id_values) & !is.na(raw_ids))
-        labels  <- as.character(raw_ids)
+        labels  <- refit_key_string(raw_ids)
     }
     if (!any(unknown)) {
         return(stats::predict(object, new_data = new_data))

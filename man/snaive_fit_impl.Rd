@@ -16,7 +16,7 @@ snaive_fit_impl(x, y, id = NULL, seasonal_period = "auto", ...)
 \item{seasonal_period}{The seasonal period: \code{"auto"}, a number of rows, or a
 time-based phrase such as \code{"2 weeks"}.}
 
-\item{...}{Not used.}
+\item{...}{Not used. Arguments here give a warning.}
 }
 \description{
 Low-level SNAIVE fit function

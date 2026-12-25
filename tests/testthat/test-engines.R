@@ -340,7 +340,11 @@ test_that("auto_adam selects orders only when none is set and fits one distribut
         received <<- as.list(match.call())[-1]
         adam_orig(data, model = "ANN", lags = 1)
     })
-    testthat::local_mocked_bindings(auto.adam = auto_adam_mock, .package = "smooth")
+    # Fixed non-seasonal orders go to adam(), which keeps the season
+    adam_mock <- function() NULL
+    formals(adam_mock) <- formals(smooth::adam)
+    body(adam_mock) <- body(auto_adam_mock)
+    testthat::local_mocked_bindings(auto.adam = auto_adam_mock, adam = adam_mock, .package = "smooth")
 
     fit_spec <- function(spec) {
         parsnip::fit(spec, value ~ date, data = train)

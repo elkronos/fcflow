@@ -40,19 +40,24 @@
 #' `.warning_desc`. `.model_id` is `NA` for a warning of a step that runs all models of
 #' an id together.
 #'
+#' The logs cover the series in the table: after `dplyr::filter()`, they leave out the others.
+#'
 #' @name log_extractors
 
 #' @export
 #' @rdname log_extractors
 extract_nested_test_accuracy <- function(object) {
-    attr(object, "accuracy_tbl")
+    logged_rows(object, "accuracy_tbl")
 }
 
 #' @export
 #' @rdname log_extractors
 extract_nested_test_forecast <- function(object, .include_actual = TRUE, .id_subset = NULL) {
 
-    ret <- attr(object, "test_forecast_tbl")
+    ret <- logged_rows(object, "test_forecast_tbl")
+    if (!is.null(ret) && !is.null(.id_subset)) {
+        warn_unknown_ids(.id_subset, object[[attr(object, "id")]], ".id_subset")
+    }
 
     fit_col       <- attr(object, 'fit_column')
     time_elapsed  <- attr(object, 'time_elapsed')
@@ -88,13 +93,13 @@ extract_nested_test_forecast <- function(object, .include_actual = TRUE, .id_sub
 #' @export
 #' @rdname log_extractors
 extract_nested_error_report <- function(object) {
-    attr(object, "error_tbl")
+    logged_rows(object, "error_tbl")
 }
 
 #' @export
 #' @rdname log_extractors
 extract_nested_warning_report <- function(object) {
-    ret <- attr(object, "warning_tbl")
+    ret <- logged_rows(object, "warning_tbl")
     if (is.null(ret)) return(NULL)
     dplyr::select(ret, -dplyr::any_of(".class"))
 }
@@ -102,14 +107,17 @@ extract_nested_warning_report <- function(object) {
 #' @export
 #' @rdname log_extractors
 extract_nested_best_model_report <- function(object) {
-    attr(object, "best_selection_tbl")
+    logged_rows(object, "best_selection_tbl")
 }
 
 #' @export
 #' @rdname log_extractors
 extract_nested_future_forecast <- function(object, .include_actual = TRUE, .id_subset = NULL) {
 
-    ret <- attr(object, "future_forecast_tbl")
+    ret <- logged_rows(object, "future_forecast_tbl")
+    if (!is.null(ret) && !is.null(.id_subset)) {
+        warn_unknown_ids(.id_subset, object[[attr(object, "id")]], ".id_subset")
+    }
 
     fit_col       <- attr(object, 'fit_column')
     time_elapsed  <- attr(object, 'time_elapsed')
@@ -173,6 +181,31 @@ extract_nested_test_split <- function(object, .row_id = 1) {
 
 
 # HELPERS ----
+
+# A log of a Nested Model Table, for the series that are still in the table. The
+# logs are attributes, so dplyr::filter() leaves them as they were. A result of
+# fc_nested_forecast() has no rows for a series that failed, so its logs are
+# returned whole.
+logged_rows <- function(object, name) {
+    ret     <- attr(object, name)
+    id_text <- attr(object, "id")
+    if (!is.data.frame(ret) || !".model_tables" %in% names(object) || is.null(id_text) ||
+        !id_text %in% names(object) || !id_text %in% names(ret)) return(ret)
+    keep <- ret[[id_text]] %in% object[[id_text]]
+    if (all(keep)) ret else dplyr::filter(ret, .env$keep)
+}
+
+# Warns about ids in `id_subset` that a nested table does not have
+warn_unknown_ids <- function(id_subset, ids, arg) {
+    unknown <- setdiff(refit_key_string(id_subset), refit_key_string(ids))
+    if (length(unknown) > 0) {
+        rlang::warn(paste0(
+            "`", arg, "` has ids that are not in the table: ",
+            paste(utils::head(unknown, 5), collapse = ", "), if (length(unknown) > 5) ", ...", "."
+        ), class = "fc_unknown_ids")
+    }
+    invisible(NULL)
+}
 
 fcast_extract <- function(fcast_tbl, .include_actual = TRUE, .id_subset = NULL, .id_text = NULL) {
 
