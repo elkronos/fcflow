@@ -39,9 +39,7 @@ calibrated %>%
 
 ## Install
 
-The GitHub repository is private. Create a GitHub token that can read
-it, add the line `GITHUB_PAT=<your token>` to `~/.Renviron`, restart R,
-and run:
+fcflow is not on CRAN. Install it from GitHub:
 
 ``` r
 # install.packages("remotes")
@@ -71,7 +69,10 @@ same models with parsnip. Restart R to switch.
 
 ## Guides
 
-Start here:
+The [fcflow website](https://elkronos.github.io/fcflow/) has these
+guides and the help pages.
+
+For your first forecasts:
 
 - [Get started](vignettes/fcflow.Rmd)
 - [Choose a model](vignettes/models.Rmd)

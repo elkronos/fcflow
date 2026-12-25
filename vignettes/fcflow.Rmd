@@ -18,7 +18,7 @@ You will fit three models to one monthly series, compare them on data they have 
 
 ## Install
 
-The GitHub repository is private. Create a GitHub token that can read it, store the token as `GITHUB_PAT` in `~/.Renviron`, and restart R.
+fcflow is not on CRAN. Install it from GitHub:
 
 ```{r, eval = FALSE}
 # install.packages("remotes")
