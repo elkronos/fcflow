@@ -2160,7 +2160,7 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
     # Calibration passes the same data as new_data and actual_data. Then the
     # forge of new_data (with its own outcome, no placeholder) also serves
     # the actual rows.
-    y_var <- names(mld$outcomes)
+    y_var <- names(mld$blueprint$ptypes$outcomes)
     actual_is_new_data <- !is.null(actual_data) && bind_actual &&
         all(y_var %in% names(new_data)) && identical(actual_data, new_data)
 
@@ -2292,7 +2292,7 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
             # - Most likely cause is NA's being dropped by step_naomit()
 
             actual_data_fill_missing <- actual_data %>%
-                tidyr::fill(dplyr::everything(), -names(actual_data_forged$outcomes), .direction = c("downup"))
+                tidyr::fill(dplyr::everything(), -dplyr::any_of(names(mld$blueprint$ptypes$outcomes)), .direction = c("downup"))
 
             actual_data_reconcile_forged <- hardhat::forge(
                 new_data = actual_data_fill_missing,
@@ -2425,13 +2425,18 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
     # Issue - Forge processes all recipe steps at once, so need to have outcomes
     # Reference: https://tidymodels.github.io/hardhat/articles/forge.html
 
-    # Prep for Forge (Assign dummy y_var if needed)
-    y_var <- names(mld$outcomes)
-    outcome_placeholder <- !any(y_var %in% names(new_data))
+    # Prep for Forge (Assign dummy y_var if needed). These are the columns of the data:
+    # the outcome of log(value) ~ date is named "log(value)", but needs `value`.
+    y_var <- setdiff(names(mld$blueprint$ptypes$outcomes), names(new_data))
+    outcome_placeholder <- length(y_var) > 0
 
     if (outcome_placeholder) {
         new_data[,y_var] <- 1000
     }
+
+    # A formula computes its predictors without the outcome, whose transformation
+    # may not take the placeholder. A recipe needs the outcome.
+    forge_outcomes <- !outcome_placeholder || !inherits(mld$blueprint, "formula_blueprint")
 
     # Apply forge just to get predictors. The handlers only note whether the
     # forge warned or sent a message; the condition goes on to the caller.
@@ -2439,7 +2444,7 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
     forge_signalled <- FALSE
     new_data_forged <- withCallingHandlers(
         tryCatch({
-            hardhat::forge(new_data, mld$blueprint, outcomes = TRUE)
+            hardhat::forge(new_data, mld$blueprint, outcomes = forge_outcomes)
         }, error = function(e) {
             if (any(c(h_provided, calib_provided))) {
                 # Most likely issue: need to provide external regressors
@@ -2467,7 +2472,7 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
 
     # Predictors computed from the placeholder outcome are not valid
     if (outcome_placeholder) {
-        abort_if_predictors_use_outcome(new_data, mld$blueprint, new_data_forged$predictors, y_var)
+        abort_if_predictors_use_outcome(new_data, mld$blueprint, new_data_forged$predictors, y_var, forge_outcomes)
     }
 
     # TIMESTAMP + PREDICTORS
@@ -2566,9 +2571,12 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
     # Recursive models compute lags from the raw rows and forge each chunk
     raw <- NULL
     if (inherits(fit, recursive_classes)) {
+        # `transform` must not take lags from the placeholder of `value` when the
+        # recursion fills in "log(value)"
+        forge_input[setdiff(y_var, fit$spec$y_var)] <- NA_real_
         raw <- recursive_raw_data(
             forge_input, forged$predictors, mld$blueprint,
-            y_var = fit$spec$y_var, outcomes = TRUE, row_map = row_map
+            y_var = fit$spec$y_var, outcomes = forge_outcomes, row_map = row_map
         )
     }
 
@@ -3536,12 +3544,12 @@ without_row_order_steps <- function(blueprint) {
 # run. Predictors computed from the outcome (for example step_lag(value)) would
 # then come from the placeholder, so forge again with another value and stop
 # when any predictor changes.
-abort_if_predictors_use_outcome <- function(new_data, blueprint, predictors, y_var) {
+abort_if_predictors_use_outcome <- function(new_data, blueprint, predictors, y_var, outcomes = TRUE) {
 
     new_data[, y_var] <- 2000
     alt <- tryCatch(
         suppressWarnings(suppressMessages(
-            hardhat::forge(new_data, blueprint, outcomes = TRUE)$predictors
+            hardhat::forge(new_data, blueprint, outcomes = outcomes)$predictors
         )),
         error = function(e) NULL
     )
