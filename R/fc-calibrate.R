@@ -14,6 +14,7 @@
 #'  - Resamples with several forecast origins, such as those of [timetk::time_series_cv()].
 #'    See Calibrating on Resamples.
 #' @param id The name of the column that identifies each time series, as a string.
+#'  It cannot be named `.actual`, `.prediction` or `.residuals`.
 #' @param quiet Hide errors (`TRUE`, the default), or display them as they occur?
 #' @param ... Not used. `fc_calibrate()` ignores arguments given here, with a warning.
 #'  Interval settings such as `conf_interval` are arguments of [fc_forecast()].
@@ -184,6 +185,13 @@ fc_calibrate <- function(object, new_data, id = NULL,
             cli::cli_abort(c(
                 "`id` is not a valid column name in `new_data`: {.val {id}}.",
                 i = "The columns of `new_data` are {.val {data_names}}."
+            ))
+        }
+
+        if (id %in% c(".actual", ".prediction", ".residuals")) {
+            cli::cli_abort(c(
+                "`id` cannot be named {.val {id}}: the calibration data has a column with this name.",
+                i = "Rename the column in `new_data`, and in the training data if the models use it."
             ))
         }
 
@@ -422,9 +430,11 @@ fc_model_forecast_to_residuals <- function(forecast_data, test_data, idx_var_tex
     ret <- new_residual_tbl(actual_rows, pred_rows, idx_var_text)
 
     if (!is.null(id_var_text)) {
+        # keep_data renames a column that is named like a forecast column
+        kept_id   <- kept_column_name(id_var_text, names(test_data))
         kept_cols <- setdiff(names(pred_rows), c(".key", ".index", ".value"))
-        ids <- if (id_var_text %in% kept_cols) {
-            pred_rows[[id_var_text]]
+        ids <- if (kept_id %in% kept_cols) {
+            pred_rows[[kept_id]]
         } else {
             dplyr::pull(test_data, !! rlang::ensym(id_var_text))
         }
@@ -1257,15 +1267,14 @@ calc_residuals_by_prediction <- function(object, test_data, idx_var_text, id) {
 
     # keep_data returns the columns of test_data in the order of the
     # forecast rows, so each id stays with its row when a recipe reorders
-    # them. Columns named like the forecast columns are kept under another name.
-    keep_ids <- !is.null(id) && !id %in% c(".key", ".index", ".value")
-
+    # them. Columns named like the forecast columns are kept under another name
+    # (see fc_model_forecast_to_residuals()).
     forecast_tbl <- tryCatch(
         fc_model_forecast(
             object,
             new_data      = test_data,
             actual_data   = test_data,
-            keep_data     = keep_ids
+            keep_data     = !is.null(id)
         ),
         fc_keep_data_unmatched = function(e) {
             rlang::abort(c(

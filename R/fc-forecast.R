@@ -20,6 +20,8 @@
 #'
 #'  - `TRUE`: one per model and series. Needs a table calibrated with
 #'    `fc_calibrate(id = ...)`. Without calibration, it has no effect.
+#'  An `id` that is named like a forecast column, such as `.index`, is called `data.index` in
+#'  the forecast.
 #' @param conf_method The interval method. One of:
 #'
 #'  - `conformal_default`: A normal approximation. Uses `qnorm()` with a standard deviation
@@ -580,6 +582,20 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
 
             # Find the id column by name in the first calibrated model
             id_col <- find_calibration_id(data_calibration$.calibration_data)
+
+            # An id named like a forecast column has another name in the forecast
+            # rows: use that one for the calibration data as well
+            if (!is.null(id_col)) {
+                source_data <- new_data %||% purrr::detect(data$.calibration_data, is.data.frame)
+                kept_id     <- kept_column_name(id_col, kept_data_taken(source_data, actual_data))
+                if (kept_id != id_col) {
+                    data_calibration$.calibration_data <- purrr::map(data_calibration$.calibration_data, function(cal) {
+                        if (is.data.frame(cal)) names(cal)[names(cal) == id_col] <- kept_id
+                        cal
+                    })
+                    id_col <- kept_id
+                }
+            }
 
             # The prediction rows need id values. Actual rows can carry the id
             # when the forecast rows do not (for example with `h`).
@@ -2100,9 +2116,6 @@ fc_model_forecast.model_fit <- function(object, calibration_data, new_data = NUL
             idx        <- model_index(object, actual_data)
             target_sym <- rlang::sym(nm_target)
 
-            # Set ID & Index
-            actual_data <- add_actual_key_index(actual_data, idx)
-
             # Common for Data.Frame Style - Apply transformation to target variable if needed
             # If preproc, rename first variable the target name
             pp_names <- names(object$preproc)
@@ -2135,6 +2148,14 @@ fc_model_forecast.model_fit <- function(object, calibration_data, new_data = NUL
                     warning(call. = FALSE, paste0("Cannot determine if transformation is required on 'actual_data'"))
                 }
             }
+
+            # Set ID & Index. The outcome can have the name of one of them.
+            if (nm_target %in% c(".key", ".index")) {
+                actual_data[[outcome_alias]] <- actual_data[[nm_target]]
+                nm_target  <- outcome_alias
+                target_sym <- rlang::sym(nm_target)
+            }
+            actual_data <- add_actual_key_index(actual_data, idx)
 
             # Columns of actual_data named like the prediction columns would
             # replace the actual values (.pred) or clash with the predictions
@@ -2340,6 +2361,7 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
         }
 
         actual_data_forged <- check_forged_outcome(actual_data_forged, actual_data, mld)
+        actual_data_forged$outcomes <- rename_reserved_outcome(actual_data_forged$outcomes)
 
         # The usual shapes are bound with vctrs (see bind_actual_values()).
         # The dates are then needed first; binding these shapes with the
@@ -2435,7 +2457,7 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
                 actual_data_reconcile_forged, actual_data_fill_missing, mld
             )
 
-            actual_data_reconcile_prepped <- actual_data_reconcile_forged$outcomes %>%
+            actual_data_reconcile_prepped <- rename_reserved_outcome(actual_data_reconcile_forged$outcomes) %>%
                 dplyr::bind_cols(drop_reserved_predictors(actual_data_reconcile_forged$predictors)) %>%
                 dplyr::mutate(.key = "actual")
 
@@ -2767,6 +2789,15 @@ drop_reserved_predictors <- function(predictors) {
     reserved <- intersect(names(predictors), c(".key", ".pred", ".pred_res"))
     if (length(reserved) == 0) return(predictors)
     predictors[setdiff(names(predictors), reserved)]
+}
+
+# The name for an outcome that is named like the row key or the index of the
+# forecast rows, which would take the place of the actual values
+outcome_alias <- "..fc_outcome"
+
+rename_reserved_outcome <- function(outcomes) {
+    names(outcomes)[names(outcomes) %in% c(".key", ".index")] <- outcome_alias
+    outcomes
 }
 
 # Some engines leave out rows with missing predictors, such as the support
@@ -3226,6 +3257,12 @@ kept_data_taken <- function(new_data, actual_data) {
         if (is.data.frame(new_data)) names(new_data),
         if (is.data.frame(actual_data)) names(actual_data)
     ))
+}
+
+# The name that the column `nm` of data with the columns `nms` gets in the forecast
+kept_column_name <- function(nm, nms) {
+    if (!nm %in% nms) return(nm)
+    kept_data_names(nms)[match(nm, nms)]
 }
 
 rename_kept_data <- function(data, taken = names(data)) {

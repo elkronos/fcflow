@@ -28,7 +28,8 @@ fc_calibrate(
 See Calibrating on Resamples.
 }}
 
-\item{id}{The name of the column that identifies each time series, as a string.}
+\item{id}{The name of the column that identifies each time series, as a string.
+It cannot be named \code{.actual}, \code{.prediction} or \code{.residuals}.}
 
 \item{quiet}{Hide errors (\code{TRUE}, the default), or display them as they occur?}
 

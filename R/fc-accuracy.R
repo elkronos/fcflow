@@ -162,6 +162,18 @@ fc_accuracy.fc_tbl <- function(object, new_data = NULL,
     # Calibration made before fc_refit(): say so (once per session)
     inform_calibration_before_refit(data)
 
+    # The id column goes next to the columns of the model table
+    reserved_id <- if (acc_by_id) intersect(
+        unlist(purrr::map(data$.calibration_data, calibration_id_cols)),
+        c(".model_id", ".model_desc", ".type", ".nested.col")
+    )
+    if (length(reserved_id) > 0) {
+        cli::cli_abort(c(
+            "{.code acc_by_id = TRUE} does not work with an `id` named {.val {reserved_id}}: the accuracy table has a column with this name.",
+            i = "Rename the column in the data, and calibrate again."
+        ))
+    }
+
     # Accuracy Calculation ----
     safe_calc_accuracy <- purrr::safely(calc_accuracy_2, otherwise = NA, quiet = quiet)
 

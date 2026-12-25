@@ -37,6 +37,8 @@ You cannot combine it with \code{new_data}.}
 \item \code{FALSE}: one interval estimate per model.
 \item \code{TRUE}: one per model and series. Needs a table calibrated with
 \code{fc_calibrate(id = ...)}. Without calibration, it has no effect.
+An \code{id} that is named like a forecast column, such as \code{.index}, is called \code{data.index} in
+the forecast.
 }}
 
 \item{conf_method}{The interval method. One of:
