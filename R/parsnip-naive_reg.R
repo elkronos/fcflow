@@ -691,6 +691,16 @@ baseline_seconds <- function(x) {
 
 # Whole time steps from `ref` to `idx`
 baseline_step_offset <- function(idx, ref, step) {
+    # New data can have date-times for a model of dates, or the other way round
+    if (!same_date_type(idx, ref)) {
+        dates <- comparable_dates(idx, ref)
+        # For steps of whole days, the time of day does not count
+        if (identical(step$unit, "months") || step$size >= 86400) {
+            dates <- lapply(dates, function(x) x - as.numeric(x) %% 1)
+        }
+        idx <- dates[[1]]
+        ref <- dates[[2]]
+    }
     if (identical(step$unit, "months")) {
         a <- as.POSIXlt(idx)
         b <- as.POSIXlt(ref)

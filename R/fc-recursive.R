@@ -1644,10 +1644,11 @@ check_recursive_continuity <- function(train_tail, new_data, id = NULL, idx_col 
 
     tail_idx <- train_tail[[idx_col]]
     new_idx  <- new_data[[idx_col]]
-    if (!identical(class(tail_idx), class(new_idx))) return(invisible(NULL))
+    dates    <- comparable_dates(tail_idx, new_idx)
+    if (!same_date_type(dates[[1]], dates[[2]])) return(invisible(NULL))
 
-    tail_idx <- as.numeric(tail_idx)
-    new_idx  <- as.numeric(new_idx)
+    tail_idx <- as.numeric(dates[[1]])
+    new_idx  <- as.numeric(dates[[2]])
 
     if (is.null(id)) {
         tail_grp <- rep("1", length(tail_idx))

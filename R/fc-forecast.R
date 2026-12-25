@@ -774,7 +774,9 @@ inform_h_inside_data <- function(calibration_data, actual_data, refit_range) {
         "The refit data" = if (length(refit_range) == 2) refit_range[2] else NULL
     )
     later <- purrr::map_lgl(ends, function(x) {
-        !is.null(x) && identical(class(x), class(calib_end)) && isTRUE(x > calib_end)
+        if (is.null(x)) return(FALSE)
+        dates <- comparable_dates(x, calib_end)
+        same_date_type(dates[[1]], dates[[2]]) && isTRUE(dates[[1]] > dates[[2]])
     })
 
     if (any(later)) {
@@ -1364,6 +1366,71 @@ model_index <- function(object, data) {
     if (is.na(name)) timetk::tk_index(data) else data[[name]]
 }
 
+# COMPARING DATES ----
+
+# TRUE when two indexes can be compared: both dates, both date-times, or both of
+# the same other class
+same_date_type <- function(x, y) {
+    (inherits(x, "Date") && inherits(y, "Date")) ||
+        (inherits(x, "POSIXct") && inherits(y, "POSIXct")) ||
+        identical(class(x), class(y))
+}
+
+# Two indexes in a form in which they can be compared. The same data can have
+# dates in one table and date-times in another, such as after reading a file.
+# R compares them as days with seconds or, with `%in%`, never finds a match. The
+# date-times of such a pair become dates. Other pairs are returned as they are.
+comparable_dates <- function(x, y) {
+    if (inherits(x, "Date") && inherits(y, "POSIXct")) y <- times_as_dates(y)
+    if (inherits(y, "Date") && inherits(x, "POSIXct")) x <- times_as_dates(x)
+    list(x, y)
+}
+
+# match() for indexes. R matches dates as text, which leaves out the fraction.
+match_dates <- function(x, table) {
+    dates <- comparable_dates(x, table)
+    if (inherits(dates[[1]], "Date") && inherits(dates[[2]], "Date")) dates <- lapply(dates, as.numeric)
+    match(dates[[1]], dates[[2]])
+}
+
+# The time zone in which the date-times `x` are days. as.POSIXct(<Date>) gives the
+# start of the day in UTC, which can show as another time: date-times that all start
+# a day in UTC, and not all in their own time zone, are days in UTC.
+day_time_zone <- function(x) {
+    own <- attr(x, "tzone")[1] %||% ""
+    if (all(is_day_start(x, own), na.rm = TRUE)) return(own)
+    if (all(as.numeric(x) %% 86400 == 0, na.rm = TRUE)) "UTC" else own
+}
+
+# On some days the clocks skip midnight, so that the day starts at 01:00
+is_day_start <- function(x, tz) {
+    as.Date(as.POSIXlt(x - 1, tz = tz)) < as.Date(as.POSIXlt(x, tz = tz))
+}
+
+# Date-times as dates: the start of a day becomes that date, and a later time a
+# date with a fraction, which equals no whole date
+times_as_dates <- function(x) {
+    tz      <- day_time_zone(x)
+    time    <- as.POSIXlt(x, tz = tz)
+    seconds <- time$hour * 3600 + time$min * 60 + time$sec
+    as.Date(time) + ifelse(is_day_start(x, tz), 0, seconds / 86400)
+}
+
+# `x` with the type of `like`, for dates to add to those of `like`. NULL when
+# one of them has times that dates cannot hold, or the types cannot be compared.
+dates_like <- function(x, like) {
+    if (same_date_type(x, like)) return(x)
+    is_whole <- function(x) all(as.numeric(times_as_dates(x)) %% 1 == 0, na.rm = TRUE)
+    if (inherits(x, "POSIXct") && inherits(like, "Date")) {
+        return(if (is_whole(x)) times_as_dates(x))
+    }
+    if (!inherits(x, "Date") || !inherits(like, "POSIXct") || !is_whole(like)) return(NULL)
+    noon <- as.POSIXct(paste(x, "12:00:00"), tz = day_time_zone(like), format = "%Y-%m-%d %H:%M:%S")
+    out  <- lubridate::floor_date(noon, "day")
+    attr(out, "tzone") <- attr(like, "tzone")
+    out
+}
+
 # New data for `h`: the calibration data of a model, or else `actual_data`,
 # extended `h` periods.
 extend_by_h <- function(object, calibration_data, actual_data, h, ...) {
@@ -1418,8 +1485,9 @@ fill_short_index <- function(object, calibration_data, actual_data) {
     for (data in sources) {
         if (!is.data.frame(data)) next
         name <- model_index_name(object, data)
-        if (is.na(name) || !identical(class(data[[name]]), class(idx))) next
-        earlier <- sort(unique(data[[name]][data[[name]] < min(idx)]))
+        known <- if (!is.na(name)) dates_like(data[[name]], idx)
+        if (is.null(known)) next
+        earlier <- sort(unique(known[known < min(idx)]))
         if (length(earlier) == 0) next
         dates <- c(utils::tail(earlier, 10 - length(idx)), idx)
         # c() keeps the time zone of the first dates only
@@ -3254,18 +3322,25 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
 
     idx_train <- tryCatch(timetk::tk_index(bridge$data), error = function(e) NULL)
 
+    # The message shows the training date as the data has it
+    train_end <- if (length(idx_train) > 0) max(idx_train)
+    if (length(idx_train) > 0 && length(idx_new) > 0) {
+        dates     <- comparable_dates(idx_train, idx_new)
+        idx_train <- dates[[1]]
+        idx_new   <- dates[[2]]
+    }
+
     checkable <- length(idx_train) >= 2 && length(idx_new) > 0 &&
         inherits(idx_train, c("Date", "POSIXct")) &&
-        identical(class(idx_train), class(idx_new)) &&
+        same_date_type(idx_train, idx_new) &&
         !anyNA(idx_train) && !anyNA(idx_new) &&
         !anyDuplicated(idx_train)
     if (!checkable) return(invisible(NULL))
 
-    date_use  <- bridge_date_use(bridge)
-    train_end <- max(idx_train)
-    problems  <- character(0)
+    date_use <- bridge_date_use(bridge)
+    problems <- character(0)
 
-    n_inside <- sum(idx_new <= train_end)
+    n_inside <- sum(idx_new <= max(idx_train))
     if (n_inside > 0) {
         problems <- c(problems, paste0(
             n_inside, " of ", length(idx_new), " rows are on or before the last training date. ",
@@ -3291,7 +3366,7 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
         # Largest spacing in the training dates, so that weekends in business
         # day data do not count as gaps
         step_max <- max(diff(as.numeric(sort(idx_train))))
-        gaps     <- diff(as.numeric(c(train_end, sort(idx_new))))
+        gaps     <- diff(as.numeric(c(max(idx_train), sort(idx_new))))
         if (any(gaps > 1.5 * step_max)) {
             problems <- c(problems, "The dates skip periods after the training data, or between rows.")
         }

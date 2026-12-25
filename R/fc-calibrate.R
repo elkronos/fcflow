@@ -808,16 +808,17 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ...) {
                 # unless test_data has the training dates in training order and
                 # no `id` is requested. The residuals are then the stored ones,
                 # and no id has to be attached to them by position.
-                idx_resid <- timetk::tk_index(residual_tbl)
                 seen      <- model_seen_dates(object, test_data, names(residual_tbl)[1])
-                idx_test  <- seen$dates
+                dates     <- comparable_dates(seen$dates, timetk::tk_index(residual_tbl))
+                idx_test  <- dates[[1]]
+                idx_resid <- dates[[2]]
 
                 # A date that the recipe changed does not show that the row is a
                 # training row: later days of the same month can have it too. The
                 # dates before the recipe do. When they are not known, all rows
                 # have to be training rows for certain.
                 certain <- TRUE
-                if (seen$can_change && all(idx_test %in% idx_resid)) {
+                if (seen$can_change && !anyNA(match_dates(idx_test, idx_resid))) {
                     raw_stored <- raw_training_dates(object, residual_tbl)
                     if (is.null(raw_stored)) {
                         found <- match_changed_dates(
@@ -825,14 +826,15 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ...) {
                         )
                         certain <- all(found$in_sample & !is.na(found$rows))
                     } else {
-                        idx_test  <- seen$raw
-                        idx_resid <- raw_stored
+                        dates     <- comparable_dates(seen$raw, raw_stored)
+                        idx_test  <- dates[[1]]
+                        idx_resid <- dates[[2]]
                     }
                 }
 
                 is_panel  <- anyDuplicated(idx_resid) > 0
                 same_rows <- length(idx_test) == length(idx_resid) && isTRUE(all(idx_test == idx_resid))
-                in_dates  <- all(idx_test %in% idx_resid)
+                in_dates  <- !anyNA(match_dates(idx_test, idx_resid))
 
                 use_stored <- in_dates && certain && (!is_panel || (same_rows && is.null(id)))
 
@@ -841,7 +843,7 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ...) {
 
                     if (!is_panel) {
                         # One row per test_data row, matched on date
-                        residual_tbl <- residual_tbl[match(idx_test, idx_resid), ]
+                        residual_tbl <- residual_tbl[match_dates(idx_test, idx_resid), ]
                     }
                     # (a panel with same_rows keeps every stored row in training order)
                     residual_tbl[[1]]      <- seen$shown
@@ -931,7 +933,7 @@ model_seen_dates <- function(object, data, date_name, recipe_order = FALSE) {
 
     if (is.null(map)) {
         # Unknown rows: the dates of `data` count only when the recipe kept them
-        if (!is.null(seen) && !all(raw %in% seen)) out$dates[] <- NA
+        if (!is.null(seen) && anyNA(match_dates(raw, seen))) out$dates[] <- NA
         return(out)
     }
 
@@ -1111,11 +1113,12 @@ grouped_baseline_last_dates <- function(object, residual_tbl) {
 # `series` holds the ids of a grouped baseline model.
 raw_training_dates <- function(object, residual_tbl, id_col = NULL, series = NULL) {
     tryCatch({
-        data <- workflows::extract_preprocessor(object)$template
-        rows <- grouped_baseline_test_rows(object, data, id_col, names(residual_tbl)[1])
-        same <- identical(rows$ids, series) &&
+        data  <- workflows::extract_preprocessor(object)$template
+        rows  <- grouped_baseline_test_rows(object, data, id_col, names(residual_tbl)[1])
+        dates <- comparable_dates(rows$dates, residual_tbl[[1]])
+        same  <- identical(rows$ids, series) &&
             length(rows$outcome) == nrow(residual_tbl) &&
-            isTRUE(all(rows$dates == residual_tbl[[1]])) &&
+            isTRUE(all(dates[[1]] == dates[[2]])) &&
             !any(outcome_values_differ(rows$outcome, residual_tbl$.actual), na.rm = TRUE)
         if (same) rows$raw
     }, error = function(e) NULL)
@@ -1148,8 +1151,10 @@ date_series_keys <- function(stored_dates, stored_series, dates, series) {
 #   outcome in the rows with the last date.
 match_changed_dates <- function(residual_tbl, stored_series, rows, series) {
 
-    stored_dates <- residual_tbl[[1]]
-    dates        <- rows$dates
+    dates        <- comparable_dates(rows$dates, residual_tbl[[1]])
+    stored_dates <- dates[[2]]
+    dates        <- dates[[1]]
+    is_kept      <- do.call(`==`, unname(comparable_dates(rows$raw, rows$dates)))
     keys         <- date_series_keys(stored_dates, stored_series, dates, series)
     given        <- keys$given
     stored       <- keys$stored
@@ -1173,7 +1178,7 @@ match_changed_dates <- function(residual_tbl, stored_series, rows, series) {
     inside  <- !is.na(last) & as.numeric(dates) < last
     at_last <- !is.na(last) & as.numeric(dates) == last & pos <= n_stored
 
-    kept     <- n_stored == 1 & !is.na(rows$raw) & rows$raw == dates
+    kept     <- n_stored == 1 & !is.na(is_kept) & is_kept
     complete <- !series %in% stored_series[count_given[stored] < count_stored[stored]]
     other    <- if (is.null(rows$outcome)) TRUE else {
         is.na(found) | is.na(rows$outcome) | outcome_values_differ(rows$outcome, residual_tbl$.actual[found])
@@ -1217,7 +1222,13 @@ calibrate_grouped_baseline <- function(object, test_data, id, idx_var_text, resi
         idx_test          <- test_rows$raw
         residual_tbl[[1]] <- raw_stored
     }
-    unsure   <- test_rows$can_change && is.null(raw_stored)
+    unsure <- test_rows$can_change && is.null(raw_stored)
+
+    # The model can have dates and new_data date-times, or the other way round
+    dates             <- comparable_dates(idx_test, residual_tbl[[1]])
+    idx_test          <- dates[[1]]
+    residual_tbl[[1]] <- dates[[2]]
+
     last_tbl <- grouped_baseline_last_dates(object, residual_tbl)
 
     unmatched_msg <- paste0(
@@ -1226,12 +1237,12 @@ calibrate_grouped_baseline <- function(object, test_data, id, idx_var_text, resi
     )
 
     known <- !is.null(test_ids) && !is.null(last_tbl) &&
-        identical(class(idx_test), class(last_tbl$.last)) &&
+        same_date_type(idx_test, last_tbl$.last) &&
         any(test_ids %in% last_tbl$.series)
 
     if (!known) {
         cal_tbl <- calc_residuals_by_prediction(object, test_data, idx_var_text, id)
-        if (all(idx_test %in% residual_tbl[[1]])) {
+        if (!anyNA(match_dates(idx_test, residual_tbl[[1]]))) {
             rlang::warn(paste0(unmatched_msg, "Refit the model with this version."))
             cal_tbl$.calibration_data[[1]] <- cal_tbl$.calibration_data[[1]] %>%
                 dplyr::mutate(.prediction = NA_real_, .residuals = NA_real_)
@@ -1249,7 +1260,7 @@ calibrate_grouped_baseline <- function(object, test_data, id, idx_var_text, resi
         keys        <- date_series_keys(residual_tbl[[1]], series, idx_test, test_ids)
         stored_rows <- match(keys$given, keys$stored)
     } else if (unsure) {
-        in_sample   <- in_sample & (idx_test < last_by_row | test_rows$raw == idx_test)
+        in_sample   <- in_sample & (idx_test < last_by_row | do.call(`==`, comparable_dates(test_rows$raw, idx_test)))
     }
 
     if (!any(in_sample)) return(calc_residuals_by_prediction(object, test_data, idx_var_text, id))

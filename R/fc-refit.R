@@ -206,7 +206,8 @@ refit_model_desc <- function(desc, old, new) {
 combine_refit_info <- function(x, y) {
 
     ranges <- purrr::compact(list(x$index_range, y$index_range))
-    if (length(ranges) == 2 && identical(class(ranges[[1]]), class(ranges[[2]]))) {
+    if (length(ranges) == 2) ranges <- comparable_dates(ranges[[1]], ranges[[2]])
+    if (length(ranges) == 2 && same_date_type(ranges[[1]], ranges[[2]])) {
         ranges <- list(range(c(ranges[[1]], ranges[[2]])))
     }
     list(
@@ -316,12 +317,20 @@ rows_in_refit_data <- function(new_data, refit_info) {
     idx <- if (isTRUE(refit_info$index_name %in% names(new_data))) new_data[[refit_info$index_name]] else {
         tryCatch(timetk::tk_index(new_data), error = function(e) NULL)
     }
-    if (is.null(index_range) || !identical(class(idx), class(index_range))) return(rep(FALSE, length(idx)))
+    if (is.null(index_range) || length(idx) == 0) return(rep(FALSE, length(idx)))
+    # The refit data can have dates and new_data date-times, or the other way round
+    raw         <- idx
+    dates       <- comparable_dates(raw, index_range)
+    idx         <- dates[[1]]
+    index_range <- dates[[2]]
+    if (!same_date_type(idx, index_range)) return(rep(FALSE, length(idx)))
 
     inside <- !is.na(idx) & idx >= index_range[1] & idx <= index_range[2]
 
     for (col in intersect(names(refit_info$series_ranges), names(new_data))) {
-        ranges    <- refit_info$series_ranges[[col]]
+        ranges     <- refit_info$series_ranges[[col]]
+        ranges$min <- comparable_dates(raw, ranges$min)[[2]]
+        ranges$max <- comparable_dates(raw, ranges$max)[[2]]
         key       <- refit_key_string(new_data[[col]])
         pos       <- match(key, ranges$value)
         in_series <- !is.na(pos) & idx >= ranges$min[pos] & idx <= ranges$max[pos]
