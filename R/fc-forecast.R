@@ -2850,6 +2850,7 @@ check_baked_outcome <- function(forged, data, mld) {
 # TRUE for a step that is run on new data and can compute the outcome from the
 # values of other rows: step_mutate() of the outcome, and steps of other
 # packages. A later step can also give a new column the name of the outcome.
+# Also used for the date column, which such a step can change in place.
 can_estimate_outcome <- function(step, y_var) {
     if (isTRUE(step$skip)) return(FALSE)
     if (!is_recipes_or_timetk_step(step)) return(TRUE)

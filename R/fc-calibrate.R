@@ -788,13 +788,6 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ...) {
                     dplyr::rename(.prediction = .fitted)
             }
 
-            idx_resid <- timetk::tk_index(residual_tbl)
-            idx_test  <- model_index(object, test_data)
-
-            is_panel  <- anyDuplicated(idx_resid) > 0
-            same_rows <- length(idx_test) == length(idx_resid) && isTRUE(all(idx_test == idx_resid))
-            in_dates  <- all(idx_test %in% idx_resid)
-
             if (is_grouped_baseline(object)) {
 
                 # Grouped naive, snaive and window models: decide row by row,
@@ -804,8 +797,7 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ...) {
                     test_data    = test_data,
                     id           = id,
                     idx_var_text = idx_var_text,
-                    residual_tbl = residual_tbl,
-                    in_dates     = in_dates
+                    residual_tbl = residual_tbl
                 )
 
             } else {
@@ -816,18 +808,44 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ...) {
                 # unless test_data has the training dates in training order and
                 # no `id` is requested. The residuals are then the stored ones,
                 # and no id has to be attached to them by position.
-                use_stored <- in_dates && (!is_panel || (same_rows && is.null(id)))
+                idx_resid <- timetk::tk_index(residual_tbl)
+                seen      <- model_seen_dates(object, test_data, names(residual_tbl)[1])
+                idx_test  <- seen$dates
+
+                # A date that the recipe changed does not show that the row is a
+                # training row: later days of the same month can have it too. The
+                # dates before the recipe do. When they are not known, all rows
+                # have to be training rows for certain.
+                certain <- TRUE
+                if (seen$can_change && all(idx_test %in% idx_resid)) {
+                    raw_stored <- raw_training_dates(object, residual_tbl)
+                    if (is.null(raw_stored)) {
+                        found <- match_changed_dates(
+                            residual_tbl, rep("1", length(idx_resid)), seen, rep("1", length(idx_test))
+                        )
+                        certain <- all(found$in_sample & !is.na(found$rows))
+                    } else {
+                        idx_test  <- seen$raw
+                        idx_resid <- raw_stored
+                    }
+                }
+
+                is_panel  <- anyDuplicated(idx_resid) > 0
+                same_rows <- length(idx_test) == length(idx_resid) && isTRUE(all(idx_test == idx_resid))
+                in_dates  <- all(idx_test %in% idx_resid)
+
+                use_stored <- in_dates && certain && (!is_panel || (same_rows && is.null(id)))
 
                 if (use_stored) {
                     # Can use Stored Residuals
 
                     if (!is_panel) {
                         # One row per test_data row, matched on date
-                        key_tbl <- tibble::tibble(!! idx_var_text := idx_test)
-                        residual_tbl <- key_tbl %>%
-                            dplyr::left_join(residual_tbl, by = idx_var_text, multiple = "first")
+                        residual_tbl <- residual_tbl[match(idx_test, idx_resid), ]
                     }
                     # (a panel with same_rows keeps every stored row in training order)
+                    residual_tbl[[1]]      <- seen$shown
+                    names(residual_tbl)[1] <- idx_var_text
 
                     warn_other_actuals(object, test_data, residual_tbl$.actual)
 
@@ -871,6 +889,62 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ...) {
     return(metrics_tbl)
 }
 
+
+# The dates of the rows of `data` as a workflow's model saw them. A recipe can
+# change the dates (floor_date() in step_mutate()), and the stored fitted values
+# have the changed ones. `date_name` is the date column of the model.
+#
+# `dates` holds these dates, and `shown` those that the forecast rows get
+# (forged_date_name()): a date that the recipe derived is not shown. Both are
+# in the order of `data`, or with `recipe_order = TRUE` in the order in which the
+# recipe returns the rows, of which `map` holds the positions in `data` (NULL when
+# they cannot be told apart). `raw` holds the dates before the recipe and `outcome`
+# the processed outcome (NULL when not known), in the same order. `forged` is the
+# processed data (NULL when not needed), and `can_change` tells whether the recipe has a step that can change the dates.
+model_seen_dates <- function(object, data, date_name, recipe_order = FALSE) {
+
+    raw <- model_index(object, data)
+    out <- list(
+        dates = raw, shown = raw, raw = raw, outcome = NULL,
+        map = seq_len(nrow(data)), forged = NULL, can_change = FALSE
+    )
+    if (!inherits(object, "workflow")) return(out)
+
+    # Without a step that can change the dates or, when it matters, the rows, the
+    # model gets the dates of `data`
+    blueprint <- get_workflow_mold(object)$blueprint
+    steps     <- blueprint$recipe$steps
+    if (length(steps) == 0) return(out)
+    can_change <- !date_name %in% names(data) || any(purrr::map_lgl(steps, can_estimate_outcome, y_var = date_name))
+    if (!recipe_order && !can_change) return(out)
+    out$can_change <- can_change
+
+    forged <- forge_again(data, blueprint)
+    if (is.null(forged)) return(out)
+    predictors <- forged$predictors
+    shown_name <- forged_date_name(predictors, blueprint, data)
+    map        <- forged_row_map(data, predictors, shown_name, blueprint)
+
+    out["map"]    <- list(map)
+    out["forged"] <- list(forged)
+    seen          <- predictors[[date_name]]
+
+    if (is.null(map)) {
+        # Unknown rows: the dates of `data` count only when the recipe kept them
+        if (!is.null(seen) && !all(raw %in% seen)) out$dates[] <- NA
+        return(out)
+    }
+
+    shown <- if (is.na(shown_name)) raw[map] else predictors[[shown_name]]
+    if (is.null(seen)) seen <- raw[map]
+    # Rows that the recipe removed have no date
+    rows <- if (recipe_order) seq_along(map) else match(seq_len(nrow(data)), map)
+    out$dates   <- seen[rows]
+    out$shown   <- shown[rows]
+    out$raw     <- raw[map][rows]
+    out$outcome <- forged$outcomes[[1]][rows]
+    out
+}
 
 # In-sample calibration compares the stored fitted values with the stored
 # training outcome. Warn when test_data has other values for these dates: a
@@ -985,27 +1059,19 @@ calc_residuals_by_prediction <- function(object, test_data, idx_var_text, id) {
 # or transform the id (for example step_normalize on a numeric id), so the
 # rows are passed through the stored blueprint first. The recipe can also sort
 # or remove rows: `map` holds the row of test_data behind each id, NULL when
-# the recipe's rows cannot be told apart.
-grouped_baseline_test_rows <- function(object, test_data, id_col) {
-    map <- seq_len(nrow(test_data))
-    if (inherits(object, "workflow")) {
-        blueprint <- workflows::extract_mold(object)$blueprint
-        forged <- tryCatch(
-            suppressWarnings(suppressMessages(
-                hardhat::forge(test_data, blueprint, outcomes = TRUE)$predictors
-            )),
-            error = function(e) NULL
-        )
-        if (!is.null(forged)) {
-            map <- forged_row_map(
-                test_data, forged, forged_date_name(forged, blueprint, test_data), blueprint
-            )
-            if (is.null(map)) return(list(map = NULL, ids = NULL))
-            if (id_col %in% names(forged)) return(list(map = map, ids = refit_key_string(forged[[id_col]])))
+# the recipe's rows cannot be told apart. The dates are those of
+# model_seen_dates(), in the same order.
+grouped_baseline_test_rows <- function(object, test_data, id_col, date_name) {
+    rows <- model_seen_dates(object, test_data, date_name, recipe_order = TRUE)
+    predictors <- rows$forged$predictors
+    if (!is.null(rows$map) && !is.null(id_col)) {
+        rows$ids <- if (id_col %in% names(predictors)) {
+            refit_key_string(predictors[[id_col]])
+        } else if (id_col %in% names(test_data)) {
+            refit_key_string(test_data[[id_col]])[rows$map]
         }
     }
-    ids <- if (id_col %in% names(test_data)) refit_key_string(test_data[[id_col]])[map]
-    list(map = map, ids = ids)
+    rows
 }
 
 # Last training date of each series, keyed by the model's id values
@@ -1030,6 +1096,87 @@ grouped_baseline_last_dates <- function(object, residual_tbl) {
     tibble::tibble(.series = names(last), .last = dates[unlist(last)])
 }
 
+# The dates that the training rows of a workflow had before the recipe, one per
+# stored row, or NULL. The model keeps only the dates after the recipe, but the
+# recipe keeps the data that it was made with. That can be other data (resamples,
+# fc_refit()), so it counts only when it gives the stored dates, ids and outcome.
+# `series` holds the ids of a grouped baseline model.
+raw_training_dates <- function(object, residual_tbl, id_col = NULL, series = NULL) {
+    tryCatch({
+        data <- workflows::extract_preprocessor(object)$template
+        rows <- grouped_baseline_test_rows(object, data, id_col, names(residual_tbl)[1])
+        same <- identical(rows$ids, series) &&
+            length(rows$outcome) == nrow(residual_tbl) &&
+            isTRUE(all(rows$dates == residual_tbl[[1]])) &&
+            !any(outcome_values_differ(rows$outcome, residual_tbl$.actual), na.rm = TRUE)
+        if (same) rows$raw
+    }, error = function(e) NULL)
+}
+
+# Keys of date and series, for the stored rows and the test rows
+date_series_keys <- function(stored_dates, stored_series, dates, series) {
+    keys <- vctrs::vec_group_id(tibble::tibble(
+        date   = vctrs::vec_c(stored_dates, dates),
+        series = c(stored_series, series)
+    ))
+    first <- seq_along(stored_series)
+    list(stored = as.integer(keys[first]), given = as.integer(keys[-first]))
+}
+
+# Which test rows are training rows, when a recipe can change the dates and the
+# original training dates are not known. `rows` is from model_seen_dates(), and
+# `series` and `stored_series` hold the series of each row.
+#
+# Rows of a series with the same changed date are counted in the order of their own
+# dates. When the stored rows are not sorted, their order within a date is known
+# only for new_data in the same order. Otherwise a date with several rows has no
+# known row.
+# - Rows with an earlier date than the last one of their series are within the
+#   training data. The stored row is known only when new_data has all the rows of
+#   that date.
+# - Rows with the last date can also come after the training data. They count as
+#   training rows only when this is certain: the recipe kept the date, or new_data
+#   has earlier rows of the series, and either all its training rows or the same
+#   outcome in the rows with the last date.
+match_changed_dates <- function(residual_tbl, stored_series, rows, series) {
+
+    stored_dates <- residual_tbl[[1]]
+    dates        <- rows$dates
+    keys         <- date_series_keys(stored_dates, stored_series, dates, series)
+    given        <- keys$given
+    stored       <- keys$stored
+    position     <- function(key) stats::ave(seq_along(key), key, FUN = seq_along)
+
+    ids          <- unique(stored_series)
+    by_series    <- split(as.numeric(stored_dates), match(stored_series, ids))
+    sorted       <- !any(vapply(by_series, is.unsorted, logical(1), na.rm = TRUE))
+    same_order   <- !sorted && identical(given, stored)
+    by_date      <- if (same_order) seq_along(given) else order(rows$raw)
+    pos          <- integer(length(given))
+    pos[by_date] <- position(given[by_date])
+    count_stored <- tabulate(stored, max(given, stored))
+    count_given  <- tabulate(given, max(given, stored))
+    n_stored     <- count_stored[given]
+
+    found <- match(paste(given, pos), paste(stored, position(stored)))
+    if (!sorted && !same_order) found[n_stored > 1] <- NA
+
+    last    <- vapply(by_series, max, numeric(1), na.rm = TRUE)[match(series, ids)]
+    inside  <- !is.na(last) & as.numeric(dates) < last
+    at_last <- !is.na(last) & as.numeric(dates) == last & pos <= n_stored
+
+    kept     <- n_stored == 1 & !is.na(rows$raw) & rows$raw == dates
+    complete <- !series %in% stored_series[count_given[stored] < count_stored[stored]]
+    other    <- if (is.null(rows$outcome)) TRUE else {
+        is.na(found) | is.na(rows$outcome) | outcome_values_differ(rows$outcome, residual_tbl$.actual[found])
+    }
+    same_outcome <- !series %in% series[at_last & other]
+
+    at_last <- at_last & (kept | (series %in% series[inside] & (complete | same_outcome)))
+    found[!at_last & count_given[given] != n_stored] <- NA
+    list(in_sample = inside | at_last, rows = found)
+}
+
 # In-sample calibration of grouped naive, snaive and window models. These
 # models forecast from the end of each series whatever the date, so a row
 # inside its own series' training data must use the stored one-step fitted
@@ -1037,20 +1184,31 @@ grouped_baseline_last_dates <- function(object, residual_tbl) {
 # - rows inside it take the stored fitted value for (date, id), or NA when
 #   the model has none (fits made before ids were saved, rows dropped at fit);
 # - rows after it are predicted.
-calibrate_grouped_baseline <- function(object, test_data, id, idx_var_text, residual_tbl, in_dates) {
+calibrate_grouped_baseline <- function(object, test_data, id, idx_var_text, residual_tbl) {
 
     extras   <- stored_bridge_extras(object)
 
     # The calibration rows are in the order of the recipe, so the dates and ids
-    # have to be as well
-    test_rows <- grouped_baseline_test_rows(object, test_data, extras$id)
+    # have to be as well. The stored dates went through the recipe, so these are
+    # the dates after the recipe too.
+    date_name <- names(residual_tbl)[1]
+    test_rows <- grouped_baseline_test_rows(object, test_data, extras$id, date_name)
     row_map   <- test_rows$map
     test_ids  <- test_rows$ids
-    idx_test  <- model_index(object, test_data)
-    if (!is.null(row_map)) idx_test <- idx_test[row_map]
+    idx_test  <- test_rows$dates
 
+    has_ids <- !is.null(extras$id_values) && length(extras$id_values) == nrow(residual_tbl)
+    series  <- if (has_ids) refit_key_string(extras$id_values)
+
+    # A date that the recipe changed does not tell the last training rows from the
+    # first rows after them. The dates before the recipe do.
+    raw_stored <- if (has_ids && test_rows$can_change) raw_training_dates(object, residual_tbl, extras$id, series)
+    if (!is.null(raw_stored)) {
+        idx_test          <- test_rows$raw
+        residual_tbl[[1]] <- raw_stored
+    }
+    unsure   <- test_rows$can_change && is.null(raw_stored)
     last_tbl <- grouped_baseline_last_dates(object, residual_tbl)
-    has_ids  <- !is.null(extras$id_values) && length(extras$id_values) == nrow(residual_tbl)
 
     unmatched_msg <- paste0(
         "The series ids in new_data could not be matched to the stored fitted values of ",
@@ -1063,7 +1221,7 @@ calibrate_grouped_baseline <- function(object, test_data, id, idx_var_text, resi
 
     if (!known) {
         cal_tbl <- calc_residuals_by_prediction(object, test_data, idx_var_text, id)
-        if (in_dates) {
+        if (all(idx_test %in% residual_tbl[[1]])) {
             rlang::warn(paste0(unmatched_msg, "Refit the model with this version."))
             cal_tbl$.calibration_data[[1]] <- cal_tbl$.calibration_data[[1]] %>%
                 dplyr::mutate(.prediction = NA_real_, .residuals = NA_real_)
@@ -1073,19 +1231,24 @@ calibrate_grouped_baseline <- function(object, test_data, id, idx_var_text, resi
 
     last_by_row <- last_tbl$.last[match(test_ids, last_tbl$.series)]
     in_sample   <- !is.na(last_by_row) & idx_test <= last_by_row
+    if (has_ids && unsure) {
+        found       <- match_changed_dates(residual_tbl, series, test_rows, test_ids)
+        in_sample   <- found$in_sample
+        stored_rows <- found$rows
+    } else if (has_ids) {
+        keys        <- date_series_keys(residual_tbl[[1]], series, idx_test, test_ids)
+        stored_rows <- match(keys$given, keys$stored)
+    } else if (unsure) {
+        in_sample   <- in_sample & (idx_test < last_by_row | test_rows$raw == idx_test)
+    }
 
     if (!any(in_sample)) return(calc_residuals_by_prediction(object, test_data, idx_var_text, id))
 
     if (has_ids) {
-        key_tbl <- tibble::tibble(.date = idx_test, .series = test_ids)
-        stored_tbl <- tibble::tibble(
-            .date       = residual_tbl[[1]],
-            .series     = refit_key_string(extras$id_values),
-            .stored_act = residual_tbl$.actual,
-            .stored     = residual_tbl$.prediction
+        stored <- tibble::tibble(
+            .stored_act = residual_tbl$.actual[stored_rows],
+            .stored     = residual_tbl$.prediction[stored_rows]
         )
-        stored <- key_tbl %>%
-            dplyr::left_join(stored_tbl, by = c(".date", ".series"), multiple = "first")
     } else {
         rlang::warn(paste0(unmatched_msg, "The model was fit before ids were saved; refit it."))
         stored <- NULL
@@ -1093,7 +1256,7 @@ calibrate_grouped_baseline <- function(object, test_data, id, idx_var_text, resi
 
     if (all(in_sample) && has_ids) {
         cal_data <- tibble::tibble(
-            !! idx_var_text := idx_test,
+            !! idx_var_text := test_rows$shown,
             .actual          = stored$.stored_act,
             .prediction      = stored$.stored
         ) %>%
@@ -1113,7 +1276,7 @@ calibrate_grouped_baseline <- function(object, test_data, id, idx_var_text, resi
         oos_rows <- sort(row_map[!in_sample])
         oos_data <- test_data[oos_rows, , drop = FALSE]
         oos_tbl  <- calc_residuals_by_prediction(object, oos_data, idx_var_text, NULL)
-        oos_map  <- oos_rows[grouped_baseline_test_rows(object, oos_data, extras$id)$map]
+        oos_map  <- oos_rows[grouped_baseline_test_rows(object, oos_data, extras$id, date_name)$map]
         oos_pred <- oos_tbl$.calibration_data[[1]]$.prediction
         if (length(oos_pred) != length(oos_map)) {
             rlang::abort("`fc_calibrate()` could not match the calibration rows to the rows of `new_data`.")
