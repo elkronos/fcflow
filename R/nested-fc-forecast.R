@@ -225,6 +225,7 @@ fc_nested_forecast_parallel <- function(object, h, include_actual, conf_interval
     # One seed per id, drawn before the backend starts as in the sequential path
     seeds    <- draw_task_seeds(nrow(object))
     rng_kind <- RNGkind()
+    fit_opts <- fit_options()
 
     # Parallel Detection
     is_par_setup <- foreach::getDoParWorkers() > 1
@@ -261,7 +262,7 @@ fc_nested_forecast_parallel <- function(object, h, include_actual, conf_interval
         .verbose            = FALSE
     ) %op% {
 
-        with_task_seed(seed, rng_kind = rng_kind, nested_forecast_id(
+        with_task_seed(seed, rng_kind = rng_kind, options = fit_opts, nested_forecast_id(
             x              = x,
             d              = d,
             f              = f,

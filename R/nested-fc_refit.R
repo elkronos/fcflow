@@ -77,6 +77,7 @@ fc_nested_refit_parallel <- function(object, control) {
     # One seed per id, drawn before the backend starts as in the sequential path
     seeds    <- draw_task_seeds(nrow(object))
     rng_kind <- RNGkind()
+    fit_opts <- fit_options()
 
     # Parallel Detection
     is_par_setup <- foreach::getDoParWorkers() > 1
@@ -113,7 +114,7 @@ fc_nested_refit_parallel <- function(object, control) {
         .verbose            = FALSE
     ) %op% {
 
-        with_task_seed(seed, rng_kind = rng_kind, nested_refit_id(
+        with_task_seed(seed, rng_kind = rng_kind, options = fit_opts, nested_refit_id(
             x             = x,
             d             = d,
             f             = f,

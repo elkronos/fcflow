@@ -563,6 +563,7 @@ refit_models_foreach <- function(models, seeds, new_data, control, dots,
     # foreach exports objects from this frame only, so bind the helper here
     with_task_seed     <- with_task_seed
     with_task_warnings <- with_task_warnings
+    fit_opts           <- fit_options()
 
     if (!refit_model_tasks(control$allow_par)) {
         return(
@@ -574,7 +575,7 @@ refit_models_foreach <- function(models, seeds, new_data, control, dots,
                 .verbose  = FALSE
             ) %op% {
 
-                mod <- with_task_warnings(with_task_seed(seed, rng_kind = rng_kind, do.call(
+                mod <- with_task_warnings(with_task_seed(seed, rng_kind = rng_kind, options = fit_opts, do.call(
                     safe_refit,
                     c(list(models[[i]], new_data, control = control), dots)
                 )))
@@ -599,7 +600,7 @@ refit_models_foreach <- function(models, seeds, new_data, control, dots,
         .verbose  = FALSE
     ) %op% {
 
-        mod <- with_task_warnings(with_task_seed(seed, rng_kind = rng_kind, do.call(
+        mod <- with_task_warnings(with_task_seed(seed, rng_kind = rng_kind, options = fit_opts, do.call(
             safe_refit,
             c(list(model_env$model, new_data, control = control), dots)
         )))

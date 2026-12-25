@@ -503,11 +503,39 @@ draw_task_seeds <- function(n) {
     sample.int(.Machine$integer.max, size = n)
 }
 
+# Options of the main session that change a fit. A worker is a new R session
+# with the defaults, so each parallel task gets them:
+# - tk_time_scale_template: the period of `seasonal_period = "auto"`
+# - contrasts, na.action: the model matrix of a formula and of step_dummy()
+# - lubridate.week.start: the numbers of wday()
+fit_options <- function() {
+    names <- c("tk_time_scale_template", "contrasts", "na.action", "lubridate.week.start")
+    opts  <- sapply(names, getOption, simplify = FALSE)
+
+    # `contrasts` and `na.action` can name a function that only this session
+    # has: one of the user, or of a package that is attached here
+    fun_names <- as.character(unlist(purrr::keep(opts[c("contrasts", "na.action")], is.character)))
+    attr(opts, "functions") <- purrr::compact(mget(
+        setdiff(fun_names, getNamespaceExports("stats")),
+        envir = globalenv(), mode = "function", inherits = TRUE, ifnotfound = list(NULL)
+    ))
+    opts
+}
+
 # Evaluate `expr` after set.seed(seed) with the main session's RNG kinds, then
 # put back the RNG state that was there before, so the caller's stream (and
-# future's check for RNG use on workers) sees no change.
-with_task_seed <- function(seed, expr, rng_kind = RNGkind()) {
+# future's check for RNG use on workers) sees no change. `options` are set
+# while `expr` runs: see fit_options().
+with_task_seed <- function(seed, expr, rng_kind = RNGkind(), options = list()) {
     genv     <- globalenv()
+    if (length(options) > 0) {
+        rlang::local_options(!!!options)
+        missing_funs <- purrr::discard_at(
+            attr(options, "functions"),
+            function(name) purrr::map_lgl(name, exists, envir = genv, mode = "function")
+        )
+        rlang::local_bindings(!!!missing_funs, .env = genv)
+    }
     had_seed <- exists(".Random.seed", envir = genv, inherits = FALSE)
     if (had_seed) old_seed <- get(".Random.seed", envir = genv, inherits = FALSE)
 
@@ -627,6 +655,11 @@ local_task_seed_loop <- function(frame = parent.frame()) {
 #' your session's random number generator before the loop starts. Because of these seeds, the
 #' loops turn off the random number check of `doFuture` (option `doFuture.rng.onMisuse`)
 #' while they run.
+#'
+#' The workers also use these options of your session, which can change a fit: `contrasts`,
+#' `na.action`, `lubridate.week.start` and `tk_time_scale_template` (see
+#' [timetk::set_tk_time_scale_template()]). Set other options and environment variables, such
+#' as the time zone `TZ`, before you start the workers.
 #'
 #' @seealso
 #' - Parallel processing: [parallel_start()], [parallel_stop()]

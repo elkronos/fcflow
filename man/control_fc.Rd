@@ -99,6 +99,11 @@ model (or each id in the nested functions) runs with its own seed, drawn from
 your session's random number generator before the loop starts. Because of these seeds, the
 loops turn off the random number check of \code{doFuture} (option \code{doFuture.rng.onMisuse})
 while they run.
+
+The workers also use these options of your session, which can change a fit: \code{contrasts},
+\code{na.action}, \code{lubridate.week.start} and \code{tk_time_scale_template} (see
+\code{\link[timetk:tk_time_scale_template]{timetk::set_tk_time_scale_template()}}). Set other options and environment variables, such
+as the time zone \code{TZ}, before you start the workers.
 }
 \examples{
 
