@@ -184,14 +184,6 @@ fc_residuals_test.tbl_df <- function(object,
             fc_residuals()
     }
 
-    # Description Storage ----
-
-    .model_desc <- data %>%
-                   dplyr::group_by(.model_id) %>%
-                   dplyr::summarise(.model_desc = dplyr::first(.model_desc)) %>%
-                   dplyr::ungroup()
-
-
     # Series ----
 
     # With an id column (calibration with `id`), each series is tested on its
@@ -206,9 +198,11 @@ fc_residuals_test.tbl_df <- function(object,
 
     # Each test returns NA instead of stopping the whole table when a model's
     # residuals are unusable (failed model, too few or too many values).
+    # Tables combined with bind_rows() repeat the ids of the models, so
+    # the description is part of the key.
     ret <- data %>%
-        dplyr::select(.model_id, dplyr::all_of(id_cols), .residuals) %>%
-        dplyr::group_by(.model_id, dplyr::across(dplyr::all_of(id_cols))) %>%
+        dplyr::select(dplyr::all_of(c(".model_id", ".model_desc", id_cols, ".residuals"))) %>%
+        dplyr::group_by(dplyr::across(dplyr::all_of(c(".model_id", ".model_desc", id_cols)))) %>%
         tidyr::nest(..residual_rows = .residuals) %>%
         dplyr::ungroup()
 
@@ -238,13 +232,6 @@ fc_residuals_test.tbl_df <- function(object,
             ": shapiro.test() accepts 3 to 5000 residuals."
         ))
     }
-
-    # Recombine Description ----
-
-    ret <- ret %>%
-           dplyr::inner_join(.model_desc, by = '.model_id') %>%
-           dplyr::relocate(.model_desc, .after = '.model_id')
-
 
     return(ret)
 }
@@ -363,7 +350,8 @@ warn_pooled_residuals <- function(data, id_cols, fn_name) {
     if (!".index" %in% names(data) || nrow(data) == 0) return(invisible(FALSE))
 
     key_cols <- intersect(c(".model_id", id_cols), names(data))
-    pooled   <- residual_rows_pooled(data, key_cols)
+    # Models that share a .model_id are told apart by their description
+    pooled   <- residual_rows_pooled(data, c(key_cols, intersect(".model_desc", names(data))))
 
     if (!any(pooled)) return(invisible(FALSE))
 
@@ -392,7 +380,10 @@ warn_pooled_residuals <- function(data, id_cols, fn_name) {
     } else if (length(id_cols) > 0) {
         "The id does not identify single time series. Calibrate with an `id` that does to get results for each series."
     } else {
-        "Calibrate with `fc_calibrate(id = ...)` to get results for each series."
+        paste(
+            "Calibrate with `fc_calibrate(id = ...)` to get results for each series.",
+            "Combine Model Tables with `combine_fc_tables()`, which gives each model its own `.model_id`."
+        )
     }
 
     rlang::warn(c(
