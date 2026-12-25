@@ -141,23 +141,40 @@ extend_timeseries <- function(.data, .id_var, .date_var, .length_future, ...) {
 
     # EXTEND
 
-    if (is.character(.length_future) && ...length() == 0) {
-        dates <- split(dplyr::pull(.data, !! date_expr), series_number(dplyr::pull(.data, !! id_expr)))
-        rows  <- unique(lapply(unique(unname(dates)), exact_horizon, h = .length_future))
-        # One number of rows for all series
-        if (length(rows) == 1) .length_future <- rows[[1]]
-    }
-
-    ret <- .data %>%
+    grouped <- .data %>%
         dplyr::group_by(!! id_expr) %>%
-        dplyr::arrange(!! date_expr) %>%
+        dplyr::arrange(!! date_expr)
+
+    extend <- function(data, length_future) {
         timetk::future_frame(
+            data,
             .date_var      = !! date_expr,
-            .length_out    = .length_future,
+            .length_out    = length_future,
             .bind_data     = TRUE,
             ...
-        ) %>%
-        dplyr::ungroup()
+        )
+    }
+
+    ret <- NULL
+    if (is.character(.length_future) && all(...names() %in% c(".inspect_weekdays", ".inspect_months"))) {
+        series <- series_number(dplyr::pull(grouped, !! id_expr))
+        dates  <- unname(split(dplyr::pull(grouped, !! date_expr), series))
+        rows   <- lapply(unique(dates), exact_horizon, h = .length_future)[match(dates, unique(dates))]
+        kinds  <- unique(rows)
+        if (length(kinds) == 1) {
+            .length_future <- kinds[[1]]
+        } else if (length(kinds) > 1) {
+            # Each series gets the rows that it gets alone
+            kind  <- match(rows, kinds)[series]
+            parts <- lapply(seq_along(kinds), function(i) {
+                extend(dplyr::group_by(dplyr::ungroup(grouped)[kind == i, ], !! id_expr), kinds[[i]])
+            })
+            ret   <- dplyr::bind_rows(lapply(parts, dplyr::ungroup))
+            id    <- function(data) dplyr::pull(dplyr::ungroup(data), !! id_expr)
+            ret   <- ret[order(series_number(id(ret), id(grouped))), ]
+        }
+    }
+    if (is.null(ret)) ret <- dplyr::ungroup(extend(grouped, .length_future))
 
     date_text <- names(dplyr::select(ret[0, ], !! date_expr))
     id_text   <- names(dplyr::select(ret[0, ], !! id_expr))

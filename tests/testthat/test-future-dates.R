@@ -161,3 +161,28 @@ test_that("dates that repeat or are in the past are never returned silently", {
         class = "fc_future_dates_invalid"
     )
 })
+
+test_that("a text horizon gives each series of a panel what it gets alone", {
+    series <- list(
+        monthly   = months_fd("2018-01-01", "month", 48),
+        biweekly  = as.Date("2022-01-03") + 14 * 0:59,
+        bimonthly = months_fd("2018-01-01", "2 months", 24),
+        daily     = as.Date("2023-01-01") + 0:99,
+        tenday    = (as.Date("2022-01-01") + 10 * 0:59)[-10]
+    )
+    panel  <- function(ids) dplyr::bind_rows(lapply(ids, function(i) tibble::tibble(id = i, date = series[[i]], value = 1)))
+    extend <- function(data) suppressMessages(extend_timeseries(data, id, date, "1 year"))
+    alone  <- lapply(stats::setNames(nm = names(series)), function(i) extend(panel(i)))
+    expect_equal(sum(is.na(alone$bimonthly$value)), 6)
+    expect_equal(sum(is.na(alone$biweekly$value)), 26)
+
+    for (ids in list(names(series), c("biweekly", "monthly"), c("bimonthly", "monthly"))) {
+        out <- extend(panel(ids))
+        expect_setequal(out$id, ids)
+        for (i in ids) expect_equal(out[out$id == i, ], alone[[i]])
+        # Like a horizon in rows
+        rows <- extend_timeseries(panel(ids), id, date, 2)
+        expect_equal(unique(out$id), unique(rows$id))
+        expect_identical(attributes(out)[c("class", "names")], attributes(rows)[c("class", "names")])
+    }
+})
