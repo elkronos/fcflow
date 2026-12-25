@@ -269,7 +269,8 @@ validate_models_are_not_null <- function(data, type = c("none", "warn", "error")
             "{cli::rule('End Model Failure Report', width = 60)}",
             "\n\n"
         )
-        cli::cli_inform(msg)
+        # cli would evaluate text between braces
+        cli::cli_inform(gsub("}", "}}", gsub("{", "{{", msg, fixed = TRUE), fixed = TRUE))
 
 
         if (type == "warn") {

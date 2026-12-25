@@ -229,7 +229,7 @@ fc_nested_fit_sequential <- function(nested_data,
 
         id <- nested_data[[id_text]][i]
 
-        if (control$verbose) cli::cli_alert_info(stringr::str_glue("[{i}/{n_ids}] Starting Model Table: ID {id}..."))
+        if (control$verbose) cli::cli_alert_info("[{i}/{n_ids}] Starting Model Table: ID {id}...")
 
         res <- with_task_seed(seeds[[i]], rng_kind = rng_kind, nested_fit_id(
             x             = nested_data$.splits[[i]],
@@ -245,7 +245,7 @@ fc_nested_fit_sequential <- function(nested_data,
 
         # Finish ----
 
-        if (control$verbose) cli::cli_alert_success(stringr::str_glue("[{i}/{n_ids}] Finished Model Table: ID {id}"))
+        if (control$verbose) cli::cli_alert_success("[{i}/{n_ids}] Finished Model Table: ID {id}")
         if (control$verbose) cat("\n")
 
         if (!control$verbose) cli::cli_progress_update(.envir = progress_env)

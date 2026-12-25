@@ -168,7 +168,7 @@ fc_nested_forecast_sequential <- function(object, h, include_actual, conf_interv
 
         id <- object[[id_text]][i]
 
-        if (control$verbose) cli::cli_alert_info(stringr::str_glue("[{i}/{n_ids}] Starting Forecast: ID {id}..."))
+        if (control$verbose) cli::cli_alert_info("[{i}/{n_ids}] Starting Forecast: ID {id}...")
 
         res <- with_task_seed(seeds[[i]], rng_kind = rng_kind, nested_forecast_id(
             x              = object$.model_tables[[i]],
@@ -186,9 +186,9 @@ fc_nested_forecast_sequential <- function(object, h, include_actual, conf_interv
 
         if (control$verbose) {
             if (!is.null(res$fcast_tbl)) {
-                cli::cli_alert_success(stringr::str_glue("[{i}/{n_ids}] Finished Forecasting: ID {id}"))
+                cli::cli_alert_success("[{i}/{n_ids}] Finished Forecasting: ID {id}")
             } else {
-                cli::cli_alert_danger(stringr::str_glue("[{i}/{n_ids}] Forecasting Failed: ID {id}"))
+                cli::cli_alert_danger("[{i}/{n_ids}] Forecasting Failed: ID {id}")
             }
 
         }
