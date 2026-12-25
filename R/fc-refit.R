@@ -656,6 +656,13 @@ fc_model_refit.model_fit <- function(object, data, ...,  control = NULL) {
 
     model_spec <- pin_model_args(object, data)$spec
 
+    # translate() of parsnip::mlp() leaves its default for hidden_units as a
+    # number, and the next translate() takes only quosures
+    is_bare <- !vapply(model_spec$args, rlang::is_quosure, logical(1))
+    if (any(is_bare)) {
+        model_spec$args[is_bare] <- lapply(model_spec$args[is_bare], rlang::new_quosure, env = baseenv())
+    }
+
     form <- object %>% pull_parsnip_preprocessor()
 
     ret <- model_spec %>%
