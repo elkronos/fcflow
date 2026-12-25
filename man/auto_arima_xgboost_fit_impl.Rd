@@ -49,6 +49,7 @@ auto_arima_xgboost_fit_impl(
   subsample = 1,
   validation = 0,
   early_stop = NULL,
+  weights = NULL,
   ...
 )
 }
@@ -178,6 +179,9 @@ random to assess performance for early stopping.}
 \item{early_stop}{\code{NULL}, or the number of iterations without improvement
 before training stops (at least 2). Performance comes from the validation
 set, or from the training set when \code{validation} is 0.}
+
+\item{weights}{\code{NULL}, or a numeric vector with one XGBoost case weight per row of
+\code{x}, in the order of the rows of \code{x}.}
 
 \item{...}{Additional arguments passed to \code{xgboost::xgb.train()}}
 }

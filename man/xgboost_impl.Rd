@@ -20,6 +20,7 @@ xgboost_impl(
   objective = NULL,
   counts = TRUE,
   event_level = c("first", "second"),
+  weights = NULL,
   ...
 )
 }
@@ -65,6 +66,9 @@ columns affects (instead of counts).}
 \item{event_level}{For binary classification, this is a single string of either
 \code{"first"} or \code{"second"} to pass along describing which level of the outcome
 should be considered the "event".}
+
+\item{weights}{\code{NULL} or a numeric vector with one weight per row of \code{x}. The
+weights of rows that are left out are left out too.}
 
 \item{...}{Other options to pass to \code{xgb.train()} or xgboost's method for \code{predict()}.}
 }

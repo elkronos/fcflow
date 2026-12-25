@@ -359,6 +359,8 @@ translate.arima_boost <- function(x, engine = x$engine, ...) {
 #'  set, or from the training set when `validation` is 0.
 #' @param arima_args A named list of other arguments for `forecast::auto.arima()`.
 #'  They take precedence over the arguments above of the same name.
+#' @param weights `NULL`, or a numeric vector with one XGBoost case weight per row of
+#'  `x`, in the order of the rows of `x`.
 #' @param ... Additional arguments passed to `xgboost::xgb.train()`
 #'
 #' @return An object of class `auto_arima_xgboost_fit_impl`, made with [new_fc_bridge()].
@@ -409,6 +411,7 @@ auto_arima_xgboost_fit_impl <- function(x, y, period = "auto",
                                         subsample = 1,
                                         validation = 0,
                                         early_stop = NULL,
+                                        weights = NULL,
                                         ...) {
 
     # The engine takes the rows as consecutive periods
@@ -416,6 +419,7 @@ auto_arima_xgboost_fit_impl <- function(x, y, period = "auto",
     if (!is.null(row_order)) {
         x <- x[row_order, , drop = FALSE]
         y <- y[row_order]
+        weights <- reorder_weights(weights, row_order)
     }
 
     # X & Y
@@ -504,6 +508,7 @@ auto_arima_xgboost_fit_impl <- function(x, y, period = "auto",
             subsample = subsample,
             validation = validation,
             early_stop = early_stop,
+            weights = weights,
             ...
         )
         xgboost_fitted    <- xgboost_predict(fit_xgboost, newdata = xreg_tbl)
@@ -563,6 +568,19 @@ print.auto_arima_xgboost_fit_impl <- function(x, ...) {
     invisible(x)
 }
 
+
+# The `weights` engine argument for training rows that were sorted by date.
+# With another length it is unclear which row a weight belongs to.
+reorder_weights <- function(weights, row_order, call = rlang::caller_env()) {
+    if (is.null(weights)) return(NULL)
+    if (length(weights) != length(row_order)) {
+        cli::cli_abort(
+            "{.arg weights} must have one value per training row ({length(row_order)}), not {length(weights)}.",
+            call = call
+        )
+    }
+    weights[row_order]
+}
 
 # ARIMA OPTIONS ----
 
@@ -657,6 +675,8 @@ print_xgboost_call <- function(model) {
 #'  set, or from the training set when `validation` is 0.
 #' @param arima_args A named list of other arguments for `forecast::Arima()`.
 #'  They take precedence over the arguments above of the same name.
+#' @param weights `NULL`, or a numeric vector with one XGBoost case weight per row of
+#'  `x`, in the order of the rows of `x`.
 #' @param ... Additional arguments passed to `xgboost::xgb.train()`
 #'
 #' @return An object of class `arima_xgboost_fit_impl`, made with [new_fc_bridge()].
@@ -688,6 +708,7 @@ arima_xgboost_fit_impl <- function(x, y, period = "auto",
                                    subsample = 1,
                                    validation = 0,
                                    early_stop = NULL,
+                                   weights = NULL,
                                    ...) {
 
     # The engine takes the rows as consecutive periods
@@ -695,6 +716,7 @@ arima_xgboost_fit_impl <- function(x, y, period = "auto",
     if (!is.null(row_order)) {
         x <- x[row_order, , drop = FALSE]
         y <- y[row_order]
+        weights <- reorder_weights(weights, row_order)
     }
 
     # X & Y
@@ -781,6 +803,7 @@ arima_xgboost_fit_impl <- function(x, y, period = "auto",
             subsample = subsample,
             validation = validation,
             early_stop = early_stop,
+            weights = weights,
             ...
         )
         xgboost_fitted    <- xgboost_predict(fit_xgboost, newdata = xreg_tbl)
