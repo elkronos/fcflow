@@ -2105,6 +2105,10 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
                 outcomes = TRUE
             )
 
+            actual_data_reconcile_forged <- check_forged_outcome(
+                actual_data_reconcile_forged, actual_data_fill_missing, mld
+            )
+
             actual_data_reconcile_prepped <- actual_data_reconcile_forged$outcomes %>%
                 dplyr::bind_cols(drop_reserved_predictors(actual_data_reconcile_forged$predictors)) %>%
                 dplyr::mutate(.key = "actual")
@@ -2535,21 +2539,20 @@ transform_outcome <- function(form, data, y_var, trained = NULL) {
     drop_estimated_outcome(evaluate(data), evaluate, data, y_var, lhs, trained)
 }
 
-# The same check for the outcome of a workflow with a formula, which hardhat
-# computes from the new data. Recipes keep their trained parameters.
+# The same check for the outcome of a workflow, which hardhat computes from the
+# new data: the left-hand side of a formula, or the steps of a recipe.
 check_forged_outcome <- function(forged, data, mld) {
 
     blueprint <- mld$blueprint
-    if (!inherits(blueprint, "formula_blueprint") || length(forged$outcomes) != 1) return(forged)
+    if (length(forged$outcomes) != 1) return(forged)
+    if (inherits(blueprint$recipe, "recipe")) return(check_baked_outcome(forged, data, mld))
+    if (!inherits(blueprint, "formula_blueprint")) return(forged)
     lhs   <- rlang::f_lhs(blueprint$formula)
     y_var <- intersect(all.vars(lhs), names(data))
     if (!is.call(lhs) || length(y_var) == 0) return(forged)
 
     # The check changes the outcome to values that need not be whole numbers
-    ptypes <- blueprint$ptypes$outcomes
-    is_int <- vapply(ptypes, function(x) is.integer(x) && !is.object(x), logical(1))
-    ptypes[is_int] <- lapply(ptypes[is_int], as.double)
-    blueprint$ptypes$outcomes <- ptypes
+    blueprint$ptypes$outcomes <- double_ptypes(blueprint$ptypes$outcomes)
 
     forged$outcomes[[1]] <- drop_estimated_outcome(
         forged$outcomes[[1]],
@@ -2557,6 +2560,96 @@ check_forged_outcome <- function(forged, data, mld) {
         data = data, y_var = y_var[1], lhs = lhs, trained = mld$outcomes[[1]]
     )
     forged
+}
+
+# Steps such as step_normalize() keep the values they estimated from the
+# training data. step_mutate() evaluates its expressions again, so
+# value / max(value) puts new data on another scale than the predictions.
+# The outcome is checked with the whole recipe, because one step can compute
+# the maximum and the next one divide by it.
+check_baked_outcome <- function(forged, data, mld) {
+
+    blueprint <- mld$blueprint
+    steps     <- blueprint$recipe$steps
+    y_var     <- intersect(names(blueprint$ptypes$outcomes), names(data))
+    outcome   <- forged$outcomes[[1]]
+    n         <- nrow(data)
+    if (length(y_var) != 1 || n == 0 || length(outcome) != n || !is.numeric(outcome)) return(forged)
+
+    sets_outcome <- purrr::map_lgl(steps, can_estimate_outcome, y_var = c(y_var, names(forged$outcomes)))
+    # The scale is the one of the training data when all training values are there
+    if (!any(sets_outcome) || same_values(outcome, data[[y_var]]) ||
+        !has_other_values(mld$outcomes[[1]], outcome)) {
+        return(forged)
+    }
+
+    # Cleaned values have their own warning (see warn_outcome_cleaning_steps()),
+    # and steps that drop or sort rows do not change the scale
+    blueprint$recipe$steps <- purrr::map(steps, function(step) {
+        if (is_row_order_step(step) || inherits(step, c("step_naomit", "step_filter")) || cleans_outcome(step, y_var)) {
+            step$skip <- TRUE
+        }
+        step
+    })
+    blueprint$ptypes$outcomes   <- double_ptypes(blueprint$ptypes$outcomes)
+    blueprint$ptypes$predictors <- double_ptypes(blueprint$ptypes$predictors)
+
+    evaluate <- function(d) forge_again(d, blueprint)$outcomes[[1]]
+    values   <- evaluate(data)
+    if (!is.numeric(values) || length(values) != n) return(forged)
+
+    lambda <- purrr::map_lgl(steps[sets_outcome], step_estimates_lambda, y_var = c(y_var, names(forged$outcomes)))
+    vars <- c(names(blueprint$ptypes$predictors), y_var)
+    if (!any(lambda) && !depends_on_other_rows(values, evaluate, data, y_var, vars)) return(forged)
+
+    step_names <- unique(purrr::map_chr(steps[sets_outcome], function(step) class(step)[1]))
+    warn_estimated_outcome(
+        paste0("The recipe transforms the outcome with ", paste0(step_names, "()", collapse = ", "), ", and the result depends on all values of the data."),
+        "Use a step that keeps the values of the training data, such as `step_normalize()`, `step_range()`, `step_BoxCox()` or `step_log()`, or write them into the recipe as numbers."
+    )
+    forged$outcomes[[1]] <- rep(NA_real_, n)
+    forged
+}
+
+# TRUE for a step that is run on new data and can compute the outcome from the
+# values of other rows: step_mutate() of the outcome, and steps of other
+# packages. A later step can also give a new column the name of the outcome.
+can_estimate_outcome <- function(step, y_var) {
+    if (isTRUE(step$skip)) return(FALSE)
+    if (!is_recipes_or_timetk_step(step)) return(TRUE)
+    # Its trained `inputs` are column names, not expressions
+    if (inherits(step, "step_mutate_at")) return(any(step$inputs %in% y_var))
+    inherits(step, c("step_mutate", "step_rename", "step_select")) &&
+        any(c(names(step$inputs), names(step$terms)) %in% c("", y_var))
+}
+
+# estimates_box_cox_lambda() for a step that can_estimate_outcome() found
+step_estimates_lambda <- function(step, y_var) {
+    if (inherits(step, "step_mutate_at")) {
+        fns <- if (is.list(step$fn)) step$fn else list(step$fn)
+        return(any(purrr::map_lgl(fns, function(fn) {
+            identical(fn, timetk::box_cox_vec) ||
+                estimates_box_cox_lambda(if (rlang::is_formula(fn)) rlang::f_rhs(fn) else if (is.function(fn)) body(fn))
+        })))
+    }
+    if (!inherits(step, "step_mutate")) return(FALSE)
+    inputs <- step$inputs[names(step$inputs) %in% y_var]
+    any(purrr::map_lgl(inputs, function(x) estimates_box_cox_lambda(rlang::quo_get_expr(x))))
+}
+
+# Prototypes with the integer columns as double
+double_ptypes <- function(ptypes) {
+    is_int <- vapply(ptypes, function(x) is.integer(x) && !is.object(x), logical(1))
+    ptypes[is_int] <- lapply(ptypes[is_int], as.double)
+    ptypes
+}
+
+# TRUE when two numeric vectors hold the same values, in any order
+same_values <- function(x, y) {
+    if (!is.numeric(x) || !is.numeric(y)) return(FALSE)
+    x <- sort(as.numeric(x))
+    y <- sort(as.numeric(y))
+    length(x) == length(y) && !any(outcome_values_differ(x, y))
 }
 
 # A transformation that estimates its parameters from the values, such as
@@ -2568,28 +2661,35 @@ drop_estimated_outcome <- function(values, evaluate, data, y_var, lhs, trained =
     n <- nrow(data)
     if (!is.numeric(values) || length(values) != n || n == 0) return(values)
 
-    if (is.numeric(trained)) {
-        known <- sort(as.numeric(trained))
-        given <- sort(as.numeric(values))
-        if (length(known) == length(given) && !any(outcome_values_differ(known, given))) return(values)
-    }
-    if (!estimates_box_cox_lambda(lhs) && !depends_on_other_rows(values, evaluate, data, y_var, lhs)) return(values)
+    if (same_values(values, trained)) return(values)
+    if (!estimates_box_cox_lambda(lhs) && !depends_on_other_rows(values, evaluate, data, y_var, all.vars(lhs))) return(values)
 
-    rlang::warn(c(
+    warn_estimated_outcome(
         paste0("The outcome transformation `", rlang::expr_deparse(lhs)[1], "` depends on all values of the data."),
-        "x" = "Its parameters for the training data are not known, so the actual values cannot be put on the scale of the predictions. They are NA.",
-        "i" = "Set the parameters in the formula (for example `box_cox_vec(value, lambda = 0.5)`), or use a recipe step such as `step_BoxCox()`, `step_normalize()` or `step_log()` in a workflow."
-    ), class = "fc_outcome_transform_estimated")
+        "Set the parameters in the formula (for example `box_cox_vec(value, lambda = 0.5)`), or use a recipe step such as `step_BoxCox()`, `step_normalize()` or `step_log()` in a workflow."
+    )
     rep(NA_real_, n)
 }
 
+warn_estimated_outcome <- function(problem, hint) {
+    rlang::warn(c(
+        problem,
+        "x" = "Its parameters for the training data are not known, so the actual values cannot be put on the scale of the predictions. They are NA.",
+        "i" = hint
+    ), class = "fc_outcome_transform_estimated")
+}
+
 # TRUE when most of `values` change with other rows before and after them.
-# log() changes none, and lags and differences only the first ones.
-depends_on_other_rows <- function(values, evaluate, data, y_var, lhs) {
+# log() changes none, and lags and differences only the first ones. `vars` are
+# the columns that the transformation can use.
+depends_on_other_rows <- function(values, evaluate, data, y_var, vars) {
 
     n      <- nrow(data)
-    # A zero stays zero on many scales
-    known  <- !is.na(values) & values != 0
+    # A zero stays zero on many scales. The differences of a constant outcome
+    # are zero as well, but there every row counts.
+    given  <- if (length(y_var) == 1) data[[y_var]]
+    flat   <- is.numeric(given) && !anyNA(given) && given[1] != 0 && all(given == given[1])
+    known  <- !is.na(values) & (values != 0 | flat)
     differ <- function(rows, d, offset = 0) {
         part <- tryCatch(suppressWarnings(suppressMessages(evaluate(d))), error = function(e) NULL)
         if (!is.numeric(part) || length(part) != nrow(d)) return(NA)
@@ -2606,7 +2706,7 @@ depends_on_other_rows <- function(values, evaluate, data, y_var, lhs) {
         x <- data[[nm]]
         is.numeric(x) && !is.object(x) && (nm == y_var || length(unique(x)) > 1)
     }
-    vars <- Filter(is_varying, intersect(all.vars(lhs), names(data)))
+    vars <- Filter(is_varying, intersect(vars, names(data)))
     is_time <- vapply(data, inherits, logical(1), what = c("Date", "POSIXct"))
     copies  <- rep(c(-1, 0, 1), each = n)
     between <- function(before, after) {

@@ -496,21 +496,21 @@ outcome_cleaning_info <- function(object) {
 
     y_var <- names(mld$outcomes)
 
-    cleans_outcome <- function(step) {
-        cls <- class(step)[1]
-        cleaning <- grepl("impute", cls) ||
-            cls == "step_ts_clean" ||
-            (cls %in% c("step_smooth", "step_slidify") && is.null(step$names))
-        if (!cleaning || isTRUE(step$skip)) return(FALSE)
-        terms <- tryCatch(recipes::tidy(step)$terms, error = function(e) character(0))
-        any(y_var %in% terms)
-    }
-
     list(
         blueprint = mld$blueprint,
         y_var     = y_var,
-        cleaning  = purrr::map_lgl(rec$steps, cleans_outcome)
+        cleaning  = purrr::map_lgl(rec$steps, cleans_outcome, y_var = y_var)
     )
+}
+
+cleans_outcome <- function(step, y_var) {
+    cls <- class(step)[1]
+    cleaning <- grepl("impute", cls) ||
+        cls == "step_ts_clean" ||
+        (cls %in% c("step_smooth", "step_slidify") && is.null(step$names))
+    if (!cleaning || isTRUE(step$skip)) return(FALSE)
+    terms <- tryCatch(recipes::tidy(step)$terms, error = function(e) character(0))
+    any(y_var %in% terms)
 }
 
 # Class names of the steps found by outcome_cleaning_info()
