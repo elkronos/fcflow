@@ -2427,6 +2427,17 @@ drop_reserved_predictors <- function(predictors) {
     predictors[setdiff(names(predictors), reserved)]
 }
 
+# Some engines leave out rows with missing predictors, such as the support
+# vector machines of kernlab. It is not known which rows the others belong to,
+# and a single prediction would be repeated for all rows.
+check_prediction_count <- function(n_pred, n_rows) {
+    if (n_pred == n_rows) return(invisible(NULL))
+    rlang::abort(c(
+        paste0("The model returned predictions for ", n_pred, " of ", n_rows, " rows."),
+        i = "Some engines leave out rows with missing predictors. Impute the missing values, or remove these rows from `new_data`."
+    ), class = "fc_prediction_count", call = NULL)
+}
+
 # The prediction rows that fc_model_forecast() makes with
 #   predictions %>%
 #       dplyr::bind_cols(time_stamp_tbl) %>%
@@ -2436,6 +2447,8 @@ drop_reserved_predictors <- function(predictors) {
 # predictor, the processed predictors and `.index`) with as many rows and no
 # column that bind_cols() would rename. Other shapes use these verbs.
 prediction_rows <- function(predictions, time_stamp_tbl) {
+
+    check_prediction_count(nrow(predictions), nrow(time_stamp_tbl))
 
     ts_names <- names(time_stamp_tbl)
     simple <- is_plain_tibble(predictions) &&
@@ -2832,6 +2845,7 @@ predict_known_ids <- function(object, new_data, raw_ids = NULL) {
     preds <- tibble::tibble(.pred = rep(NA_real_, nrow(new_data)))
     if (!all(unknown)) {
         preds_known <- stats::predict(object, new_data = new_data[!unknown, , drop = FALSE])
+        check_prediction_count(nrow(preds_known), sum(!unknown))
         preds$.pred[!unknown] <- preds_known$.pred
     }
     preds

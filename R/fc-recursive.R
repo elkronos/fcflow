@@ -467,7 +467,9 @@ predict_recursive_model_fit <- function(object, new_data, type = NULL, opts = li
     .preds <- tibble::tibble(.pred = numeric(nrow(new_data)))
 
     pred_values <- function(new_data) {
-        recursive_pred_column(pred_fun(object, new_data = new_data, type = type, opts = opts, ...))
+        preds <- recursive_pred_column(pred_fun(object, new_data = new_data, type = type, opts = opts, ...))
+        check_prediction_count(length(preds), nrow(new_data))
+        preds
     }
 
     .first_slice <- new_data %>%
@@ -665,7 +667,9 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
     }
 
     pred_values <- function(new_data) {
-        recursive_pred_column(pred_fun(object, new_data = new_data, type = type, opts = opts, ...))
+        preds <- recursive_pred_column(pred_fun(object, new_data = new_data, type = type, opts = opts, ...))
+        check_prediction_count(length(preds), nrow(new_data))
+        preds
     }
 
     # A row that `transform` removes gets no prediction, and stays NA
