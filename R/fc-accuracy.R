@@ -213,6 +213,10 @@ fc_accuracy.fc_tbl <- function(object, new_data = NULL,
         for (nm in setdiff(metric_names, names(ret))) ret[[nm]] <- rep(NA_real_, nrow(ret))
     }
 
+    # Record the id column of `acc_by_id = TRUE` for table_fc_accuracy()
+    id_cols <- intersect(calibration_id_cols(first_calibration_data(data)), names(ret))
+    if (acc_by_id && length(id_cols) > 0) attr(ret, "fc_id_cols") <- id_cols
+
     warn_partial_predictions(data)
 
     # MASE Check: several series pooled ----

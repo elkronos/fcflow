@@ -102,6 +102,14 @@ table_fc_accuracy <- function(.data, .round_digits = 2,
     if (!is.null(.round_digits)) {
         # Base indexing: a column named .round_digits must not replace the argument
         dbl_cols <- vapply(data_formatted, is.double, logical(1))
+        # A numeric series id is no metric. The nested functions put it first,
+        # before .model_id.
+        id_cols  <- c(
+            attr(.data, "fc_id_cols", exact = TRUE),
+            dplyr::group_vars(.data),
+            if (names(.data)[2] == ".model_id") names(.data)[1]
+        )
+        dbl_cols <- dbl_cols & !names(data_formatted) %in% id_cols
         data_formatted[dbl_cols] <- lapply(data_formatted[dbl_cols], round, digits = .round_digits)
     }
 
