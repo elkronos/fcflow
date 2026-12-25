@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-seasonal_reg.R
 \name{seasonal_reg}
 \alias{seasonal_reg}
-\title{General Interface for Multiple Seasonality Regression Models (TBATS, STLM)}
+\title{Multiple seasonality regression models (TBATS, STLM)}
 \usage{
 seasonal_reg(
   mode = "regression",
@@ -12,150 +12,116 @@ seasonal_reg(
 )
 }
 \arguments{
-\item{mode}{A single character string for the type of model.
-The only possible value for this model is "regression".}
+\item{mode}{The model mode. The only value is "regression".}
 
-\item{seasonal_period_1}{(required) The primary seasonal frequency.
-Uses \code{"auto"} by default.
-A character phrase of "auto" or time-based phrase of "2 weeks"
-can be used if a date or date-time variable is provided.
-It must resolve to a period greater than 1.
-See Fit Details below.}
+\item{seasonal_period_1}{(required) The seasonal period: \code{"auto"} (the default), a number of
+rows such as \code{12}, or a time-based phrase such as \code{"1 year"}.
+See Fit Details below.
+It must resolve to a period greater than 1.}
 
-\item{seasonal_period_2}{(optional) A second seasonal frequency.
-Is \code{NULL} by default.
-A character phrase of "auto" or time-based phrase of "2 weeks"
-can be used if a date or date-time variable is provided.
-See Fit Details below.}
+\item{seasonal_period_2}{(optional) A second seasonal period, in the same forms.
+\code{NULL} (the default) leaves it out, and so does a period that resolves to 1.}
 
-\item{seasonal_period_3}{(optional) A third seasonal frequency.
-Is \code{NULL} by default.
-A character phrase of "auto" or time-based phrase of "2 weeks"
-can be used if a date or date-time variable is provided.
-See Fit Details below.}
+\item{seasonal_period_3}{(optional) A third seasonal period, in the same forms.
+\code{NULL} (the default) leaves it out, and so does a period that resolves to 1.}
+}
+\value{
+A parsnip model specification of class \code{seasonal_reg}.
 }
 \description{
-\code{seasonal_reg()} is a way to generate a \emph{specification} of an
-Seasonal Decomposition model
-before fitting and allows the model to be created using
-different packages. Currently the only package is \code{forecast}.
+\code{seasonal_reg()} specifies a model for a series with up to three seasonal
+periods: TBATS, or a seasonal decomposition (STL) with an ETS or ARIMA model of
+the seasonally adjusted series. The engines come from the \code{forecast} package.
 }
 \details{
-The data given to the function are not saved and are only used
-to determine the \emph{mode} of the model. For \code{seasonal_reg()}, the
-mode will always be "regression".
-
-The model can be created using the \code{fit()} function using the
-following \emph{engines}:
+Choose an engine with \code{set_engine()}. Without it, the engine is "tbats":
 \itemize{
-\item "tbats" - Connects to \code{forecast::tbats()}
-\item "stlm_ets" - Connects to \code{forecast::stlm()}, \code{method = "ets"}
-\item "stlm_arima" - Connects to \code{forecast::stlm()}, \code{method = "arima"}
+\item "tbats": \code{\link[forecast:tbats]{forecast::tbats()}}
+\item "stlm_ets": \code{\link[forecast:stlm]{forecast::stlm()}} with \code{method = "ets"}
+\item "stlm_arima": \code{\link[forecast:stlm]{forecast::stlm()}} with \code{method = "arima"}
 }
+
+To change the arguments of an existing specification, use \code{update()}.
 }
 \section{Engine Details}{
 
 
-The standardized parameter names in \code{fcflow} can be mapped to their original
-names in each engine:\tabular{lll}{
+The arguments of \code{seasonal_reg()} map to these engine arguments:\tabular{lll}{
    fcflow \tab forecast::stlm \tab forecast::tbats \cr
    seasonal_period_1, seasonal_period_2, seasonal_period_3 \tab msts(seasonal.periods) \tab msts(seasonal.periods) \cr
 }
 
 
-Other options can be set using \code{set_engine()}.
-
-The engines use \code{forecast::stlm()}.
-
-Function Parameters:
-
-\if{html}{\out{<div class="sourceCode">}}\preformatted{#> function (y, s.window = 7 + 4 * seq(6), robust = FALSE, method = c("ets", 
-#>     "arima"), modelfunction = NULL, model = NULL, etsmodel = "ZZN", lambda = NULL, 
-#>     biasadj = FALSE, xreg = NULL, allow.multiplicative.trend = FALSE, x = y, 
-#>     ...)
-}\if{html}{\out{</div>}}
+Set other engine arguments in \code{set_engine()}.
 
 \strong{tbats}
-\itemize{
-\item \strong{Method:} Uses \code{method = "tbats"}, which by default is auto-TBATS.
-\item \strong{Xregs:} Univariate. Cannot accept Exogenous Regressors (xregs). Xregs are ignored.
-}
 
-\strong{stlm_ets}
-\itemize{
-\item \strong{Method:} Uses \code{method = "stlm_ets"}, which by default is auto-ETS.
-\item \strong{Xregs:} Univariate. Cannot accept Exogenous Regressors (xregs). Xregs are ignored.
-}
+\code{forecast::tbats()} selects the model. The engine sets \code{use.parallel = FALSE},
+which you can change in \code{set_engine()}. TBATS fits the longest stretch without
+missing outcomes, so the fit stops unless that stretch ends at the last
+training row. Impute the outcome first, for example with
+\code{\link[timetk:ts_impute_vec]{timetk::ts_impute_vec()}}.
 
-\strong{stlm_arima}
-\itemize{
-\item \strong{Method:} Uses \code{method = "stlm_arima"}, which by default is auto-ARIMA.
-\item \strong{Xregs:} Multivariate. Can accept Exogenous Regressors (xregs).
-}
+\if{html}{\out{<div class="sourceCode">}}\preformatted{#> function (y, use.box.cox = NULL, use.trend = NULL, use.damped.trend = NULL, 
+#>     seasonal.periods = NULL, use.arma.errors = TRUE, use.parallel = length(y) > 
+#>         1000, num.cores = 2, bc.lower = 0, bc.upper = 1, biasadj = NULL, 
+#>     model = NULL, ...)
+}\if{html}{\out{</div>}}
+
+\strong{stlm_ets and stlm_arima}
+
+By default, \code{forecast::stlm()} selects the ETS or ARIMA model.
+
+\if{html}{\out{<div class="sourceCode">}}\preformatted{#> function (y, s.window = 7 + 4 * seq_len(6), t.window = NULL, robust = FALSE, 
+#>     method = c("ets", "arima"), modelfunction = NULL, model = NULL, etsmodel = "ZZN", 
+#>     lambda = NULL, biasadj = NULL, xreg = NULL, allow.multiplicative.trend = FALSE, 
+#>     x = y, ...)
+}\if{html}{\out{</div>}}
 }
 
 \section{Fit Details}{
 
 
-\strong{Date and Date-Time Variable}
+\strong{Dates}
 
-It's a requirement to have a date or date-time variable as a predictor.
-The \code{fit()} interface accepts date and date-time features and handles them internally.
+Include a date or date-time column as a predictor, for example
+\code{fit(y ~ date)}. The engine sorts the rows by date and takes them as
+consecutive periods of one series. It warns when dates repeat or when the
+series skips periods.
+\code{fit()} with a formula drops the rows with a missing outcome.
+
+\strong{Seasonal periods}
+
+Set each period to one of:
 \itemize{
-\item \code{fit(y ~ date)}
+\item \code{"auto"}: the usual season of the time scale, such as 12 for monthly
+and 7 for daily data. A series with fewer than three such cycles gets the
+next shorter period (3 for monthly data), or 1 when that is too long as well.
+\item A number of rows, such as \code{12} for a yearly season in monthly data.
+\item A time-based phrase, such as \code{"1 year"} or \code{"12 months"}, which gives 12 for
+monthly data. \code{"daily"}, \code{"weekly"} and \code{"yearly"} also work.
 }
 
-\emph{Seasonal Period Specification}
+The fit stops when \code{seasonal_period_1} is \code{1} or \code{"none"}, or when \code{"auto"} or
+a time-based phrase resolves to 1.
 
-The period can be yearly seasonal (e.g. For monthly time stamps, \code{seasonal_period = 12}, \code{seasonal_period = "12 months"}, or \code{seasonal_period = "yearly"}).
-\code{seasonal_period_1} must resolve to a period greater than 1. The fit stops
-when it is \code{1} or \code{"none"}, or when \code{"auto"} or a time-based phrase resolves to 1.
-\code{"auto"} resolves to 1 when the series has fewer than three seasonal cycles.
-There are 3 ways to specify:
-\enumerate{
-\item \code{seasonal_period = "auto"}: A seasonal period is selected based on the periodicity of the data (e.g. 12 if monthly)
-\item \code{seasonal_period = 12}: A numeric frequency. For example, 12 is common for monthly data
-\item \code{seasonal_period = "1 year"}: A time-based phrase. For example, "1 year" would convert to 12 for monthly data.
-}
+\strong{Regressors (xregs)}
 
-\strong{Univariate (No xregs, Exogenous Regressors):}
-
-For univariate analysis, you must include a date or date-time feature. Simply use:
+The \code{stlm_arima} engine accepts regressors. Add them as predictors next to the
+date. The \code{tbats} and \code{stlm_ets} engines ignore them with a message.
 \itemize{
-\item Formula Interface (recommended): \code{fit(y ~ date)} will ignore xreg's.
-\item XY Interface: \code{fit_xy(x = data[,"date"], y = data$y)} will ignore xreg's.
+\item Numeric and logical columns enter as they are. The engine converts
+factors, ordered factors and character columns to dummy variables.
+\item It leaves out date and date-time columns, and columns that are constant
+in the training data.
+\item The data you predict on must have the same regressor columns.
 }
 
-\strong{Multivariate (xregs, Exogenous Regressors)}
+For example, both of these calls use \code{month.lbl} as a regressor:
 \itemize{
-\item The \code{tbats} engine \emph{cannot} accept Xregs.
-\item The \code{stlm_ets} engine \emph{cannot} accept Xregs.
-\item The \code{stlm_arima} engine \emph{can} accept Xregs
+\item \code{fit(y ~ date + month.lbl, data = data)}
+\item \code{fit_xy(data[, c("date", "month.lbl")], y = data$y)}
 }
-
-The \code{xreg} parameter is populated using the \code{fit()} or \code{fit_xy()} function:
-\itemize{
-\item Only \code{factor}, \verb{ordered factor}, and \code{numeric} data will be used as xregs.
-\item Date and Date-time variables are not used as xregs
-\item \code{character} data should be converted to factor.
-}
-
-\emph{Xreg Example:} Suppose you have 3 features:
-\enumerate{
-\item \code{y} (target)
-\item \code{date} (time stamp),
-\item \code{month.lbl} (labeled month as a ordered factor).
-}
-
-The \code{month.lbl} is an exogenous regressor that can be passed to the \code{seasonal_reg()} using
-\code{fit()}:
-\itemize{
-\item \code{fit(y ~ date + month.lbl)} will pass \code{month.lbl} on as an exogenous regressor.
-\item \code{fit_xy(data[,c("date", "month.lbl")], y = data$y)} will pass x, where x is a data frame containing \code{month.lbl}
-and the \code{date} feature. Only \code{month.lbl} will be used as an exogenous regressor.
-}
-
-Note that date or date-time class values are excluded from \code{xreg}.
 }
 
 \examples{
@@ -167,33 +133,32 @@ library(timetk)
 # Data
 taylor_30_min
 
-# Split Data 80/20
+# Split the data 80/20
 splits <- initial_time_split(taylor_30_min, prop = 0.8)
 
-# ---- STLM ETS ----
+# Seasonal decomposition and ETS
 
-# Model Spec
+# Model specification
 model_spec <- seasonal_reg() \%>\%
     set_engine("stlm_ets")
 
-# Fit Spec
+# Fit
 model_fit <- model_spec \%>\%
     fit(log(value) ~ date, data = training(splits))
 model_fit
 
+# Seasonal decomposition and ARIMA
 
-# ---- STLM ARIMA ----
-
-# Model Spec
+# Model specification
 model_spec <- seasonal_reg() \%>\%
     set_engine("stlm_arima")
 
-# Fit Spec
+# Fit
 model_fit <- model_spec \%>\%
     fit(log(value) ~ date, data = training(splits))
 model_fit
 
 }
 \seealso{
-\code{fit.model_spec()}, \code{set_engine()}
+\code{\link[parsnip:fit]{parsnip::fit.model_spec()}}, \code{\link[parsnip:set_engine]{parsnip::set_engine()}}
 }

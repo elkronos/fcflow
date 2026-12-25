@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-temporal_hierarchy.R
 \name{temporal_hierarchy}
 \alias{temporal_hierarchy}
-\title{General Interface for Temporal Hierarchical Forecasting (THIEF) Models}
+\title{General interface for temporal hierarchical forecasting (THIEF) models}
 \usage{
 temporal_hierarchy(
   mode = "regression",
@@ -12,100 +12,104 @@ temporal_hierarchy(
 )
 }
 \arguments{
-\item{mode}{A single character string for the type of model.
-The only possible value for this model is "regression".}
+\item{mode}{The model mode. The only value is "regression".}
 
-\item{seasonal_period}{A seasonal frequency. Uses "auto" by default.
-A character phrase of "auto" or time-based phrase of "2 weeks"
-can be used if a date or date-time variable is provided.
+\item{seasonal_period}{The seasonal period: \code{"auto"} (the default), a number of
+rows such as \code{12}, or a time-based phrase such as \code{"1 year"}.
 See Fit Details below.}
 
-\item{combination_method}{Combination method of temporal hierarchies, taking one of the following values:
+\item{combination_method}{How to combine the forecasts of the levels:
 \itemize{
-\item "struc" - Structural scaling: weights from temporal hierarchy
-\item "mse" - Variance scaling: weights from in-sample MSE
-\item "ols" - Unscaled OLS combination weights
-\item "bu" - Bottom-up combination – i.e., all aggregate forecasts are ignored.
-\item "shr" - GLS using a shrinkage (to block diagonal) estimate of residuals
-\item "sam" - GLS using sample covariance matrix of residuals
+\item "struc" (default): Structural scaling: weights from the temporal hierarchy
+\item "mse": Variance scaling: weights from the in-sample MSE
+\item "ols": Unscaled OLS combination weights
+\item "bu": Bottom-up combination, which ignores all aggregate forecasts
+\item "shr": GLS with a shrinkage (to block diagonal) estimate of residuals
+\item "sam": GLS with the sample covariance matrix of residuals
 }}
 
-\item{use_model}{Model used for forecasting each aggregation level:
+\item{use_model}{The model that forecasts each aggregation level:
 \itemize{
-\item "ets" - exponential smoothing
-\item "arima" - arima
-\item "theta" - theta
-\item "naive" - random walk forecasts
-\item "snaive" - seasonal naive forecasts, based on the last year of observed data
+\item "ets" (default): exponential smoothing
+\item "arima": ARIMA
+\item "theta": theta
+\item "naive": random walk forecasts
+\item "snaive": seasonal naive forecasts, which repeat the last season
 }}
 }
+\value{
+A parsnip model specification of class \code{temporal_hierarchy}.
+}
 \description{
-\code{temporal_hierarchy()} is a way to generate a \emph{specification} of an Temporal Hierarchical Forecasting model
-before fitting and allows the model to be created using
-different packages. Currently the only package is \code{thief}. Note this
-function requires the \code{thief} package to be installed.
+\code{temporal_hierarchy()} creates a \emph{specification} of a temporal hierarchical
+forecasting model, which forecasts the series at several levels of time aggregation
+and combines the results. Its engine requires the \code{thief} package.
 }
 \details{
-Models can be created using the following \emph{engines}:
+Choose an engine with \code{set_engine()}. Without it, the engine is "thief":
 \itemize{
-\item "thief" (default) - Connects to \code{thief::thief()}
+\item "thief": \code{thief::thief()}
 }
 }
 \section{Engine Details}{
 
 
-The standardized parameter names in \code{fcflow} can be mapped to their original
-names in each engine:\tabular{ll}{
+The model arguments map to these engine arguments:\tabular{ll}{
    fcflow \tab thief::thief() \cr
    combination_method \tab comb \cr
    use_model \tab usemodel \cr
 }
 
 
-Other options can be set using \code{set_engine()}.
+Set other options with \code{set_engine()}.
 
-\strong{thief (default engine)}
+\strong{thief}
 
 The engine uses \code{thief::thief()}.
 
-Function Parameters:
+Function parameters:
 
-\if{html}{\out{<div class="sourceCode">}}\preformatted{#> function (y, m = frequency(y), h = m * 2, comb = c("struc", "mse", "ols", 
+\if{html}{\out{<div class="sourceCode">}}\preformatted{#> function (y, m = NULL, h = frequency(y) * 2, comb = c("struc", "mse", "ols", 
 #>     "bu", "shr", "sam"), usemodel = c("ets", "arima", "theta", "naive", 
 #>     "snaive"), forecastfunction = NULL, aggregatelist = NULL, ...)
 }\if{html}{\out{</div>}}
 
-Other options and argument can be set using \code{set_engine()}.
-
-Parameter Notes:
-\itemize{
-\item \code{xreg} - This model is not set up to use exogenous regressors. Only univariate
-models will be fit.
-}
+The model needs a seasonal period above 1 and at least two seasons of data. With
+fewer than three, set \code{seasonal_period} to a number, because \code{"auto"} can choose 1. If
+\code{new_data} has more rows than two seasonal periods, \code{predict()} fits the model again
+to the training outcome for that horizon, unless you set a longer \code{h} in
+\code{set_engine()}.
 }
 
 \section{Fit Details}{
 
 
-\strong{Date and Date-Time Variable}
+\strong{Dates}
 
-It's a requirement to have a date or date-time variable as a predictor.
-The \code{fit()} interface accepts date and date-time features and handles them internally.
+Include a date or date-time column as a predictor, for example
+\code{fit(y ~ date)}.
+
+The engine sorts the rows by date and takes them as consecutive periods of
+one series. It warns when dates repeat or when the series skips periods. For
+several series, fit one model per series, for example with \code{\link[=fc_nested_fit]{fc_nested_fit()}}.
+
+\strong{Seasonal period}
+
+Set \code{seasonal_period} to one of:
 \itemize{
-\item \code{fit(y ~ date)}
+\item \code{"auto"}: the usual season of the time scale, such as 12 for monthly
+and 7 for daily data. A series with fewer than three such cycles gets the
+next shorter period (3 for monthly data), or 1 when that is too long as well.
+\item A number of rows, such as \code{12} for a yearly season in monthly data.
+\item A time-based phrase, such as \code{"1 year"} or \code{"12 months"}, which gives 12 for
+monthly data. \code{"daily"}, \code{"weekly"} and \code{"yearly"} also work.
 }
 
-\strong{Univariate:}
+The period must be greater than 1: \code{fit()} stops with \code{1} or \code{"none"}.
 
-For univariate analysis, you must include a date or date-time feature. Simply use:
-\itemize{
-\item Formula Interface (recommended): \code{fit(y ~ date)} will ignore xreg's.
-\item XY Interface: \code{fit_xy(x = data[,"date"], y = data$y)} will ignore xreg's.
-}
+\strong{Regressors}
 
-\strong{Multivariate (xregs, Exogenous Regressors)}
-
-This model is not set up for use with exogenous regressors.
+This model is univariate. It ignores predictors other than the date column.
 }
 
 \examples{
@@ -120,31 +124,28 @@ library(thief)
 m750 <- m4_monthly \%>\% filter(id == "M750")
 m750
 
-# Split Data 80/20
+# Split data 80/20
 splits <- initial_time_split(m750, prop = 0.8)
 
-# ---- HIERARCHICAL ----
+# Temporal hierarchy
 
-# Model Spec - The default parameters are all set
-# to "auto" if none are provided
+# Model spec with the defaults: combination_method = "struc",
+# use_model = "ets"
 model_spec <- temporal_hierarchy() \%>\%
     set_engine("thief")
 
-# Fit Spec
+# Fit
 model_fit <- model_spec \%>\%
     fit(log(value) ~ date, data = training(splits))
 model_fit
-
-
-
 \dontshow{\}) # examplesIf}
 }
 \references{
 \itemize{
-\item{For forecasting with temporal hierarchies see: Athanasopoulos G., Hyndman R.J., Kourentzes N., Petropoulos F. (2017) Forecasting with Temporal Hierarchies. \emph{European Journal of Operational research}, \bold{262}(\bold{1}), 60-74.}
-\item{For combination operators see: Kourentzes N., Barrow B.K., Crone S.F. (2014) Neural network ensemble operators for time series forecasting. \emph{Expert Systems with Applications}, \bold{41}(\bold{9}), 4235-4244.}
+\item For forecasting with temporal hierarchies see: Athanasopoulos G., Hyndman R.J., Kourentzes N., Petropoulos F. (2017) Forecasting with Temporal Hierarchies. \emph{European Journal of Operational Research}, 262(1), 60-74.
+\item For combination operators see: Kourentzes N., Barrow B.K., Crone S.F. (2014) Neural network ensemble operators for time series forecasting. \emph{Expert Systems with Applications}, 41(9), 4235-4244.
 }
 }
 \seealso{
-\code{fit.model_spec()}, \code{set_engine()}
+\code{\link[parsnip:fit]{parsnip::fit.model_spec()}}, \code{\link[parsnip:set_engine]{parsnip::set_engine()}}
 }

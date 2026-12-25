@@ -1,32 +1,37 @@
-#' Developer Tools for preparing XREGS (Regressors)
+#' Create a recipe for external regressors
 #'
-#' These functions are designed to assist developers in extending the `fcflow`
-#' package. `create_xregs_recipe()` makes it simple to automate conversion
-#' of raw un-encoded features to machine-learning ready features.
+#' Builds a recipe that turns raw predictors into numeric columns a model can use as
+#' external regressors (xregs). Use it in the fit function of a new model.
 #'
-#' @param data A data frame
-#' @param prepare Whether or not to run `recipes::prep()` on the final recipe.
-#'  Default is to prepare. User can set this to FALSE to return an un prepared recipe.
-#' @param clean_names Uses `janitor::clean_names()` to process the names and improve robustness
-#' to failure during dummy (one-hot) encoding step.
-#' @param dummy_encode Should `factors` (categorical data) be
-#' @param one_hot If `dummy_encode = TRUE`, should the encoding return
-#'  one column for each feature or one less column than each feature. Default is `FALSE`.
+#' @param data A data frame of predictors.
+#' @param prepare `TRUE` (default) runs `recipes::prep()` on the recipe. Set to
+#'  `FALSE` to get the unprepared recipe.
+#' @param clean_names `TRUE` (default) cleans the column names with
+#'  `janitor::make_clean_names()`. Spaces and special characters can otherwise make
+#'  the dummy encoding fail.
+#' @param dummy_encode `TRUE` (default) converts factor and character columns to
+#'  dummy variables.
+#' @param one_hot With `dummy_encode = TRUE`, `TRUE` makes one column per level and
+#'  `FALSE` (default) makes one column fewer than there are levels.
 #'
-#' @return A `recipe` in either prepared or un-prepared format. A prepared
-#'  recipe that leaves no regressors (for example when every column has zero
-#'  variance) returns `NULL` with a message. The message is shown at most
-#'  once every 8 hours in a session.
+#' @return A `recipe`, prepared or not, or `NULL` when there are no regressors to
+#'  use:
+#'
+#'  - `data` has a date column and nothing else.
+#'  - A prepared recipe leaves no columns, for example because every column is
+#'    constant. A message says so, at most once every 8 hours in a session.
+#'  - The recipe fails. A warning gives the reason.
 #'
 #' @details
 #'
-#' The default recipe contains steps to:
+#' The recipe has these steps:
 #'
-#' 1. Remove date features
-#' 2. Clean the column names removing spaces and bad characters
-#' 3. Convert ordered factors to regular factors
-#' 4. Convert factors to dummy variables
-#' 5. Remove any variables that have zero variance
+#' 1. Clean the column names.
+#' 2. Remove constant columns.
+#' 3. Convert ordered factors to unordered factors.
+#' 4. Convert factor and character columns to dummy variables.
+#' 5. Remove date columns.
+#' 6. Remove columns that are constant after the earlier steps.
 #'
 #' @examples
 #' library(dplyr)
@@ -43,10 +48,10 @@
 #' # Create default recipe
 #' xreg_recipe_spec <- create_xreg_recipe(predictors, prepare = TRUE)
 #'
-#' # Extracts the preprocessed training data from the recipe (used in your fit function)
+#' # Get the processed training data (for your fit function)
 #' juice_xreg_recipe(xreg_recipe_spec)
 #'
-#' # Applies the prepared recipe to new data (used in your predict function)
+#' # Apply the prepared recipe to new data (for your predict function)
 #' bake_xreg_recipe(xreg_recipe_spec, new_data = predictors)
 #'
 #' @export
@@ -79,24 +84,25 @@ create_xreg_recipe.data.frame <- function(data, prepare = TRUE,
 }
 
 
-#' Developer Tools for processing XREGS (Regressors)
+#' Process external regressors with a recipe
 #'
-#' Wrappers for using `recipes::bake()` to process new data or, with
-#' `juice_xreg_recipe()`, the training data (`new_data = NULL`),
-#' returning data in either `data frame` or `matrix` format (Common formats needed
-#' for machine learning algorithms).
+#' `juice_xreg_recipe()` returns the processed training data, for your fit function.
+#' `bake_xreg_recipe()` processes new data, for your predict function. Both
+#' take a recipe from [create_xreg_recipe()].
 #'
-#' @param recipe A prepared recipe
-#' @param new_data Data to be processed by a recipe
+#' @param recipe A prepared recipe, or `NULL`.
+#' @param new_data A data frame to process with the recipe.
 #' @param format One of:
-#'  - `tbl`: Returns a tibble (data.frame)
-#'  - `matrix`: Returns a matrix
+#'  - `"tbl"` (default): Returns a tibble.
+#'  - `"matrix"`: Returns a matrix. Logical data become numeric, and a column named
+#'    `drift` becomes `xreg_drift`, because the forecast package reserves that name.
 #'
-#' @return Data in either the `tbl` (data.frame) or `matrix` formats. When the
-#'  recipe leaves no columns, `juice_xreg_recipe()` returns `NULL` with a
-#'  message (shown at most once every 8 hours in a session), and
-#'  `bake_xreg_recipe()` returns data with no columns.
+#' @return A tibble or a matrix, or `NULL` when `recipe` is `NULL`.
 #'
+#'  When the recipe leaves no columns, `juice_xreg_recipe()` returns `NULL` with a
+#'  message (at most once every 8 hours in a session), and `bake_xreg_recipe()`
+#'  returns data with no columns. When the recipe fails, `juice_xreg_recipe()`
+#'  returns `NULL` with a warning, and `bake_xreg_recipe()` stops.
 #'
 #' @examples
 #' library(dplyr)
@@ -113,12 +119,11 @@ create_xreg_recipe.data.frame <- function(data, prepare = TRUE,
 #' # Create default recipe
 #' xreg_recipe_spec <- create_xreg_recipe(predictors, prepare = TRUE)
 #'
-#' # Extracts the preprocessed training data from the recipe (used in your fit function)
+#' # Get the processed training data (for your fit function)
 #' juice_xreg_recipe(xreg_recipe_spec)
 #'
-#' # Applies the prepared recipe to new data (used in your predict function)
+#' # Apply the prepared recipe to new data (for your predict function)
 #' bake_xreg_recipe(xreg_recipe_spec, new_data = predictors)
-#'
 #'
 #' @name recipe_helpers
 NULL

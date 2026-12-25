@@ -1,10 +1,11 @@
 # PARSNIP HELPERS ----
 
-#' Pulls the Formula from a Fitted Parsnip Model Object
+#' Get the formula of a fitted parsnip model
 #'
-#' @param object A fitted parsnip model `model_fit` object
+#' @param object A fitted parsnip model (class `model_fit`).
 #'
-#' @return A formula using `stats::formula()`
+#' @return The formula the model was fitted with. The function stops when the fitted
+#'  model does not store one. Use a workflow for such a model.
 #'
 #' @export
 pull_parsnip_preprocessor <- function(object) {

@@ -1,16 +1,23 @@
-#' Developer Tools for parsing date and date-time information
+#' Find the date column and seasonal period of a data frame
 #'
-#' These functions are designed to assist developers in extending the `fcflow`
-#' package.
+#' Use these functions when you write the fit function of a new model.
+#' `parse_index_from_data()` finds the date column, and
+#' `parse_period_from_index()` turns a period such as "1 year" into a number of rows.
 #'
-#' @param data A data frame
-#' @param period A period to calculate from the time index. Numeric values are returned as-is.
-#'  "auto" guesses a numeric value from the index. A time-based phrase (e.g. "7 days") calculates
-#'  the number of timestamps that typically occur within the time-based phrase.
+#' @param data A data frame with a date or date-time column.
+#' @param period The period to calculate. One of:
+#'
+#'  - A number, returned as is.
+#'  - `"auto"`, which picks a period from the time scale of the dates.
+#'  - A time phrase, such as `"7 days"`, which gives the number of rows that a
+#'    window of this length usually holds. `"daily"`, `"weekly"` and `"yearly"`
+#'    stand for `"1 day"`, `"1 week"` and `"1 year"`.
+#'  - `"none"`, which gives 1 (no seasonal period).
 #'
 #' @return
-#' - parse_index_from_data(): Returns a tibble containing the date or date-time column.
-#' - parse_period_from_index(): Returns the numeric period from a tibble containing the index.
+#' - `parse_index_from_data()`: A tibble with the first date or date-time column.
+#'   It stops when `data` has none.
+#' - `parse_period_from_index()`: The period as a number.
 #'
 #' @examples
 #' library(dplyr)
@@ -116,15 +123,17 @@ index_frequency <- function(idx, period) {
         return(timetk::tk_get_frequency(idx, period, message = TRUE))
     }
 
+    rows <- clock_change_rows(idx)
+
     count_rows <- function(unit) {
         # floor_date() starts periods of several units again every month, day or
         # hour: it cuts a year into 8 and 4 months for "8 months"
         window <- period_windows(idx, unit)
         bucket <- if (is.null(window) || window$n == 1) lubridate::floor_date(idx, unit) else window$number
-        n      <- tabulate(match(bucket, unique(bucket)))
+        n      <- as.vector(rowsum(rows, match(bucket, unique(bucket))))
         if (length(n) < 3) {
             # 11 + 11 months in two calendar years: count the first 12 months
-            first <- if (!is.null(window) && max(window$number) >= 1) sum(window$number == 0) else 0
+            first <- if (!is.null(window) && max(window$number) >= 1) sum(rows[window$number == 0]) else 0
             return(min(max(n, first), window$most))
         }
         # Between two whole numbers, such as 13 and 14 weeks per quarter or
@@ -150,6 +159,24 @@ index_frequency <- function(idx, period) {
     }
     message("frequency = 1 (Number of observations insufficient for higher frequencies.")
     1
+}
+
+# How many rows each of the sorted dates `idx` counts for: 1, except at a clock
+# change that a series passes without a gap. An hourly series has 23 rows on the
+# day the clocks go forward and 25 on the day they go back, and its season is
+# 24. The first row after the change stands for the hour that was left out as
+# well (2 rows), or repeats one (0 rows).
+clock_change_rows <- function(idx) {
+    rows <- rep(1, length(idx))
+    if (!inherits(idx, "POSIXct")) return(rows)
+
+    secs   <- as.numeric(idx)
+    change <- diff(as.numeric(lubridate::force_tz(idx, "UTC")) - secs)
+    steps  <- diff(secs)
+    step   <- stats::median(steps)
+    at     <- which(change != 0 & abs(steps - step) < 1e-6 * step)
+    rows[at + 1] <- pmax(1 + round(change[at] / step), 0)
+    rows
 }
 
 # Windows of a period such as "8 months", counted from the first of the sorted

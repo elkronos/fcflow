@@ -2,19 +2,29 @@
 % Please edit documentation in R/dev-model_descriptions.R
 \name{get_model_description}
 \alias{get_model_description}
-\title{Get model descriptions for parsnip, workflows & fcflow objects}
+\title{Get the description of a model}
 \usage{
 get_model_description(object, indicate_training = FALSE, upper_case = TRUE)
 }
 \arguments{
-\item{object}{Parsnip or workflow objects}
+\item{object}{A parsnip model specification, a fitted parsnip model or a
+workflow.}
 
-\item{indicate_training}{Whether or not to indicate if the model has been trained}
+\item{indicate_training}{Set to \code{TRUE} to append "(Trained)" or "(Not Trained)".
+Default: \code{FALSE}.}
 
-\item{upper_case}{Whether to return upper or lower case model descriptions}
+\item{upper_case}{\code{TRUE} (default) returns the description in upper case,
+\code{FALSE} in lower case.}
+}
+\value{
+A string. Fitted fcflow models return the description that their fit
+function stored, and models from \code{\link[=recursive]{recursive()}} get the prefix "RECURSIVE".
+Other objects return the engine name. A workflow you have not fitted returns the
+class of its model, such as "LINEAR_REG".
 }
 \description{
-Get model descriptions for parsnip, workflows & fcflow objects
+Returns the short text that fcflow shows for a model, such as
+\code{"ARIMA(0,1,1)(0,1,1)[12]"}.
 }
 \examples{
 library(dplyr)

@@ -1,0 +1,106 @@
+---
+title: "One model per series"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{One model per series}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+    collapse = TRUE, comment = "#>", message = FALSE, warning = FALSE,
+    fig.width = 7, fig.height = 4, fig.align = "center", out.width = "100%"
+)
+```
+
+Nested forecasting fits your models to each series on its own and keeps the best one for each. You pay one fit per model and series.
+
+```{r}
+library(fcflow)
+library(parsnip)
+library(recipes)
+library(workflows)
+library(timetk)
+library(dplyr)
+
+sales <- walmart_sales_weekly %>%
+    select(id, date = Date, value = Weekly_Sales)
+```
+
+## Prepare the data
+
+You make three calls. `extend_timeseries()` adds the future dates, `nest_timeseries()` puts each series in its own row, and `split_nested_timeseries()` sets the test rows apart.
+
+```{r}
+nested <- sales %>%
+    extend_timeseries(.id_var = id, .date_var = date, .length_future = 26) %>%
+    nest_timeseries(.id_var = id, .length_future = 26) %>%
+    split_nested_timeseries(.length_test = 26)
+
+nested
+```
+
+## Fit and compare
+
+Write each model as a workflow. Take the recipe's template from one training split with `extract_nested_train_split()`. Leave the id out of the recipe, because each fit sees one series.
+
+```{r}
+template <- extract_nested_train_split(nested)
+
+wf_ets <- workflow() %>%
+    add_recipe(recipe(value ~ date, template)) %>%
+    add_model(exp_smoothing() %>% set_engine("ets"))
+
+wf_last_year <- workflow() %>%
+    add_recipe(recipe(value ~ date, template)) %>%
+    add_model(naive_reg(seasonal_period = 52) %>% set_engine("snaive"))
+
+fitted <- nested %>%
+    fc_nested_fit(ETS = wf_ets, "Last year" = wf_last_year)
+
+fitted %>% extract_nested_test_accuracy() %>% select(id, .model_desc, mae, rmse)
+```
+
+## Read the logs
+
+If a model fails for one series, the others carry on. fcflow writes the failure to a log. Read it before you trust the results.
+
+```{r}
+fitted %>% extract_nested_error_report()
+fitted %>% extract_nested_warning_report() %>% select(id, .stage)
+```
+
+An empty error report means that every model fitted. The two warnings come from `rsq`: a constant ETS forecast has no correlation with the actual values, so fcflow returns `NA` for that metric.
+
+## Keep the best model
+
+```{r}
+best <- fitted %>% fc_nested_select_best(metric = "rmse")
+
+best %>% extract_nested_best_model_report() %>% select(id, .model_desc, rmse)
+```
+
+You select on the test set, so the test error of the winner is too low. Expect a larger error in the future, above all if you compare many models.
+
+## Refit and forecast
+
+```{r, fig.height = 7}
+refit <- best %>% fc_nested_refit()
+
+refit %>%
+    extract_nested_future_forecast() %>%
+    group_by(id) %>%
+    plot_fc_forecast(.facet_ncol = 2, .interactive = FALSE)
+```
+
+Call `fc_nested_forecast()` for a new horizon or another `conf_interval`. You do not have to fit again.
+
+```{r}
+refit %>%
+    fc_nested_forecast(h = 8, conf_interval = 0.8) %>%
+    filter(.key == "prediction") %>%
+    head(3)
+```
+
+For hundreds of series, run the fits in parallel. [Tuning and parallel processing](parallel.html) covers the setup.

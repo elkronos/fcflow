@@ -2,136 +2,116 @@
 % Please edit documentation in R/parsnip-naive_reg.R
 \name{naive_reg}
 \alias{naive_reg}
-\title{General Interface for NAIVE Forecast Models}
+\title{General interface for NAIVE forecast models}
 \usage{
 naive_reg(mode = "regression", id = NULL, seasonal_period = NULL)
 }
 \arguments{
-\item{mode}{A single character string for the type of model.
-The only possible value for this model is "regression".}
+\item{mode}{The model mode. The only value is "regression".}
 
-\item{id}{An optional quoted column name (e.g. "id") for
-identifying multiple time series (i.e. panel data). It names a column,
-so it cannot be tuned.}
+\item{id}{The name of the column that identifies each series in panel data, as
+a string (for example "id"). You cannot tune it.}
 
-\item{seasonal_period}{SNAIVE only. A seasonal frequency. Uses "auto" by default.
-A character phrase of "auto" or time-based phrase of "2 weeks"
-can be used if a date or date-time variable is provided.
+\item{seasonal_period}{SNAIVE only. The seasonal period: \code{"auto"} (the default), a number of
+rows such as \code{12}, or a time-based phrase such as \code{"1 year"}.
 See Fit Details below.}
 }
+\value{
+A parsnip model specification of class \code{naive_reg}.
+}
 \description{
-\code{naive_reg()} is a way to generate a \emph{specification} of an NAIVE or SNAIVE model
-before fitting and allows the model to be created using
-different packages.
+\code{naive_reg()} creates a \emph{specification} of a NAIVE or seasonal NAIVE (SNAIVE) model.
 }
 \details{
-The data given to the function are not saved and are only used
-to determine the \emph{mode} of the model. For \code{naive_reg()}, the
-mode will always be "regression".
-
-The model can be created using the \code{fit()} function using the
-following \emph{engines}:
+Choose an engine with \code{set_engine()}. Without it, the engine is "naive":
 \itemize{
-\item "naive" (default) - Performs a NAIVE forecast
-\item "snaive" - Performs a Seasonal NAIVE forecast
+\item "naive": NAIVE forecast
+\item "snaive": Seasonal NAIVE forecast
 }
 }
 \section{Engine Details}{
 
 
-\strong{naive (default engine)}
+\strong{naive}
+
+The engine uses \code{\link[=naive_fit_impl]{naive_fit_impl()}}. It repeats the last observation of each series.
 \itemize{
-\item The engine uses \code{\link[=naive_fit_impl]{naive_fit_impl()}}
-\item The NAIVE implementation uses the last observation and forecasts this value forward.
-When a series ends with missing values, it uses the last non-missing
-value and warns.
-\item The \code{id} can be used to distinguish multiple time series contained in
-the data
-\item The \code{seasonal_period} is not used but provided for consistency with the SNAIVE
-implementation
+\item For a series that ends with missing values, it uses the last non-missing value.
+\code{fit_xy()} and a workflow with a recipe also warn. The formula interface of
+\code{fit()} drops those rows first, so you get no warning.
+\item It ignores \code{seasonal_period}.
 }
 
-\strong{snaive (default engine)}
+\strong{snaive}
+
+The engine uses \code{\link[=snaive_fit_impl]{snaive_fit_impl()}}. It repeats the last season of each series,
+with \code{seasonal_period} observations per season.
 \itemize{
-\item The engine uses \code{\link[=snaive_fit_impl]{snaive_fit_impl()}}
-\item The SNAIVE implementation uses the last seasonal series in the data
-and forecasts this sequence of observations forward
-\item The \code{id} can be used to distinguish multiple time series contained in
-the data
-\item The \code{seasonal_period} is used to determine how far back to define the repeated
-series. This can be a numeric value (e.g. 28) or a period (e.g. "1 month")
-\item Seasonal positions come from the dates, so rows missing from the data do
-not shift the season, and each forecast is placed by its own date. Each
-position uses the most recent non-missing value at that position, with a
-warning when it comes from before the last season. Positions with no value
-at all (for example in a series shorter than one season) forecast \code{NA},
-with a warning. The in-sample fitted values, which calibration uses for
-dates inside the training data, are placed the same way: each is the
-value one season earlier, or \code{NA} when that row is missing.
-\item Seasonal positions follow the order of the dates instead for a series
-that is regular in rows but not in calendar time: more than 10\% of its
-spacings are not whole multiples of the median spacing (semi-monthly or
-dekadal data), or gaps recur in every season, as weekends do in
-business-day data, nights in intraday data and Sundays in a 6-day week.
-Gaps count as recurring when \code{seasonal_period} consecutive dates span
-more than 1.25 times \code{seasonal_period} median spacings, or, in a series
-with at least three seasons, when dates \code{seasonal_period} rows apart are
-the same number of spacings apart more often than the date
-\code{seasonal_period} spacings before a date is present. Each series of a
-panel is checked on its own. The earliest
-\code{new_data} date of such a series takes the position after its last
-training date. A row missing from its last season shifts the season, so
-keep such rows (a holiday, for example) with a missing value: the
-formula interface of \code{fit()} drops them, while \code{fit_xy()} and a workflow
-with a recipe keep them.
+\item Seasonal positions come from the dates, so rows missing from the data do not
+shift the season.
+\item Each position uses its most recent non-missing value, with a warning if that
+value comes from before the last season. The formula interface of \code{fit()} drops rows
+with a missing outcome, so there the last season ends at the last non-missing value.
+A position with no value, for example in a
+series shorter than one season, forecasts \code{NA} with a warning.
+\item Each in-sample fitted value is the value one season earlier, or \code{NA} if that row is
+missing. Calibration uses these values for dates inside the training data.
 }
+
+Some series are regular in rows but not in calendar time. Their seasonal positions
+follow the order of the dates instead. The engine checks each series of
+a panel on its own, and uses row order if:
+\itemize{
+\item more than 10\% of the spacings are not whole multiples of the median spacing,
+as in semi-monthly or dekadal data, or
+\item gaps recur in every season, as weekends do in business-day data, nights in intraday
+data and Sundays in a 6-day week. \code{seasonal_period} rows then span more than 1.25
+times \code{seasonal_period} median spacings. Smaller recurring gaps need at least three
+seasons of data to be detected.
+}
+
+The earliest \code{new_data} date of such a series takes the position after its last
+training date. A row missing from its last season shifts the season, so keep that row
+(a holiday, for example) with a missing value. The formula interface of \code{fit()} drops
+such rows; \code{fit_xy()} and a workflow with a recipe keep them.
 }
 
 \section{Fit Details}{
 
 
-\strong{Date and Date-Time Variable}
+\strong{Dates}
 
-It's a requirement to have a date or date-time variable as a predictor.
-The \code{fit()} interface accepts date and date-time features and handles them internally.
+Include a date or date-time column as a predictor, for example
+\code{fit(y ~ date)}.
+
+\strong{Panel data}
+
+Set \code{id} to the column that identifies each series, and include that column as
+a predictor:
 \itemize{
-\item \code{fit(y ~ date)}
+\item \code{naive_reg(id = "series_id")} names the column.
+\item \code{fit(y ~ date + series_id)} supplies it.
 }
 
-\strong{ID features (Multiple Time Series, Panel Data)}
+\strong{Seasonal period (snaive)}
 
-The \code{id} parameter is populated using the \code{fit()} or \code{fit_xy()} function:
-
-\emph{ID Example:} Suppose you have 3 features:
-\enumerate{
-\item \code{y} (target)
-\item \code{date} (time stamp),
-\item \code{series_id} (a unique identifer that identifies each time series in your data).
-}
-
-The \code{series_id} can be passed to the \code{naive_reg()} using
-\code{fit()}:
+Set \code{seasonal_period} to one of:
 \itemize{
-\item \code{naive_reg(id = "series_id")} specifes that the \code{series_id} column should be used
-to identify each time series.
-\item \code{fit(y ~ date + series_id)} will pass \code{series_id} on to the underlying
-naive or snaive functions.
+\item \code{"auto"}: the usual season of the time scale, such as 12 for monthly
+and 7 for daily data. A series with fewer than three such cycles gets the
+next shorter period (3 for monthly data), or 1 when that is too long as well.
+\item A number of rows, such as \code{12} for a yearly season in monthly data.
+\item A time-based phrase, such as \code{"1 year"} or \code{"12 months"}, which gives 12 for
+monthly data. \code{"daily"}, \code{"weekly"} and \code{"yearly"} also work.
+\item \code{1} or \code{"none"}: no seasonality.
 }
 
-\strong{Seasonal Period Specification (snaive)}
+A season is a whole number of observations, so fcflow rounds the period.
 
-The period can be non-seasonal (\verb{seasonal_period = 1 or "none"}) or
-yearly seasonal (e.g. For monthly time stamps, \code{seasonal_period = 12}, \code{seasonal_period = "12 months"}, or \code{seasonal_period = "yearly"}).
-There are 3 ways to specify:
-\enumerate{
-\item \code{seasonal_period = "auto"}: A seasonal period is selected based on the periodicity of the data (e.g. 12 if monthly)
-\item \code{seasonal_period = 12}: A numeric frequency. For example, 12 is common for monthly data
-\item \code{seasonal_period = "1 year"}: A time-based phrase. For example, "1 year" would convert to 12 for monthly data.
-}
+\strong{Regressors}
 
-\strong{External Regressors (Xregs)}
-
-These models are univariate. No xregs are used in the modeling process.
+These models are univariate. They ignore predictors other than the date and
+\code{id} columns.
 }
 
 \examples{
@@ -144,36 +124,35 @@ library(timetk)
 m750 <- m4_monthly \%>\% filter(id == "M750")
 m750
 
-# Split Data 80/20
+# Split data 80/20
 splits <- initial_time_split(m750, prop = 0.8)
 
-# ---- NAIVE ----
+# NAIVE
 
-# Model Spec
+# Model spec
 model_spec <- naive_reg() \%>\%
     set_engine("naive")
 
-# Fit Spec
+# Fit
 model_fit <- model_spec \%>\%
     fit(log(value) ~ date, data = training(splits))
 model_fit
 
+# Seasonal naive
 
-# ---- SEASONAL NAIVE ----
-
-# Model Spec
+# Model spec
 model_spec <- naive_reg(
         id = "id",
         seasonal_period = 12
     ) \%>\%
     set_engine("snaive")
 
-# Fit Spec
+# Fit
 model_fit <- model_spec \%>\%
     fit(log(value) ~ date + id, data = training(splits))
 model_fit
 
 }
 \seealso{
-\code{fit.model_spec()}, \code{set_engine()}
+\code{\link[parsnip:fit]{parsnip::fit.model_spec()}}, \code{\link[parsnip:set_engine]{parsnip::set_engine()}}
 }

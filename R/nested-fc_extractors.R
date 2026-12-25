@@ -1,29 +1,44 @@
 # NESTED TEST ACCURACY / TEST FORECAST / ERROR REPORTING ----
 
-#' Log Extractor Functions for Nested Model Tables
+#' Extract results from a Nested Model Table
 #'
 #' @description
-#' Extract logged information calculated during the `fc_nested_fit()`,
-#' `fc_nested_select_best()`, and `fc_nested_refit()` processes.
+#' Get the results that [fc_nested_fit()], [fc_nested_select_best()] and
+#' [fc_nested_refit()] log in a Nested Model Table, or the models and data of one
+#' time series.
 #'
-#' @param object A nested model table
-#' @param .include_actual Whether or not to include the actual data in the extracted forecast.
-#'  Default: TRUE.
-#' @param .id_subset Can supply a vector of id's to extract forcasts for one or more id's,
-#'  rather than extracting all forecasts. If `NULL`, extracts forecasts for all id's.
-#' @param .row_id The row number to extract from the nested data.
+#' @param object A Nested Model Table. `extract_nested_error_report()` and
+#'  `extract_nested_warning_report()` also take a result of [fc_nested_forecast()].
+#'  The two split functions also take data from [split_nested_timeseries()].
+#' @param .include_actual `TRUE` (default) includes the actual data in the
+#'  forecast. `FALSE` returns the predictions only.
+#' @param .id_subset A vector of ids to return forecasts for. `NULL` (default)
+#'  returns all ids.
+#' @param .row_id The row number of the time series in the nested data. Default: 1.
+#'
+#' @return
+#' A tibble, or `NULL` when the step that logs the result has not run:
+#'
+#' - `extract_nested_test_accuracy()` and `extract_nested_test_forecast()`: the accuracy
+#'   and forecast on the test splits, from the fit.
+#' - `extract_nested_best_model_report()`: the best model per id with its accuracy.
+#' - `extract_nested_future_forecast()`: the forecast of `.future_data`, from the refit.
+#' - `extract_nested_error_report()` and `extract_nested_warning_report()`: the errors
+#'   and warnings of the last fit or refit.
+#' - `extract_nested_fc_table()`: the Model Table of one time series, with its id.
+#' - `extract_nested_train_split()` and `extract_nested_test_split()`: the training
+#'   and testing rows of one time series.
 #'
 #' @details
-#' `extract_nested_error_report()` returns one row per failed model and stage with the
-#' columns: the id column, `.model_id`, `.model_desc`, `.stage` and `.error_desc`.
-#' The stage is `"fit"`, `"calibration"`, `"accuracy"` or `"test_forecast"` after [fc_nested_fit()],
-#' `"fit"` or `"future_forecast"` after [fc_nested_refit()], and `"forecast"` in the
-#' `"error_tbl"` attribute of [fc_nested_forecast()] results.
+#' `extract_nested_error_report()` returns one row per failed model and stage, with
+#' the id column, `.model_id`, `.model_desc`, `.stage` and `.error_desc`.
+#' The stage is `"fit"`, `"calibration"`, `"accuracy"` or `"test_forecast"` after
+#' [fc_nested_fit()], `"fit"` or `"future_forecast"` after [fc_nested_refit()], and
+#' `"forecast"` for a result of [fc_nested_forecast()].
 #'
 #' `extract_nested_warning_report()` returns one row per warning, with the text in
 #' `.warning_desc`. `.model_id` is `NA` for a warning of a step that runs all models of
-#' an id together; the text then names the model. It also takes a result of
-#' [fc_nested_forecast()].
+#' an id together.
 #'
 #' @name log_extractors
 

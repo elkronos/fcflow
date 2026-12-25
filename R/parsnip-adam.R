@@ -1,192 +1,143 @@
-#' General Interface for ADAM Regression Models
+#' General interface for ADAM regression models
 #'
-#' `adam_reg()` is a way to generate a _specification_ of an ADAM model
-#'  before fitting and allows the model to be created using
-#'  different packages. Currently the only package is `smooth`.
+#' `adam_reg()` creates a _specification_ of an ADAM model, which combines ETS and
+#'  ARIMA components. Its engines require the `smooth` package.
 #'
-#' @param mode A single character string for the type of model.
-#'  The only possible value for this model is "regression".
-#' @param seasonal_period A seasonal frequency. Uses "auto" by default.
-#'  A character phrase of "auto" or time-based phrase of "2 weeks"
-#'  can be used if a date or date-time variable is provided.
+#' @param mode The model mode. The only value is "regression".
+#' @param seasonal_period The seasonal period: `"auto"` (the default), a number of
+#'  rows such as `12`, or a time-based phrase such as `"1 year"`.
 #'  See Fit Details below.
-#' @param non_seasonal_ar The order of the non-seasonal auto-regressive (AR) terms. Often denoted "p" in pdq-notation.
-#' @param non_seasonal_differences The order of integration for non-seasonal differencing. Often denoted "d" in pdq-notation.
-#' @param non_seasonal_ma The order of the non-seasonal moving average (MA) terms. Often denoted "q" in pdq-notation.
-#' @param seasonal_ar The order of the seasonal auto-regressive (SAR) terms. Often denoted "P" in PDQ-notation.
-#' @param seasonal_differences The order of integration for seasonal differencing. Often denoted "D" in PDQ-notation.
-#' @param seasonal_ma The order of the seasonal moving average (SMA) terms. Often denoted "Q" in PDQ-notation.
-#' @param ets_model The type of ETS model. The first letter stands for the type of the error term ("A" or "M"),
-#' the second (and sometimes the third as well) is for the trend ("N", "A", "Ad", "M" or "Md"), and the last one is
-#' for the type of seasonality ("N", "A" or "M").
-#' @param use_constant Logical, determining, whether the constant is needed in the model or not. This is mainly needed for
-#' ARIMA part of the model, but can be used for ETS as well.
-#' @param regressors_treatment 	The variable defines what to do with the provided explanatory variables: "use" means that all
-#' of the data should be used, while "select" means that a selection using ic should be done, "adapt" will trigger the
-#' mechanism of time varying parameters for the explanatory variables.
-#' @param outliers_treatment Defines what to do with outliers: "ignore", so just returning the model, "use" to detect outliers based
-#' on specified level and include dummies for them in the model, or detect and "select" those of them that reduce ic value.
-#' @param outliers_ci What confidence level to use for detection of outliers. Default is 99%.
-#' @param probability_model The type of model used in probability estimation. Can be "none" - none, "fixed" - constant
-#' probability, "general" - the general Beta model with two parameters, "odds-ratio" - the Odds-ratio model with b=1 in
-#' Beta distribution, "inverse-odds-ratio" - the model with a=1 in Beta distribution, "direct" - the TSB-like
-#' (Teunter et al., 2011) probability update mechanism a+b=1, "auto" - the automatically selected type of occurrence model.
-#' @param distribution what density function to assume for the error term. The full name of the distribution should be
-#' provided, starting with the letter "d" - "density". The "auto_adam" engine accepts several and selects among them.
-#' @param loss The type of Loss Function used in optimization.
-#' @param information_criteria The information criterion to use in the model selection / combination procedure.
-#' @param select_order If `TRUE`, then the function will select the most appropriate order. The values list(ar=...,i=...,ma=...)
-#' specify the maximum orders to check in this case. When this is not set, the "auto_adam" engine selects orders
-#' if no ARIMA order is set and fixes the orders otherwise; the "adam" engine selects them only when this is `TRUE`.
+#' @param non_seasonal_ar The order of the non-seasonal auto-regressive (AR) terms ("p").
+#' @param non_seasonal_differences The order of non-seasonal differencing ("d").
+#' @param non_seasonal_ma The order of the non-seasonal moving average (MA) terms ("q").
+#' @param seasonal_ar The order of the seasonal auto-regressive (SAR) terms ("P").
+#' @param seasonal_differences The order of seasonal differencing ("D").
+#' @param seasonal_ma The order of the seasonal moving average (SMA) terms ("Q").
+#' @param ets_model The type of ETS model, `"ZXZ"` by default. The first letter is the error
+#'  ("A" or "M"), the next one or two the trend ("N", "A", "Ad", "M" or "Md"), and the
+#'  last the seasonality ("N", "A" or "M"). For the letters that select components, such
+#'  as "Z" and "X", see [ets_model()].
+#' @param use_constant `TRUE` to include a constant. Meant for the ARIMA part of the
+#'  model, but also works for ETS.
+#' @param regressors_treatment How to use the regressors: "use" (default) keeps them all,
+#'  "select" selects by information criterion, and "adapt" gives them
+#'  time-varying parameters.
+#' @param outliers_treatment How to treat outliers: "ignore" (default), "use" to add a dummy
+#'  variable for each outlier found at the level `outliers_ci`, or "select" to keep
+#'  the dummies that reduce the information criterion.
+#' @param outliers_ci The confidence level for detecting outliers. The default is 0.99.
+#' @param probability_model The model for the probability of occurrence (`occurrence` in
+#'  smooth): "none" (default), "fixed" for a constant probability, "general" for the Beta
+#'  model with two parameters, "odds-ratio" (b = 1), "inverse-odds-ratio" (a = 1),
+#'  "direct" for the TSB-like update with a + b = 1 (Teunter et al., 2011), or "auto"
+#'  to select one.
+#' @param distribution The density function of the error term, with its leading "d", for
+#'  example "dnorm". The "auto_adam" engine accepts several and selects among them; the
+#'  "adam" engine uses the first.
+#' @param loss The loss function to optimize. The default is "likelihood". See [loss()].
+#' @param information_criteria The information criterion for selecting or combining models:
+#'  "AICc" (default), "AIC", "BIC" or "BICc".
+#' @param select_order `TRUE` selects the ARIMA orders, with the order arguments as maximums.
+#'  `FALSE` fixes them. If you do not set it, "auto_adam" selects the orders when you
+#'  set none of them and fixes them otherwise, and "adam" fixes them.
 #'
-#'
+#' @return A parsnip model specification of class `adam_reg`.
 #'
 #' @details
-#' The data given to the function are not saved and are only used
-#'  to determine the _mode_ of the model. For `adam_reg()`, the
-#'  mode will always be "regression".
+#' Choose an engine with `set_engine()`. Without it, the engine is "adam":
 #'
-#' The model can be created using the `fit()` function using the
-#'  following _engines_:
+#'  - "auto_adam": [smooth::auto.adam()] selects the ARIMA orders
+#'  - "adam": [smooth::adam()] fits the orders you give
 #'
-#'  - "auto_adam" - Connects to [smooth::auto.adam()]
-#'  - "adam" - Connects to [smooth::adam()]
-#'
-#' __Main Arguments__
-#'
-#' The main arguments (tuning parameters) for the model are:
-#'
-#'  - `seasonal_period`: The periodic nature of the seasonality. Uses "auto" by default.
-#'  - `non_seasonal_ar`: The order of the non-seasonal auto-regressive (AR) terms.
-#'  - `non_seasonal_differences`: The order of integration for non-seasonal differencing.
-#'  - `non_seasonal_ma`: The order of the non-seasonal moving average (MA) terms.
-#'  - `seasonal_ar`: The order of the seasonal auto-regressive (SAR) terms.
-#'  - `seasonal_differences`: The order of integration for seasonal differencing.
-#'  - `seasonal_ma`: The order of the seasonal moving average (SMA) terms.
-#'  - `ets_model`: The type of ETS model.
-#'  - `use_constant`: Logical, determining, whether the constant is needed in the model or not.
-#'  - `regressors_treatment`: The variable defines what to do with the provided explanatory variables.
-#'  - `outliers_treatment`: Defines what to do with outliers.
-#'  - `probability_model`: The type of model used in probability estimation.
-#'  - `distribution`: what density function to assume for the error term.
-#'  - `loss`: The type of Loss Function used in optimization.
-#'  - `information_criteria`: The information criterion to use in the model selection / combination procedure.
-#'
-#' These arguments are converted to their specific names at the
-#'  time that the model is fit.
-#'
-#' Other options and argument can be
-#'  set using `set_engine()` (See Engine Details below).
-#'
-#'  If parameters need to be modified, `update()` can be used
-#'  in lieu of recreating the object from scratch.
-#'
+#' Set other arguments of these functions with `set_engine()`. It does not take the ones
+#' that `adam_reg()` sets: for `model`, use `ets_model`.
+#' To change the arguments of an existing specification, use `update()`.
 #'
 #' __auto_adam__
 #'
 #' The engine uses [smooth::auto.adam()].
 #'
-#' Function Parameters:
+#' Function parameters:
 #' ```{r echo = FALSE, eval = rlang::is_installed("smooth")}
 #' str(smooth::auto.adam)
 #' ```
-#' The nonseasonal ARIMA orders (p, d, q) and seasonal ARIMA orders
-#' (P, D, Q) are provided to `smooth::auto.adam()` as
-#' `orders = list(ar, i, ma, select)` via `adam_reg()` parameters.
-#' Other options and argument can be set using `set_engine()`.
+#' fcflow passes the ARIMA orders to `smooth::auto.adam()` as
+#' `orders = list(ar, i, ma, select)`.
 #'
-#' Parameter Notes:
-#' - ARIMA orders - When no order is set, `smooth::auto.adam()` selects the
-#'  orders up to its own maximums (`ar = c(3, 3)`, `i = c(2, 1)`,
-#'  `ma = c(3, 3)` in current versions). When any order is set, the orders
-#'  are fixed, and orders that are not set are 0.
-#' - `select_order` - `TRUE` selects the orders even when some are set: the
-#'  orders that are set become maximums, and orders that are not set use the
-#'  maximums of `smooth::auto.adam()`. `FALSE` fixes the orders, so with no
-#'  order set the model has no ARIMA terms.
-#' - `distribution` - Defaults to `"default"`, which `smooth` resolves to the
-#'  normal distribution for additive errors and, in current versions, the gamma
-#'  distribution for multiplicative errors. A vector of distributions is passed on in full,
-#'  and `smooth::auto.adam()` selects among them.
-#' - `use_constant` - Ignored, with a warning, while orders are selected,
-#'  because `smooth::auto.adam()` chooses the constant itself. Set the
-#'  orders or `select_order = FALSE` to use it.
-#' - `xreg` - This is supplied via the parsnip / fcflow `fit()` interface
-#'  (so don't provide this manually). See Fit Details (below).
+#' Parameter notes:
+#' - ARIMA orders: If you set none, `smooth::auto.adam()` selects them up to its own
+#'  maximums (`ar = c(3, 3)`, `i = c(2, 1)`, `ma = c(3, 3)` in current versions). If you
+#'  set any, fcflow fixes the orders and uses 0 for the rest.
+#' - `select_order`: `TRUE` selects the orders even if you set some. Those become
+#'  maximums, and the rest use the maximums of `smooth::auto.adam()`. `FALSE` fixes
+#'  the orders, so the model has no ARIMA terms if you set none.
+#' - `distribution`: The default, `"default"`, gives the normal distribution
+#'  for additive errors and, in current versions of smooth, the gamma distribution for
+#'  multiplicative errors.
+#' - `use_constant`: While the engine selects orders, it chooses the constant and ignores
+#'  this argument with a warning. To use it, set the orders or `select_order = FALSE`.
+#'  - `xreg`: Comes from the predictors in `fit()`. Do not set it yourself.
 #'
-#' The default fit uses one distribution because `smooth::auto.adam()`
-#' repeats the model search for each distribution. To search all the
-#' distributions that `smooth::auto.adam()` uses on its own, pass them and
-#' leave the orders unset, for example
+#' `smooth::auto.adam()` repeats the model search for each distribution, so fcflow
+#' passes one by default. To search all the distributions that `smooth::auto.adam()`
+#' uses on its own, which takes several times as long, leave the orders unset and use
 #' `adam_reg(distribution = c("dnorm", "dlaplace", "ds", "dgnorm", "dlnorm", "dinvgauss", "dgamma"))`.
-#' This full search takes several times as long as the default fit.
 #'
 #' __adam__
 #'
 #' The engine uses [smooth::adam()].
 #'
-#' Function Parameters:
+#' Function parameters:
 #' ```{r echo = FALSE, eval = rlang::is_installed("smooth")}
 #' str(smooth::adam)
 #' ```
 #'
-#' The nonseasonal ARIMA terms (`orders`) and seasonal ARIMA terms (`orders`)
-#' are provided to [smooth::adam()] via `adam_reg()` parameters.
-#' Other options and argument can be set using `set_engine()`.
+#' fcflow passes the ARIMA orders to `smooth::adam()` as
+#' `orders = list(ar, i, ma, select)`. Orders that you do not set are 0, or, with
+#' `select_order = TRUE`, the maximums of `smooth::auto.adam()`.
 #'
-#' Parameter Notes:
-#' - `xreg` - This is supplied via the parsnip / fcflow `fit()` interface
-#'  (so don't provide this manually). See Fit Details (below).
-#'
+#' Parameter notes:
+#'  - `xreg`: Comes from the predictors in `fit()`. Do not set it yourself.
 #'
 #' @section Fit Details:
 #'
-#' __Date and Date-Time Variable__
+#' __Dates__
 #'
-#' It's a requirement to have a date or date-time variable as a predictor.
-#' The `fit()` interface accepts date and date-time features and handles them internally.
+#' Include a date or date-time column as a predictor, for example
+#' `fit(y ~ date)`.
 #'
-#' - `fit(y ~ date)`
+#' The engine sorts the rows by date and takes them as consecutive periods of
+#' one series. It warns when dates repeat or when the series skips periods. For
+#' several series, fit one model per series, for example with [fc_nested_fit()].
 #'
-#' _Seasonal Period Specification_
+#' __Seasonal period__
 #'
-#' The period can be non-seasonal (`seasonal_period = 1 or "none"`) or
-#' yearly seasonal (e.g. For monthly time stamps, `seasonal_period = 12`, `seasonal_period = "12 months"`, or `seasonal_period = "yearly"`).
-#' There are 3 ways to specify:
+#' Set `seasonal_period` to one of:
 #'
-#' 1. `seasonal_period = "auto"`: A seasonal period is selected based on the periodicity of the data (e.g. 12 if monthly)
-#' 2. `seasonal_period = 12`: A numeric frequency. For example, 12 is common for monthly data
-#' 3. `seasonal_period = "1 year"`: A time-based phrase. For example, "1 year" would convert to 12 for monthly data.
+#' - `"auto"`: the usual season of the time scale, such as 12 for monthly
+#'   and 7 for daily data. A series with fewer than three such cycles gets the
+#'   next shorter period (3 for monthly data), or 1 when that is too long as well.
+#' - A number of rows, such as `12` for a yearly season in monthly data.
+#' - A time-based phrase, such as `"1 year"` or `"12 months"`, which gives 12 for
+#'   monthly data. `"daily"`, `"weekly"` and `"yearly"` also work.
+#' - `1` or `"none"`: no seasonality.
 #'
+#' ADAM needs a whole number, so fcflow rounds the period.
 #'
-#' __Univariate (No xregs, Exogenous Regressors):__
+#' __Regressors__
 #'
-#' For univariate analysis, you must include a date or date-time feature. Simply use:
+#' Add regressors as predictors next to the date. Both of these calls use
+#' `month.lbl` as a regressor:
 #'
-#'  - Formula Interface (recommended): `fit(y ~ date)` will ignore xreg's.
+#' - `fit(y ~ date + month.lbl, data = data)`
+#' - `fit_xy(data[, c("date", "month.lbl")], y = data$y)`
 #'
-#' __Multivariate (xregs, Exogenous Regressors)__
+#' Numeric and logical columns enter as they are. The engine converts factor and
+#' character columns to dummy variables. It leaves out date columns, and columns that
+#' are constant in the training data. The data you predict on must have the
+#' same regressor columns.
 #'
-#'  The `xreg` parameter is populated using the `fit()` function:
-#'
-#'  - Only `factor`, `ordered factor`, and `numeric` data will be used as xregs.
-#'  - Date and Date-time variables are not used as xregs
-#'  - `character` data should be converted to factor.
-#'
-#'  _Xreg Example:_ Suppose you have 3 features:
-#'
-#'  1. `y` (target)
-#'  2. `date` (time stamp),
-#'  3. `month.lbl` (labeled month as a ordered factor).
-#'
-#'  The `month.lbl` is an exogenous regressor that can be passed to the `arima_reg()` using
-#'  `fit()`:
-#'
-#'  - `fit(y ~ date + month.lbl)` will pass `month.lbl` on as an exogenous regressor.
-#'
-#'  Note that date or date-time class values are excluded from `xreg`.
-#'
-#' @seealso `fit.model_spec()`, `set_engine()`
+#' @seealso [parsnip::fit.model_spec()], [parsnip::set_engine()]
 #'
 #' @examplesIf rlang::is_installed("smooth")
 #'
@@ -201,24 +152,23 @@
 #' m750 <- m4_monthly %>% filter(id == "M750")
 #' m750
 #'
-#' # Split Data 80/20
+#' # Split data 80/20
 #' splits <- initial_time_split(m750, prop = 0.8)
 #'
-#' # ---- AUTO ADAM ----
+#' # Automatic ADAM
 #'
-#' # Model Spec
+#' # Model spec
 #' model_spec <- adam_reg() %>%
 #'     set_engine("auto_adam")
 #'
-#' # Fit Spec
+#' # Fit
 #' model_fit <- model_spec %>%
 #'     fit(log(value) ~ date, data = training(splits))
 #' model_fit
 #'
+#' # ADAM with fixed orders
 #'
-#' # ---- STANDARD ADAM ----
-#'
-#' # Model Spec
+#' # Model spec
 #' model_spec <- adam_reg(
 #'         seasonal_period          = 12,
 #'         non_seasonal_ar          = 3,
@@ -230,7 +180,7 @@
 #'     ) %>%
 #'     set_engine("adam")
 #'
-#' # Fit Spec
+#' # Fit
 #' model_fit <- model_spec %>%
 #'     fit(log(value) ~ date, data = training(splits))
 #' model_fit
@@ -270,7 +220,7 @@ adam_reg <- function(mode = "regression", ets_model = NULL,
         eng_args = NULL,
         mode     = mode,
         method   = NULL,
-        engine   = NULL
+        engine   = "adam"
     )
 
 }
@@ -366,31 +316,30 @@ translate.adam_reg <- function(x, engine = x$engine, ...) {
 
 # FIT - ADAM -----
 
-#' Low-Level ADAM function for translating fcflow to forecast
+#' Low-level ADAM fit function
 #'
-#' @param x A data.frame of predictors
-#' @param y A vector with outcome
-#' @param period A seasonal frequency. Uses "auto" by default. A character phrase
-#'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
-#' @param p The order of the non-seasonal auto-regressive (AR) terms. Often denoted "p" in pdq-notation.
-#' @param d The order of integration for non-seasonal differencing. Often denoted "d" in pdq-notation.
-#' @param q The order of the non-seasonal moving average (MA) terms. Often denoted "q" in pdq-notation.
-#' @param P The order of the seasonal auto-regressive (SAR) terms. Often denoted "P" in PDQ-notation.
-#' @param D The order of integration for seasonal differencing. Often denoted "D" in PDQ-notation.
-#' @param Q The order of the seasonal moving average (SMA) terms. Often denoted "Q" in PDQ-notation.
+#' @param x A data frame of predictors, including a date or date-time column.
+#' @param y A numeric vector of values to fit.
+#' @param period The seasonal period: `"auto"`, a number of rows, or a
+#'  time-based phrase such as `"2 weeks"`.
+#' @param p The order of the non-seasonal auto-regressive (AR) terms ("p").
+#' @param d The order of non-seasonal differencing ("d").
+#' @param q The order of the non-seasonal moving average (MA) terms ("q").
+#' @param P The order of the seasonal auto-regressive (SAR) terms ("P").
+#' @param D The order of seasonal differencing ("D").
+#' @param Q The order of the seasonal moving average (SMA) terms ("Q").
 #' @param model The type of ETS model.
-#' @param constant 	Logical, determining, whether the constant is needed in the model or not.
-#' @param regressors The variable defines what to do with the provided explanatory variables.
-#' @param outliers Defines what to do with outliers.
-#' @param level What confidence level to use for detection of outliers.
-#' @param occurrence The type of model used in probability estimation.
-#' @param distribution what density function to assume for the error term.
-#' @param loss The type of Loss Function used in optimization.
-#' @param ic The information criterion to use in the model selection / combination procedure.
-#' @param select_order If TRUE, then the function will select the most appropriate order using a
-#' mechanism similar to auto.msarima(), but implemented in auto.adam(). The orders are then the maximums
-#' to check, and orders that are not set use the maximums of `auto.adam()`.
-#' @param ... Additional arguments passed to `smooth::adam`
+#' @param constant `TRUE` to include a constant.
+#' @param regressors How to use the regressors: "use", "select" or "adapt".
+#' @param outliers How to treat outliers: "ignore", "use" or "select".
+#' @param level The confidence level for detecting outliers.
+#' @param occurrence The model for the probability of occurrence.
+#' @param distribution The density function of the error term.
+#' @param loss The loss function to optimize.
+#' @param ic The information criterion for selecting or combining models.
+#' @param select_order `TRUE` to select the ARIMA orders. The orders are then maximums,
+#'  and orders that you do not set use the maximums of `smooth::auto.adam()`.
+#' @param ... Additional arguments passed to `smooth::adam()`.
 #'
 #' @keywords internal
 #' @export
@@ -626,7 +575,7 @@ add_outlier_columns <- function(newdata, model, h) {
 #' Bridge prediction function for ADAM models
 #'
 #' @inheritParams parsnip::predict.model_fit
-#' @param ... Additional arguments passed to `smooth::adam()`
+#' @param ... Additional arguments passed to `greybox::forecast()`.
 #'
 #' @keywords internal
 #' @export
@@ -663,37 +612,35 @@ Adam_predict_impl <- function(object, new_data, ...) {
 
 # FIT - AUTO ADAM -----
 
-#' Low-Level ADAM function for translating fcflow to forecast
+#' Low-level AUTO ADAM fit function
 #'
-#' @param x A data.frame of predictors
-#' @param y A vector with outcome
-#' @param period A seasonal frequency. Uses "auto" by default. A character phrase
-#'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
-#' @param p The order of the non-seasonal auto-regressive (AR) terms. Often denoted "p" in pdq-notation.
-#' @param d The order of integration for non-seasonal differencing. Often denoted "d" in pdq-notation.
-#' @param q The order of the non-seasonal moving average (MA) terms. Often denoted "q" in pdq-notation.
-#' @param P The order of the seasonal auto-regressive (SAR) terms. Often denoted "P" in PDQ-notation.
-#' @param D The order of integration for seasonal differencing. Often denoted "D" in PDQ-notation.
-#' @param Q The order of the seasonal moving average (SMA) terms. Often denoted "Q" in PDQ-notation.
+#' @param x A data frame of predictors, including a date or date-time column.
+#' @param y A numeric vector of values to fit.
+#' @param period The seasonal period: `"auto"`, a number of rows, or a
+#'  time-based phrase such as `"2 weeks"`.
+#' @param p The order of the non-seasonal auto-regressive (AR) terms ("p").
+#' @param d The order of non-seasonal differencing ("d").
+#' @param q The order of the non-seasonal moving average (MA) terms ("q").
+#' @param P The order of the seasonal auto-regressive (SAR) terms ("P").
+#' @param D The order of seasonal differencing ("D").
+#' @param Q The order of the seasonal moving average (SMA) terms ("Q").
 #' @param model The type of ETS model.
-#' @param constant 	Logical, determining, whether the constant is needed in the model or not.
-#'  `NULL` (default) leaves the choice to smooth. Ignored, with a warning, while orders are selected.
-#' @param regressors The variable defines what to do with the provided explanatory variables.
-#' @param outliers Defines what to do with outliers.
-#' @param level What confidence level to use for detection of outliers.
-#' @param occurrence The type of model used in probability estimation.
-#' @param distribution One or more density functions to consider for the error term.
-#'  `"default"` (default) fits one model with smooth's default distribution for the error type.
-#'  Several distributions make `auto.adam()` select among them.
-#' @param loss The type of Loss Function used in optimization.
-#' @param ic The information criterion to use in the model selection / combination procedure.
-#' @param select_order If TRUE, then the function will select the most appropriate order using
-#' a mechanism similar to auto.msarima(), but implemented in auto.adam(). The values list(ar=...,i=...,ma=...)
-#' specify the maximum orders to check in this case, and orders that are not set use the
-#' maximums of `auto.adam()`. If FALSE, the orders are fixed and orders that are not set are 0.
-#' `NULL` (default) selects the orders when none of `p`, `d`, `q`, `P`, `D` and `Q` is set,
-#' and fixes them otherwise.
-#' @param ... Additional arguments passed to `smooth::auto.adam`
+#' @param constant `TRUE` to include a constant. `NULL` (default) leaves the choice to
+#'  smooth. Ignored with a warning while the function selects orders.
+#' @param regressors How to use the regressors: "use", "select" or "adapt".
+#' @param outliers How to treat outliers: "ignore", "use" or "select".
+#' @param level The confidence level for detecting outliers.
+#' @param occurrence The model for the probability of occurrence.
+#' @param distribution One or more density functions for the error term. `"default"`
+#'  (default) fits one model with smooth's default distribution for the error type. With
+#'  several, `smooth::auto.adam()` selects among them.
+#' @param loss The loss function to optimize.
+#' @param ic The information criterion for selecting or combining models.
+#' @param select_order `TRUE` selects the ARIMA orders: the orders you set are maximums,
+#'  and the rest use the maximums of `smooth::auto.adam()`. `FALSE` fixes the orders and
+#'  uses 0 for the rest. `NULL` (default) selects the orders if you set none of `p`, `d`,
+#'  `q`, `P`, `D` and `Q`, and fixes them otherwise.
+#' @param ... Additional arguments passed to `smooth::auto.adam()`.
 #'
 #' @keywords internal
 #' @export
@@ -892,7 +839,7 @@ predict.Auto_adam_fit_impl <- function(object, new_data, ...) {
 #' Bridge prediction function for AUTO ADAM models
 #'
 #' @inheritParams parsnip::predict.model_fit
-#' @param ... Additional arguments passed to `smooth::auto.adam()`
+#' @param ... Additional arguments passed to `greybox::forecast()`.
 #'
 #' @keywords internal
 #' @export

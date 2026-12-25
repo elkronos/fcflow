@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-temporal_hierarchy.R
 \name{temporal_hier_fit_impl}
 \alias{temporal_hier_fit_impl}
-\title{Low-Level Temporaral Hierarchical function for translating fcflow to forecast}
+\title{Low-level temporal hierarchy fit function}
 \usage{
 temporal_hier_fit_impl(
   x,
@@ -14,20 +14,20 @@ temporal_hier_fit_impl(
 )
 }
 \arguments{
-\item{x}{A dataframe of xreg (exogenous regressors)}
+\item{x}{A data frame of predictors, including a date or date-time column.}
 
-\item{y}{A numeric vector of values to fit}
+\item{y}{A numeric vector of values to fit.}
 
-\item{period}{A seasonal frequency. Uses "auto" by default. A character phrase
-of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.}
+\item{period}{The seasonal period: \code{"auto"}, a number of rows, or a
+time-based phrase such as \code{"2 weeks"}.}
 
-\item{comb}{Combination method of temporal hierarchies}
+\item{comb}{How to combine the forecasts of the levels.}
 
-\item{usemodel}{Model used for forecasting each aggregation level}
+\item{usemodel}{The model that forecasts each aggregation level.}
 
-\item{...}{Additional arguments passed to \code{forecast::ets}}
+\item{...}{Additional arguments passed to \code{thief::thief()}.}
 }
 \description{
-Low-Level Temporaral Hierarchical function for translating fcflow to forecast
+Low-level temporal hierarchy fit function
 }
 \keyword{internal}

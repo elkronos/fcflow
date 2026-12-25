@@ -1,52 +1,48 @@
-#' Tuning Parameters for ADAM Models
+#' Tuning parameters for ADAM models
+#'
+#' These functions create `dials` parameters for tuning [adam_reg()].
 #'
 #' @inheritParams dials::learn_rate
-#' @param values A character string of possible values.
+#' @param values A vector of possible values.
 #'
 #' @details
-#' The main parameters for ADAM models are:
-#'
-#'  - `ets_model`:
-#'      - model="ZZZ" means that the model will be selected based on the chosen information criteria type. The Branch and Bound is used in the process.
-#'      - model="XXX" means that only additive components are tested, using Branch and Bound.
-#'      - model="YYY" implies selecting between multiplicative components.
-#'      - model="CCC" triggers the combination of forecasts of models using information criteria weights (Kolassa, 2011).
-#'      - combinations between these four and the classical components are also accepted. For example, model="CAY" will combine models with additive trend and either none or multiplicative seasonality.
-#'      - model="PPP" will produce the selection between pure additive and pure multiplicative models. "P" stands for "Pure". This cannot be mixed with other types of components.
-#'      - model="FFF" will select between all the 30 types of models. "F" stands for "Full". This cannot be mixed with other types of components.
-#'      - The parameter model can also be a vector of names of models for a finer tuning (pool of models). For example, model=c("ANN","AAA") will estimate only two models and select the best of them.
-#'  - `loss`:
-#'      - likelihood - the model is estimated via the maximization of the likelihood of the function specified in distribution;
-#'      - MSE (Mean Squared Error),
-#'      - MAE (Mean Absolute Error),
-#'      - HAM (Half Absolute Moment),
-#'      - LASSO - use LASSO to shrink the parameters of the model;
-#'      - RIDGE - use RIDGE to shrink the parameters of the model;
-#'      - The next four use several steps ahead. They are not in the default values, because they
-#'        need the horizon: `set_engine("adam", h = 12)` with `loss(values = c("MSE", "TMSE"))`.
-#'      - TMSE - Trace Mean Squared Error,
-#'      - GTMSE - Geometric Trace Mean Squared Error,
-#'      - MSEh - optimisation using only h-steps ahead error,
-#'      - MSCE - Mean Squared Cumulative Error.
-#'  - `non_seasonal_ar`: The order of the non-seasonal auto-regressive (AR) terms.
-#'  - `non_seasonal_differences`: The order of integration for non-seasonal differencing.
-#'  - `non_seasonal_ma`: The order of the non-seasonal moving average (MA) terms.
-#'  - `seasonal_ar`: The order of the seasonal auto-regressive (SAR) terms.
-#'  - `seasonal_differences`: The order of integration for seasonal differencing.
-#'  - `seasonal_ma`: The order of the seasonal moving average (SMA) terms.
-#'  - `use_constant`: Logical, determining, whether the constant is needed in the model or not.
-#'  - `regressors_treatment`: The variable defines what to do with the provided explanatory variables.
-#'  - `outliers_treatment`: Defines what to do with outliers.
-#'  - `outliers_ci`: The confidence level used to detect outliers when `outliers_treatment`
+#'  - `ets_model`: The type of ETS model. The defaults select or combine models:
+#'      - "ZZZ" selects the model by information criterion.
+#'      - "XXX" tests additive components only.
+#'      - "YYY" selects between multiplicative components.
+#'      - "CCC" combines the forecasts of the models with information criterion weights (Kolassa, 2011).
+#'      - "PPP" selects between pure additive and pure multiplicative models.
+#'      - "FFF" selects among all 30 types of models.
+#'      - You can mix "Z", "X", "Y" and "C" with the classical components. For example, "CAY" combines models with an additive trend and either no or multiplicative seasonality. "P" and "F" do not mix with other letters.
+#'      - `adam_reg()` also accepts a vector of models and selects the best, for example `c("ANN", "AAA")`.
+#'  - `loss`: The loss function to optimize:
+#'      - "likelihood" maximizes the likelihood of the `distribution`.
+#'      - "MSE" is the mean squared error.
+#'      - "MAE" is the mean absolute error.
+#'      - "HAM" is the half absolute moment.
+#'      - "LASSO" and "RIDGE" shrink the parameters of the model.
+#'      - "TMSE" (trace mean squared error), "GTMSE" (geometric trace mean squared error),
+#'        "MSEh" (error h steps ahead) and "MSCE" (mean squared cumulative error) use several
+#'        steps ahead. The default values omit them because they need the horizon:
+#'        combine `set_engine("adam", h = 12)` with `loss(values = c("MSE", "TMSE"))`.
+#'  - `use_constant`: Whether to include a constant.
+#'  - `regressors_treatment`: How to use the regressors.
+#'  - `outliers_treatment`: How to treat outliers.
+#'  - `outliers_ci`: The confidence level for detecting outliers when `outliers_treatment`
 #'    is "use" or "select". The default range is 0.9 to 0.999.
-#'  - `probability_model`: The type of model used in probability estimation.
-#'  - `distribution`: What density function to assume for the error term.
-#'  - `information_criteria`: The information criterion to use in the model selection / combination procedure.
-#'  - `select_order`: If TRUE, then the function will select the most appropriate order.
+#'  - `probability_model`: The model for the probability of occurrence.
+#'  - `distribution`: The density function of the error term.
+#'  - `information_criteria`: The information criterion for selecting or combining models.
+#'  - `select_order`: Whether to select the ARIMA orders.
 #'
-#' @returns  A `dials` parameter
+#' For the ARIMA orders, use [non_seasonal_ar()], [non_seasonal_differences()],
+#' [non_seasonal_ma()], [seasonal_ar()], [seasonal_differences()] and [seasonal_ma()].
+#'
+#' @returns A `dials` parameter.
 #'
 #' @examples
+#' ets_model()
+#'
 #' use_constant()
 #'
 #' regressors_treatment()
@@ -54,7 +50,6 @@
 #' distribution()
 #'
 #' outliers_ci()
-#'
 #'
 #' @name adam_params
 
@@ -73,7 +68,6 @@ ets_model <- function(values = c("ZZZ", "XXX", "YYY", "CCC", "PPP", "FFF")) {
 }
 
 #' @export
-#' @return A parameter
 #' @rdname adam_params
 loss <- function(values = c("likelihood", "MSE", "MAE", "HAM", "LASSO", "RIDGE")) {
     dials::new_qual_param(
@@ -87,7 +81,6 @@ loss <- function(values = c("likelihood", "MSE", "MAE", "HAM", "LASSO", "RIDGE")
 
 
 #' @export
-#' @return A parameter
 #' @rdname adam_params
 use_constant <- function(values = c(FALSE, TRUE)) {
     dials::new_qual_param(
@@ -101,7 +94,6 @@ use_constant <- function(values = c(FALSE, TRUE)) {
 
 
 #' @export
-#' @return A parameter
 #' @rdname adam_params
 regressors_treatment <- function(values = c("use", "select", "adapt")) {
     dials::new_qual_param(
@@ -114,7 +106,6 @@ regressors_treatment <- function(values = c("use", "select", "adapt")) {
 }
 
 #' @export
-#' @return A parameter
 #' @rdname adam_params
 outliers_treatment <- function(values = c( "ignore", "use", "select")) {
     dials::new_qual_param(
@@ -127,7 +118,6 @@ outliers_treatment <- function(values = c( "ignore", "use", "select")) {
 }
 
 #' @export
-#' @return A parameter
 #' @rdname adam_params
 outliers_ci <- function(range = c(0.9, 0.999), trans = NULL) {
     dials::new_quant_param(
@@ -141,7 +131,6 @@ outliers_ci <- function(range = c(0.9, 0.999), trans = NULL) {
 }
 
 #' @export
-#' @return A parameter
 #' @rdname adam_params
 probability_model <- function(values= c("none", "auto", "fixed", "general", "odds-ratio", "inverse-odds-ratio", "direct")) {
     dials::new_qual_param(
@@ -154,7 +143,6 @@ probability_model <- function(values= c("none", "auto", "fixed", "general", "odd
 }
 
 #' @export
-#' @return A parameter
 #' @rdname adam_params
 distribution <- function(values = c("default", "dnorm", "dlaplace", "ds", "dgnorm", "dlnorm", "dinvgauss", "dgamma")) {
     dials::new_qual_param(
@@ -167,7 +155,6 @@ distribution <- function(values = c("default", "dnorm", "dlaplace", "ds", "dgnor
 }
 
 #' @export
-#' @return A parameter
 #' @rdname adam_params
 information_criteria <- function(values    = c("AICc", "AIC", "BICc", "BIC")) {
     dials::new_qual_param(
@@ -180,7 +167,6 @@ information_criteria <- function(values    = c("AICc", "AIC", "BICc", "BIC")) {
 }
 
 #' @export
-#' @return A parameter
 #' @rdname adam_params
 select_order <- function(values = c(FALSE, TRUE)) {
     dials::new_qual_param(

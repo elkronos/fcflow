@@ -3,15 +3,14 @@
 \docType{data}
 \name{m750_models}
 \alias{m750_models}
-\title{Two (2) Models trained on the M750 Data (Training Set)}
+\title{Two models trained on the M750 data}
 \format{
-A Model Table (class \code{fc_tbl}) with 2 rows and 3 variables:
+A Model Table (class \code{fc_tbl}) with 2 rows and 3 columns:
 \itemize{
 \item \code{.model_id} Integer. The model ids, 1 and 2.
-\item \code{.model} List. Workflows fitted to \code{training(m750_splits)}: an ARIMA
-model (\code{arima_reg()}, engine "auto_arima") on the date, and an elastic
-net (\code{linear_reg()}, engine "glmnet") on time series signature and
-Fourier features of the date.
+\item \code{.model} List. Fitted workflows: an ARIMA model (\code{arima_reg()}, engine
+"auto_arima") on the date, and an elastic net (\code{linear_reg()}, engine
+"glmnet") on time series signature and Fourier features of the date.
 \item \code{.model_desc} Character. \code{"ARIMA(0,1,1)(0,1,1)[12]"} and \code{"GLMNET"}.
 }
 }
@@ -19,7 +18,8 @@ Fourier features of the date.
 m750_models
 }
 \description{
-Two (2) Models trained on the M750 Data (Training Set)
+A Model Table with an ARIMA model and an elastic net, both fitted to
+\code{training(m750_splits)}.
 }
 \details{
 The script \code{data-raw/m750_models.R} in the package's source repository
@@ -31,7 +31,7 @@ builds the table:
 )
 }\if{html}{\out{</div>}}
 
-Predicting with the GLMNET model needs the glmnet package.
+To predict with the GLMNET model, install the glmnet package.
 }
 \examples{
 m750_models

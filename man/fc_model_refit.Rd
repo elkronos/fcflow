@@ -2,27 +2,26 @@
 % Please edit documentation in R/fc-refit.R
 \name{fc_model_refit}
 \alias{fc_model_refit}
-\title{fcflow Refit Helpers}
+\title{fcflow refit helpers}
 \usage{
 fc_model_refit(object, data, ..., control = NULL)
 }
 \arguments{
 \item{object}{A Model Table}
 
-\item{data}{A \code{tibble} that contains data to retrain the model(s) using.}
+\item{data}{A tibble with the data to retrain the models on.}
 
 \item{...}{Additional arguments passed on to the refit method of each
 model. Workflows and fitted parsnip models ignore them. A model class
 with its own \code{fc_model_refit()} method can use them.}
 
-\item{control}{Used to control verbosity and parallel processing.
-See \code{\link[=control_refit]{control_refit()}}.}
+\item{control}{Verbosity and parallel processing. See \code{\link[=control_refit]{control_refit()}}.}
 }
 \value{
-A tibble with forecast features
+The refitted model.
 }
 \description{
-Used for low-level refitting of fcflow, parnsip and workflow models
-These functions are not intended for user use.
+Refit a single parsnip model or workflow. \code{\link[=fc_refit]{fc_refit()}} calls these low-level functions for
+each model. They are not intended for direct use.
 }
 \keyword{internal}

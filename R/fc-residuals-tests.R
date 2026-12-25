@@ -1,88 +1,70 @@
 # FCFLOW RESIDUALS TESTS ----
 
-#' Apply Statistical Tests to Residuals
+#' Test residuals for normality and autocorrelation
 #'
-#' This is a convenience function to calculate some statistical tests on the residuals models. Currently, the
-#' following statistics are calculated: the shapiro.test to check the normality of the residuals, the box-pierce
-#' and ljung-box tests and the durbin watson test to check the autocorrelation of the residuals. The
-#' Shapiro-Wilk, Box-Pierce and Ljung-Box columns are p-values. The Durbin-Watson column is the test
-#' statistic, not a p-value.
+#' Applies the Shapiro-Wilk test of normality and three tests of autocorrelation (Box-Pierce,
+#' Ljung-Box and Durbin-Watson) to the residuals of each model.
 #'
-#'
-#' @param object A `tibble` extracted from fcflow::fc_residuals().
-#' @param new_data A `tibble` to predict and calculate residuals on.
-#'  If provided, overrides any calibration data.
-#' @param lag The statistic will be based on lag autocorrelation coefficients. Default: 1
-#'   (Applies to Box-Pierce, Ljung-Box, and Durbin-Watson Tests)
-#' @param fitdf Number of degrees of freedom to be subtracted. Default: 0
-#'   (Applies Box-Pierce and Ljung-Box Tests)
-#' @param ... Passed to [fc_calibrate()] when `object` is a Model Table
-#'  and `new_data` is provided: only `id` and `quiet`. Other arguments are
-#'  ignored with a warning, and so are `id` and `quiet` when nothing is
-#'  calibrated.
+#' @param object A tibble from [fc_residuals()], or a Model Table with `new_data`.
+#' @param new_data A tibble to calibrate a Model Table on. Replaces any calibration data in
+#'  the table. If `object` holds residuals, `fc_residuals_test()` ignores `new_data` with a
+#'  message.
+#' @param lag The lag of the Box-Pierce, Ljung-Box and Durbin-Watson tests, a whole number of
+#'  1 or more. It must be larger than `fitdf`. Default: 1
+#' @param fitdf The degrees of freedom to subtract in the Box-Pierce and Ljung-Box tests.
+#'  Default: 0
+#' @param ... Passed to [fc_calibrate()] if `object` is a Model Table
+#'  and you give `new_data`: only `id` and `quiet`. `fc_residuals_test()` ignores other
+#'  arguments, and `id` and `quiet` when it does not calibrate, with a warning.
 #'
 #' @details
 #'
 #' __Shapiro-Wilk Test__
 #'
-#' The Shapiro-Wilk tests the Normality of the residuals.
-#' The Null Hypothesis is that the residuals are normally distributed.
-#' A low P-Value below a given significance level indicates the values are NOT Normally Distributed.
+#' The null hypothesis is that the residuals are normally distributed. A p-value below your
+#' significance level, such as 0.05, is evidence against normality. The test accepts 3 to 5000
+#' residuals. Other numbers give `NA` with a message.
 #'
-#' If the __p-value > 0.05 (good)__, this implies that the distribution
-#' of the data are not significantly different from normal distribution.
-#' In other words, we can assume the normality.
+#' __Box-Pierce and Ljung-Box Tests__
 #'
-#' __Box-Pierce and Ljung-Box Tests Tests__
-#'
-#' The Ljung-Box and Box-Pierce tests are methods that test for the absense
-#' of autocorrelation in residuals. A low p-value below a given significance level
-#' indicates the values are autocorrelated.
-#'
-#' If the __p-value > 0.05 (good)__, this implies that the residuals
-#' of the data are are independent.
-#' In other words, we can assume the residuals are not autocorrelated.
-#'
-#' For more information about the parameters associated with the Box Pierce and Ljung Box tests check
-#' ?Box.Test
+#' The null hypothesis is that the residuals are not autocorrelated. A p-value below your
+#' significance level is evidence of autocorrelation. See [stats::Box.test()] for the
+#' parameters.
 #'
 #' __Durbin-Watson Test__
 #'
-#' The Durbin-Watson test is a method that tests for the absense of autocorrelation in residuals.
-#' The Durbin Watson test reports a test statistic, with a value from 0 to 4, where:
+#' The column holds the test statistic, from 0 to 4:
 #'
-#'  * __2 is no autocorrelation (good)__
-#'  * From 0 to <2 is positive autocorrelation (common in time series data)
-#'  * From >2 to 4 is negative autocorrelation (less common in time series data)
+#'  * About 2: no autocorrelation
+#'  * Below 2: positive autocorrelation (common in time series data)
+#'  * Above 2: negative autocorrelation (less common in time series data)
 #'
-#' The residuals are centered at their mean first, so a constant forecast bias
+#' `fc_residuals_test()` centers the residuals at their mean first, so a constant forecast bias
 #' does not lower the statistic.
 #'
 #' __Several Time Series__
 #'
-#' When the residuals have an id column (from `fc_calibrate(id = ...)`),
-#' each series is tested on its own and the result has one row per model and id.
-#' The id column is the one that [fc_residuals()] records, so columns
-#' added to the residuals afterwards do not split the series. For residuals
-#' built another way, or when the recorded id column was renamed or removed,
-#' character or factor columns that vary within a model are taken as ids.
-#' A numeric id, such as a store number, is found only under its recorded name.
-#' When it was renamed, the warning about pooled series names the missing column.
-#' The record is an attribute of the residuals. `dplyr::group_by()` and ungrouped
-#' dplyr verbs keep it, but verbs on grouped residuals, such as `mutate()`,
-#' `filter()` or `arrange()`, and `ungroup()` drop it. A numeric id is then not
-#' found, and its series are pooled.
-#' Within each model and series the residuals are put in `.index` order.
-#' Repeated timestamps within a model, or within a model and id, show that the
-#' residuals come from several series. They are then tested as one sequence in
-#' their row order, so that each series stays in one piece, and a warning says so.
+#' If you calibrated with `fc_calibrate(id = ...)`, `fc_residuals_test()` tests each series on
+#' its own, in date order. It finds the id column by the name that [fc_residuals()] records in
+#' an attribute, so columns you add afterwards do not split the series.
+#'
+#' Without that record, or after you rename or remove the id column, it takes character or
+#' factor columns that vary within a model as ids. It cannot find a numeric id, such as a store
+#' number, and pools its series. `ungroup()` and verbs on grouped residuals, such as `mutate()`,
+#' `filter()` or `arrange()`, drop the record. `dplyr::group_by()` and ungrouped dplyr verbs
+#' keep it.
+#'
+#' Repeated timestamps within a model, or within a model and id, show that the residuals come
+#' from several series. `fc_residuals_test()` then tests them as one sequence in their row order,
+#' with a warning.
 #'
 #' @seealso
 #' [stats::shapiro.test()], [stats::Box.test()]
 #'
-#' @return A tibble with one row per model, or per model and id when the residuals
-#'  have an id column. `shapiro_wilk`, `box_pierce` and `ljung_box` are p-values;
-#'  `durbin_watson` is the Durbin-Watson statistic.
+#' @return A tibble with one row per model, or per model and id if the residuals
+#'  have an id column. `shapiro_wilk`, `box_pierce` and `ljung_box` are p-values.
+#'  `durbin_watson` is the Durbin-Watson statistic. A test is `NA` when a model has too few
+#'  residuals for it.
 #'
 #' @examples
 #' library(dplyr)
@@ -93,24 +75,24 @@
 #' # Data
 #' m750 <- m4_monthly %>% filter(id == "M750")
 #'
-#' # Split Data 80/20
+#' # Split Data 90/10
 #' splits <- initial_time_split(m750, prop = 0.9)
 #'
-#' # --- MODELS ---
+#' # Models
 #'
-#' # Model 1: auto_arima ----
+#' # Model 1: auto_arima
 #' model_fit_arima <- arima_reg() %>%
 #'     set_engine(engine = "auto_arima") %>%
 #'     fit(value ~ date, data = training(splits))
 #'
 #'
-#' # ---- MODEL TABLE ----
+#' # Model table
 #'
 #' models_tbl <- fc_table(
 #'     model_fit_arima
 #' )
 #'
-#' # ---- RESIDUALS ----
+#' # Residuals
 #'
 #' # In-Sample
 #' models_tbl %>%

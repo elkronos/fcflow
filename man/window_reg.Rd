@@ -2,123 +2,93 @@
 % Please edit documentation in R/parsnip-window_reg.R
 \name{window_reg}
 \alias{window_reg}
-\title{General Interface for Window Forecast Models}
+\title{General interface for window forecast models}
 \usage{
 window_reg(mode = "regression", id = NULL, window_size = NULL)
 }
 \arguments{
-\item{mode}{A single character string for the type of model.
-The only possible value for this model is "regression".}
+\item{mode}{The model mode. The only value is "regression".}
 
-\item{id}{An optional quoted column name (e.g. "id") for
-identifying multiple time series (i.e. panel data). It names a column,
-so it cannot be tuned.}
+\item{id}{The name of the column that identifies each series in panel data, as
+a string (for example "id"). You cannot tune it.}
 
-\item{window_size}{A window to apply the window function. By default,
-the window uses the full data set, which is rarely the best choice.
-It must be a single whole number of at least 1, \code{Inf} or \code{"all"} (the full
-data set), or a time-based phrase such as \code{"12 months"}.}
+\item{window_size}{The number of observations in the window: a single whole number of
+at least 1, \code{Inf} or \code{"all"} (default) for the full data set, or a time-based phrase
+such as \code{"12 months"}. With the full data set, the default
+\code{mean()} gives old observations the same weight as recent ones.}
+}
+\value{
+A parsnip model specification of class \code{window_reg}.
 }
 \description{
-\code{window_reg()} is a way to generate a \emph{specification} of a window model
-before fitting and allows the model to be created using
-different backends.
+\code{window_reg()} creates a \emph{specification} of a window model, which applies a
+function to the last observations of a series and repeats the result as the forecast.
 }
 \details{
-A time series window regression is derived using \code{window_reg()}.
-The model can be created using the \code{fit()} function using the
-following \emph{engines}:
+Choose an engine with \code{set_engine()}. Without it, the engine is "window_function":
 \itemize{
-\item \strong{"window_function" (default)} - Performs a Window Forecast
-applying a \code{window_function} (engine parameter)
-to a window of size defined by \code{window_size}
+\item "window_function": Applies the engine parameter \code{window_function} to a
+window of \code{window_size} observations
 }
 }
 \section{Engine Details}{
 
 
-\strong{function (default engine)}
+\strong{window_function}
 
-The engine uses \code{\link[=window_function_fit_impl]{window_function_fit_impl()}}. A time series window function
-applies a \code{window_function} to a window of the data (last N observations).
+The engine uses \code{\link[=window_function_fit_impl]{window_function_fit_impl()}}. It applies \code{window_function} to the last
+\code{window_size} observations of each series. The function can return one value or several,
+which the forecast repeats in date order.
+
+Common uses:
 \itemize{
-\item The function can return a scalar (single value) or multiple values
-that are repeated for each window
-\item Common use cases:
-\itemize{
-\item \strong{Moving Average Forecasts:} Forecast forward a 20-day average
-\item \strong{Weighted Average Forecasts:} Exponentially weighting the most recent observations
-\item \strong{Median Forecasts:} Forecasting forward a 20-day median
-\item \strong{Repeating Forecasts:} Simulating a Seasonal Naive Forecast by
-broadcasting the last 12 observations of a monthly dataset into the future
-}
+\item \strong{Moving average:} the mean of the last 20 days
+\item \strong{Weighted average:} more weight on the most recent observations
+\item \strong{Median:} the median of the last 20 days
+\item \strong{Repeating values:} the last 12 observations of a monthly series, as in a
+seasonal naive forecast
 }
 
-The key engine parameter is the \code{window_function}. A function / formula:
+Set \code{window_function} in \code{set_engine()}. The default is \code{mean()}. It accepts:
 \itemize{
-\item If a function, e.g. \code{mean}, the function is used with
-any additional arguments, \code{...} in \code{set_engine()}.
-\item If a formula, e.g. \code{~ mean(., na.rm = TRUE)}, it is converted to a function.
+\item A function, for example \code{mean}. Additional \code{set_engine()} arguments, such as
+\code{na.rm = TRUE}, go to this function.
+\item A \code{purrr}-style formula, for example \code{~ mean(., na.rm = TRUE)}, which
+fcflow converts to a function.
 }
-
-This syntax allows you to create very compact anonymous functions.
 }
 
 \section{Fit Details}{
 
 
-\strong{Date and Date-Time Variable}
+\strong{Dates}
 
-It's a requirement to have a date or date-time variable as a predictor.
-The \code{fit()} interface accepts date and date-time features and handles them internally.
+Include a date or date-time column as a predictor, for example
+\code{fit(y ~ date)}.
+
+\strong{Panel data}
+
+Set \code{id} to the column that identifies each series, and include that column as
+a predictor:
 \itemize{
-\item \code{fit(y ~ date)}
+\item \code{window_reg(id = "series_id")} names the column.
+\item \code{fit(y ~ date + series_id)} supplies it.
 }
 
-\strong{ID features (Multiple Time Series, Panel Data)}
+\strong{Window size}
 
-The \code{id} parameter is populated using the \code{fit()} or \code{fit_xy()} function:
-
-\emph{ID Example:} Suppose you have 3 features:
+Values for \code{window_size}:
 \enumerate{
-\item \code{y} (target)
-\item \code{date} (time stamp),
-\item \code{series_id} (a unique identifer that identifies each time series in your data).
+\item \code{"all"} or \code{Inf}: The full data set. This is the default.
+\item A whole number, for example 12 for the last 12 observations.
+\item A time-based phrase, for example \code{"1 year"}, which gives 12 for monthly data.
+\code{"yearly"}, \code{"weekly"} and \code{"daily"} also work.
 }
 
-The \code{series_id} can be passed to the \code{window_reg()} using
-\code{fit()}:
-\itemize{
-\item \code{window_reg(id = "series_id")} specifes that the \code{series_id} column should be used
-to identify each time series.
-\item \code{fit(y ~ date + series_id)} will pass \code{series_id} on to the underlying functions.
-}
+\strong{Regressors}
 
-\strong{Window Function Specification (window_function)}
-
-You can specify a function / formula using \code{purrr} syntax.
-\itemize{
-\item If a function, e.g. \code{mean}, the function is used with
-any additional arguments, \code{...} in \code{set_engine()}.
-\item If a formula, e.g. \code{~ mean(., na.rm = TRUE)}, it is converted to a function.
-}
-
-This syntax allows you to create very compact anonymous functions.
-
-\strong{Window Size Specification (window_size)}
-
-The period can be non-seasonal (\verb{window_size = 1 or "none"}) or
-yearly seasonal (e.g. For monthly time stamps, \code{window_size = 12}, \code{window_size = "12 months"}, or \code{window_size = "yearly"}).
-There are 3 ways to specify:
-\enumerate{
-\item \code{window_size = "all"}: The window uses the full data set (\code{window_size = Inf}). This is the default.
-\item \code{window_size = 12}: A numeric frequency. For example, 12 is common for monthly data
-\item \code{window_size = "1 year"}: A time-based phrase. For example, "1 year" would convert to 12 for monthly data.
-}
-
-\strong{External Regressors (Xregs)}
-
-These models are univariate. No xregs are used in the modeling process.
+These models are univariate. They ignore predictors other than the date and
+\code{id} columns.
 }
 
 \examples{
@@ -131,64 +101,63 @@ library(timetk)
 m750 <- m4_monthly \%>\% filter(id == "M750")
 m750
 
-# Split Data 80/20
+# Split data 80/20
 splits <- initial_time_split(m750, prop = 0.8)
 
-# ---- WINDOW FUNCTION -----
+# Window function
 
-# Used to make:
-# - Mean/Median forecasts
-# - Simple repeating forecasts
+# Use a window function for:
+# - mean and median forecasts
+# - repeating forecasts
 
-# Median Forecast ----
+# Median forecast
 
-# Model Spec
+# Model spec
 model_spec <- window_reg(
         window_size     = 12
     ) \%>\%
-    # Extra parameters passed as: set_engine(...)
+    # median() receives na.rm
     set_engine(
         engine          = "window_function",
         window_function = median,
         na.rm           = TRUE
     )
 
-# Fit Spec
+# Fit
 model_fit <- model_spec \%>\%
     fit(log(value) ~ date, data = training(splits))
 model_fit
 
 # Predict
-# - The 12-month median repeats going forward
+# The 12-month median repeats
 predict(model_fit, testing(splits))
 
+# Panel data, weighted average
 
-# ---- PANEL FORECAST - WINDOW FUNCTION ----
-
-# Weighted Average Forecast
+# Weighted average forecast
 model_spec <- window_reg(
-        # Specify the ID column for Panel Data
+        # Column that identifies each series
         id          = "id",
         window_size = 12
     ) \%>\%
     set_engine(
         engine = "window_function",
-        # Create a Weighted Average
+        # Weighted average of the last three values
         window_function = ~ sum(tail(.x, 3) * c(0.1, 0.3, 0.6)),
     )
 
-# Fit Spec
+# Fit
 model_fit <- model_spec \%>\%
     fit(log(value) ~ date + id, data = training(splits))
 model_fit
 
-# Predict: The weighted average (scalar) repeats going forward
+# Predict: the weighted average repeats
 predict(model_fit, testing(splits))
 
-# ---- BROADCASTING PANELS (REPEATING) ----
+# Panel data, repeating values
 
-# Simulating a Seasonal Naive Forecast by
-# broadcasted model the last 12 observations into the future
+# Repeat the last 12 observations into the future,
+# as a seasonal naive forecast does
 model_spec <- window_reg(
         id          = "id",
         window_size = Inf
@@ -198,15 +167,15 @@ model_spec <- window_reg(
         window_function = ~ tail(.x, 12),
     )
 
-# Fit Spec
+# Fit
 model_fit <- model_spec \%>\%
     fit(log(value) ~ date + id, data = training(splits))
 model_fit
 
-# Predict: The sequence is broadcasted (repeated) during prediction
+# Predict: the 12 values repeat
 predict(model_fit, testing(splits))
 
 }
 \seealso{
-\code{fit.model_spec()}, \code{set_engine()}
+\code{\link[parsnip:fit]{parsnip::fit.model_spec()}}, \code{\link[parsnip:set_engine]{parsnip::set_engine()}}
 }

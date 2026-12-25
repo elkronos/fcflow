@@ -3,39 +3,33 @@
 \name{time_series_params}
 \alias{time_series_params}
 \alias{seasonal_period}
-\title{Tuning Parameters for Time Series (ts-class) Models}
+\title{Tuning parameter for the seasonal period}
 \usage{
 seasonal_period(values = c("none", "daily", "weekly", "yearly"))
 }
 \arguments{
-\item{values}{A time-based phrase}
+\item{values}{A character vector of time-based phrases, or \code{"none"} for no
+seasonality.}
+}
+\value{
+A dials parameter object.
 }
 \description{
-Tuning Parameters for Time Series (ts-class) Models
+Use \code{seasonal_period()} to tune the seasonal period of a time series model.
 }
 \details{
-Time series models (e.g. \code{Arima()} and \code{ets()}) use \code{\link[stats:ts]{stats::ts()}} or \code{\link[forecast:msts]{forecast::msts()}}
-to apply seasonality. We can do the same process using the following
-general time series parameter:
+Set the period from what you know about the data where you can, and tune it only
+to experiment. Common choices are:
 \itemize{
-\item \code{period}: The periodic nature of the seasonality.
+\item Hourly data: a daily season (24 rows)
+\item Daily data: a weekly season (7 rows)
+\item Weekly, monthly and quarterly data: a yearly season (12 rows for monthly data)
 }
 
-It's usually best practice to \emph{not} tune this parameter, but rather set
-to obvious values based on the seasonality of the data:
-\itemize{
-\item \strong{Daily Seasonality:} Often used with \strong{hourly data} (e.g. 24 hourly timestamps per day)
-\item \strong{Weekly Seasonality:} Often used with \strong{daily data} (e.g. 7 daily timestamps per week)
-\item \strong{Yearly Seasonalty:} Often used with \strong{weekly, monthly, and quarterly data}
-(e.g. 12 monthly observations per year).
-}
-
-However, in the event that users want to experiment with period tuning, you
-can do so with \code{seasonal_period()}.
+\code{\link[=temporal_hierarchy]{temporal_hierarchy()}} needs a period greater than 1, and so does the first period
+of \code{\link[=seasonal_reg]{seasonal_reg()}}. The candidate \code{"none"} fails there.
 }
 \examples{
 seasonal_period()
-
-
 
 }

@@ -1,37 +1,31 @@
-#' Tuning Parameters for Prophet Models
+#' Tuning parameters for PROPHET models
+#'
+#' These functions create `dials` parameters for tuning [prophet_reg()] and
+#' [prophet_boost()].
 #'
 #' @inheritParams dials::learn_rate
-#' @param values A character string of possible values.
+#' @param values A vector of possible values.
+#'
+#' @return A `dials` parameter.
 #'
 #' @details
-#' The main parameters for Prophet models are:
-#'
-#' - `growth`: The form of the trend. `growth()` tunes over "linear" and
-#'   "logistic". [prophet_reg()] and [prophet_boost()] also accept "flat" for a
-#'   constant trend, which needs prophet 1.0 or later; to tune it, add it to the
-#'   values: `growth(values = c("linear", "logistic", "flat"))`.
-#' - `logistic_cap`, `logistic_floor`: The saturating maximum and minimum of a
-#'   "logistic" growth trend. They are on the scale of the outcome, so their
-#'   range is unknown. Set it before tuning, for example with
-#'   `update(params, logistic_cap = logistic_cap(c(100, 200)))`.
-#' - `changepoint_num`: The maximum number of trend changepoints allowed when modeling the trend
-#' - `changepoint_range`: The range affects how close the changepoints can go to the end of the time series.
-#'   The larger the value, the more flexible the trend.
-#' - Yearly, Weekly, and Daily Seasonality:
-#'     - _Yearly_: `seasonality_yearly` - Useful when seasonal patterns appear year-over-year
-#'     - _Weekly_: `seasonality_weekly` - Useful when seasonal patterns appear week-over-week (e.g. daily data)
-#'     - _Daily_: `seasonality_daily` - Useful when seasonal patterns appear day-over-day (e.g. hourly data)
-#' - `season`:
-#'     - The form of the seasonal term: "additive" or "multiplicative".
-#'     - See [season()].
-#' - "Prior Scale": Controls flexibility of
-#'     - _Changepoints:_ `prior_scale_changepoints`
-#'     - _Seasonality:_ `prior_scale_seasonality`
-#'     - _Holidays:_ `prior_scale_holidays`
-#'     - The `transform_log10()` converts priors to a scale from 0.001 to 100,
-#'       which effectively weights lower values more heavily than larger values.
-#'
-#'
+#' - `growth`: The trend. The default values are "linear" and "logistic". To also tune over
+#'   a constant trend, which needs prophet 1.0 or later, use
+#'   `growth(values = c("linear", "logistic", "flat"))`.
+#' - `logistic_cap`, `logistic_floor`: The upper and lower bounds of logistic growth, on
+#'   the scale of the outcome. Their range is unknown, so set it before tuning,
+#'   for example with `update(params, logistic_cap = logistic_cap(c(100, 200)))`.
+#' - `changepoint_num`: The number of potential changepoints in the trend.
+#' - `changepoint_range`: The proportion of the series, counted from its start, that can hold
+#'   changepoints. Larger values make the trend more flexible.
+#' - `seasonality_yearly`, `seasonality_weekly`, `seasonality_daily`: Whether to model
+#'   yearly, weekly (for example in daily data) and daily (for example in hourly data)
+#'   seasonality.
+#' - `season`: The form of the seasonality, "additive" or "multiplicative". See [season()].
+#' - `prior_scale_changepoints`, `prior_scale_seasonality`, `prior_scale_holidays`: The
+#'   flexibility of the changepoints, seasonality and holidays. `transform_log10()`
+#'   puts the range on a log scale: the default covers 0.001 to 100 and samples
+#'   small values more often.
 #'
 #' @examples
 #'

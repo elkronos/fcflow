@@ -2,7 +2,7 @@
 % Please edit documentation in R/fc-accuracy-table.R
 \name{table_fc_accuracy}
 \alias{table_fc_accuracy}
-\title{Interactive Accuracy Tables}
+\title{Show accuracy as a table}
 \usage{
 table_fc_accuracy(
   .data,
@@ -18,69 +18,57 @@ table_fc_accuracy(
 )
 }
 \arguments{
-\item{.data}{A \code{tibble} that is the output of \code{\link[=fc_accuracy]{fc_accuracy()}}}
+\item{.data}{A tibble from \code{\link[=fc_accuracy]{fc_accuracy()}}.}
 
-\item{.round_digits}{Rounds accuracy metrics to a specified number of digits.
-If \code{NULL}, rounding is not performed.}
+\item{.round_digits}{The number of digits to round the accuracy metrics to.
+Use \code{NULL} for no rounding.}
 
-\item{.sortable}{Allows sorting by columns.
-Only applied to \code{reactable} tables.
+\item{.sortable}{Whether you can sort by columns. \code{reactable} tables only.
 Passed to \code{reactable(sortable)}.}
 
-\item{.show_sortable}{Shows sorting.
-Only applied to \code{reactable} tables.
+\item{.show_sortable}{Whether to show which columns you can sort. \code{reactable} tables only.
 Passed to \code{reactable(showSortable)}.}
 
-\item{.searchable}{Adds search input.
-Only applied to \code{reactable} tables.
+\item{.searchable}{Whether to add a search box. \code{reactable} tables only.
 Passed to \code{reactable(searchable)}.}
 
-\item{.filterable}{Adds filters to table columns.
-Only applied to \code{reactable} tables.
+\item{.filterable}{Whether to add a filter to each column. \code{reactable} tables only.
 Passed to \code{reactable(filterable)}.}
 
-\item{.expand_groups}{Expands groups dropdowns.
-Only applied to \code{reactable} tables.
+\item{.expand_groups}{Whether to expand the groups at first. \code{reactable} tables only.
 Passed to \code{reactable(defaultExpanded)}.}
 
-\item{.title}{A title for static (\code{gt}) tables.}
+\item{.title}{The title of the table. \code{gt} tables only.
+Passed to \code{\link[gt:tab_header]{gt::tab_header()}}.}
 
-\item{.interactive}{Return interactive or static tables. If \code{TRUE},
-returns \code{reactable} table. If \code{FALSE}, returns static \code{gt} table.}
+\item{.interactive}{\code{TRUE} returns an interactive \code{reactable} table, \code{FALSE} a static \code{gt}
+table.}
 
 \item{...}{Additional arguments passed to \code{\link[reactable:reactable]{reactable::reactable()}}
-or \code{\link[gt:gt]{gt::gt()}} (depending on \code{.interactive} selection).}
+or \code{\link[gt:gt]{gt::gt()}}, depending on \code{.interactive}.}
 }
 \value{
-A static \code{gt} table or an interactive \code{reactable} table containing
-the accuracy information.
+A \code{reactable} or \code{gt} table with the accuracy metrics.
 }
 \description{
-Converts results from \code{\link[=fc_accuracy]{fc_accuracy()}} into
-either interactive (\code{reactable}) or static (\code{gt}) tables.
+Converts the results of \code{\link[=fc_accuracy]{fc_accuracy()}} into an interactive (\code{reactable}) or static (\code{gt})
+table.
 }
 \details{
-\strong{Groups}
+You need the reactable package for interactive tables and the gt package for static ones.
 
-The function respects \code{dplyr::group_by()} groups and thus scales with multiple groups.
+Use \code{dplyr::group_by()} on \code{.data} to group the rows of the table.
 
 \strong{Reactable Output}
 
-A \code{reactable()} table is an interactive format that enables live searching and sorting.
-When \code{.interactive = TRUE}, a call is made to  \code{\link[reactable:reactable]{reactable::reactable()}}.
-
-\code{table_fc_accuracy()} includes several common options like toggles for sorting and searching.
-Additional arguments can be passed to \code{\link[reactable:reactable]{reactable::reactable()}} via \code{...}.
+\code{reactable} tables are HTML widgets that you can search and sort. Use the arguments above
+for the common options, and \code{...} for the other arguments of \code{\link[reactable:reactable]{reactable::reactable()}}.
 
 \strong{GT Output}
 
-A \code{gt} table is an HTML-based table that is "static" (e.g. non-searchable, non-sortable). It's
-commonly used in PDF and Word documents that does not support interactive content.
-
-When \code{.interactive = FALSE}, a call is made to \code{\link[gt:gt]{gt::gt()}}. Arguments can be passed via \code{...}.
-
-Table customization is implemented using a piping workflow (\verb{\%>\%}).
-For more information, refer to the \href{https://gt.rstudio.com/index.html}{GT Documentation}.
+\code{gt} tables suit PDF and Word documents, which cannot show interactive content. You can
+customize the returned table with more gt functions. See the
+\href{https://gt.rstudio.com/index.html}{GT Documentation}.
 }
 \examples{
 \dontshow{if (rlang::is_installed("reactable")) withAutoprint(\{ # examplesIf}
@@ -93,24 +81,24 @@ library(rsample)
 # Data
 m750 <- m4_monthly \%>\% filter(id == "M750")
 
-# Split Data 80/20
+# Split Data 90/10
 splits <- initial_time_split(m750, prop = 0.9)
 
-# --- MODELS ---
+# Models
 
-# Model 1: auto_arima ----
+# Model 1: auto_arima
 model_fit_arima <- arima_reg() \%>\%
     set_engine(engine = "auto_arima") \%>\%
     fit(value ~ date, data = training(splits))
 
 
-# ---- MODEL TABLE ----
+# Model table
 
 models_tbl <- fc_table(
     model_fit_arima
 )
 
-# ---- ACCURACY ----
+# Accuracy
 
 models_tbl \%>\%
     fc_calibrate(new_data = testing(splits)) \%>\%

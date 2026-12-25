@@ -2,17 +2,22 @@
 % Please edit documentation in R/helpers-fc_residuals.R
 \name{pull_fc_residuals}
 \alias{pull_fc_residuals}
-\title{Extracts residuals data from an fcflow model}
+\title{Extract the stored residuals of a model}
 \usage{
 pull_fc_residuals(object)
 }
 \arguments{
-\item{object}{A fitted \code{parsnip} / \code{fcflow} model or \code{workflow}}
+\item{object}{A fitted parsnip model or workflow.}
 }
 \value{
-A \code{tibble} containing the model timestamp, actual, fitted, and residuals data
+A tibble with the date column, \code{.actual}, \code{.fitted} and \code{.residuals}, or \code{NA} if
+the model does not use an fcflow engine.
+
+\code{.residuals} holds the residuals of the engine. For some models these are not
+\code{.actual - .fitted}: they are relative errors for ETS and ADAM models with a
+multiplicative error, and on the transformed scale with a Box-Cox \code{lambda}.
+\code{\link[=fc_calibrate]{fc_calibrate()}} and \code{\link[=fc_residuals]{fc_residuals()}} always use actual minus prediction.
 }
 \description{
-If an fcflow model contains \code{data} with residuals information,
-this function will extract the data frame.
+Returns the fitted values and residuals that an fcflow model stored when you trained it.
 }

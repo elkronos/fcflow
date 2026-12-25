@@ -7,7 +7,7 @@
 \alias{control_nested_fit}
 \alias{control_nested_refit}
 \alias{control_nested_forecast}
-\title{Control aspects of the training process}
+\title{Control printing and parallel processing}
 \usage{
 control_refit(verbose = FALSE, allow_par = FALSE, cores = 1, packages = NULL)
 
@@ -40,79 +40,78 @@ control_nested_forecast(
 )
 }
 \arguments{
-\item{verbose}{Logical to control printing.}
+\item{verbose}{Set to \code{TRUE} to print progress and timing. Default: \code{FALSE}.}
 
-\item{allow_par}{Logical to allow parallel computation. Default: \code{FALSE} (single threaded).}
+\item{allow_par}{Set to \code{TRUE} to allow parallel processing. Default: \code{FALSE}.}
 
-\item{cores}{Number of cores for computation. If -1, uses all available physical cores.
-A number above \code{parallelly::availableCores()} is reduced to that number with a warning.
-Default: \code{1}.}
+\item{cores}{The number of cores to use with \code{allow_par = TRUE}. Default: \code{1}. Use
+\code{-1} for all physical cores. A number above \code{parallelly::availableCores()} is
+reduced to that number with a warning. If a parallel backend is registered when
+you call the control function, its number of workers replaces \code{cores}, with a
+warning if you asked for another number above 1.}
 
-\item{packages}{An optional character string of additional R package names that should be loaded
-on the parallel workers. The packages must be installed; they are not attached to your session.
+\item{packages}{Names of additional packages to load on the parallel workers. You
+must have them installed; your own session does not attach them. The workers
+load these packages without being asked:
 \itemize{
-\item Packages attached in your session are loaded by default, except R's base and default packages
-\item Key Packages are loaded by default: \code{fcflow}, \code{parsnip}, \code{workflows}, \code{dplyr}, \code{lubridate}, \code{timetk}, \code{rsample}, \code{recipes} and \code{yardstick}.
+\item The packages attached in your session.
+\item \code{fcflow}, \code{parsnip}, \code{workflows}, \code{dplyr}, \code{lubridate}, \code{timetk}, \code{rsample}, \code{recipes} and \code{yardstick}.
 }}
 }
 \value{
-A List with the control settings.
+A list with the control settings.
 }
 \description{
-These functions are matched to the associated
-training functions:
+Each function creates the \code{control} argument of one fcflow function:
 \itemize{
-\item \code{control_refit()}: Used with \code{\link[=fc_refit]{fc_refit()}}
-\item \code{control_fit_workflowset()}: Used with \code{\link[=fc_fit_workflowset]{fc_fit_workflowset()}}
-\item \code{control_nested_fit()}: Used with \code{\link[=fc_nested_fit]{fc_nested_fit()}}
-\item \code{control_nested_refit()}: Used with \code{\link[=fc_nested_refit]{fc_nested_refit()}}
-\item \code{control_nested_forecast()}: Used with \code{\link[=fc_nested_forecast]{fc_nested_forecast()}}
+\item \code{control_refit()}: for \code{\link[=fc_refit]{fc_refit()}}
+\item \code{control_fit_workflowset()}: for \code{\link[=fc_fit_workflowset]{fc_fit_workflowset()}}
+\item \code{control_nested_fit()}: for \code{\link[=fc_nested_fit]{fc_nested_fit()}}
+\item \code{control_nested_refit()}: for \code{\link[=fc_nested_refit]{fc_nested_refit()}}
+\item \code{control_nested_forecast()}: for \code{\link[=fc_nested_forecast]{fc_nested_forecast()}}
 }
 }
 \details{
 \strong{Parallel backend}
 
-With \code{allow_par = TRUE} and \code{cores > 1}, the training functions use the foreach backend
-that is registered, for example with \code{\link[=parallel_start]{parallel_start()}}. If none with more than one worker
-is registered but a \code{future} plan with more than one worker is set, for example with
-\code{future::plan(future::multisession)}, and \code{doFuture} is installed, foreach is bridged to
-that plan for the call. The plan and its workers are kept, and its number of workers is
-used instead of \code{cores}. Otherwise they start a backend for the call: a
-\code{future::multisession} plan bridged with \code{doFuture} when \code{future} and \code{doFuture} are
-installed, otherwise a PSOCK cluster with \code{doParallel}. When the call ends, also on error,
-workers started for the call are stopped and the previous foreach backend and future plan
-are restored. Backends started with \code{\link[=parallel_start]{parallel_start()}} stay open until \code{\link[=parallel_stop]{parallel_stop()}}.
+With \code{allow_par = TRUE}, fcflow looks for workers in this order:
+\enumerate{
+\item The registered foreach backend, for example from \code{\link[=parallel_start]{parallel_start()}}, if it has
+more than one worker.
+\item With \code{cores > 1}, a \code{future} plan with more than one worker that you set yourself, for
+example with \code{future::plan(future::multisession)}. This needs \code{doFuture}.
+fcflow uses the plan's number of workers instead of \code{cores}.
+\item With \code{cores > 1}, workers it starts for the call: a \code{future::multisession} plan when
+\code{future} and \code{doFuture} are installed, otherwise a \code{doParallel} cluster.
+}
 
-Each call that starts its own backend pays the worker start-up cost, which includes
-loading the packages on every worker and can take several seconds. Repeated short calls,
-such as nested forecasts, can then be slower in parallel than sequentially. For repeated
-calls, start the workers once with \code{\link[=parallel_start]{parallel_start()}} and close them with
-\code{\link[=parallel_stop]{parallel_stop()}} when done.
+fcflow stops the workers it started when the call ends, also on error, and restores the
+previous foreach backend and future plan. Workers you started yourself stay open.
+
+Starting workers can take several seconds, so short calls, such as nested forecasts,
+can run slower in parallel. If you make many calls, start the workers once with
+\code{\link[=parallel_start]{parallel_start()}} and close them with \code{\link[=parallel_stop]{parallel_stop()}}.
 
 \strong{Reproducibility}
 
-Each model (or each id in the nested functions) runs with its own seed. The seeds are
-drawn from the session's random number generator before the loop starts, so after
-\code{set.seed()} sequential and parallel runs return the same results. Because each task sets
-its own seed, the loops set the option \code{doFuture.rng.onMisuse} to \code{"ignore"} while they
-run, so \code{doFuture} does not warn when a model package, such as \code{xgboost}, changes the
-random number state between tasks.
+Call \code{set.seed()} first to get the same results from sequential and parallel runs. Each
+model (or each id in the nested functions) runs with its own seed, drawn from
+your session's random number generator before the loop starts. Because of these seeds, the
+loops turn off the random number check of \code{doFuture} (option \code{doFuture.rng.onMisuse})
+while they run.
 }
 \examples{
 
-# No parallel processing by default
+# The default: no parallel processing
 control_refit()
 
-# Allow parallel processing and use all cores
+# Allow parallel processing on all physical cores
 control_refit(allow_par = TRUE, cores = -1)
 
-# Set verbosity to show additional training information
+# Print progress and timing
 control_refit(verbose = TRUE)
 
-# Add additional packages used during modeling in parallel processing
-# - This is useful if your namespace does not load all needed packages
-#   to run models.
-# - An example is if I use `temporal_hierarchy()`, which depends on the `thief` package
+# Load another package on the workers. temporal_hierarchy() needs thief.
 if (requireNamespace("thief", quietly = TRUE)) {
     control_refit(allow_par = TRUE, packages = "thief")
 }
@@ -120,13 +119,8 @@ if (requireNamespace("thief", quietly = TRUE)) {
 }
 \seealso{
 \itemize{
-\item Setting Up Parallel Processing: \code{\link[=parallel_start]{parallel_start()}}, [parallel_stop())]
-\item Training Functions: [fc_refit()], [fc_fit_workflowset()], [fc_nested_fit()], [fc_nested_refit()]
+\item Parallel processing: \code{\link[=parallel_start]{parallel_start()}}, \code{\link[=parallel_stop]{parallel_stop()}}
+\item Functions that take a \code{control} argument: \code{\link[=fc_refit]{fc_refit()}}, \code{\link[=fc_fit_workflowset]{fc_fit_workflowset()}},
+\code{\link[=fc_nested_fit]{fc_nested_fit()}}, \code{\link[=fc_nested_refit]{fc_nested_refit()}}, \code{\link[=fc_nested_forecast]{fc_nested_forecast()}}
 }
-
-[parallel_stop())]: R:parallel_stop())
-[fc_refit()]: R:fc_refit()
-[fc_fit_workflowset()]: R:fc_fit_workflowset()
-[fc_nested_fit()]: R:fc_nested_fit()
-[fc_nested_refit()]: R:fc_nested_refit()
 }

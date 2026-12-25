@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-window_reg.R
 \name{window_function_predict_impl}
 \alias{window_function_predict_impl}
-\title{Bridge prediction function for window Models}
+\title{Bridge prediction function for window models}
 \usage{
 window_function_predict_impl(object, new_data)
 }
@@ -12,6 +12,6 @@ window_function_predict_impl(object, new_data)
 \item{new_data}{A rectangular data object, such as a data frame.}
 }
 \description{
-Bridge prediction function for window Models
+Bridge prediction function for window models
 }
 \keyword{internal}

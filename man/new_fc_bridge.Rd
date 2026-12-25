@@ -2,26 +2,35 @@
 % Please edit documentation in R/dev-constructor.R
 \name{new_fc_bridge}
 \alias{new_fc_bridge}
-\title{Constructor for creating fcflow models}
+\title{Construct a bridge object for a new fcflow model}
 \usage{
 new_fc_bridge(class, models, data, extras = NULL, desc = NULL)
 }
 \arguments{
-\item{class}{A class name that is used for creating custom printing messages}
+\item{class}{Character vector. The class of the bridge object, which you use
+to write its \code{print()} and \code{predict()} methods.}
 
-\item{models}{A list containing one or more models}
+\item{models}{A list of one or more fitted models, named \code{model_1},
+\code{model_2} and so on.}
 
-\item{data}{A data frame (or tibble) containing 4 columns:
-(date column with name that matches input data), .actual, .fitted, and .residuals.}
+\item{data}{A data frame with 4 columns: the date column, with the same name
+as in the input data, \code{.actual}, \code{.fitted} and \code{.residuals}.}
 
-\item{extras}{An optional list that is typically used for transferring preprocessing recipes
-to the predict method.}
+\item{extras}{An optional list for anything else the predict method needs,
+such as a preprocessing recipe.}
 
-\item{desc}{An optional model description to appear when printing your fcflow objects}
+\item{desc}{An optional string that describes the model. \code{print()} shows it, and
+\code{\link[=get_model_description]{get_model_description()}} returns it.}
+}
+\value{
+A list with the elements \code{models}, \code{data}, \code{extras} and \code{desc}, and the
+classes \code{class} and \code{"fc_bridge"}. The function stops when an argument does
+not have the form described above.
 }
 \description{
-These functions are used to construct new \code{fcflow} bridge functions that
-connect the \code{tidymodels} infrastructure to time-series models containing date or date-time features.
+Use \code{new_fc_bridge()} in the fit function of a parsnip engine you add. It
+bundles the fitted models with the training data, and fcflow recognises the
+result as one of its models.
 }
 \examples{
 library(dplyr)
@@ -32,8 +41,8 @@ lm_model <- lm(value ~ as.numeric(date) + hour(date) + wday(date, label = TRUE),
                data = taylor_30_min)
 
 data = tibble(
-    date        = taylor_30_min$date, # Important - The column name must match the modeled data
-    # These are standardized names: .actual, .fitted, .residuals
+    date        = taylor_30_min$date, # Use the name of the date column in the modeled data
+    # The next three names are fixed
     .actual     = taylor_30_min$value,
     .fitted     = lm_model$fitted.values \%>\% as.numeric(),
     .residuals  = lm_model$residuals \%>\% as.numeric()

@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-adam.R
 \name{adam_reg}
 \alias{adam_reg}
-\title{General Interface for ADAM Regression Models}
+\title{General interface for ADAM regression models}
 \usage{
 adam_reg(
   mode = "regression",
@@ -26,110 +26,84 @@ adam_reg(
 )
 }
 \arguments{
-\item{mode}{A single character string for the type of model.
-The only possible value for this model is "regression".}
+\item{mode}{The model mode. The only value is "regression".}
 
-\item{ets_model}{The type of ETS model. The first letter stands for the type of the error term ("A" or "M"),
-the second (and sometimes the third as well) is for the trend ("N", "A", "Ad", "M" or "Md"), and the last one is
-for the type of seasonality ("N", "A" or "M").}
+\item{ets_model}{The type of ETS model, \code{"ZXZ"} by default. The first letter is the error
+("A" or "M"), the next one or two the trend ("N", "A", "Ad", "M" or "Md"), and the
+last the seasonality ("N", "A" or "M"). For the letters that select components, such
+as "Z" and "X", see \code{\link[=ets_model]{ets_model()}}.}
 
-\item{non_seasonal_ar}{The order of the non-seasonal auto-regressive (AR) terms. Often denoted "p" in pdq-notation.}
+\item{non_seasonal_ar}{The order of the non-seasonal auto-regressive (AR) terms ("p").}
 
-\item{non_seasonal_differences}{The order of integration for non-seasonal differencing. Often denoted "d" in pdq-notation.}
+\item{non_seasonal_differences}{The order of non-seasonal differencing ("d").}
 
-\item{non_seasonal_ma}{The order of the non-seasonal moving average (MA) terms. Often denoted "q" in pdq-notation.}
+\item{non_seasonal_ma}{The order of the non-seasonal moving average (MA) terms ("q").}
 
-\item{seasonal_ar}{The order of the seasonal auto-regressive (SAR) terms. Often denoted "P" in PDQ-notation.}
+\item{seasonal_ar}{The order of the seasonal auto-regressive (SAR) terms ("P").}
 
-\item{seasonal_differences}{The order of integration for seasonal differencing. Often denoted "D" in PDQ-notation.}
+\item{seasonal_differences}{The order of seasonal differencing ("D").}
 
-\item{seasonal_ma}{The order of the seasonal moving average (SMA) terms. Often denoted "Q" in PDQ-notation.}
+\item{seasonal_ma}{The order of the seasonal moving average (SMA) terms ("Q").}
 
-\item{use_constant}{Logical, determining, whether the constant is needed in the model or not. This is mainly needed for
-ARIMA part of the model, but can be used for ETS as well.}
+\item{use_constant}{\code{TRUE} to include a constant. Meant for the ARIMA part of the
+model, but also works for ETS.}
 
-\item{regressors_treatment}{The variable defines what to do with the provided explanatory variables: "use" means that all
-of the data should be used, while "select" means that a selection using ic should be done, "adapt" will trigger the
-mechanism of time varying parameters for the explanatory variables.}
+\item{regressors_treatment}{How to use the regressors: "use" (default) keeps them all,
+"select" selects by information criterion, and "adapt" gives them
+time-varying parameters.}
 
-\item{outliers_treatment}{Defines what to do with outliers: "ignore", so just returning the model, "use" to detect outliers based
-on specified level and include dummies for them in the model, or detect and "select" those of them that reduce ic value.}
+\item{outliers_treatment}{How to treat outliers: "ignore" (default), "use" to add a dummy
+variable for each outlier found at the level \code{outliers_ci}, or "select" to keep
+the dummies that reduce the information criterion.}
 
-\item{outliers_ci}{What confidence level to use for detection of outliers. Default is 99\%.}
+\item{outliers_ci}{The confidence level for detecting outliers. The default is 0.99.}
 
-\item{probability_model}{The type of model used in probability estimation. Can be "none" - none, "fixed" - constant
-probability, "general" - the general Beta model with two parameters, "odds-ratio" - the Odds-ratio model with b=1 in
-Beta distribution, "inverse-odds-ratio" - the model with a=1 in Beta distribution, "direct" - the TSB-like
-(Teunter et al., 2011) probability update mechanism a+b=1, "auto" - the automatically selected type of occurrence model.}
+\item{probability_model}{The model for the probability of occurrence (\code{occurrence} in
+smooth): "none" (default), "fixed" for a constant probability, "general" for the Beta
+model with two parameters, "odds-ratio" (b = 1), "inverse-odds-ratio" (a = 1),
+"direct" for the TSB-like update with a + b = 1 (Teunter et al., 2011), or "auto"
+to select one.}
 
-\item{distribution}{what density function to assume for the error term. The full name of the distribution should be
-provided, starting with the letter "d" - "density". The "auto_adam" engine accepts several and selects among them.}
+\item{distribution}{The density function of the error term, with its leading "d", for
+example "dnorm". The "auto_adam" engine accepts several and selects among them; the
+"adam" engine uses the first.}
 
-\item{loss}{The type of Loss Function used in optimization.}
+\item{loss}{The loss function to optimize. The default is "likelihood". See \code{\link[=loss]{loss()}}.}
 
-\item{information_criteria}{The information criterion to use in the model selection / combination procedure.}
+\item{information_criteria}{The information criterion for selecting or combining models:
+"AICc" (default), "AIC", "BIC" or "BICc".}
 
-\item{seasonal_period}{A seasonal frequency. Uses "auto" by default.
-A character phrase of "auto" or time-based phrase of "2 weeks"
-can be used if a date or date-time variable is provided.
+\item{seasonal_period}{The seasonal period: \code{"auto"} (the default), a number of
+rows such as \code{12}, or a time-based phrase such as \code{"1 year"}.
 See Fit Details below.}
 
-\item{select_order}{If \code{TRUE}, then the function will select the most appropriate order. The values list(ar=...,i=...,ma=...)
-specify the maximum orders to check in this case. When this is not set, the "auto_adam" engine selects orders
-if no ARIMA order is set and fixes the orders otherwise; the "adam" engine selects them only when this is \code{TRUE}.}
+\item{select_order}{\code{TRUE} selects the ARIMA orders, with the order arguments as maximums.
+\code{FALSE} fixes them. If you do not set it, "auto_adam" selects the orders when you
+set none of them and fixes them otherwise, and "adam" fixes them.}
+}
+\value{
+A parsnip model specification of class \code{adam_reg}.
 }
 \description{
-\code{adam_reg()} is a way to generate a \emph{specification} of an ADAM model
-before fitting and allows the model to be created using
-different packages. Currently the only package is \code{smooth}.
+\code{adam_reg()} creates a \emph{specification} of an ADAM model, which combines ETS and
+ARIMA components. Its engines require the \code{smooth} package.
 }
 \details{
-The data given to the function are not saved and are only used
-to determine the \emph{mode} of the model. For \code{adam_reg()}, the
-mode will always be "regression".
-
-The model can be created using the \code{fit()} function using the
-following \emph{engines}:
+Choose an engine with \code{set_engine()}. Without it, the engine is "adam":
 \itemize{
-\item "auto_adam" - Connects to \code{\link[smooth:adam]{smooth::auto.adam()}}
-\item "adam" - Connects to \code{\link[smooth:adam]{smooth::adam()}}
+\item "auto_adam": \code{\link[smooth:adam]{smooth::auto.adam()}} selects the ARIMA orders
+\item "adam": \code{\link[smooth:adam]{smooth::adam()}} fits the orders you give
 }
 
-\strong{Main Arguments}
-
-The main arguments (tuning parameters) for the model are:
-\itemize{
-\item \code{seasonal_period}: The periodic nature of the seasonality. Uses "auto" by default.
-\item \code{non_seasonal_ar}: The order of the non-seasonal auto-regressive (AR) terms.
-\item \code{non_seasonal_differences}: The order of integration for non-seasonal differencing.
-\item \code{non_seasonal_ma}: The order of the non-seasonal moving average (MA) terms.
-\item \code{seasonal_ar}: The order of the seasonal auto-regressive (SAR) terms.
-\item \code{seasonal_differences}: The order of integration for seasonal differencing.
-\item \code{seasonal_ma}: The order of the seasonal moving average (SMA) terms.
-\item \code{ets_model}: The type of ETS model.
-\item \code{use_constant}: Logical, determining, whether the constant is needed in the model or not.
-\item \code{regressors_treatment}: The variable defines what to do with the provided explanatory variables.
-\item \code{outliers_treatment}: Defines what to do with outliers.
-\item \code{probability_model}: The type of model used in probability estimation.
-\item \code{distribution}: what density function to assume for the error term.
-\item \code{loss}: The type of Loss Function used in optimization.
-\item \code{information_criteria}: The information criterion to use in the model selection / combination procedure.
-}
-
-These arguments are converted to their specific names at the
-time that the model is fit.
-
-Other options and argument can be
-set using \code{set_engine()} (See Engine Details below).
-
-If parameters need to be modified, \code{update()} can be used
-in lieu of recreating the object from scratch.
+Set other arguments of these functions with \code{set_engine()}. It does not take the ones
+that \code{adam_reg()} sets: for \code{model}, use \code{ets_model}.
+To change the arguments of an existing specification, use \code{update()}.
 
 \strong{auto_adam}
 
 The engine uses \code{\link[smooth:adam]{smooth::auto.adam()}}.
 
-Function Parameters:
+Function parameters:
 
 \if{html}{\out{<div class="sourceCode">}}\preformatted{#> function (data, model = "ZXZ", lags = c(frequency(data)), orders = list(ar = c(3, 
 #>     3), i = c(2, 1), ma = c(3, 3), select = TRUE), formula = NULL, regressors = c("use", 
@@ -143,44 +117,35 @@ Function Parameters:
 #>     ets = c("conventional", "adam"), ...)
 }\if{html}{\out{</div>}}
 
-The nonseasonal ARIMA orders (p, d, q) and seasonal ARIMA orders
-(P, D, Q) are provided to \code{smooth::auto.adam()} as
-\code{orders = list(ar, i, ma, select)} via \code{adam_reg()} parameters.
-Other options and argument can be set using \code{set_engine()}.
+fcflow passes the ARIMA orders to \code{smooth::auto.adam()} as
+\code{orders = list(ar, i, ma, select)}.
 
-Parameter Notes:
+Parameter notes:
 \itemize{
-\item ARIMA orders - When no order is set, \code{smooth::auto.adam()} selects the
-orders up to its own maximums (\code{ar = c(3, 3)}, \code{i = c(2, 1)},
-\code{ma = c(3, 3)} in current versions). When any order is set, the orders
-are fixed, and orders that are not set are 0.
-\item \code{select_order} - \code{TRUE} selects the orders even when some are set: the
-orders that are set become maximums, and orders that are not set use the
-maximums of \code{smooth::auto.adam()}. \code{FALSE} fixes the orders, so with no
-order set the model has no ARIMA terms.
-\item \code{distribution} - Defaults to \code{"default"}, which \code{smooth} resolves to the
-normal distribution for additive errors and, in current versions, the gamma
-distribution for multiplicative errors. A vector of distributions is passed on in full,
-and \code{smooth::auto.adam()} selects among them.
-\item \code{use_constant} - Ignored, with a warning, while orders are selected,
-because \code{smooth::auto.adam()} chooses the constant itself. Set the
-orders or \code{select_order = FALSE} to use it.
-\item \code{xreg} - This is supplied via the parsnip / fcflow \code{fit()} interface
-(so don't provide this manually). See Fit Details (below).
+\item ARIMA orders: If you set none, \code{smooth::auto.adam()} selects them up to its own
+maximums (\code{ar = c(3, 3)}, \code{i = c(2, 1)}, \code{ma = c(3, 3)} in current versions). If you
+set any, fcflow fixes the orders and uses 0 for the rest.
+\item \code{select_order}: \code{TRUE} selects the orders even if you set some. Those become
+maximums, and the rest use the maximums of \code{smooth::auto.adam()}. \code{FALSE} fixes
+the orders, so the model has no ARIMA terms if you set none.
+\item \code{distribution}: The default, \code{"default"}, gives the normal distribution
+for additive errors and, in current versions of smooth, the gamma distribution for
+multiplicative errors.
+\item \code{use_constant}: While the engine selects orders, it chooses the constant and ignores
+this argument with a warning. To use it, set the orders or \code{select_order = FALSE}.
+\item \code{xreg}: Comes from the predictors in \code{fit()}. Do not set it yourself.
 }
 
-The default fit uses one distribution because \code{smooth::auto.adam()}
-repeats the model search for each distribution. To search all the
-distributions that \code{smooth::auto.adam()} uses on its own, pass them and
-leave the orders unset, for example
+\code{smooth::auto.adam()} repeats the model search for each distribution, so fcflow
+passes one by default. To search all the distributions that \code{smooth::auto.adam()}
+uses on its own, which takes several times as long, leave the orders unset and use
 \code{adam_reg(distribution = c("dnorm", "dlaplace", "ds", "dgnorm", "dlnorm", "dinvgauss", "dgamma"))}.
-This full search takes several times as long as the default fit.
 
 \strong{adam}
 
 The engine uses \code{\link[smooth:adam]{smooth::adam()}}.
 
-Function Parameters:
+Function parameters:
 
 \if{html}{\out{<div class="sourceCode">}}\preformatted{#> function (data, model = "ZXZ", lags = c(frequency(data)), orders = list(ar = c(0), 
 #>     i = c(0), ma = c(0), select = FALSE), constant = FALSE, formula = NULL, 
@@ -197,68 +162,55 @@ Function Parameters:
 #>         "adam"), ...)
 }\if{html}{\out{</div>}}
 
-The nonseasonal ARIMA terms (\code{orders}) and seasonal ARIMA terms (\code{orders})
-are provided to \code{\link[smooth:adam]{smooth::adam()}} via \code{adam_reg()} parameters.
-Other options and argument can be set using \code{set_engine()}.
+fcflow passes the ARIMA orders to \code{smooth::adam()} as
+\code{orders = list(ar, i, ma, select)}. Orders that you do not set are 0, or, with
+\code{select_order = TRUE}, the maximums of \code{smooth::auto.adam()}.
 
-Parameter Notes:
+Parameter notes:
 \itemize{
-\item \code{xreg} - This is supplied via the parsnip / fcflow \code{fit()} interface
-(so don't provide this manually). See Fit Details (below).
+\item \code{xreg}: Comes from the predictors in \code{fit()}. Do not set it yourself.
 }
 }
 \section{Fit Details}{
 
 
-\strong{Date and Date-Time Variable}
+\strong{Dates}
 
-It's a requirement to have a date or date-time variable as a predictor.
-The \code{fit()} interface accepts date and date-time features and handles them internally.
+Include a date or date-time column as a predictor, for example
+\code{fit(y ~ date)}.
+
+The engine sorts the rows by date and takes them as consecutive periods of
+one series. It warns when dates repeat or when the series skips periods. For
+several series, fit one model per series, for example with \code{\link[=fc_nested_fit]{fc_nested_fit()}}.
+
+\strong{Seasonal period}
+
+Set \code{seasonal_period} to one of:
 \itemize{
-\item \code{fit(y ~ date)}
+\item \code{"auto"}: the usual season of the time scale, such as 12 for monthly
+and 7 for daily data. A series with fewer than three such cycles gets the
+next shorter period (3 for monthly data), or 1 when that is too long as well.
+\item A number of rows, such as \code{12} for a yearly season in monthly data.
+\item A time-based phrase, such as \code{"1 year"} or \code{"12 months"}, which gives 12 for
+monthly data. \code{"daily"}, \code{"weekly"} and \code{"yearly"} also work.
+\item \code{1} or \code{"none"}: no seasonality.
 }
 
-\emph{Seasonal Period Specification}
+ADAM needs a whole number, so fcflow rounds the period.
 
-The period can be non-seasonal (\verb{seasonal_period = 1 or "none"}) or
-yearly seasonal (e.g. For monthly time stamps, \code{seasonal_period = 12}, \code{seasonal_period = "12 months"}, or \code{seasonal_period = "yearly"}).
-There are 3 ways to specify:
-\enumerate{
-\item \code{seasonal_period = "auto"}: A seasonal period is selected based on the periodicity of the data (e.g. 12 if monthly)
-\item \code{seasonal_period = 12}: A numeric frequency. For example, 12 is common for monthly data
-\item \code{seasonal_period = "1 year"}: A time-based phrase. For example, "1 year" would convert to 12 for monthly data.
-}
+\strong{Regressors}
 
-\strong{Univariate (No xregs, Exogenous Regressors):}
-
-For univariate analysis, you must include a date or date-time feature. Simply use:
+Add regressors as predictors next to the date. Both of these calls use
+\code{month.lbl} as a regressor:
 \itemize{
-\item Formula Interface (recommended): \code{fit(y ~ date)} will ignore xreg's.
+\item \code{fit(y ~ date + month.lbl, data = data)}
+\item \code{fit_xy(data[, c("date", "month.lbl")], y = data$y)}
 }
 
-\strong{Multivariate (xregs, Exogenous Regressors)}
-
-The \code{xreg} parameter is populated using the \code{fit()} function:
-\itemize{
-\item Only \code{factor}, \verb{ordered factor}, and \code{numeric} data will be used as xregs.
-\item Date and Date-time variables are not used as xregs
-\item \code{character} data should be converted to factor.
-}
-
-\emph{Xreg Example:} Suppose you have 3 features:
-\enumerate{
-\item \code{y} (target)
-\item \code{date} (time stamp),
-\item \code{month.lbl} (labeled month as a ordered factor).
-}
-
-The \code{month.lbl} is an exogenous regressor that can be passed to the \code{arima_reg()} using
-\code{fit()}:
-\itemize{
-\item \code{fit(y ~ date + month.lbl)} will pass \code{month.lbl} on as an exogenous regressor.
-}
-
-Note that date or date-time class values are excluded from \code{xreg}.
+Numeric and logical columns enter as they are. The engine converts factor and
+character columns to dummy variables. It leaves out date columns, and columns that
+are constant in the training data. The data you predict on must have the
+same regressor columns.
 }
 
 \examples{
@@ -275,24 +227,23 @@ library(smooth)
 m750 <- m4_monthly \%>\% filter(id == "M750")
 m750
 
-# Split Data 80/20
+# Split data 80/20
 splits <- initial_time_split(m750, prop = 0.8)
 
-# ---- AUTO ADAM ----
+# Automatic ADAM
 
-# Model Spec
+# Model spec
 model_spec <- adam_reg() \%>\%
     set_engine("auto_adam")
 
-# Fit Spec
+# Fit
 model_fit <- model_spec \%>\%
     fit(log(value) ~ date, data = training(splits))
 model_fit
 
+# ADAM with fixed orders
 
-# ---- STANDARD ADAM ----
-
-# Model Spec
+# Model spec
 model_spec <- adam_reg(
         seasonal_period          = 12,
         non_seasonal_ar          = 3,
@@ -304,7 +255,7 @@ model_spec <- adam_reg(
     ) \%>\%
     set_engine("adam")
 
-# Fit Spec
+# Fit
 model_fit <- model_spec \%>\%
     fit(log(value) ~ date, data = training(splits))
 model_fit
@@ -312,5 +263,5 @@ model_fit
 \dontshow{\}) # examplesIf}
 }
 \seealso{
-\code{fit.model_spec()}, \code{set_engine()}
+\code{\link[parsnip:fit]{parsnip::fit.model_spec()}}, \code{\link[parsnip:set_engine]{parsnip::set_engine()}}
 }

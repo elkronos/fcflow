@@ -1,65 +1,55 @@
 
 
-#' Fit Tidymodels Workflows to Nested Time Series
+#' Fit models to nested time series
 #'
 #' @description
-#' Fits one or more `tidymodels` workflow objects to nested time series data using the following process:
+#' Fits one or more workflows to each time series in a nested data frame.
+#' `fc_nested_fit()` does the following for each time series:
 #'
-#' 1. Models are iteratively fit to training splits.
-#' 2. Accuracy is calculated on testing splits and is logged.
-#'   Accuracy results can be retrieved with [extract_nested_test_accuracy()]
-#' 3. Any model that returns an error while fitting, calibrating or forecasting the
-#'   testing split is logged with the stage that failed.
-#'   Error logs can be retrieved with [extract_nested_error_report()]
-#' 4. Forecast is predicted on testing splits and is logged.
-#'   Forecast results can be retrieved with [extract_nested_test_forecast()]
+#' 1. Fits each model to the training split.
+#' 2. Measures the accuracy on the testing split and logs it. Get it with
+#'    [extract_nested_test_accuracy()].
+#' 3. Forecasts the testing split and logs the forecast. Get it with
+#'    [extract_nested_test_forecast()].
+#' 4. Logs each model that fails, with the stage that failed. Get the errors with
+#'    [extract_nested_error_report()].
 #'
 #' @inheritParams fc_accuracy
 #' @inheritParams fc_forecast
-#' @param nested_data Nested time series data
-#' @param ... Tidymodels `workflow` objects that will be fit to the nested time series data.
-#'  The name of an argument becomes the description of its model.
-#' @param model_list Optionally, a `list()` of Tidymodels `workflow` objects can be provided.
-#'  The names of the list become the descriptions of the models.
-#' @param control Used to control verbosity and parallel processing. See [control_nested_fit()].
+#' @param nested_data Nested time series data with train/test splits. See
+#'  [split_nested_timeseries()].
+#' @param ... Workflows to fit to each time series. If you name an argument, the name
+#'  becomes the description of its model.
+#' @param model_list An optional `list()` of workflows, fitted together with those in
+#'  `...`. The names of the list become the descriptions of the models.
+#' @param control Settings for printing and parallel processing. See
+#'  [control_nested_fit()].
+#'
+#' @return A Nested Model Table: the id, `.actual_data`, `.future_data` and `.splits`
+#'  columns of `nested_data`, and a new column `.model_tables` with a Model Table of
+#'  the fitted and calibrated models for each time series.
 #'
 #' @details
 #'
+#' ## Preparing the data
 #'
-#' ## Preparing Data for Nested Forecasting
+#' Create `nested_data` with [extend_timeseries()], [nest_timeseries()] and
+#' [split_nested_timeseries()]. If you nest the data by hand, see
+#' [nest_timeseries()] for the rules on the id column.
 #'
-#' Use [extend_timeseries()], [nest_timeseries()], and [split_nested_timeseries()] for preparing
-#' data for Nested Forecasting. The structure must be a nested data frame, which is suppplied in
-#' `fc_nested_fit(nested_data)`.
+#' ## Supplying the models
 #'
-#' The id column is the one named in the `"id"` attribute that [nest_timeseries()] sets.
-#' Nested data without this attribute uses its first column as the id. That column must
-#' have one row per series and must not be a list column or a column whose name starts
-#' with a dot.
+#' Pass workflows in `...`, in `model_list` or in both. If you name a model, as in
+#' `fc_nested_fit(nested_data, ets = wflw_ets)` or `model_list = list(ets = wflw_ets)`,
+#' the Model Tables, accuracy, forecasts and error report show the name in
+#' `.model_desc`. A model without a name gets the description of the fitted model in
+#' capital letters, without regressors, punctuation or digits: "ETS(M,AD,M)" becomes
+#' "ETSMADM".
 #'
-#' ## Fitting Models
-#'
-#' Models must be in the form of `tidymodels workflow` objects. The models can be provided in two ways:
-#'
-#' 1. Using `...` (dots): The workflow objects can be provided as dots.
-#'
-#' 2. Using `model_list` parameter: You can supply one or more workflow objects that are wrapped in a `list()`.
-#'
-#' A model with a name, such as `fc_nested_fit(nested_data, ets = wflw_ets)` or
-#' `model_list = list(ets = wflw_ets)`, has the name as its description (`.model_desc`) in
-#' the Model Tables, accuracy, forecasts and error report. Other models are described by
-#' their fitted model, in capital letters without punctuation or digits, such as "ETSMADM"
-#' for "ETS(M,AD,M)".
-#'
-#' Fitted parsnip models (`model_fit` objects) are also accepted, as are objects of any
+#' You can also pass fitted parsnip models (`model_fit` objects) and objects of any
 #' other class with its own `fc_model_refit()` method. Extension packages can register
-#' such methods for their model classes.
-#' Supplying no models, or an object without such a method, is an error.
-#'
-#' ## Controlling the fitting process
-#'
-#' A `control` object can be provided during fitting to adjust the verbosity and parallel processing.
-#' See [control_nested_fit()].
+#' such methods. The function stops when you supply no models, or an object without
+#' such a method.
 #'
 #' @export
 fc_nested_fit <- function(nested_data, ...,

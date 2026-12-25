@@ -1,0 +1,118 @@
+---
+title: "Recursive forecasts"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Recursive forecasts}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+    collapse = TRUE, comment = "#>", message = FALSE, warning = FALSE,
+    fig.width = 7, fig.height = 4, fig.align = "center", out.width = "100%"
+)
+```
+
+A model with lagged features predicts next month from this month. To predict the month after, it needs its own first prediction as input. `recursive()` runs that loop for you.
+
+```{r}
+library(fcflow)
+library(parsnip)
+library(timetk)
+library(dplyr)
+library(tidyr)
+```
+
+## Write a lag function
+
+Put your lags in a function that takes a data frame and returns it with the new columns. fcflow calls this function again at each step.
+
+```{r}
+add_lags <- function(data) {
+    data %>% mutate(lag_1 = lag(value, 1), lag_12 = lag(value, 12))
+}
+```
+
+Do not remove rows in this function. The rows you want to predict have no `value` yet, so `drop_na()` would delete them. Call `drop_na()` on the training data instead.
+
+## Build the training and future rows
+
+Extend the series first, then add the lags to all of it.
+
+```{r}
+horizon <- 24
+
+full <- m750 %>%
+    select(date, value) %>%
+    future_frame(date, .length_out = horizon, .bind_data = TRUE) %>%
+    add_lags()
+
+train  <- full %>% drop_na()
+future <- full %>% filter(is.na(value))
+
+tail(future, 3)
+```
+
+The later rows of `future` have missing lags. `recursive()` fills them.
+
+## Fit and forecast
+
+`train_tail` holds the last rows before the forecast. Give it at least as many rows as your longest lag.
+
+```{r}
+fit_lag <- linear_reg() %>%
+    set_engine("lm") %>%
+    fit(value ~ lag_1 + lag_12 + factor(months(date)), data = train) %>%
+    recursive(transform = add_lags, train_tail = tail(train, 12))
+
+fc_table("Lagged regression" = fit_lag) %>%
+    fc_forecast(future, actual_data = m750) %>%
+    plot_fc_forecast(.interactive = FALSE)
+```
+
+This forecast has no intervals because the table was not calibrated. To get them, fit on a training set, calibrate on the rows after it, and refit. fcflow renews `train_tail` in the refit.
+
+## Several series
+
+Group by the id in your lag function, name the id column, and take the tail of each series with `panel_tail()`.
+
+```{r, fig.height = 5}
+add_lags_by_id <- function(data) {
+    data %>%
+        group_by(id) %>%
+        mutate(lag_1 = lag(value, 1), lag_12 = lag(value, 12)) %>%
+        ungroup()
+}
+
+panel <- m4_monthly %>%
+    group_by(id) %>%
+    future_frame(date, .length_out = horizon, .bind_data = TRUE) %>%
+    ungroup() %>%
+    add_lags_by_id()
+
+panel_train  <- panel %>% drop_na()
+panel_future <- panel %>% filter(is.na(value))
+
+fit_panel <- linear_reg() %>%
+    set_engine("lm") %>%
+    fit(value ~ id + lag_1 + lag_12 + factor(months(date)), data = panel_train) %>%
+    recursive(
+        transform  = add_lags_by_id,
+        train_tail = panel_tail(panel_train, id, 12),
+        id         = "id"
+    )
+
+fc_table(fit_panel) %>%
+    fc_forecast(panel_future, actual_data = m4_monthly, keep_data = TRUE) %>%
+    group_by(id) %>%
+    plot_fc_forecast(.facet_ncol = 2, .interactive = FALSE)
+```
+
+## Predict several rows per step
+
+If your shortest lag is 12, you can predict 12 rows before you need a prediction as input. Set `chunk_size = 12` and fcflow makes one call for 12 rows. Do not set `chunk_size` larger than your shortest lag, because some lags are then missing. An `lm` model returns missing predictions with a warning. Models that accept missing values, such as xgboost, predict without a warning.
+
+## Transform the outcome before you add lags
+
+A formula such as `log(value) ~ lag_1` gives predictions on the log scale. The next step would mix them with lags on the original scale. Take the log in the data, then compute the lags from it.

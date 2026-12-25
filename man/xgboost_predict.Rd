@@ -9,7 +9,7 @@ xgboost_predict(object, newdata, ...)
 \arguments{
 \item{object}{a model object for which prediction is desired.}
 
-\item{newdata}{New data to be predicted}
+\item{newdata}{The new data to predict: a data frame, a matrix or an \code{xgb.DMatrix}.}
 
 \item{...}{additional arguments affecting the predictions produced.}
 }

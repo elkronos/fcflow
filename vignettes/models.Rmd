@@ -1,0 +1,102 @@
+---
+title: "Choose a model"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Choose a model}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+    collapse = TRUE, comment = "#>", message = FALSE, warning = FALSE,
+    fig.width = 7, fig.height = 4, fig.align = "center", out.width = "100%"
+)
+```
+
+Start with `naive_reg()`. If a model cannot beat last year's values, you do not need that model.
+
+## Time series models
+
+You write `model() %>% set_engine("engine") %>% fit(value ~ date, data)` for each of these. Without `set_engine()` you get the first engine in the table.
+
+| Function | Engines | Regressors | Install first |
+|---|---|---|---|
+| `naive_reg()` | `naive`, `snaive` | no | |
+| `window_reg()` | `window_function` | no | |
+| `exp_smoothing()` | `ets`, `croston`, `theta` | no | |
+| `exp_smoothing()` | `smooth_es` | yes | smooth |
+| `arima_reg()` | `auto_arima`, `arima` | yes | |
+| `seasonal_reg()` | `tbats`, `stlm_ets` | no | |
+| `seasonal_reg()` | `stlm_arima` | yes | |
+| `nnetar_reg()` | `nnetar` | yes | |
+| `prophet_reg()` | `prophet` | yes | prophet |
+| `prophet_boost()` | `prophet_xgboost` | yes | prophet, xgboost |
+| `arima_boost()` | `auto_arima_xgboost`, `arima_xgboost` | yes | xgboost |
+| `adam_reg()` | `adam`, `auto_adam` | yes | smooth |
+| `temporal_hierarchy()` | `thief` | no | thief |
+
+Models without regressors ignore the other columns of your formula.
+
+## Pick by the shape of the series
+
+- **Short, one season:** `exp_smoothing()` or `arima_reg()`.
+- **Two or three seasons,** such as hourly demand with a daily and a weekly cycle: `seasonal_reg()`.
+- **Many zeros,** such as spare part sales: `exp_smoothing()` with the `croston` engine.
+- **Holidays and changes of trend:** `prophet_reg()`.
+- **Strong regressors:** `arima_reg()`, or a boosted model if the effects are not linear.
+
+Fit two or three of them and let the test errors decide.
+
+```{r}
+library(fcflow)
+library(parsnip)
+library(dplyr)
+
+train <- head(m750, -24)
+test  <- tail(m750, 24)
+
+specs <- list(
+    "Last year" = naive_reg(seasonal_period = 12) %>% set_engine("snaive"),
+    "ETS"       = exp_smoothing() %>% set_engine("ets"),
+    "ARIMA"     = arima_reg() %>% set_engine("auto_arima"),
+    "Theta"     = exp_smoothing() %>% set_engine("theta")
+)
+
+fits <- lapply(specs, fit, value ~ date, data = train)
+
+do.call(fc_table, fits) %>%
+    fc_calibrate(test) %>%
+    fc_accuracy()
+```
+
+## Set the seasonal period
+
+fcflow reads the period from the dates: 12 for monthly data, 7 for daily data. It needs three full cycles, so with 35 months or fewer it falls back to 3 (a quarter) or to 1. Set the period yourself with a number of rows or a phrase.
+
+```{r}
+arima_reg(seasonal_period = 12)
+seasonal_reg(seasonal_period_1 = "1 day", seasonal_period_2 = "1 week")
+```
+
+Engines that forecast by position read each row as one period. If your data skips dates, add them with `timetk::pad_by_time()` and fill their values with `timetk::ts_impute_vec()` before you fit.
+
+## Add regressors
+
+Put them in the formula. At forecast time you need their future values in `new_data`, so `h` is not enough.
+
+```{r}
+data <- m750 %>% mutate(quarter_end = as.numeric(format(date, "%m")) %% 3 == 0)
+
+fit_x <- arima_reg() %>%
+    set_engine("auto_arima") %>%
+    fit(value ~ date + quarter_end, data = head(data, -24))
+
+fc_table(fit_x) %>%
+    fc_forecast(new_data = tail(data, 24)) %>%
+    head(3)
+```
+
+## Use other parsnip models
+
+Regression models such as `boost_tree()`, `rand_forest()` and `mars()` do not know about time. Give them date features. A recipe with `timetk::step_timeseries_signature()` builds calendar features for you, and [Recursive forecasts](recursive.html) covers lags. Tree models cannot extend a trend beyond the values in the training data.

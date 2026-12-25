@@ -1,88 +1,80 @@
 
 
 
-#' Prepared Nested fcflow Data
+#' Prepare nested time series data
 #'
 #' @description
-#' A set of functions to simplify preparation of nested data for
-#' iterative (nested) forecasting with Nested Model Tables.
+#' Prepare your data for [fc_nested_fit()] in three steps: extend each time series into
+#' the future, nest the data to one row per series, and split each series into
+#' training and testing rows.
 #'
-#' @param .data A data frame or tibble containing time series data. The data should have:
+#' @param .data For `extend_timeseries()` and `nest_timeseries()`, a data frame with:
 #'
-#' - identifier (.id_var): Identifying one or more time series groups
-#' - date variable (.date_var): A date or date time column
-#' - target variable (.value): A column containing numeric values that is to be forecasted
+#' - an id column (`.id_var`) that identifies the time series
+#' - a date or date-time column
+#' - a numeric column with the values to forecast
 #'
-#' @param .id_var An id column
-#' @param .date_var A date or datetime column
-#' @param .length_future Varies based on the function:
+#' For `split_nested_timeseries()`, the result of `nest_timeseries()`.
 #'
-#' - `extend_timeseries()`: Defines how far into the future to extend the
-#'   time series by each time series group.
-#' - `nest_timeseries()`: Defines which observations should be split into the `.future_data`.
+#' @param .id_var The id column.
+#' @param .date_var The date or date-time column.
+#' @param .length_future How far the future data reach:
 #'
-#' @param .length_actual Can be used to slice the `.actual_data` to a most recent number of observations.
-#' @param .length_test Defines the length of the test split for evaluation.
-#' @param .length_train Defines the length of the training split for evaluation.
-#' @param ... Additional arguments passed to the helper function. See details.
+#' - `extend_timeseries()`: How far to extend each time series, as a number of rows
+#'   or a time phrase such as `"1 year"`.
+#' - `nest_timeseries()`: The number of rows at the end of each time series that go into
+#'   `.future_data`.
+#'
+#' @param .length_actual Optional. Keeps only this number of the most recent rows in
+#'  `.actual_data`. `NULL` (default) keeps all of them.
+#' @param .length_test The number of rows in the test split.
+#' @param .length_train Optional. The number of rows in the training split. `NULL`
+#'  (default) uses all rows before the test split.
+#' @param ... For `extend_timeseries()`, more arguments for [timetk::future_frame()].
+#'  `split_nested_timeseries()` does not use them and warns about any you pass.
+#'
+#' @return
+#' - `extend_timeseries()`: `.data` with the future rows added. Columns other than the id
+#'   and the date are `NA` in these rows.
+#' - `nest_timeseries()`: A tibble with one row per series and the columns
+#'   `.actual_data` and `.future_data`.
+#' - `split_nested_timeseries()`: `.data` with the column `.splits` added.
 #'
 #' @details
 #'
-#' Preparation of nested time series follows a 3-Step Process:
+#' ### Step 1: Extend the time series
 #'
-#' ### Step 1: Extend the Time Series
+#' `extend_timeseries()` sorts the data by date and adds the future dates.
 #'
-#' `extend_timeseries()`: A wrapper for [timetk::future_frame()] that extends a time series
-#'   group-wise into the future.
+#' ### Step 2: Nest the time series
 #'
-#'   - The group column is specified by `.id_var`.
-#'   - The date column is specified by `.date_var`.
-#'   - The length into the future is specified with `.length_future`.
-#'   - The `...` are additional parameters that can be passed to [timetk::future_frame()]
+#' `nest_timeseries()` moves the last `.length_future` rows of each series into
+#' `.future_data` and the rows before them into `.actual_data`.
 #'
-#' ### Step 2: Nest the Time Series
+#' It warns in two cases:
 #'
-#' `nest_timeseries()`: A helper for nesting your data into `.actual_data` and `.future_data`.
+#' - Rows of `.future_data` have no missing values. This happens when `.length_future` is
+#'   larger than the extension and moves actual data into `.future_data`.
+#' - An id has no rows left for `.actual_data`. The function drops this id.
 #'
-#'   - The group column is specified by `.id_var`
-#'   - The `.length_future` defines the length of the `.future_data`.
-#'   - The remaining data is converted to the `.actual_data`.
-#'   - The `.length_actual` can be used to slice the `.actual_data` to a most recent number of observations.
+#' The result stores the name of the id column in its `"id"` attribute.
+#' Data nested by hand or with upstream modeltime lack this attribute, and
+#' [split_nested_timeseries()] and [fc_nested_fit()] take the first column as the id. They
+#' stop if that column has more than one row per series, is a list column or has a name
+#' that starts with a dot. If several columns identify a series, combine them into one
+#' before you nest.
 #'
+#' ### Step 3: Split the actual data
 #'
-#'   The result is a "nested data frame". The name of the id column is stored in its
-#'   `"id"` attribute. [split_nested_timeseries()] and [fc_nested_fit()] find the
-#'   id column by this name, so it does not need to be the first column. Nested data
-#'   without the attribute, such as data nested by hand or with upstream modeltime,
-#'   uses its first column as the id. That column must have one row per
-#'   series, must not be a list column, and its name must not start with a dot;
-#'   otherwise these functions abort. Combine a composite key into one id column
-#'   before nesting by hand.
+#' `split_nested_timeseries()` uses the last `.length_test` rows of `.actual_data` for
+#' testing. Set `.length_test` to `.length_future` to test over the horizon you forecast.
 #'
-#'   It warns when rows of `.future_data` have no missing values, which happens when
-#'   `.length_future` is larger than the extension and moves actual data into `.future_data`,
-#'   and when ids have no rows left for `.actual_data`. Those ids are dropped.
+#' An id gets a `NULL` split and a warning when `.actual_data` has no more than
+#' `.length_test` rows, or when the training split has fewer than 2 rows.
+#' [fc_nested_fit()] then logs an error for each model of that id.
 #'
-#' ### Step 3: Split the Actual Data into Train/Test Splits
-#'
-#' `split_nested_timeseries()`: Similar to [timetk::time_series_split()], it generates
-#'   training/testing splits from the `.actual_data` column.
-#'
-#'   - The `.length_test` is the primary argument that identifies the size of the
-#'     testing sample. This is typically the same size as the `.future_data`.
-#'   - The `.length_train` is an optional size of the training data.
-#'   - Both are numbers of rows. The test split holds the last rows of `.actual_data`.
-#'   - The `...` (dots) are not used. A warning names the arguments passed in them.
-#'
-#'   An id whose `.actual_data` has no more than `.length_test` rows, or whose training split
-#'   has fewer than 2 rows, gets a `NULL` split and a warning. [fc_nested_fit()] logs
-#'   an error for each model of that id.
-#'
-#' ### Helpers
-#'
-#' [`extract_nested_train_split()`] and [`extract_nested_test_split()`] are used to simplify extracting
-#' the training and testing data from the actual data. This can be helpful when making
-#' preprocessing recipes using the `recipes` package.
+#' To write a preprocessing recipe, get the rows of one series with
+#' [extract_nested_train_split()] or [extract_nested_test_split()].
 #'
 #' @examples
 #' library(dplyr)
@@ -92,27 +84,27 @@
 #' nested_data_tbl <- walmart_sales_weekly %>%
 #'     select(id, date = Date, value = Weekly_Sales) %>%
 #'
-#'     # Step 1: Extends the time series by id
+#'     # Step 1: Extend each time series into the future
 #'     extend_timeseries(
 #'         .id_var     = id,
 #'         .date_var   = date,
 #'         .length_future = 52
 #'     ) %>%
 #'
-#'     # Step 2: Nests the time series into .actual_data and .future_data
+#'     # Step 2: Nest into .actual_data and .future_data
 #'     nest_timeseries(
 #'         .id_var     = id,
 #'         .length_future = 52
 #'     ) %>%
 #'
-#'     # Step 3: Adds a column .splits that contains training/testing indices
+#'     # Step 3: Add the column .splits with the training and testing rows
 #'     split_nested_timeseries(
 #'         .length_test = 52
 #'     )
 #'
 #' nested_data_tbl
 #'
-#' # Helpers: Getting the Train/Test Sets
+#' # Get the training data of the first series
 #' extract_nested_train_split(nested_data_tbl, .row_id = 1)
 #'
 #' @name prep_nested
@@ -343,20 +335,19 @@ nested_id_text <- function(.data) {
     id_text
 }
 
-#' Generate a Time Series Train/Test Split Indicies
+#' Create train and test row indices for a time series
 #'
-#' Makes fast train/test split indicies for time series.
+#' @param .data A data frame in ascending date order.
+#' @param .length_test The number of rows in the test set, taken from the end of
+#'  `.data`.
+#' @param .length_train Optional. The number of rows in the training set, taken from
+#'  the rows before the test set. `NULL` (default) uses all of them.
 #'
-#' @param .data A data frame containing ordered time seried data (ascending)
-#' @param .length_test The number of rows to include in the test set
-#' @param .length_train Optional. The number of rows to include in the training set.
-#'  If NULL, returns all remaining row indicies.
-#'
-#' @return A list containing train_idx and test_idx
+#' @return A list with the row numbers `idx_train` and `idx_test`. The function
+#'  stops when fewer than 2 rows are left for training.
 #'
 #' @keywords internal
 #' @export
-#'
 make_ts_splits <- function(.data, .length_test, .length_train = NULL) {
 
     idx <- seq_len(nrow(.data))

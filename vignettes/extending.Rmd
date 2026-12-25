@@ -1,0 +1,160 @@
+---
+title: "Add your own model"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Add your own model}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+    collapse = TRUE, comment = "#>", message = FALSE, warning = FALSE,
+    fig.width = 7, fig.height = 4, fig.align = "center", out.width = "100%"
+)
+```
+
+You can bring a forecasting function into fcflow in five steps. The example wraps `forecast::meanf()`, which forecasts the mean of the series. After that, `fit()`, `fc_table()` and the other functions accept it.
+
+```{r}
+library(fcflow)
+library(parsnip)
+library(timetk)
+library(dplyr)
+```
+
+## 1. Write the fit function
+
+parsnip passes the predictors as a data frame `x` and the outcome as a vector `y`. Return a bridge: a list of models, a data frame with the fitted values, and a description.
+
+```{r}
+mean_fit_impl <- function(x, y, window = NULL, ...) {
+
+    index <- parse_index_from_data(x)
+    y_fit <- if (is.null(window)) y else tail(y, window)
+    model <- forecast::meanf(y_fit, ...)
+    level <- as.numeric(model$mean[1])
+
+    new_fc_bridge(
+        class  = "mean_fit_impl",
+        models = list(model_1 = model),
+        data   = index %>% mutate(
+            .actual    = y,
+            .fitted    = level,
+            .residuals = .actual - .fitted
+        ),
+        extras = list(level = level),
+        desc   = "MEAN"
+    )
+}
+```
+
+Put the date column first in `data`, one row per training row and in the same order. fcflow reads the residuals from there if you calibrate on the training data.
+
+## 2. Write the predict method
+
+Return one number for each row of `new_data`.
+
+```{r}
+predict.mean_fit_impl <- function(object, new_data, ...) {
+    rep(object$extras$level, nrow(new_data))
+}
+
+print.mean_fit_impl <- function(x, ...) {
+    cat("Mean model:", format(x$extras$level), "\n")
+    invisible(x)
+}
+```
+
+```{r, include = FALSE}
+registerS3method("predict", "mean_fit_impl", predict.mean_fit_impl)
+registerS3method("print", "mean_fit_impl", print.mean_fit_impl)
+```
+
+In a package, export both methods with `@export`. Your workers cannot find them in a parallel run otherwise.
+
+## 3. Write the model function
+
+```{r}
+mean_reg <- function(mode = "regression", window = NULL) {
+    new_model_spec(
+        "mean_reg",
+        args     = list(window = rlang::enquo(window)),
+        eng_args = NULL, mode = mode, method = NULL, engine = NULL
+    )
+}
+```
+
+## 4. Register it with parsnip
+
+```{r}
+set_new_model("mean_reg")
+set_model_mode("mean_reg", "regression")
+set_model_engine("mean_reg", mode = "regression", eng = "meanf")
+set_dependency("mean_reg", eng = "meanf", pkg = "forecast", mode = "regression")
+
+set_model_arg(
+    model = "mean_reg", eng = "meanf",
+    parsnip = "window", original = "window",
+    func = list(pkg = "dials", fun = "window_size"),
+    has_submodel = FALSE
+)
+
+set_encoding(
+    model = "mean_reg", eng = "meanf", mode = "regression",
+    options = list(
+        predictor_indicators = "none", compute_intercept = FALSE,
+        remove_intercept = FALSE, allow_sparse_x = FALSE
+    )
+)
+
+set_fit(
+    model = "mean_reg", eng = "meanf", mode = "regression",
+    value = list(
+        interface = "data.frame", protect = c("x", "y"),
+        func = c(fun = "mean_fit_impl"), defaults = list()
+    )
+)
+
+set_pred(
+    model = "mean_reg", eng = "meanf", mode = "regression", type = "numeric",
+    value = list(
+        pre = NULL, post = NULL, func = c(fun = "predict"),
+        args = list(object = rlang::expr(object$fit), new_data = rlang::expr(new_data))
+    )
+)
+```
+
+In a package, run these calls from `.onLoad()` and add `pkg = "yourpackage"` to `func` in `set_fit()`. `predictor_indicators = "none"` hands you the date column as it is.
+
+## 5. Use it
+
+```{r}
+fit_mean <- mean_reg(window = 12) %>%
+    set_engine("meanf") %>%
+    fit(value ~ date, data = head(m750, -24))
+
+fit_mean
+
+fc_table(fit_mean) %>%
+    fc_calibrate(tail(m750, 24)) %>%
+    fc_forecast(tail(m750, 24), actual_data = tail(m750, 72)) %>%
+    plot_fc_forecast(.interactive = FALSE)
+```
+
+## Handle regressors
+
+Prepare them with `create_xreg_recipe()` in the fit function and store the recipe in `extras`. It drops the date, encodes factors and removes constant columns. `juice_xreg_recipe()` returns the training matrix, and `bake_xreg_recipe()` gives you the matrix for `new_data` in the predict method.
+
+```{r}
+x   <- tibble(date = as.Date("2024-01-01") + 0:3, price = c(1, 2, 2, 3), day = factor(c("a", "b", "a", "b")))
+rec <- create_xreg_recipe(x, prepare = TRUE)
+
+juice_xreg_recipe(rec, format = "matrix")
+```
+
+## Check your model
+
+- Refit it with `fc_refit()` and forecast 12 steps with `h = 12`.
+- Fit it on shuffled rows. If your function reads rows as time steps, sort them by date first.
+- Fit it on data with a missing outcome. The stored data still needs one row per training row.

@@ -11,7 +11,7 @@
 \alias{smooth_level}
 \alias{smooth_trend}
 \alias{smooth_seasonal}
-\title{Tuning Parameters for Exponential Smoothing Models}
+\title{Tuning parameters for exponential smoothing models}
 \usage{
 error(values = c("additive", "multiplicative"))
 
@@ -35,7 +35,7 @@ smooth_trend(range = c(0.001, 0.999), trans = NULL)
 smooth_seasonal(range = c(0.001, 0.999), trans = NULL)
 }
 \arguments{
-\item{values}{A character string of possible values.}
+\item{values}{A character vector of possible values.}
 
 \item{range}{A two-element vector holding the \emph{defaults} for the smallest and
 largest possible values, respectively. If a transformation is specified,
@@ -46,30 +46,36 @@ these values should be in the \emph{transformed units}.}
 the default is used which matches the units used in \code{range}. If no
 transformation, \code{NULL}.}
 }
+\value{
+A dials parameter object.
+}
 \description{
-Tuning Parameters for Exponential Smoothing Models
+Use these parameters to tune the arguments of \code{\link[=exp_smoothing]{exp_smoothing()}}.
 }
 \details{
-The main parameters for Exponential Smoothing models are:
 \itemize{
-\item \code{error}: The form of the error term: additive", or "multiplicative".
-If the error is multiplicative, the data must be non-negative.
-\item \code{trend}: The form of the trend term: "additive", "multiplicative" or "none".
-\item \code{season}: The form of the seasonal term: "additive", "multiplicative" or "none"..
-\item \code{damping}: Apply damping to a trend: "damped", or "none".
-\item \code{smooth_level}: This is often called the "alpha" parameter used as the base level smoothing factor for exponential smoothing models.
-\item \code{smooth_trend}: This is often called the "beta" parameter used as the trend smoothing factor for exponential smoothing models.
-\item \code{smooth_seasonal}: This is often called the "gamma" parameter used as the seasonal smoothing factor for exponential smoothing models.
-\item \code{damping_smooth}: The damping parameter "phi" of a damped trend in the \code{smooth_es} engine.
-It must be above 0 and at most 1: the forecast grows without bound for larger values.
+\item \code{error()}: The form of the error term. A multiplicative error needs data
+above zero.
+\item \code{trend()}: The form of the trend term for the \code{ets} engine.
+\item \code{trend_smooth()}: The form of the trend term for the \code{smooth_es} engine,
+which adds the damped trends.
+\item \code{season()}: The form of the seasonal term.
+\item \code{damping()}: Whether the \code{ets} engine damps the trend.
+\item \code{damping_smooth()}: The damping parameter "phi" of a damped trend in the
+\code{smooth_es} engine. Keep it above 0 and at most 1: the forecast grows
+without bound for larger values.
+\item \code{smooth_level()}: The smoothing factor for the level, often called "alpha".
+\item \code{smooth_trend()}: The smoothing factor for the trend, often called "beta".
+\item \code{smooth_seasonal()}: The smoothing factor for the seasonal component, often
+called "gamma".
 }
 
-The smoothing parameters default to a range of 0.001 to 0.999 because
+The smoothing factors default to a range of 0.001 to 0.999 because
 \code{forecast::ets()} rejects 0 and 1. \code{forecast::ets()} also needs
 \code{smooth_trend <= smooth_level} and \code{smooth_seasonal <= 1 - smooth_level}.
-A grid that tunes several of them together contains candidates that break
-these constraints, and those candidates fail to fit. Narrow the ranges with
-\code{update()} (for example \code{smooth_trend(c(0.001, 0.2))}) to avoid them.
+If you tune several of them together, the candidates that break these
+constraints fail to fit. To avoid them, narrow the ranges with \code{update()}, for
+example to \code{smooth_trend(c(0.001, 0.2))}.
 }
 \examples{
 

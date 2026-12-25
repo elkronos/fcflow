@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-adam.R
 \name{auto_adam_fit_impl}
 \alias{auto_adam_fit_impl}
-\title{Low-Level ADAM function for translating fcflow to forecast}
+\title{Low-level AUTO ADAM fit function}
 \usage{
 auto_adam_fit_impl(
   x,
@@ -30,56 +30,54 @@ auto_adam_fit_impl(
 )
 }
 \arguments{
-\item{x}{A data.frame of predictors}
+\item{x}{A data frame of predictors, including a date or date-time column.}
 
-\item{y}{A vector with outcome}
+\item{y}{A numeric vector of values to fit.}
 
-\item{period}{A seasonal frequency. Uses "auto" by default. A character phrase
-of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.}
+\item{period}{The seasonal period: \code{"auto"}, a number of rows, or a
+time-based phrase such as \code{"2 weeks"}.}
 
-\item{p}{The order of the non-seasonal auto-regressive (AR) terms. Often denoted "p" in pdq-notation.}
+\item{p}{The order of the non-seasonal auto-regressive (AR) terms ("p").}
 
-\item{d}{The order of integration for non-seasonal differencing. Often denoted "d" in pdq-notation.}
+\item{d}{The order of non-seasonal differencing ("d").}
 
-\item{q}{The order of the non-seasonal moving average (MA) terms. Often denoted "q" in pdq-notation.}
+\item{q}{The order of the non-seasonal moving average (MA) terms ("q").}
 
-\item{P}{The order of the seasonal auto-regressive (SAR) terms. Often denoted "P" in PDQ-notation.}
+\item{P}{The order of the seasonal auto-regressive (SAR) terms ("P").}
 
-\item{D}{The order of integration for seasonal differencing. Often denoted "D" in PDQ-notation.}
+\item{D}{The order of seasonal differencing ("D").}
 
-\item{Q}{The order of the seasonal moving average (SMA) terms. Often denoted "Q" in PDQ-notation.}
+\item{Q}{The order of the seasonal moving average (SMA) terms ("Q").}
 
 \item{model}{The type of ETS model.}
 
-\item{constant}{Logical, determining, whether the constant is needed in the model or not.
-\code{NULL} (default) leaves the choice to smooth. Ignored, with a warning, while orders are selected.}
+\item{constant}{\code{TRUE} to include a constant. \code{NULL} (default) leaves the choice to
+smooth. Ignored with a warning while the function selects orders.}
 
-\item{regressors}{The variable defines what to do with the provided explanatory variables.}
+\item{regressors}{How to use the regressors: "use", "select" or "adapt".}
 
-\item{outliers}{Defines what to do with outliers.}
+\item{outliers}{How to treat outliers: "ignore", "use" or "select".}
 
-\item{level}{What confidence level to use for detection of outliers.}
+\item{level}{The confidence level for detecting outliers.}
 
-\item{occurrence}{The type of model used in probability estimation.}
+\item{occurrence}{The model for the probability of occurrence.}
 
-\item{distribution}{One or more density functions to consider for the error term.
-\code{"default"} (default) fits one model with smooth's default distribution for the error type.
-Several distributions make \code{auto.adam()} select among them.}
+\item{distribution}{One or more density functions for the error term. \code{"default"}
+(default) fits one model with smooth's default distribution for the error type. With
+several, \code{smooth::auto.adam()} selects among them.}
 
-\item{loss}{The type of Loss Function used in optimization.}
+\item{loss}{The loss function to optimize.}
 
-\item{ic}{The information criterion to use in the model selection / combination procedure.}
+\item{ic}{The information criterion for selecting or combining models.}
 
-\item{select_order}{If TRUE, then the function will select the most appropriate order using
-a mechanism similar to auto.msarima(), but implemented in auto.adam(). The values list(ar=...,i=...,ma=...)
-specify the maximum orders to check in this case, and orders that are not set use the
-maximums of \code{auto.adam()}. If FALSE, the orders are fixed and orders that are not set are 0.
-\code{NULL} (default) selects the orders when none of \code{p}, \code{d}, \code{q}, \code{P}, \code{D} and \code{Q} is set,
-and fixes them otherwise.}
+\item{select_order}{\code{TRUE} selects the ARIMA orders: the orders you set are maximums,
+and the rest use the maximums of \code{smooth::auto.adam()}. \code{FALSE} fixes the orders and
+uses 0 for the rest. \code{NULL} (default) selects the orders if you set none of \code{p}, \code{d},
+\code{q}, \code{P}, \code{D} and \code{Q}, and fixes them otherwise.}
 
-\item{...}{Additional arguments passed to \code{smooth::auto.adam}}
+\item{...}{Additional arguments passed to \code{smooth::auto.adam()}.}
 }
 \description{
-Low-Level ADAM function for translating fcflow to forecast
+Low-level AUTO ADAM fit function
 }
 \keyword{internal}

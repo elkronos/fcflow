@@ -1,5 +1,9 @@
 # fcflow (development version)
 
+Documentation:
+
+- Nine new articles replace the eight from modeltime, the README and the help pages are rewritten, and the site has a new layout. Start with `vignette("fcflow")`.
+
 Breaking changes:
 
 - fcflow starts from modeltime 1.3.5 by Business Science (MIT license). The package has a new name, and so do the functions, classes, columns, help topics and vignettes that were named after it. Names that did not include the package name, such as `control_refit()`, `parallel_start()`, `recursive()` and `update_model_description()`, keep theirs. The modeltime 1.3.5 section below also lists changes made in this repository before the rename; upstream 1.3.5 itself only fixed the `arima_boost()` example. The old and new names:
@@ -63,12 +67,14 @@ Speed and memory:
 - `fc_calibrate()`, `fc_accuracy()` and `fc_forecast()` build their tables directly instead of running dplyr verbs for each model. Calibrating and forecasting 5 models on one series takes 0.21 s instead of 0.58 s, and a 7-id panel calibrated by id and forecast with `conf_by_id = TRUE` takes 0.26 s instead of 0.79 s.
 - Workflows forge the calibration data once instead of twice, and forecasts with `h` make the future dates once per forecast instead of once per model. `fc_forecast(h = 12)` with 10 models takes 185 ms instead of 508 ms.
 - `fc_nested_fit()` predicts each test split once per model instead of twice. A nested fit of 21 ids with 5 fast workflows takes 16 s instead of 21 s.
+- `fc_calibrate()` on resamples starts its parallel workers once instead of once per resample.
+- `fc_accuracy(acc_by_id = TRUE)` computes only the metric that failed one series at a time. With 300 series of which one has a single row it takes 1.8 s instead of 7 s.
 - With doFuture or forked workers, a parallel `fc_refit()` sends each worker the models it refits instead of the whole table. With 20 workflows of 6.4 MB on 2 workers, each worker receives 65 MB instead of 128 MB and the refit takes 1.6 s instead of 1.9 s. doParallel clusters, such as the one `parallel_start()` sets up, refit as before.
 - Fitted models keep less of their training data. Regressor recipes keep a zero-row template, recursive models drop the unprepped recipe, and `arima_boost()` stores a shorter ARIMA call that holds the training series but no inlined function. An ARIMA model with regressors on 3,620 daily rows saves to 0.9 MB instead of 2.6 MB, and a recursive model with 30 lags to 3.0 MB instead of 4.0 MB.
 
 Changes to defaults and results:
 
-- `arima_reg()` without `set_engine()` uses the `auto_arima` engine, as its help page says. It used to use `arima` and fit a mean-only ARIMA(0,0,0).
+- `arima_reg()` without `set_engine()` uses the `auto_arima` engine, as its help page says. It used to use `arima` and fit a mean-only ARIMA(0,0,0). All fcflow models now set their default engine themselves, because parsnip 1.7.0 stops with "argument is of length zero" for a model without one.
 - `exp_smoothing()` with the `theta` engine tests for seasonality and removes it at the series' period before fitting. On AirPassengers the 24-step MAE drops from 99.7 to 63.2. `seasonal_period = "none"` gives the old model.
 - The `auto_adam` engine selects ARIMA orders when none are set, where it used to fit zero orders. It fits one error distribution, as before, unless `adam_reg(distribution = )` names several. Orders the user sets stay fixed, and `use_constant` applies to them.
 - `naive_reg()`: NAIVE forecasts the last non-missing value of each series. SNAIVE places each forecast by its date within the season, takes each season position's latest non-missing value, and forecasts `NA` for a position with no training value. Business-day, intraday and other series whose calendar has recurring gaps are placed by row order. SNAIVE in-sample fitted values use the same positions.
@@ -137,6 +143,12 @@ Fixes for results that were wrong without any warning:
 - `fc_nested_refit()` logs an error for an id without `.future_data`. It used to log a forecast of the test dates as the future forecast.
 - `nest_timeseries()` with a quoted id and `.length_actual` dropped every id but the last.
 - The `durbin_watson` statistic of `fc_residuals_test()` is not biased by missing residuals.
+- MASE of a single series, and of each series with `acc_by_id = TRUE`, does not depend on the row order of `new_data` in `fc_accuracy()`. Rows out of date order changed its scale: on M750 it was 0.63 instead of 1.42.
+- `arima_boost()` with the `auto_arima_xgboost` engine trained XGBoost on the errors of other rows when the outcome started with missing values and the model was fitted in a workflow with a recipe or with `fit_xy()`.
+- `recursive()` with a `transform` that removes the rows to predict, for example with `drop_na()`, forecast 0 for panel data and the values of earlier rows for a single series. The panel rows are now `NA` with a warning, and a single series stops with an error.
+- `fc_forecast(h = )` after a calibration on resamples finds the frequency from the training dates too. With one or two assessment dates it failed or skipped dates.
+- Periods of hourly data count a day of a clock change as 24 hours. "weekly" could give 167 for a short series that spans the change in spring.
+- `.horizon` was `NA` or wrong for resamples when the recipe changes the dates, for example to the first of the month, and so were the `normal_by_horizon` intervals.
 
 Fixes for errors and lost output:
 
@@ -192,6 +204,10 @@ Fixes for errors and lost output:
 - `fc_nested_forecast()` keeps `conf_interval = NULL` from `fc_nested_fit()`.
 - After a failed `parallel_start()`, no stopped workers stay registered, and `.export_vars` finds variables of the calling function.
 - `fc_refit()` detects ranger `case.weights`, and a failed refit keeps its description.
+- `arima_reg()` with the `auto_arima` engine fits in a workflow when the outcome starts with missing values.
+- `recursive()` works with grouped data, also in a refit, and matches integer and double ids such as 100000. It stops for a model fitted with `fit_xy()`, which does not store the name of the outcome. The forecast used to fail.
+- `fc_nested_refit()` prints its result at the console.
+- A calibration on resamples gives the reason of a failed refit in its warning or error, and `control_refit(verbose = TRUE)` shows the progress of every resample.
 
 New warnings and messages:
 
@@ -215,6 +231,7 @@ New warnings and messages:
 - Failed calibrations give the reason, and warnings of `fc_refit()` and `fc_fit_workflowset()` name the model, also from parallel workers.
 - `naive_reg()` and `window_reg()` name an id or date column that clashes with a column of the stored model.
 - `fc_nested_fit()` checks `conf_interval` and `conf_method` before it fits models.
+- `plot_fc_residuals()` says when a line of the time plot connects overlapping resamples.
 
 Parallel processing:
 

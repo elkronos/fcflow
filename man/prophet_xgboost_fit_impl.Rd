@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-prophet_boost.R
 \name{prophet_xgboost_fit_impl}
 \alias{prophet_xgboost_fit_impl}
-\title{Low-Level PROPHET function for translating fcflow to Boosted PROPHET}
+\title{Low-level boosted PROPHET fit function}
 \usage{
 prophet_xgboost_fit_impl(
   x,
@@ -41,9 +41,9 @@ prophet_xgboost_fit_impl(
 )
 }
 \arguments{
-\item{x}{A dataframe of xreg (exogenous regressors)}
+\item{x}{A data frame of predictors, including a date or date-time column.}
 
-\item{y}{A numeric vector of values to fit}
+\item{y}{A numeric vector of values to fit.}
 
 \item{df}{(optional) Dataframe containing the history. Must have columns ds
 (date type) and y, the time series. If growth is logistic, then df must
@@ -51,8 +51,8 @@ also have a column cap that specifies the capacity at each ds. If not
 provided, then the model object will be instantiated but not fit; use
 fit.prophet(m, df) to fit the model.}
 
-\item{growth}{String 'linear', 'logistic', or 'flat' to specify a linear, logistic
-or flat trend.}
+\item{growth}{String 'linear', 'logistic', or 'flat' to specify a linear,
+logistic or flat trend.}
 
 \item{changepoints}{Vector of dates at which to include potential
 changepoints. If not specified, potential changepoints are selected
@@ -67,14 +67,14 @@ first `changepoint.range` proportion of df$ds.}
 will be estimated. Defaults to 0.8 for the first 80%. Not used if
 `changepoints` is specified.}
 
-\item{yearly.seasonality}{Fit yearly seasonality. Can be 'auto', TRUE,
-FALSE, or a number of Fourier terms to generate.}
+\item{yearly.seasonality}{Fit yearly seasonality. Can be 'auto', TRUE, FALSE,
+or a number of Fourier terms to generate.}
 
-\item{weekly.seasonality}{Fit weekly seasonality. Can be 'auto', TRUE,
-FALSE, or a number of Fourier terms to generate.}
+\item{weekly.seasonality}{Fit weekly seasonality. Can be 'auto', TRUE, FALSE,
+or a number of Fourier terms to generate.}
 
-\item{daily.seasonality}{Fit daily seasonality. Can be 'auto', TRUE,
-FALSE, or a number of Fourier terms to generate.}
+\item{daily.seasonality}{Fit daily seasonality. Can be 'auto', TRUE, FALSE,
+or a number of Fourier terms to generate.}
 
 \item{holidays}{data frame with columns holiday (character) and ds (date
 type)and optionally columns lower_window and upper_window which specify a
@@ -96,19 +96,19 @@ components model, unless overridden in the holidays input.}
 automatic changepoint selection. Large values will allow many changepoints,
 small values will allow few changepoints.}
 
-\item{logistic_cap}{When growth is logistic, the upper-bound for "saturation".}
+\item{logistic_cap}{The upper bound of logistic growth, on the scale of the outcome.}
 
-\item{logistic_floor}{When growth is logistic, the lower-bound for "saturation".}
+\item{logistic_floor}{The lower bound of logistic growth, on the scale of the outcome.}
 
 \item{mcmc.samples}{Integer, if greater than 0, will do full Bayesian
 inference with the specified number of MCMC samples. If 0, will do MAP
 estimation.}
 
 \item{interval.width}{Numeric, width of the uncertainty intervals provided
-for the forecast. If mcmc.samples=0, this will be only the uncertainty
-in the trend using the MAP estimate of the extrapolated generative model.
-If mcmc.samples>0, this will be integrated over all model parameters,
-which will include uncertainty in seasonality.}
+for the forecast. If mcmc.samples=0, this will be only the uncertainty in
+the trend using the MAP estimate of the extrapolated generative model. If
+mcmc.samples>0, this will be integrated over all model parameters, which
+will include uncertainty in seasonality.}
 
 \item{uncertainty.samples}{Number of simulated draws used to estimate
 uncertainty intervals. Settings this value to 0 or False will disable
@@ -119,39 +119,37 @@ uncertainty estimation and speed up the calculation.}
 \item{stan_args}{A named list of arguments passed to Stan through
 \code{prophet::fit.prophet()}, for example \code{list(seed = 123)}.}
 
-\item{max_depth}{An integer for the maximum depth of the tree.}
+\item{max_depth}{The maximum depth of a tree, a whole number.}
 
-\item{nrounds}{An integer for the number of boosting iterations.}
+\item{nrounds}{The number of boosting iterations.}
 
-\item{eta}{A numeric value between zero and one to control the learning rate.}
+\item{eta}{The learning rate, between 0 and 1.}
 
-\item{colsample_bytree}{Subsampling proportion of columns.}
+\item{colsample_bytree}{The columns to sample for each tree: a number of columns, or
+a proportion with \code{counts = FALSE}.}
 
 \item{colsample_bynode}{Subsampling proportion of columns for each node
 within each tree. See the \code{counts} argument below. The default uses all
 columns.}
 
-\item{min_child_weight}{A numeric value for the minimum sum of instance
-weights needed in a child to continue to split.}
+\item{min_child_weight}{The minimum sum of instance weights that a child node needs
+to split further.}
 
-\item{gamma}{A number for the minimum loss reduction required to make a
-further partition on a leaf node of the tree}
+\item{gamma}{The minimum loss reduction for a further partition of a leaf node.}
 
-\item{subsample}{Subsampling proportion of rows.}
+\item{subsample}{The proportion of rows to sample.}
 
-\item{validation}{A positive number. If on \verb{[0, 1)} the value, \code{validation}
-is a random proportion of data in \code{x} and \code{y} that are used for performance
-assessment and potential early stopping. If 1 or greater, it is the \emph{number}
-of training set samples use for these purposes.}
+\item{validation}{The proportion of rows, in \verb{[0, 1)}, to hold out at random
+for performance assessment and early stopping.}
 
-\item{early_stop}{An integer or \code{NULL}. If not \code{NULL}, it is the number of
-training iterations without improvement before stopping. If \code{validation} is
-used, performance is base on the validation set; otherwise the training set
-is used.}
+\item{early_stop}{\code{NULL} or a whole number of at least 2: training stops after
+this many iterations without improvement. Performance comes from the validation
+set if \code{validation} is above 0, otherwise from the training set. A value of
+\code{nrounds} or more becomes \code{nrounds - 1}, with a warning.}
 
-\item{...}{Additional arguments passed to \code{xgboost::xgb.train}}
+\item{...}{Additional arguments passed to \code{xgboost::xgb.train()}.}
 }
 \description{
-Low-Level PROPHET function for translating fcflow to Boosted PROPHET
+Low-level boosted PROPHET fit function
 }
 \keyword{internal}

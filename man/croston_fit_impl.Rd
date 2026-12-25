@@ -2,20 +2,26 @@
 % Please edit documentation in R/parsnip-exp_smoothing.R
 \name{croston_fit_impl}
 \alias{croston_fit_impl}
-\title{Low-Level Exponential Smoothing function for translating fcflow to forecast}
+\title{Fit a Croston model with forecast::croston()}
 \usage{
 croston_fit_impl(x, y, alpha = 0.1, ...)
 }
 \arguments{
-\item{x}{A dataframe of xreg (exogenous regressors)}
+\item{x}{A data frame of predictors: a date or date-time column. The model ignores other columns.}
 
 \item{y}{A numeric vector of values to fit}
 
-\item{alpha}{Value of alpha. Default value is 0.1.}
+\item{alpha}{Smoothing parameter(s), each between 0 and 1. A single value
+(the default, \code{0.1}) is shared by the demand and interval SES applications. A
+length-2 vector uses \code{alpha[1]} for the demand and \code{alpha[2]} for the
+interval.}
 
-\item{...}{Additional arguments passed to \code{forecast::ets}}
+\item{...}{Additional arguments passed to \code{forecast::croston()}}
+}
+\value{
+An object of class \code{croston_fit_impl}, made with \code{\link[=new_fc_bridge]{new_fc_bridge()}}.
 }
 \description{
-Low-Level Exponential Smoothing function for translating fcflow to forecast
+Fit a Croston model with forecast::croston()
 }
 \keyword{internal}

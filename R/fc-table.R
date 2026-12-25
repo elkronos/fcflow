@@ -1,30 +1,24 @@
-#' Scale forecast analysis with a Model Table
+#' Create a Model Table
 #'
-#' Designed to perform forecasts at scale using models created with
-#' `fcflow`, `parsnip`, `workflows`, and regression modeling extensions
-#' in the `tidymodels` ecosystem.
+#' Collects fitted models in one table, so that you can calibrate, compare, refit and forecast
+#' them together.
 #'
-#' @param ... Fitted `parsnip` model or `workflow` objects. The name of an
+#' @param ... Fitted parsnip models or workflows. The name of an
 #'  argument, such as `fc_table(arima = model_fit_arima)`, becomes the description
 #'  of its model.
-#' @param .l A list containing fitted `parsnip` model or `workflow` objects.
+#' @param .l A list of fitted parsnip models or workflows.
 #'  The names of the list become the descriptions of the models.
+#'
+#' @return A Model Table: a tibble of class `fc_tbl` with one row per model and the columns
+#'  `.model_id`, `.model` and `.model_desc`.
 #'
 #' @details
 #'
-#' `fc_table()`:
+#' Use `as_fc_table()` for models that you stored in a list.
 #'
-#' 1. Creates a table of models
-#' 2. Validates that all objects are models (parsnip or workflows objects) and
-#'  all models have been fitted (trained)
-#' 3. Provides an ID and Description of the models. A model with a name in the
-#'  list gets the name as its description (`.model_desc`). The other models get
-#'  a description made from the model, such as "ARIMA(0,1,1)".
-#'
-#' `as_fc_table()`:
-#'
-#' Converts a `list` of models to a model table. Useful if programatically creating
-#' Model Tables from models stored in a `list`.
+#' Both functions stop with an error when an object is not a parsnip model or workflow, or
+#' when a model is not fitted. A model without a name gets a description made from the model,
+#' such as "ARIMA(0,1,1)".
 #'
 #' @examples
 #' library(dplyr)
@@ -35,18 +29,18 @@
 #' # Data
 #' m750 <- m4_monthly %>% filter(id == "M750")
 #'
-#' # Split Data 80/20
+#' # Split Data 90/10
 #' splits <- initial_time_split(m750, prop = 0.9)
 #'
-#' # --- MODELS ---
+#' # Models
 #'
-#' # Model 1: auto_arima ----
+#' # Model 1: auto_arima
 #' model_fit_arima <- arima_reg() %>%
 #'     set_engine(engine = "auto_arima") %>%
 #'     fit(value ~ date, data = training(splits))
 #'
 #'
-#' # ---- MODEL TABLE ----
+#' # Model table
 #'
 #' # Make a Model Table
 #' models_tbl <- fc_table(
@@ -57,17 +51,17 @@
 #' list(model_fit_arima) %>%
 #'     as_fc_table()
 #'
-#' # ---- CALIBRATE ----
+#' # Calibrate
 #'
 #' calibration_tbl <- models_tbl %>%
 #'     fc_calibrate(new_data = testing(splits))
 #'
-#' # ---- ACCURACY ----
+#' # Accuracy
 #'
 #' calibration_tbl %>%
 #'     fc_accuracy()
 #'
-#' # ---- FORECAST ----
+#' # Forecast
 #'
 #' calibration_tbl %>%
 #'     fc_forecast(

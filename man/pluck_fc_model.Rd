@@ -3,20 +3,23 @@
 \name{pluck_fc_model}
 \alias{pluck_fc_model}
 \alias{pluck_fc_model.fc_tbl}
-\title{Extract model by model id in a Model Table}
+\title{Extract a model from a Model Table}
 \usage{
 pluck_fc_model(object, .model_id)
 
 \method{pluck_fc_model}{fc_tbl}(object, .model_id)
 }
 \arguments{
-\item{object}{A Model Table}
+\item{object}{A Model Table.}
 
 \item{.model_id}{A single number matching the \code{.model_id} of the model to extract.
-An id that is not in the table is an error.}
+An ID that is not in the table is an error.}
+}
+\value{
+The fitted parsnip model or workflow.
 }
 \description{
-Extract model by model id in a Model Table
+Returns the fitted model with the given ID.
 }
 \examples{
 
@@ -26,11 +29,11 @@ m750_models \%>\%
 }
 \seealso{
 \itemize{
-\item \code{\link[=combine_fc_tables]{combine_fc_tables()}}: Combine 2 or more Model Tables together
-\item \code{\link[=add_fc_model]{add_fc_model()}}: Adds a new row with a new model to a Model Table
-\item \code{\link[=drop_fc_model]{drop_fc_model()}}: Drop one or more models from a Model Table
-\item \code{\link[=update_model_description]{update_model_description()}}: Updates a description for a model inside a Model Table
-\item \code{\link[=update_fc_model]{update_fc_model()}}: Updates a model inside a Model Table
-\item \code{\link[=pluck_fc_model]{pluck_fc_model()}}: Extracts a model from a Model Table
+\item \code{\link[=combine_fc_tables]{combine_fc_tables()}}: Combine Model Tables
+\item \code{\link[=add_fc_model]{add_fc_model()}}: Add a model to a Model Table
+\item \code{\link[=drop_fc_model]{drop_fc_model()}}: Drop models from a Model Table
+\item \code{\link[=update_model_description]{update_model_description()}}: Change the description of a model
+\item \code{\link[=update_fc_model]{update_fc_model()}}: Replace a model
+\item \code{\link[=pluck_fc_model]{pluck_fc_model()}}: Extract a model
 }
 }

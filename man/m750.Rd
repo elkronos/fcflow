@@ -3,13 +3,13 @@
 \docType{data}
 \name{m750}
 \alias{m750}
-\title{The 750th Monthly Time Series used in the M4 Competition}
+\title{Series M750 from the M4 competition}
 \format{
-A \code{tibble} with 306 rows and 3 variables:
+A tibble with 306 rows and 3 columns:
 \itemize{
-\item \code{id} Factor. Unique series identifier
-\item \code{date} Date. Timestamp information. Monthly format.
-\item \code{value} Numeric. Value at the corresponding timestamp.
+\item \code{id} Factor. Series identifier, \code{"M750"} in every row.
+\item \code{date} Date. First day of the month, from January 1990.
+\item \code{value} Numeric. Value for that month.
 }
 }
 \source{
@@ -21,7 +21,7 @@ A \code{tibble} with 306 rows and 3 variables:
 m750
 }
 \description{
-The 750th Monthly Time Series used in the M4 Competition
+Series 750 of the monthly data in the M4 forecasting competition.
 }
 \examples{
 m750

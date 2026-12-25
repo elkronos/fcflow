@@ -1,9 +1,9 @@
-#' Succinct summary of Model Tables
+#' Type label of a Model Table in a tibble
 #'
-#' `type_sum` controls how objects are shown when inside tibble
-#'  columns.
-#' @param x	A `fc_tbl` object to summarise.
-#' @return A character value.
+#' Sets the label that tibble shows for a list column of Model Tables.
+#'
+#' @param x	A `fc_tbl` object.
+#' @return The string `"fc_tbl"`.
 #' @importFrom tibble type_sum
 #' @keywords internal
 #' @export

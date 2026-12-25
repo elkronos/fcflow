@@ -1,59 +1,55 @@
 # DEFAULT FORECAST ACCURACY METRIC SET ----
-#' Forecast Accuracy Metrics Sets
+#' Forecast accuracy metric sets
 #'
-#' This is a wrapper for `metric_set()` with several common forecast / regression
-#' accuracy metrics included. These are the default time series accuracy
-#' metrics used with [fc_accuracy()].
+#' Create a [yardstick::metric_set()] with common forecast accuracy metrics.
+#' [fc_accuracy()] and [fc_nested_fit()] use `default_forecast_accuracy_metric_set()`
+#' unless you pass another set.
 #'
-#' @param ... Add additional `yardstick` metrics
+#' @param ... More `yardstick` metrics to add to the set.
+#'
+#' @return A `yardstick` metric set, which is a function of a data frame and its truth and
+#'  estimate columns.
 #'
 #' @details
 #'
-#' # Default Forecast Accuracy Metric Set
+#' # Default metric set
 #'
-#' The primary purpose is to use the default accuracy metrics to calculate the following
-#' forecast accuracy metrics using [fc_accuracy()]:
+#' - MAE - Mean absolute error, [yardstick::mae()]
+#' - MAPE - Mean absolute percentage error, [yardstick::mape()]
+#' - MASE - Mean absolute scaled error, [yardstick::mase()]
+#' - SMAPE - Symmetric mean absolute percentage error, [yardstick::smape()]
+#' - RMSE - Root mean squared error, [yardstick::rmse()]
+#' - RSQ - R-squared, [yardstick::rsq()]
 #'
-#' - MAE - Mean absolute error, `mae()`
-#' - MAPE - Mean absolute percentage error, `mape()`
-#' - MASE - Mean absolute scaled error, `mase()`
-#' - SMAPE - Symmetric mean absolute percentage error, `smape()`
-#' - RMSE - Root mean squared error, `rmse()`
-#' - RSQ - R-squared, `rsq()`
+#' # Extended metric set
 #'
-#' Adding additional metrics is possible via `...`.
+#' `extended_forecast_accuracy_metric_set()` adds:
 #'
-#' # How MASE Is Scaled
+#' - MAAPE - Mean arctangent absolute percentage error, [maape()]. Use it for intermittent
+#'   data, where MAPE returns `Inf`. It needs the TSrepr package.
 #'
-#' `mase()` is [yardstick::mase()] with its defaults, `m = 1` and no `mae_train`.
+#' # How MASE is scaled
+#'
+#' Both sets use [yardstick::mase()] with its defaults, `m = 1` and no `mae_train`.
 #' It divides the mean absolute error by the mean absolute lag-1 change of the
-#' actual values in the data it is given. In [fc_accuracy()] that is the
+#' actual values in the data it gets. In [fc_accuracy()] these are the
 #' calibration (test) data, so the scale is a non-seasonal naive forecast inside
-#' the test window. This is not the definition of Hyndman and Koehler (2006),
-#' which scales by the in-sample (seasonal) naive error of the training data.
-#' The values rank models calibrated on the same data, but they cannot be
-#' compared with MASE values computed elsewhere. MASE needs more than `m`
-#' observations, so it fails for a single test observation.
+#' the test window. Hyndman and Koehler (2006) scale by the naive error of the
+#' training data instead. You can rank models calibrated on the same data by these
+#' values, but do not compare them with MASE values computed elsewhere.
+#' MASE needs more than `m` observations, so it fails for a single test observation.
 #'
-#' - Seasonal scaling: add a tweaked metric such as
+#' - To scale by a season, add a tweaked metric such as
 #'   `metric_tweak("mase12", mase, m = 12)` for monthly data.
-#' - Training-data scaling: compute the mean absolute (seasonal) naive error of
+#' - To scale by the training data, compute the mean absolute (seasonal) naive error of
 #'   one series' training data and pass it as
 #'   `metric_tweak("mase_train", mase, mae_train = value)`.
 #'
-#' When the calibration data holds several time series and they are pooled,
-#' the lag-1 changes run from one series into the next. Use
-#' `fc_accuracy(acc_by_id = TRUE)` to get one MASE per series.
-#'
-#' # Extended Forecast Accuracy Metric Set
-#'
-#' Extends the default metric set by adding:
-#'
-#' - MAAPE - Mean Arctangent Absolute Percentage Error, [maape()].
-#' MAAPE is designed for intermittent data where MAPE returns `Inf`.
+#' If the calibration data pool several time series, the lag-1 changes run from one
+#' series into the next. Use `fc_accuracy(acc_by_id = TRUE)` to get one MASE per series.
 #'
 #' @seealso
-#' - [yardstick::metric_tweak()] - For modifying `yardstick` metrics
+#' - [yardstick::metric_tweak()] changes the arguments of a metric.
 #'
 #' @examples
 #' library(tibble)
@@ -66,27 +62,23 @@
 #'   yhat = c(1 + 1:12, 2*1:12 - 1)
 #' )
 #'
-#' # ---- HOW IT WORKS ----
-#'
-#' # Default Forecast Accuracy Metric Specification
+#' # Create the default metric set
 #' default_forecast_accuracy_metric_set()
 #'
-#' # Create a metric summarizer function from the metric set
+#' # A metric set is a function
 #' calc_default_metrics <- default_forecast_accuracy_metric_set()
 #'
-#' # Apply the metric summarizer to new data
+#' # Apply it to data
 #' calc_default_metrics(fake_data, y, yhat)
 #'
-#' # ---- ADD MORE PARAMETERS ----
-#'
-#' # Can create a version of mase() with seasonality = 12 (monthly)
+#' # Make a version of mase() with seasonality = 12 (monthly)
 #' mase12 <- metric_tweak(.name = "mase12", .fn = mase, m = 12)
 #'
 #' # Add it to the default metric set
 #' my_metric_set <- default_forecast_accuracy_metric_set(mase12)
 #' my_metric_set
 #'
-#' # Apply the newly created metric set
+#' # Apply the new metric set
 #' my_metric_set(fake_data, y, yhat)
 #'
 #' @name metric_sets
@@ -125,25 +117,22 @@ extended_forecast_accuracy_metric_set <- function(...) {
 }
 
 # SUMMARIZE ACCURACY ----
-#' Summarize Accuracy Metrics
+#' Summarize accuracy metrics in one row per group
 #'
-#' Summarizes yardstick metrics into one column per metric, one row per group.
-#' `fc_accuracy()` uses the same summary, but falls back to one series at a
-#' time when a metric fails (see Value).
+#' Computes the metrics of a yardstick metric set and returns one column per metric.
 #'
-#' @param data A `data.frame` containing the truth and estimate columns.
-#' @param truth The column identifier for the true results (numeric).
-#' @param estimate The column identifier for the predicted results (numeric).
-#' @param metric_set A `yardstick::metric_set` object specifying the metrics to compute.
+#' @param data A data frame with the true and the predicted values. Group it with
+#'  `dplyr::group_by()` to get one row per group.
+#' @param truth The column with the true values (numeric, unquoted).
+#' @param estimate The column with the predicted values (numeric, unquoted).
+#' @param metric_set A `yardstick::metric_set()` with the metrics to compute.
 #'
-#' @return An ungrouped tibble with one column per metric, named by the
-#'   metric's `.metric` value and holding its `.estimate`. Grouped data give one
-#'   row per group, with the group columns first; other data give one row. A
-#'   metric name that occurs twice gets a suffix, such as `mae_1`. When the
-#'   metric set fails, for example for `mase()` of a group with one row, the
-#'   function stops with that error. `fc_accuracy(acc_by_id = TRUE)` instead
-#'   computes such series one at a time and returns `NA`, with a warning, for
-#'   the metrics that fail.
+#' @return An ungrouped tibble with one column per metric, after the group
+#'   columns. A metric name that occurs twice gets a suffix, such as `mae_1`.
+#'
+#'   If one metric fails, the function stops, for example for `mase()` of a
+#'   group with one row. `fc_accuracy(acc_by_id = TRUE)` instead returns `NA`, with a
+#'   warning, for each series and metric that fails.
 #'
 #' @examples
 #' library(dplyr)
@@ -222,11 +211,11 @@ summarize_metrics <- function(data, truth_expr, estimate_expr, metric_set,
     ret
 }
 
-# The metrics of grouped data, one group at a time. A group whose metric set
-# fails gets one metric at a time, and a metric that fails is NA. Returns the
-# metrics in the shape of the metric set's output (group columns, .metric,
-# .estimator, .estimate), the errors (group, metric, message) and the number
-# of metrics computed.
+# The metrics of grouped data, one metric at a time. A metric that fails for the
+# grouped data is computed one group at a time, and is NA for the groups it
+# fails for. Returns the metrics in the shape of the metric set's output (group
+# columns, .metric, .estimator, .estimate), the errors (group, metric,
+# message) and the number of metrics computed.
 #
 # A failed metric's row takes the .metric that the same metric reports in
 # another group. That can differ from its name in the metric set: a metric
@@ -236,64 +225,48 @@ summarize_metrics <- function(data, truth_expr, estimate_expr, metric_set,
 metrics_by_group <- function(data, truth_expr, estimate_expr, metric_set) {
 
     keys       <- dplyr::group_keys(data)
-    parts      <- dplyr::group_split(data)
+    parts      <- NULL
     metric_fns <- attr(metric_set, "metrics")
-    fn_names   <- names(metric_fns)
-
-    # The .metric of each metric, from a group where it was computed
-    reported <- rep(NA_character_, length(metric_fns))
 
     errors <- list()
     n_ok   <- 0L
-    rows   <- vector("list", length(parts))
+    rows   <- vector("list", length(metric_fns))
 
-    for (i in seq_along(parts)) {
-        res <- tryCatch(
-            metric_set(parts[[i]], !!truth_expr, !!estimate_expr),
-            error = function(e) NULL
-        )
-        n_failed <- 0L
-        if (is.null(res)) {
-            res <- dplyr::bind_rows(lapply(seq_along(metric_fns), function(j) {
-                tryCatch(
-                    {
-                        res_j <- metric_fns[[j]](parts[[i]], truth = !!truth_expr, estimate = !!estimate_expr)
-                        if (nrow(res_j) == 1 && is.na(reported[j])) reported[j] <<- res_j$.metric
-                        res_j
-                    },
-                    error = function(e) {
-                        n_failed <<- n_failed + 1L
-                        errors[[length(errors) + 1]] <<- list(
-                            group   = keys[i, , drop = FALSE],
-                            metric  = fn_names[j],
-                            message = conditionMessage(e)
-                        )
-                        tibble::tibble(
-                            .metric = fn_names[j], .estimator = "standard", .estimate = NA_real_,
-                            .failed_metric = j
-                        )
-                    }
-                )
-            }))
-        } else if (nrow(res) == length(metric_fns)) {
-            # One row per metric, in the order of the metric set
-            fill <- is.na(reported)
-            reported[fill] <- res$.metric[fill]
+    for (j in seq_along(metric_fns)) {
+
+        compute <- function(x) metric_fns[[j]](x, truth = !!truth_expr, estimate = !!estimate_expr)
+
+        res <- tryCatch(compute(data), error = function(e) NULL)
+        # A metric that ignores the groups gives one row for all of them
+        if (!is.null(res) && all(names(keys) %in% names(res))) {
+            n_ok      <- n_ok + nrow(res)
+            rows[[j]] <- res
+            next
         }
-        n_ok <- n_ok + nrow(res) - n_failed
-        rows[[i]] <- dplyr::bind_cols(keys[rep(i, nrow(res)), , drop = FALSE], res)
+
+        if (is.null(parts)) parts <- dplyr::group_split(data)
+        results <- lapply(parts, function(part) tryCatch(compute(part), error = identity))
+        failed  <- purrr::map_lgl(results, inherits, "error")
+        n_ok    <- n_ok + sum(!failed)
+
+        reported <- if (all(failed)) names(metric_fns)[j] else results[[which(!failed)[1]]]$.metric[1]
+        errors   <- c(errors, lapply(which(failed), function(i) list(
+            group   = keys[i, , drop = FALSE],
+            row     = i,
+            metric  = names(metric_fns)[j],
+            message = conditionMessage(results[[i]])
+        )))
+        results[failed] <- list(tibble::tibble(.metric = reported, .estimator = "standard", .estimate = NA_real_))
+        rows[[j]] <- dplyr::bind_cols(
+            keys[rep(seq_along(results), purrr::map_int(results, nrow)), , drop = FALSE],
+            dplyr::bind_rows(results)
+        )
     }
 
-    metrics <- dplyr::bind_rows(rows)
-    if (".failed_metric" %in% names(metrics)) {
-        j    <- metrics$.failed_metric
-        name <- reported[j]
-        swap <- !is.na(j) & !is.na(name)
-        metrics$.metric[swap] <- name[swap]
-        metrics$.failed_metric <- NULL
-    }
+    # The errors of one group together, in the order of the groups
+    errors <- errors[order(purrr::map_int(errors, "row"))]
 
-    list(metrics = metrics, errors = errors, n_ok = n_ok)
+    list(metrics = dplyr::bind_rows(rows), errors = errors, n_ok = n_ok)
 }
 
 # One row per group with one column per metric, for the usual yardstick
@@ -371,17 +344,18 @@ pivot_metrics_wider <- function(metrics_tbl, group_nms) {
 }
 
 # ---- MAAPE vector metric ------------------------------------------------------
-#' Mean Arctangent Absolute Percentage Error
+#' Mean arctangent absolute percentage error of two vectors
 #'
-#' Wrapper around `TSrepr::maape()` with yardstick-compatible interface.
+#' The vector version of [maape()]. It needs the TSrepr package.
 #'
-#' @param truth Numeric vector of ground-truth values.
+#' @param truth Numeric vector of true values.
 #' @param estimate Numeric vector of predicted values.
-#' @param na_rm Logical, whether to remove missing values before computation.
-#' @param case_weights Optional numeric vector of non-negative case weights (not used by `maape_vec`).
-#' @param ... Additional arguments (not used).
+#' @param na_rm `TRUE` (default) removes missing values. With `FALSE`, a missing value
+#'  makes the result `NA`.
+#' @param case_weights Not used in the calculation.
+#' @param ... Not used.
 #'
-#' @return A numeric value representing the Mean Arctangent Absolute Percentage Error.
+#' @return A number between 0 and 157.1. See [maape()].
 #'
 #' @export
 maape_vec <- function(truth, estimate, na_rm = TRUE, case_weights = NULL, ...) {
@@ -391,18 +365,21 @@ maape_vec <- function(truth, estimate, na_rm = TRUE, case_weights = NULL, ...) {
 }
 
 # ---- MAAPE data.frame metric --------------------------------------------------
-#' Mean Arctangent Absolute Percentage Error
+#' Mean arctangent absolute percentage error
 #'
-#' Useful when MAPE returns Inf (e.g., intermittent data with zeros).
+#' Use MAAPE for intermittent data, where zeros in the actual values make MAPE `Inf`.
+#' MAAPE is 100 times the mean of `atan(abs((truth - estimate) / truth))`, so it
+#' stays between 0 (best) and 157.1. It needs the TSrepr package.
 #'
-#' @param data A data frame containing the truth and estimate columns.
-#' @param truth The column identifier for the true results (numeric).
-#' @param estimate The column identifier for the predicted results (numeric).
-#' @param na_rm Logical, whether to remove missing values before computation.
-#' @param case_weights Optional column identifier for non-negative case weights (not used by `maape`).
-#' @param ... Additional arguments (not used).
+#' @param data A data frame with the true and the predicted values.
+#' @param truth The column with the true values (numeric, unquoted).
+#' @param estimate The column with the predicted values (numeric, unquoted).
+#' @param na_rm `TRUE` (default) removes missing values. With `FALSE`, a missing value
+#'  makes the result `NA`.
+#' @param case_weights Not used in the calculation.
+#' @param ... Not used.
 #'
-#' @return A tibble with columns `.metric`, `.estimator`, and `.estimate`.
+#' @return A tibble with the columns `.metric`, `.estimator` and `.estimate`.
 #'
 #' @export
 maape <- function(data, ...) {

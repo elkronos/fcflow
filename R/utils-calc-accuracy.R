@@ -24,6 +24,9 @@ calc_accuracy_2 <- function(train_data = NULL, test_data = NULL, metric_set, by_
 
     # Resamples are measured one by one, then averaged
     resampled <- is_resampled_calibration(test_data)
+
+    # MASE compares each value with the one before it
+    test_data <- sort_calibration_rows(test_data, c(group_cols, if (resampled) ".resample"))
     if (length(group_cols) > 0 || resampled) {
         test_data <- test_data %>%
             dplyr::group_by(dplyr::across(dplyr::all_of(c(group_cols, if (resampled) ".resample"))))
@@ -54,4 +57,19 @@ calc_accuracy_2 <- function(train_data = NULL, test_data = NULL, metric_set, by_
     }
 
     return(metrics_tbl)
+}
+
+# Calibration rows (index first) in date order within the groups of the columns
+# `group_cols`. A group that repeats dates holds several series, whose rows
+# keep their order: sorting them by date would mix the series.
+sort_calibration_rows <- function(cal, group_cols = character()) {
+    if (!is.data.frame(cal) || nrow(cal) < 2) return(cal)
+    index  <- cal[[1]]
+    group  <- if (length(group_cols) == 0) rep(1L, nrow(cal)) else vctrs::vec_group_id(cal[group_cols])
+    group  <- as.integer(group)
+    pooled <- group %in% group[vctrs::vec_duplicate_detect(vctrs::data_frame(group = group, index = index)) & !is.na(index)]
+    key    <- as.numeric(xtfrm(index))
+    key[pooled] <- which(pooled)
+    ord <- order(group, key)
+    if (is.unsorted(ord)) dplyr::dplyr_row_slice(cal, ord) else cal
 }

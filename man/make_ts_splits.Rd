@@ -2,22 +2,24 @@
 % Please edit documentation in R/nested-fc_data_prep.R
 \name{make_ts_splits}
 \alias{make_ts_splits}
-\title{Generate a Time Series Train/Test Split Indicies}
+\title{Create train and test row indices for a time series}
 \usage{
 make_ts_splits(.data, .length_test, .length_train = NULL)
 }
 \arguments{
-\item{.data}{A data frame containing ordered time seried data (ascending)}
+\item{.data}{A data frame in ascending date order.}
 
-\item{.length_test}{The number of rows to include in the test set}
+\item{.length_test}{The number of rows in the test set, taken from the end of
+\code{.data}.}
 
-\item{.length_train}{Optional. The number of rows to include in the training set.
-If NULL, returns all remaining row indicies.}
+\item{.length_train}{Optional. The number of rows in the training set, taken from
+the rows before the test set. \code{NULL} (default) uses all of them.}
 }
 \value{
-A list containing train_idx and test_idx
+A list with the row numbers \code{idx_train} and \code{idx_test}. The function
+stops when fewer than 2 rows are left for training.
 }
 \description{
-Makes fast train/test split indicies for time series.
+Create train and test row indices for a time series
 }
 \keyword{internal}

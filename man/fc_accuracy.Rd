@@ -2,7 +2,7 @@
 % Please edit documentation in R/fc-accuracy.R
 \name{fc_accuracy}
 \alias{fc_accuracy}
-\title{Calculate Accuracy Metrics}
+\title{Calculate accuracy metrics}
 \usage{
 fc_accuracy(
   object,
@@ -14,40 +14,34 @@ fc_accuracy(
 )
 }
 \arguments{
-\item{object}{A Model Table}
+\item{object}{A Model Table. Calibrate it with \code{\link[=fc_calibrate]{fc_calibrate()}} first, or give \code{new_data}.}
 
-\item{new_data}{A \code{tibble} to predict and calculate residuals on, or resamples
-(see \code{\link[=fc_calibrate]{fc_calibrate()}}).
-If provided, overrides any calibration data.}
+\item{new_data}{A tibble to calibrate the models on, or resamples
+(see \code{\link[=fc_calibrate]{fc_calibrate()}}). Replaces any calibration data in the table.}
 
-\item{metric_set}{A \code{yardstick::metric_set()} that is used to summarize one or more
-forecast accuracy (regression) metrics.}
+\item{metric_set}{A \code{\link[yardstick:metric_set]{yardstick::metric_set()}} of forecast accuracy (regression) metrics.}
 
-\item{acc_by_id}{Should a global or local model accuracy be produced? (Default: FALSE)
-\itemize{
-\item When \code{FALSE}, a global model accuracy is provided.
-\item If \code{TRUE}, a local accuracy is provided group-wise for each time series ID.
-To enable local accuracy, an \code{id} must be provided during \code{fc_calibrate()}.
-}
-
-For panel data, \code{acc_by_id = TRUE} is needed for a meaningful MASE (see Details).}
+\item{acc_by_id}{Whether to calculate the accuracy per time series. Default: \code{FALSE}.
+\code{TRUE} needs a table calibrated with \code{fc_calibrate(id = ...)}, and is the way to get a
+meaningful MASE for panel data (see Details).}
 
 \item{quiet}{Hide errors (\code{TRUE}, the default), or display them as they occur?
-Also passed to \code{\link[=fc_calibrate]{fc_calibrate()}} when \code{new_data} is provided.}
+Also passed to \code{\link[=fc_calibrate]{fc_calibrate()}} if you give \code{new_data}.}
 
-\item{...}{Passed to \code{\link[=fc_calibrate]{fc_calibrate()}} when \code{new_data} is provided: only
-\code{id}, the series identifier column. Other arguments are ignored with a
-warning, and so is \code{id} without \code{new_data}.}
+\item{...}{Passed to \code{\link[=fc_calibrate]{fc_calibrate()}} if you give \code{new_data}: only
+\code{id}, the series identifier column. \code{fc_accuracy()} ignores other arguments, and \code{id}
+without \code{new_data}, with a warning.}
 }
 \value{
-A tibble with accuracy estimates.
+A tibble with the columns \code{.model_id}, \code{.model_desc} and \code{.type}, and one column per
+metric. With \code{acc_by_id = TRUE}, it also has the id column.
 }
 \description{
-This is a wrapper for \code{yardstick} that simplifies time series regression accuracy metric
-calculations from a fitted \code{workflow} (trained workflow) or \code{model_fit} (trained parsnip model).
+Calculates forecast accuracy metrics for each model of a Model Table, using the yardstick
+package.
 }
 \details{
-The following accuracy metrics are included by default via \code{\link[=default_forecast_accuracy_metric_set]{default_forecast_accuracy_metric_set()}}:
+\code{\link[=default_forecast_accuracy_metric_set]{default_forecast_accuracy_metric_set()}} gives these metrics:
 \itemize{
 \item MAE - Mean absolute error, \code{mae()}
 \item MAPE - Mean absolute percentage error, \code{mape()}
@@ -59,36 +53,33 @@ The following accuracy metrics are included by default via \code{\link[=default_
 
 \strong{MASE}
 
-The default \code{mase()} is scaled by the mean absolute lag-1 change of the
-actual values in the calibration data, not by the in-sample seasonal naive
-error of the training data. See \code{\link[=default_forecast_accuracy_metric_set]{default_forecast_accuracy_metric_set()}}
-for how to get seasonal or training-data scaling with \code{\link[yardstick:metric_tweak]{yardstick::metric_tweak()}}.
+The default \code{mase()} divides by the mean absolute lag-1 change of the actual values in the
+calibration data. The usual definition divides by the mean absolute error of the naive
+forecast on the training data, or of the seasonal naive forecast for seasonal data. See
+\code{\link[=default_forecast_accuracy_metric_set]{default_forecast_accuracy_metric_set()}} for seasonal or training-data scaling with
+\code{\link[yardstick:metric_tweak]{yardstick::metric_tweak()}}.
 
-When the calibration data holds several time series (an \code{id} column or
-repeated timestamps) and they are pooled (\code{acc_by_id = FALSE}, no \code{id}
-was given to \code{\link[=fc_calibrate]{fc_calibrate()}}, or the \code{id} has repeated timestamps
-because it does not identify single series), these lag-1 changes run from one series
-into the next, so pooled MASE depends on the row order and the series levels.
-\code{fc_accuracy()} then warns when the metric set contains MASE. The other
-default metrics do not depend on the row order. With \code{acc_by_id = TRUE} and an
-\code{id} that holds several series, the warning is shown on every call. In the
-other cases, which a global model on panel data meets on every call, it is
-shown once per R session. A call wrapped in \code{suppressWarnings()} uses up that
-one showing. Set \code{options(rlib_warning_verbosity = "verbose")} to see it on
-every call.
+If you pool several time series, these changes run from one series into the next, so MASE
+depends on the row order and the series levels. The other default metrics do not. You pool
+series with \code{acc_by_id = FALSE}, without an \code{id} in \code{\link[=fc_calibrate]{fc_calibrate()}}, or with an \code{id} that
+holds several series (repeated timestamps).
+
+\code{fc_accuracy()} warns about pooled MASE: on every call if an \code{id} holds several series with
+\code{acc_by_id = TRUE}, and once per R session otherwise. A call wrapped in
+\code{suppressWarnings()} uses up that one warning. Set
+\code{options(rlib_warning_verbosity = "verbose")} to see it on every call.
 
 \strong{Resamples}
 
-For a table calibrated on resamples (see \code{\link[=fc_calibrate]{fc_calibrate()}}), each metric is computed for
-every resample, and \code{fc_accuracy()} returns the mean. A metric that cannot be
-computed for one of them, such as \code{rsq()} of a flat forecast, is \code{NA}.
+For a table calibrated on resamples (see \code{\link[=fc_calibrate]{fc_calibrate()}}), \code{fc_accuracy()} computes each
+metric for every resample and returns the mean. If it cannot compute a metric for one of
+them, such as \code{rsq()} of a flat forecast, the mean is \code{NA}.
 
 \strong{Failed Models}
 
-A model whose metrics cannot be calculated, for example because it failed
-calibration, gets \code{NA} metrics. A warning names each such model with the
-error message. So does a model replaced with \code{\link[=update_fc_model]{update_fc_model()}}
-after calibration, until \code{\link[=fc_calibrate]{fc_calibrate()}} is run again.
+A model that failed calibration gets \code{NA} metrics, with a warning that names it and the
+error. So does a model you replaced with \code{\link[=update_fc_model]{update_fc_model()}}, until you run \code{\link[=fc_calibrate]{fc_calibrate()}}
+again.
 }
 \examples{
 library(parsnip)
@@ -105,21 +96,21 @@ m750 <- m4_monthly \%>\% filter(id == "M750")
 # Split Data 80/20
 splits <- initial_time_split(m750, prop = 0.8)
 
-# --- MODELS ---
+# Models
 
-# Model 1: auto_arima ----
+# Model 1: auto_arima
 model_fit_arima <- arima_reg() \%>\%
     set_engine(engine = "auto_arima") \%>\%
     fit(value ~ date, data = training(splits))
 
 
-# ---- MODEL TABLE ----
+# Model table
 
 models_tbl <- fc_table(
     model_fit_arima
 )
 
-# ---- ACCURACY ----
+# Accuracy
 
 models_tbl \%>\%
     fc_calibrate(new_data = testing(splits)) \%>\%

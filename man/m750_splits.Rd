@@ -3,18 +3,20 @@
 \docType{data}
 \name{m750_splits}
 \alias{m750_splits}
-\title{The results of train/test splitting the M750 Data}
+\title{Train/test split of the M750 data}
 \format{
-An \code{rsplit} object split into approximately 23.5-years of training data
-and 2-years of testing data
+An \code{rsplit} object with 282 training rows (23.5 years) and 24 testing rows
+(2 years).
 }
 \usage{
 m750_splits
 }
 \description{
-The results of train/test splitting the M750 Data
+A split of \link{m750} that holds out the last 2 years for testing.
 }
 \details{
+This code creates the split:
+
 \if{html}{\out{<div class="sourceCode r">}}\preformatted{library(timetk)
 m750_splits <- time_series_split(m750, assess = "2 years", cumulative = TRUE)
 }\if{html}{\out{</div>}}

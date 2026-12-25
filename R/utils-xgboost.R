@@ -3,19 +3,17 @@
 
 #' Wrapper for parsnip::xgb_train
 #'
-#' Rows where `y` is `NA`, `NaN` or infinite are left out of training. The
-#' boosted models pass the residuals of the first model as `y`, and those are
-#' missing where the outcome has gaps; xgboost does not accept missing labels.
+#' Leaves out rows where `y` is `NA`, `NaN` or infinite, because xgboost does not
+#' accept missing labels. The boosted models pass the residuals of the first model as
+#' `y`, and those are missing where the outcome has gaps.
 #'
 #' @inheritParams parsnip::xgb_train
-#' @param validation A positive number. If on `[0, 1)` the value, `validation`
-#' is a random proportion of data in `x` and `y` that are used for performance
-#' assessment and potential early stopping. If 1 or greater, it is the _number_
-#' of training set samples use for these purposes.
-#' @param early_stop An integer or `NULL`. If not `NULL`, it is the number of
-#' training iterations without improvement before stopping. If `validation` is
-#' used, performance is base on the validation set; otherwise the training set
-#' is used.
+#' @param validation The proportion of rows, in `[0, 1)`, to hold out at random
+#'  for performance assessment and early stopping.
+#' @param early_stop `NULL` or a whole number of at least 2: training stops after
+#'  this many iterations without improvement. Performance comes from the validation
+#'  set if `validation` is above 0, otherwise from the training set. A value of
+#'  `nrounds` or more becomes `nrounds - 1`, with a warning.
 #'
 #' @keywords internal
 #' @export
@@ -79,7 +77,7 @@ xgboost_impl <- function(x, y,
 #' Wrapper for xgboost::predict
 #'
 #' @inheritParams stats::predict
-#' @param newdata New data to be predicted
+#' @param newdata The new data to predict: a data frame, a matrix or an `xgb.DMatrix`.
 #'
 #' @keywords internal
 #' @export

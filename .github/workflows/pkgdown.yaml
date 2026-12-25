@@ -33,6 +33,12 @@ jobs:
           needs: website
           cache: always
 
+      # The home page is the README with its guide links pointing into the site.
+      - name: Make home page
+        run: |
+          sed -E -e 's#\(vignettes/([a-z-]+)\.Rmd\)#(articles/\1.html)#g' \
+            -e 's#\(NEWS\.md\)#(news/index.html)#g' README.md > pkgdown/index.md
+
       - name: Build site
         run: pkgdown::build_site(new_process = FALSE, install = FALSE)
         shell: Rscript {0}

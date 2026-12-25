@@ -1,25 +1,25 @@
 # FCFLOW RESIDUALS ----
 
-#' Extract Residuals Information
+#' Extract residuals
 #'
-#' This is a convenience function to unnest model residuals
+#' Returns the calibration data of all models in one tibble, with one row per model and date.
 #'
-#' @param object A Model Table
-#' @param new_data A `tibble` to predict and calculate residuals on, or resamples
-#'  (see [fc_calibrate()]).
-#'  If provided, overrides any calibration data.
+#' @param object A Model Table. Calibrate it with [fc_calibrate()] first, or give `new_data`.
+#' @param new_data A tibble to calibrate the models on, or resamples
+#'  (see [fc_calibrate()]). Replaces any calibration data in the table.
 #' @param quiet Hide errors (`TRUE`, the default), or display them as they occur?
-#'  Passed to [fc_calibrate()] when `new_data` is provided.
-#' @param ... Passed to [fc_calibrate()] when `new_data` is provided: only
-#'  `id`, the series identifier column. Other arguments are ignored with a
-#'  warning, and so is `id` without `new_data`.
+#'  Passed to [fc_calibrate()] if you give `new_data`.
+#' @param ... Passed to [fc_calibrate()] if you give `new_data`: only
+#'  `id`, the series identifier column. `fc_residuals()` ignores other arguments, and `id`
+#'  without `new_data`, with a warning.
 #'
-#' @return A tibble with residuals. When the table was calibrated with `id`, the
-#'  tibble has the id column, and its name is stored in the attribute
-#'  `fc_id_cols`. [fc_residuals_test()] and
-#'  [plot_fc_residuals()] use it to find the series. A table calibrated on
-#'  resamples also gives the columns `.resample` and `.horizon`, and each resample
-#'  counts as a series.
+#' @return A tibble with the columns `.model_id`, `.model_desc`, `.type`, `.index`, `.actual`,
+#'  `.prediction` and `.residuals` (actual minus prediction).
+#'
+#'  If you calibrated with `id`, the tibble also has the id column. The attribute `fc_id_cols`
+#'  stores its name, which [fc_residuals_test()] and [plot_fc_residuals()] use to find the
+#'  series. A table calibrated on resamples also gives the columns `.resample` and `.horizon`,
+#'  and each resample counts as a series.
 #'
 #' @examples
 #' library(dplyr)
@@ -31,24 +31,24 @@
 #' # Data
 #' m750 <- m4_monthly %>% filter(id == "M750")
 #'
-#' # Split Data 80/20
+#' # Split Data 90/10
 #' splits <- initial_time_split(m750, prop = 0.9)
 #'
-#' # --- MODELS ---
+#' # Models
 #'
-#' # Model 1: auto_arima ----
+#' # Model 1: auto_arima
 #' model_fit_arima <- arima_reg() %>%
 #'     set_engine(engine = "auto_arima") %>%
 #'     fit(value ~ date, data = training(splits))
 #'
 #'
-#' # ---- MODEL TABLE ----
+#' # Model table
 #'
 #' models_tbl <- fc_table(
 #'     model_fit_arima
 #' )
 #'
-#' # ---- RESIDUALS ----
+#' # Residuals
 #'
 #' # In-Sample
 #' models_tbl %>%

@@ -1,60 +1,48 @@
 
 
-#' fcflow Nested Forecast
+#' Forecast with a Nested Model Table
 #'
-#' Make a new forecast from a Nested Model Table.
+#' Makes a new forecast for each time series in a refitted Nested Model Table,
+#' without retraining the models.
 #'
-#' @param object A Nested Model Table
-#' @param h The forecast horizon. Extends the "trained on" data "h" periods
-#'  into the future.
-#' @param include_actual Whether or not to include the ".actual_data" as part of the forecast.
-#'  If FALSE, just returns the forecast predictions.
-#' @param conf_interval An estimated confidence interval based on the calibration data.
+#' @param object A Nested Model Table from [fc_nested_refit()]. A table that has
+#'  not been refitted is an error.
+#' @param h The forecast horizon, as a number of periods (`12`) or a time phrase
+#'  (`"2 years"`). It extends the `.actual_data` of each time series. `NULL`
+#'  (default) forecasts `.future_data`.
+#' @param include_actual `TRUE` (default) includes the actual data in the result.
+#'  `FALSE` returns the predictions only.
+#' @param conf_interval The level of the confidence intervals, between 0 and 1.
 #'  Defaults to the value logged by [fc_nested_fit()] (0.95 if none was logged).
 #'  `NULL` returns forecasts without intervals.
-#' @param conf_method Algorithm used to produce confidence intervals, `"conformal_default"` or
+#' @param conf_method The method for the confidence intervals, `"conformal_default"` or
 #'  `"conformal_split"` (see [fc_forecast()]). Defaults to the method logged by
 #'  [fc_nested_fit()] (`"conformal_default"` if none was logged).
-#' @param id_subset A sequence of ID's from the model table to subset the forecasting process.
-#'  This can speed forecasts up.
-#' @param control Used to control verbosity and parallel processing. See [control_nested_forecast()].
+#' @param id_subset A vector of ids to forecast. `NULL` (default) forecasts all time
+#'  series.
+#' @param control Settings for printing and parallel processing. See
+#'  [control_nested_forecast()].
+#'
+#' @return A tibble with the id column followed by the columns of a
+#'  [fc_forecast()] result. Models that fail are left out with a warning. Get their
+#'  errors with [extract_nested_error_report()].
 #'
 #' @details
 #'
-#' This function is designed to help users that want to make new forecasts other than those
-#' that are created during the logging process as part of the nested forecasting workflow.
+#' [fc_nested_refit()] already logs a forecast of `.future_data`. Use
+#' `fc_nested_forecast()` when you want another horizon or other intervals.
 #'
-#' ## Logged Forecasts
-#'
-#' The logged forecasts can be extracted using:
-#'
-#' - [extract_nested_future_forecast()]: Extracts the future forecast created after refitting with `fc_nested_refit()`.
-#' - [extract_nested_test_forecast()]: Extracts the test forecast created after initial fitting with `fc_nested_fit()`.
-#'
-#' The problem is that these forecasts are static. The user would need to redo the fitting, model selection,
-#' and refitting process to obtain new forecasts. This is why `fc_nested_forecast()` exists. So you can create
-#' a new forecast without retraining any models.
-#'
-#' ## Nested Forecasts
-#'
-#' The main arguments is
-#' `h`, which is a horizon that specifies how far into the future to make the new forecast.
-#'
-#' - If `h = NULL`, the logged future forecast is returned. If `conf_interval` or `conf_method`
-#'   differ from the logged settings, the forecast is made again on each id's `.future_data`
+#' - `h = NULL` returns the logged future forecast. If `conf_interval` or `conf_method`
+#'   differ from the logged settings, it forecasts each id's `.future_data` again
 #'   with the new settings.
-#' - If `h = 12`, a new forecast will be generated that extends each series 12-periods into the future.
-#' - If `h = "2 years"`, a new forecast will be generated that extends each series 2-years into the future.
+#' - `h = 12` forecasts the next 12 periods of each series.
+#' - `h = "2 years"` forecasts the next 2 years of each series.
 #'
-#' A forecast with `h` does not use `.future_data`, so models that need external regressors
-#' fail and are listed in the `"error_tbl"` attribute. Use `h = NULL` to forecast them.
+#' A forecast with `h` does not use `.future_data`, so models that need external
+#' regressors fail. Use `h = NULL` to forecast them.
 #'
-#' Use the `id_subset` to filter the Nested Model Table `object` to just the time series of interest.
-#'
-#' The `conf_interval` and `conf_method` default to the settings used in [fc_nested_fit()].
-#'
-#' Use the `control` argument to apply verbosity during the forecasting process and to run forecasts in parallel.
-#' Generally, parallel is better if many forecasts are being generated.
+#' To save time, forecast fewer series with `id_subset`. With many series, run the
+#' forecasts in parallel with `control`.
 #'
 #' @export
 fc_nested_forecast <- function(object, h = NULL, include_actual = TRUE,

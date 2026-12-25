@@ -1,112 +1,80 @@
 # WINDOW FORECAST MODEL ----
 
-#' General Interface for Window Forecast Models
+#' General interface for window forecast models
 #'
-#' `window_reg()` is a way to generate a _specification_ of a window model
-#'  before fitting and allows the model to be created using
-#'  different backends.
+#' `window_reg()` creates a _specification_ of a window model, which applies a
+#'  function to the last observations of a series and repeats the result as the forecast.
 #'
-#' @param mode A single character string for the type of model.
-#'  The only possible value for this model is "regression".
-#' @param id An optional quoted column name (e.g. "id") for
-#'  identifying multiple time series (i.e. panel data). It names a column,
-#'  so it cannot be tuned.
-#' @param window_size A window to apply the window function. By default,
-#'  the window uses the full data set, which is rarely the best choice.
-#'  It must be a single whole number of at least 1, `Inf` or `"all"` (the full
-#'  data set), or a time-based phrase such as `"12 months"`.
+#' @param mode The model mode. The only value is "regression".
+#' @param id The name of the column that identifies each series in panel data, as
+#'  a string (for example "id"). You cannot tune it.
+#' @param window_size The number of observations in the window: a single whole number of
+#'  at least 1, `Inf` or `"all"` (default) for the full data set, or a time-based phrase
+#'  such as `"12 months"`. With the full data set, the default
+#'  `mean()` gives old observations the same weight as recent ones.
 #'
+#' @return A parsnip model specification of class `window_reg`.
 #'
 #' @details
+#' Choose an engine with `set_engine()`. Without it, the engine is "window_function":
 #'
-#' A time series window regression is derived using `window_reg()`.
-#' The model can be created using the `fit()` function using the
-#'  following _engines_:
-#'
-#'  - __"window_function" (default)__ - Performs a Window Forecast
-#'    applying a `window_function` (engine parameter)
-#'    to a window of size defined by `window_size`
-#'
+#'  - "window_function": Applies the engine parameter `window_function` to a
+#'    window of `window_size` observations
 #'
 #' @section Engine Details:
 #'
-#' __function (default engine)__
+#' __window_function__
 #'
-#' The engine uses [window_function_fit_impl()]. A time series window function
-#' applies a `window_function` to a window of the data (last N observations).
+#' The engine uses [window_function_fit_impl()]. It applies `window_function` to the last
+#' `window_size` observations of each series. The function can return one value or several,
+#' which the forecast repeats in date order.
 #'
-#'  - The function can return a scalar (single value) or multiple values
-#'    that are repeated for each window
-#'  - Common use cases:
-#'     - __Moving Average Forecasts:__ Forecast forward a 20-day average
-#'     - __Weighted Average Forecasts:__ Exponentially weighting the most recent observations
-#'     - __Median Forecasts:__ Forecasting forward a 20-day median
-#'     - __Repeating Forecasts:__ Simulating a Seasonal Naive Forecast by
-#'       broadcasting the last 12 observations of a monthly dataset into the future
+#' Common uses:
 #'
-#' The key engine parameter is the `window_function`. A function / formula:
+#'  - __Moving average:__ the mean of the last 20 days
+#'  - __Weighted average:__ more weight on the most recent observations
+#'  - __Median:__ the median of the last 20 days
+#'  - __Repeating values:__ the last 12 observations of a monthly series, as in a
+#'    seasonal naive forecast
 #'
-#'  - If a function, e.g. `mean`, the function is used with
-#'    any additional arguments, `...` in `set_engine()`.
-#'  - If a formula, e.g. `~ mean(., na.rm = TRUE)`, it is converted to a function.
+#' Set `window_function` in `set_engine()`. The default is `mean()`. It accepts:
 #'
-#'  This syntax allows you to create very compact anonymous functions.
-#'
+#'  - A function, for example `mean`. Additional `set_engine()` arguments, such as
+#'    `na.rm = TRUE`, go to this function.
+#'  - A `purrr`-style formula, for example `~ mean(., na.rm = TRUE)`, which
+#'    fcflow converts to a function.
 #'
 #' @section Fit Details:
 #'
-#' __Date and Date-Time Variable__
+#' __Dates__
 #'
-#' It's a requirement to have a date or date-time variable as a predictor.
-#' The `fit()` interface accepts date and date-time features and handles them internally.
-#'
-#' - `fit(y ~ date)`
+#' Include a date or date-time column as a predictor, for example
+#' `fit(y ~ date)`.
 #'
 #
-#' __ID features (Multiple Time Series, Panel Data)__
+#' __Panel data__
 #'
-#'  The `id` parameter is populated using the `fit()` or `fit_xy()` function:
+#' Set `id` to the column that identifies each series, and include that column as
+#' a predictor:
 #'
-#'  _ID Example:_ Suppose you have 3 features:
+#'  - `window_reg(id = "series_id")` names the column.
+#'  - `fit(y ~ date + series_id)` supplies it.
 #'
-#'  1. `y` (target)
-#'  2. `date` (time stamp),
-#'  3. `series_id` (a unique identifer that identifies each time series in your data).
+#' __Window size__
 #'
-#'  The `series_id` can be passed to the `window_reg()` using
-#'  `fit()`:
+#' Values for `window_size`:
 #'
-#'  - `window_reg(id = "series_id")` specifes that the `series_id` column should be used
-#'    to identify each time series.
-#'  - `fit(y ~ date + series_id)` will pass `series_id` on to the underlying functions.
+#' 1. `"all"` or `Inf`: The full data set. This is the default.
+#' 2. A whole number, for example 12 for the last 12 observations.
+#' 3. A time-based phrase, for example `"1 year"`, which gives 12 for monthly data.
+#'    `"yearly"`, `"weekly"` and `"daily"` also work.
 #'
-#' __Window Function Specification (window_function)__
+#' __Regressors__
 #'
-#' You can specify a function / formula using `purrr` syntax.
+#' These models are univariate. They ignore predictors other than the date and
+#' `id` columns.
 #'
-#'  - If a function, e.g. `mean`, the function is used with
-#'    any additional arguments, `...` in `set_engine()`.
-#'  - If a formula, e.g. `~ mean(., na.rm = TRUE)`, it is converted to a function.
-#'
-#'  This syntax allows you to create very compact anonymous functions.
-#'
-#' __Window Size Specification (window_size)__
-#'
-#' The period can be non-seasonal (`window_size = 1 or "none"`) or
-#' yearly seasonal (e.g. For monthly time stamps, `window_size = 12`, `window_size = "12 months"`, or `window_size = "yearly"`).
-#' There are 3 ways to specify:
-#'
-#' 1. `window_size = "all"`: The window uses the full data set (`window_size = Inf`). This is the default.
-#' 2. `window_size = 12`: A numeric frequency. For example, 12 is common for monthly data
-#' 3. `window_size = "1 year"`: A time-based phrase. For example, "1 year" would convert to 12 for monthly data.
-#'
-#'
-#' __External Regressors (Xregs)__
-#'
-#' These models are univariate. No xregs are used in the modeling process.
-#'
-#'
-#' @seealso `fit.model_spec()`, `set_engine()`
+#' @seealso [parsnip::fit.model_spec()], [parsnip::set_engine()]
 #'
 #' @examples
 #' library(dplyr)
@@ -118,64 +86,63 @@
 #' m750 <- m4_monthly %>% filter(id == "M750")
 #' m750
 #'
-#' # Split Data 80/20
+#' # Split data 80/20
 #' splits <- initial_time_split(m750, prop = 0.8)
 #'
-#' # ---- WINDOW FUNCTION -----
+#' # Window function
 #'
-#' # Used to make:
-#' # - Mean/Median forecasts
-#' # - Simple repeating forecasts
+#' # Use a window function for:
+#' # - mean and median forecasts
+#' # - repeating forecasts
 #'
-#' # Median Forecast ----
+#' # Median forecast
 #'
-#' # Model Spec
+#' # Model spec
 #' model_spec <- window_reg(
 #'         window_size     = 12
 #'     ) %>%
-#'     # Extra parameters passed as: set_engine(...)
+#'     # median() receives na.rm
 #'     set_engine(
 #'         engine          = "window_function",
 #'         window_function = median,
 #'         na.rm           = TRUE
 #'     )
 #'
-#' # Fit Spec
+#' # Fit
 #' model_fit <- model_spec %>%
 #'     fit(log(value) ~ date, data = training(splits))
 #' model_fit
 #'
 #' # Predict
-#' # - The 12-month median repeats going forward
+#' # The 12-month median repeats
 #' predict(model_fit, testing(splits))
 #'
+#' # Panel data, weighted average
 #'
-#' # ---- PANEL FORECAST - WINDOW FUNCTION ----
-#'
-#' # Weighted Average Forecast
+#' # Weighted average forecast
 #' model_spec <- window_reg(
-#'         # Specify the ID column for Panel Data
+#'         # Column that identifies each series
 #'         id          = "id",
 #'         window_size = 12
 #'     ) %>%
 #'     set_engine(
 #'         engine = "window_function",
-#'         # Create a Weighted Average
+#'         # Weighted average of the last three values
 #'         window_function = ~ sum(tail(.x, 3) * c(0.1, 0.3, 0.6)),
 #'     )
 #'
-#' # Fit Spec
+#' # Fit
 #' model_fit <- model_spec %>%
 #'     fit(log(value) ~ date + id, data = training(splits))
 #' model_fit
 #'
-#' # Predict: The weighted average (scalar) repeats going forward
+#' # Predict: the weighted average repeats
 #' predict(model_fit, testing(splits))
 #'
-#' # ---- BROADCASTING PANELS (REPEATING) ----
+#' # Panel data, repeating values
 #'
-#' # Simulating a Seasonal Naive Forecast by
-#' # broadcasted model the last 12 observations into the future
+#' # Repeat the last 12 observations into the future,
+#' # as a seasonal naive forecast does
 #' model_spec <- window_reg(
 #'         id          = "id",
 #'         window_size = Inf
@@ -185,12 +152,12 @@
 #'         window_function = ~ tail(.x, 12),
 #'     )
 #'
-#' # Fit Spec
+#' # Fit
 #' model_fit <- model_spec %>%
 #'     fit(log(value) ~ date + id, data = training(splits))
 #' model_fit
 #'
-#' # Predict: The sequence is broadcasted (repeated) during prediction
+#' # Predict: the 12 values repeat
 #' predict(model_fit, testing(splits))
 #'
 #' @export
@@ -210,7 +177,7 @@ window_reg <- function(mode = "regression",
         eng_args = NULL,
         mode     = mode,
         method   = NULL,
-        engine   = NULL
+        engine   = "window_function"
     )
 
 }
@@ -289,17 +256,17 @@ translate.window_reg <- function(x, engine = x$engine, ...) {
 
 # WINDOW FUNCTION ----
 
-#' Low-Level Window Forecast
+#' Low-level window fit function
 #'
-#' @param x A dataframe of xreg (exogenous regressors)
-#' @param y A numeric vector of values to fit
-#' @param id An optional ID feature to identify different time series. Should be a quoted name.
-#' @param window_function A function to apply to the window. The default is `mean()`.
-#' @param window_size The period to apply the window function to. A single
-#'  whole number of at least 1, `Inf` or `"all"` (the full data set), or a
-#'  time-based phrase such as `"12 months"`.
-#' @param ... Additional arguments for the `window_function`. For example, it's
-#'  common to pass `na.rm = TRUE` for the mean forecast.
+#' @param x A data frame of predictors, including a date or date-time column.
+#' @param y A numeric vector of values to fit.
+#' @param id The name of the column that identifies each series, as a string, or `NULL`.
+#' @param window_function A function or formula to apply to the window. The default is `mean()`.
+#' @param window_size The number of observations in the window: a single whole number of
+#'  at least 1, `Inf` or `"all"` (the full data set), or a time-based phrase such as
+#'  `"12 months"`.
+#' @param ... Additional arguments for `window_function`, for example `na.rm = TRUE`
+#'  for `mean()`.
 #'
 #' @keywords internal
 #' @export
@@ -445,7 +412,7 @@ print.window_function_fit_impl <- function(x, ...) {
     invisible(x)
 }
 
-#' Bridge prediction function for window Models
+#' Bridge prediction function for window models
 #'
 #' @inheritParams parsnip::predict.model_fit
 #'

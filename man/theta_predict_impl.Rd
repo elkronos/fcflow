@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-exp_smoothing.R
 \name{theta_predict_impl}
 \alias{theta_predict_impl}
-\title{Bridge prediction function for THETA models}
+\title{Predict from a Theta model}
 \usage{
 theta_predict_impl(object, new_data, ...)
 }
@@ -11,9 +11,12 @@ theta_predict_impl(object, new_data, ...)
 
 \item{new_data}{A rectangular data object, such as a data frame.}
 
-\item{...}{Additional arguments passed to \code{stats::predict()}}
+\item{...}{Not used}
+}
+\value{
+A numeric vector with one prediction per row of \code{new_data}.
 }
 \description{
-Bridge prediction function for THETA models
+Predict from a Theta model
 }
 \keyword{internal}

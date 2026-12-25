@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-exp_smoothing.R
 \name{ets_predict_impl}
 \alias{ets_predict_impl}
-\title{Bridge prediction function for Exponential Smoothing models}
+\title{Predict from an ETS model}
 \usage{
 ets_predict_impl(object, new_data, ...)
 }
@@ -11,9 +11,12 @@ ets_predict_impl(object, new_data, ...)
 
 \item{new_data}{A rectangular data object, such as a data frame.}
 
-\item{...}{Additional arguments passed to \code{forecast::ets()}}
+\item{...}{Additional arguments passed to \code{forecast::forecast()}}
+}
+\value{
+A numeric vector with one prediction per row of \code{new_data}.
 }
 \description{
-Bridge prediction function for Exponential Smoothing models
+Predict from an ETS model
 }
 \keyword{internal}

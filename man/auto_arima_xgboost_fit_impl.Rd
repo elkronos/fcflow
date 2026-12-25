@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-arima_boost.R
 \name{auto_arima_xgboost_fit_impl}
 \alias{auto_arima_xgboost_fit_impl}
-\title{Bridge ARIMA-XGBoost Modeling function}
+\title{Fit an auto ARIMA model with XGBoost errors}
 \usage{
 auto_arima_xgboost_fit_impl(
   x,
@@ -53,22 +53,23 @@ auto_arima_xgboost_fit_impl(
 )
 }
 \arguments{
-\item{x}{A dataframe of xreg (exogenous regressors)}
+\item{x}{A data frame of predictors: a date or date-time column and any regressors,
+which go to XGBoost}
 
 \item{y}{A numeric vector of values to fit}
 
-\item{period}{A seasonal frequency. Uses "auto" by default. A character phrase
-of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.}
+\item{period}{The seasonal period: \code{"auto"}, a number of rows, or a
+time-based phrase such as \code{"2 weeks"}.}
 
 \item{max.p}{The maximum order of the non-seasonal auto-regressive (AR) terms.}
 
-\item{max.d}{The maximum order of integration for non-seasonal differencing.}
+\item{max.d}{The maximum order of non-seasonal differencing.}
 
 \item{max.q}{The maximum order of the non-seasonal moving average (MA) terms.}
 
 \item{max.P}{The maximum order of the seasonal auto-regressive (SAR) terms.}
 
-\item{max.D}{The maximum order of integration for seasonal differencing.}
+\item{max.D}{The maximum order of seasonal differencing.}
 
 \item{max.Q}{The maximum order of the seasonal moving average (SMA) terms.}
 
@@ -79,7 +80,7 @@ stepwise.}
 on \code{test}.}
 
 \item{D}{Order of seasonal-differencing. If missing, will choose a value
-based on \code{season.test}.}
+based on \code{seasonal.test}.}
 
 \item{start.p}{Starting value of p in stepwise procedure.}
 
@@ -118,11 +119,10 @@ seasonal period to avoid excessive computation times.}
 \item{truncate}{An integer value indicating how many observations to use in
 model selection. The last \code{truncate} values of the series are used to
 select a model when \code{truncate} is not \code{NULL} and
-\code{approximation=TRUE}. All observations are used if either
-\code{truncate=NULL} or \code{approximation=FALSE}.}
+\code{approximation = TRUE}. All observations are used if either
+\code{truncate = NULL} or \code{approximation = FALSE}.}
 
-\item{test}{Type of unit root test to use. See \code{\link[forecast]{ndiffs}} for
-details.}
+\item{test}{Type of unit root test to use. See \code{\link[forecast:ndiffs]{ndiffs()}} for details.}
 
 \item{test.args}{Additional arguments to be passed to the unit root test.}
 
@@ -132,58 +132,59 @@ Other possibilities involve seasonal unit root tests.}
 
 \item{seasonal.test.args}{Additional arguments to be passed to the seasonal
 unit root test.
-See \code{\link[forecast]{nsdiffs}} for details.}
+See \code{\link[forecast:nsdiffs]{nsdiffs()}} for details.}
 
 \item{allowdrift}{If \code{TRUE}, models with drift terms are considered.}
 
 \item{allowmean}{If \code{TRUE}, models with a non-zero mean are considered.}
 
-\item{lambda}{Box-Cox transformation parameter. If \code{lambda="auto"},
+\item{lambda}{Box-Cox transformation parameter. If \code{lambda = "auto"},
 then a transformation is automatically selected using \code{BoxCox.lambda}.
 The transformation is ignored if NULL. Otherwise,
 data transformed before model is estimated.}
 
 \item{biasadj}{Use adjusted back-transformed mean for Box-Cox
-transformations. If transformed data is used to produce forecasts and fitted values,
-a regular back transformation will result in median forecasts. If biasadj is TRUE,
-an adjustment will be made to produce mean forecasts and fitted values.}
+transformations. If transformed data is used to produce forecasts and fitted
+values, a regular back transformation will result in median forecasts. If
+biasadj is \code{TRUE}, an adjustment will be made to produce mean forecasts
+and fitted values.}
 
 \item{arima_args}{A named list of other arguments for \code{forecast::auto.arima()}.
 They take precedence over the arguments above of the same name.}
 
-\item{max_depth}{An integer for the maximum depth of the tree.}
+\item{max_depth}{The maximum depth of each tree.}
 
-\item{nrounds}{An integer for the number of boosting iterations.}
+\item{nrounds}{The number of boosting iterations.}
 
-\item{eta}{A numeric value between zero and one to control the learning rate.}
+\item{eta}{The learning rate, between 0 and 1.}
 
-\item{colsample_bytree}{Subsampling proportion of columns.}
+\item{colsample_bytree}{The number of columns sampled for each tree, or a
+proportion with \code{counts = FALSE}. \code{NULL} uses all columns.}
 
 \item{colsample_bynode}{Subsampling proportion of columns for each node
 within each tree. See the \code{counts} argument below. The default uses all
 columns.}
 
-\item{min_child_weight}{A numeric value for the minimum sum of instance
-weights needed in a child to continue to split.}
+\item{min_child_weight}{The minimum sum of instance weights a child node
+needs for a split.}
 
-\item{gamma}{A number for the minimum loss reduction required to make a
-further partition on a leaf node of the tree}
+\item{gamma}{The minimum loss reduction needed to split a leaf node.}
 
-\item{subsample}{Subsampling proportion of rows.}
+\item{subsample}{The proportion of rows sampled for each iteration.}
 
-\item{validation}{A positive number. If on \verb{[0, 1)} the value, \code{validation}
-is a random proportion of data in \code{x} and \code{y} that are used for performance
-assessment and potential early stopping. If 1 or greater, it is the \emph{number}
-of training set samples use for these purposes.}
+\item{validation}{The proportion of rows, at least 0 and below 1, held out at
+random to assess performance for early stopping.}
 
-\item{early_stop}{An integer or \code{NULL}. If not \code{NULL}, it is the number of
-training iterations without improvement before stopping. If \code{validation} is
-used, performance is base on the validation set; otherwise the training set
-is used.}
+\item{early_stop}{\code{NULL}, or the number of iterations without improvement
+before training stops (at least 2). Performance comes from the validation
+set, or from the training set when \code{validation} is 0.}
 
-\item{...}{Additional arguments passed to \code{xgboost::xgb.train}}
+\item{...}{Additional arguments passed to \code{xgboost::xgb.train()}}
+}
+\value{
+An object of class \code{auto_arima_xgboost_fit_impl}, made with \code{\link[=new_fc_bridge]{new_fc_bridge()}}.
 }
 \description{
-Bridge ARIMA-XGBoost Modeling function
+Fit an auto ARIMA model with XGBoost errors
 }
 \keyword{internal}

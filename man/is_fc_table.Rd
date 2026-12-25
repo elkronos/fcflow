@@ -2,14 +2,17 @@
 % Please edit documentation in R/utils-is_fc.R
 \name{is_fc_table}
 \alias{is_fc_table}
-\title{Test if object is a Model Table}
+\title{Test if an object is a Model Table}
 \usage{
 is_fc_table(object)
 }
 \arguments{
-\item{object}{An object to detect if is a Model Table}
+\item{object}{The object to test.}
+}
+\value{
+\code{TRUE} if the object has the class \code{fc_tbl}, otherwise \code{FALSE}.
 }
 \description{
-This function returns \code{TRUE} for objects that contain class \code{fc_tbl}
+Test if an object is a Model Table
 }
 \keyword{internal}

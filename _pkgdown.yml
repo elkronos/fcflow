@@ -1,58 +1,37 @@
 template:
   bootstrap: 5
-  bootswatch: lux
+  light-switch: true
+  bslib:
+    primary: "#1f5f8b"
+    base_font: {google: "Inter"}
+    heading_font: {google: "Inter"}
+    code_font: {google: "JetBrains Mono"}
 navbar:
-  bg: primary
-  title: fcflow
-  left:
-  - icon: fa-home
-    href: index.html
-  - text: Start
-    href: articles/getting-started-with-fcflow.html
-  - text: Articles
-    href: articles/index.html
-    menu:
-    - text: Getting Started
-    - text: Getting Started with fcflow
-      href: articles/getting-started-with-fcflow.html
-    - text: '---'
-    - text: Forecasting Many Time Series (Scale)
-    - text: Global Model Forecasting
-      href: articles/modeling-panel-data.html
-    - text: Iterative (Nested) Forecasting
-      href: articles/nested-forecasting.html
-    - text: '---'
-    - text: Advanced Topics
-    - text: Conformal Prediction Interval Forecasting
-      href: articles/conformal-prediction.html
-    - text: Autoregressive (Recursive) Forecasting
-      href: articles/recursive-forecasting.html
-    - text: Hyperparameter Tuning & Parallel Processing
-      href: articles/parallel-processing.html
-    - text: The fcflow Spark Backend
-      href: articles/spark-backend.html
-    - text: '---'
-    - text: Developers
-    - text: Extending fcflow (Developer Tools)
-      href: articles/extending-fcflow.html
-  - text: API
-    href: reference/index.html
-    menu:
-    - text: API Functions
-    - icon: fa-home
-      text: Function Reference
-      href: reference/index.html
-    - text: '---'
-    - text: Change History
-    - text: News
-      href: news/index.html
-  right:
-  - icon: fab fa-github
-    href: https://github.com/elkronos/fcflow
+  structure:
+    left: [intro, articles, reference, news]
+    right: [search, github, lightswitch]
+articles:
+- title: Basics
+  navbar: Basics
+  contents:
+  - models
+  - accuracy-and-intervals
+  - troubleshooting
+- title: Many series and lags
+  navbar: Many series and lags
+  contents:
+  - panel
+  - nested
+  - recursive
+- title: Speed and extensions
+  navbar: Speed and extensions
+  contents:
+  - parallel
+  - extending
 reference:
-- title: fcflow Workflow
-  desc: The main workflow functions for time series modeling.
-- subtitle: Core Functions
+- title: Forecasting workflow
+  desc: Compare fitted models on held-out data, refit them and forecast.
+- subtitle: Table, accuracy and forecast
   contents:
   - fc_table
   - fc_calibrate
@@ -60,36 +39,34 @@ reference:
   - fc_accuracy
   - fc_refit
   - fc_fit_workflowset
-- subtitle: Recursive Forecast Prediction
+- subtitle: Recursive forecasts
   contents:
   - recursive
   - panel_tail
-- subtitle: Plotting & Tables
+- subtitle: Plots and tables
   contents:
   - starts_with("plot_fc")
   - starts_with("table_fc")
-- subtitle: Residual Analysis
+- subtitle: Residuals
   contents:
   - fc_residuals
   - fc_residuals_test
   - plot_fc_residuals
-- title: Nested Forecasting
-  desc: Forecast many time series iteratively using "nested model tables". Used
-    to apply models to each time series panel independently.
-- subtitle: Core functions
+- title: One model per series
+  desc: Fit models to each series on its own and keep the best one.
+- subtitle: Fit, select, refit and forecast
   contents:
   - fc_nested_fit
   - fc_nested_select_best
   - fc_nested_refit
   - fc_nested_forecast
-- subtitle: Extractors
+- subtitle: Read the results and logs
   contents: starts_with("extract_")
-- subtitle: Workflow
+- subtitle: Prepare the data
   contents: extend_timeseries
-- title: Algorithms
-  desc: The `parsnip`-adjacent algorithms that implement time series models.
-- subtitle: Core Forecasting Methods
-  desc: These models come with fcflow.
+- title: Models
+  desc: Model functions for time series. Use them with `parsnip::set_engine()` and `parsnip::fit()`.
+- subtitle: Time series models
   contents:
   - prophet_reg
   - prophet_boost
@@ -98,22 +75,21 @@ reference:
   - exp_smoothing
   - seasonal_reg
   - nnetar_reg
-- subtitle: Additional Algorithms
-  desc: These algorithms have additional dependencies that can be installed with `dependencies
-    = TRUE`
+- subtitle: Models with extra packages
+  desc: Install smooth for ADAM, and thief for temporal hierarchies.
   contents:
   - adam_reg
   - temporal_hierarchy
-- subtitle: Baseline Algorithms (Simple Methods)
+- subtitle: Baselines
   contents:
   - window_reg
   - naive_reg
-- title: Parallel Processing
+- title: Parallel processing and grids
   contents:
   - starts_with("parallel_")
   - starts_with("control_")
   - create_model_grid
-- title: fcflow Workflow Helpers
+- title: Work with model tables
   contents:
   - combine_fc_tables
   - add_fc_model
@@ -123,22 +99,22 @@ reference:
   - pluck_fc_model
   - pull_fc_residuals
   - pull_parsnip_preprocessor
-- title: Accuracy Metrics (Yardstick)
-- subtitle: Metric Sets and Summarizers
+- title: Accuracy metrics
+- subtitle: Metric sets
   contents:
   - default_forecast_accuracy_metric_set
   - summarize_accuracy_metrics
-- subtitle: New Accuracy Metrics
+- subtitle: Metrics
   contents:
   - maape
   - maape_vec
-- title: Parameters (Dials)
-  desc: The `dials` parameter functions that support hyperparameter tuning with `tune`.
-- subtitle: General Time Series
+- title: Tuning parameters
+  desc: dials functions for tuning the models with the tune package.
+- subtitle: All models
   contents: seasonal_period
 - subtitle: ARIMA
   contents: starts_with("non_seasonal")
-- subtitle: Exponential Smoothing
+- subtitle: Exponential smoothing
   contents:
   - error
   - smooth_level
@@ -148,10 +124,10 @@ reference:
   contents: num_networks
 - subtitle: ADAM
   contents: use_constant
-- subtitle: Temporal Hierachical Models
+- subtitle: Temporal hierarchies
   contents: combination_method
-- title: Developer Tools
-  desc: Tools for extending `fcflow`.
+- title: Developer tools
+  desc: Build your own model for fcflow.
   contents:
   - new_fc_bridge
   - create_xreg_recipe
@@ -167,4 +143,3 @@ repo:
     home: https://github.com/elkronos/fcflow
     source: https://github.com/elkronos/fcflow/blob/main/
     issue: https://github.com/elkronos/fcflow/issues/
-

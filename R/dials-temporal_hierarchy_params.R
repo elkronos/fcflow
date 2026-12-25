@@ -1,12 +1,14 @@
-#' Tuning Parameters for TEMPORAL HIERARCHICAL Models
+#' Tuning parameters for temporal hierarchy models
 #'
-#' @param values A character string of possible values.
+#' These functions create `dials` parameters for tuning [temporal_hierarchy()].
+#'
+#' @param values A vector of possible values.
+#'
+#' @return A `dials` parameter.
 #'
 #' @details
-#' The main parameters for Temporal Hierarchical models are:
-#'
-#'  - `combination_method`: Combination method of temporal hierarchies.
-#'  - `use_model`: Model used for forecasting each aggregation level.
+#'  - `combination_method`: How to combine the forecasts of the levels.
+#'  - `use_model`: The model that forecasts each aggregation level. Its values are fixed.
 #'
 #' @examples
 #' combination_method()

@@ -1,44 +1,28 @@
 # NNETAR ----
 
-#' General Interface for NNETAR Regression Models
+#' General interface for NNETAR regression models
 #'
-#' `nnetar_reg()` is a way to generate a _specification_ of an NNETAR model
-#'  before fitting and allows the model to be created using
-#'  different packages. Currently the only package is `forecast`.
+#' `nnetar_reg()` creates a _specification_ of an NNETAR model, a neural network with
+#'  lagged values of the outcome as inputs. Its engine uses the `forecast` package.
 #'
 #' @inheritParams arima_reg
 #' @inheritParams parsnip::mlp
-#' @param num_networks Number of networks to fit with different random starting weights.
-#'  These are then averaged when producing forecasts.
+#' @param num_networks The number of networks to fit, each with different random
+#'  starting weights. The forecast is their average.
 #'
+#' @return A parsnip model specification of class `nnetar_reg`.
 #'
 #' @details
-#' The data given to the function are not saved and are only used
-#'  to determine the _mode_ of the model. For `nnetar_reg()`, the
-#'  mode will always be "regression".
+#' Choose an engine with `set_engine()`. Without it, the engine is "nnetar":
 #'
-#' The model can be created using the `fit()` function using the
-#'  following _engines_:
+#'  - "nnetar": [forecast::nnetar()]
 #'
-#'  - "nnetar" (default) - Connects to [forecast::nnetar()]
-#'
-#' __Main Arguments__
-#'
-#' The main arguments (tuning parameters) for the model are the parameters in
-#'  `nnetar_reg()` function. These arguments are converted to their specific names at the
-#'  time that the model is fit.
-#'
-#' Other options and argument can be
-#'  set using `set_engine()` (See Engine Details below).
-#'
-#' If parameters need to be modified, `update()` can be used
-#'  in lieu of recreating the object from scratch.
-#'
+#' To change the arguments of an existing specification, use `update()`.
 #'
 #' @section Engine Details:
 #'
-#' The standardized parameter names in `fcflow` can be mapped to their original
-#' names in each engine:
+#' The model arguments map to these engine arguments (fcflow defaults in
+#' parentheses):
 #'
 #' ```{r echo = FALSE}
 #' # parsnip::convert_args("nnetar_reg")
@@ -54,79 +38,60 @@
 #' ) %>% knitr::kable()
 #' ```
 #'
-#' Other options can be set using `set_engine()`.
+#' Set other options with `set_engine()`.
 #'
 #' __nnetar__
 #'
 #' The engine uses [forecast::nnetar()].
 #'
-#' Function Parameters:
+#' Function parameters:
 #' ```{r echo = FALSE}
 #' str(forecast::nnetar)
 #' ```
 #'
-#' Parameter Notes:
-#' - `xreg` - This is supplied via the parsnip / fcflow `fit()` interface
-#'  (so don't provide this manually). See Fit Details (below).
-#' - `size` - Is set to 10 by default. This differs from the `forecast` implementation
-#' - `p` and `P` - Are set to 1 by default.
-#' - `maxit` and `decay` are `nnet::nnet` parameters that are exposed in the `nnetar_reg()` interface.
-#'   These are key tuning parameters.
-#'
+#' Parameter notes:
+#'  - `xreg`: Comes from the predictors in `fit()`. Do not set it yourself.
+#'  - `size`: 10 by default. `forecast::nnetar()` itself derives it from the number of inputs.
+#'  - `p` and `P`: 1 by default. `forecast::nnetar()` itself selects `p` from the data.
+#'  - `maxit` and `decay`: Parameters of `nnet::nnet()`, set with `epochs` and `penalty`.
 #'
 #' @section Fit Details:
 #'
-#' __Date and Date-Time Variable__
+#' __Dates__
 #'
-#' It's a requirement to have a date or date-time variable as a predictor.
-#' The `fit()` interface accepts date and date-time features and handles them internally.
+#' Include a date or date-time column as a predictor, for example
+#' `fit(y ~ date)`.
 #'
-#' - `fit(y ~ date)`
+#' The engine sorts the rows by date and takes them as consecutive periods of
+#' one series. It warns when dates repeat or when the series skips periods. For
+#' several series, fit one model per series, for example with [fc_nested_fit()].
 #'
-#' _Seasonal Period Specification_
+#' __Seasonal period__
 #'
-#' The period can be non-seasonal (`seasonal_period = 1 or "none"`) or
-#' yearly seasonal (e.g. For monthly time stamps, `seasonal_period = 12`, `seasonal_period = "12 months"`, or `seasonal_period = "yearly"`).
-#' There are 3 ways to specify:
+#' Set `seasonal_period` to one of:
 #'
-#' 1. `seasonal_period = "auto"`: A seasonal period is selected based on the periodicity of the data (e.g. 12 if monthly)
-#' 2. `seasonal_period = 12`: A numeric frequency. For example, 12 is common for monthly data
-#' 3. `seasonal_period = "1 year"`: A time-based phrase. For example, "1 year" would convert to 12 for monthly data.
+#' - `"auto"`: the usual season of the time scale, such as 12 for monthly
+#'   and 7 for daily data. A series with fewer than three such cycles gets the
+#'   next shorter period (3 for monthly data), or 1 when that is too long as well.
+#' - A number of rows, such as `12` for a yearly season in monthly data.
+#' - A time-based phrase, such as `"1 year"` or `"12 months"`, which gives 12 for
+#'   monthly data. `"daily"`, `"weekly"` and `"yearly"` also work.
+#' - `1` or `"none"`: no seasonality.
 #'
+#' __Regressors__
 #'
-#' __Univariate (No xregs, Exogenous Regressors):__
+#' Add regressors as predictors next to the date. Both of these calls use
+#' `month.lbl` as a regressor:
 #'
-#' For univariate analysis, you must include a date or date-time feature. Simply use:
+#' - `fit(y ~ date + month.lbl, data = data)`
+#' - `fit_xy(data[, c("date", "month.lbl")], y = data$y)`
 #'
-#'  - Formula Interface (recommended): `fit(y ~ date)` will ignore xreg's.
-#'  - XY Interface: `fit_xy(x = data[,"date"], y = data$y)` will ignore xreg's.
+#' Numeric and logical columns enter as they are. The engine converts factor and
+#' character columns to dummy variables. It leaves out date columns, and columns that
+#' are constant in the training data. The data you predict on must have the
+#' same regressor columns.
 #'
-#' __Multivariate (xregs, Exogenous Regressors)__
-#'
-#'  The `xreg` parameter is populated using the `fit()` or `fit_xy()` function:
-#'
-#'  - Only `factor`, `ordered factor`, and `numeric` data will be used as xregs.
-#'  - Date and Date-time variables are not used as xregs
-#'  - `character` data should be converted to factor.
-#'
-#'  _Xreg Example:_ Suppose you have 3 features:
-#'
-#'  1. `y` (target)
-#'  2. `date` (time stamp),
-#'  3. `month.lbl` (labeled month as a ordered factor).
-#'
-#'  The `month.lbl` is an exogenous regressor that can be passed to the `nnetar_reg()` using
-#'  `fit()`:
-#'
-#'  - `fit(y ~ date + month.lbl)` will pass `month.lbl` on as an exogenous regressor.
-#'  - `fit_xy(data[,c("date", "month.lbl")], y = data$y)` will pass x, where x is a data frame containing `month.lbl`
-#'   and the `date` feature. Only `month.lbl` will be used as an exogenous regressor.
-#'
-#'  Note that date or date-time class values are excluded from `xreg`.
-#'
-#'
-#'
-#' @seealso `fit.model_spec()`, `set_engine()`
+#' @seealso [parsnip::fit.model_spec()], [parsnip::set_engine()]
 #'
 #' @examples
 #' library(dplyr)
@@ -138,22 +103,20 @@
 #' m750 <- m4_monthly %>% filter(id == "M750")
 #' m750
 #'
-#' # Split Data 80/20
+#' # Split data 80/20
 #' splits <- initial_time_split(m750, prop = 0.8)
 #'
-#' # ---- NNETAR ----
+#' # NNETAR
 #'
-#' # Model Spec
+#' # Model spec
 #' model_spec <- nnetar_reg() %>%
 #'     set_engine("nnetar")
 #'
-#' # Fit Spec
+#' # Fit
 #' set.seed(123)
 #' model_fit <- model_spec %>%
 #'     fit(log(value) ~ date, data = training(splits))
 #' model_fit
-#'
-#'
 #'
 #' @export
 nnetar_reg <- function(mode = "regression", seasonal_period = NULL,
@@ -177,7 +140,7 @@ nnetar_reg <- function(mode = "regression", seasonal_period = NULL,
         eng_args = NULL,
         mode     = mode,
         method   = NULL,
-        engine   = NULL
+        engine   = "nnetar"
     )
 
 }
@@ -261,16 +224,16 @@ translate.nnetar_reg <- function(x, engine = x$engine, ...) {
 
 # FIT - NNETAR -----
 
-#' Low-Level NNETAR function for translating fcflow to forecast
+#' Low-level NNETAR fit function
 #'
 #' @inheritParams forecast::nnetar
-#' @param x A dataframe of xreg (exogenous regressors)
-#' @param y A numeric vector of values to fit
-#' @param period A seasonal frequency. Uses "auto" by default. A character phrase
-#'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
-#' @param decay Parameter for weight decay. Default 0.
-#' @param maxit Maximum number of iterations. Default 100.
-#' @param ... Additional arguments passed to `forecast::nnetar`
+#' @param x A data frame of predictors, including a date or date-time column.
+#' @param y A numeric vector of values to fit.
+#' @param period The seasonal period: `"auto"`, a number of rows, or a
+#'  time-based phrase such as `"2 weeks"`.
+#' @param decay The weight decay. The default is 0.
+#' @param maxit The maximum number of iterations. The default is 100.
+#' @param ... Additional arguments passed to `forecast::nnetar()`.
 #'
 #' @keywords internal
 #' @export
@@ -357,10 +320,10 @@ predict.nnetar_fit_impl <- function(object, new_data, ...) {
     nnetar_predict_impl(object, new_data, ...)
 }
 
-#' Bridge prediction function for ARIMA models
+#' Bridge prediction function for NNETAR models
 #'
 #' @inheritParams parsnip::predict.model_fit
-#' @param ... Additional arguments passed to `forecast::forecast()`
+#' @param ... Additional arguments passed to `forecast::forecast()`.
 #'
 #' @keywords internal
 #' @export

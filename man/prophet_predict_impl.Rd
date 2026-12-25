@@ -11,7 +11,7 @@ prophet_predict_impl(object, new_data, ...)
 
 \item{new_data}{A rectangular data object, such as a data frame.}
 
-\item{...}{Additional arguments passed to \code{prophet::predict()}}
+\item{...}{Not used.}
 }
 \description{
 Bridge prediction function for PROPHET models

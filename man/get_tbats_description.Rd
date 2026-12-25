@@ -2,7 +2,7 @@
 % Please edit documentation in R/dev-model_descriptions.R
 \name{get_tbats_description}
 \alias{get_tbats_description}
-\title{Get model descriptions for TBATS objects}
+\title{Get the description of a TBATS model}
 \source{
 \itemize{
 \item Forecast R Package, \code{forecast:::as.character.tbats()}
@@ -12,8 +12,11 @@
 get_tbats_description(object)
 }
 \arguments{
-\item{object}{Objects of class \code{tbats}}
+\item{object}{An object of class \code{tbats} or \code{bats}.}
+}
+\value{
+A string.
 }
 \description{
-Get model descriptions for TBATS objects
+Get the description of a TBATS model
 }

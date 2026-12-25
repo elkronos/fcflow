@@ -1,125 +1,96 @@
 # RECURSIVE ----
 
-#' Create a Recursive Time Series Model from a Parsnip or Workflow Regression Model
+#' Make a regression model recursive
 #'
-#' @param object An object of `model_fit` or a fitted `workflow` class
-#' @param transform A transformation performed on `new_data` after
-#' each step of recursive algorithm.
+#' Lets a fitted model that uses lags of the outcome forecast further ahead than its smallest
+#' lag. You do not need it when the smallest lag is at least as long as the forecast horizon.
 #'
-#' * __Transformation Function:__ Must have one argument `data` (see examples).
-#'   It may only look back. A feature that uses later rows, such as a centered
-#'   rolling mean, differs between training and forecasting, because later rows are
-#'   not known yet.
+#' @param object A fitted parsnip model (`model_fit`) or `workflow`. Fit a parsnip model with a
+#'  formula: `recursive()` does not accept models from `fit_xy()`.
+#' @param transform A function with one argument, `data`, that returns the data with the lags
+#'  and other features (see Examples). `predict()` runs it after each step.
 #'
-#' @param train_tail A tibble with tail of training data set. It must cover the longest
-#'  lag or window of `transform`. With fewer rows, a rolling mean with `.partial = TRUE`
-#'  or `na.rm = TRUE` is computed from too few values without a message.
-#' In most cases it'll be required to create some variables
-#' based on dependent variable.
-#' @param ... Not currently used.
-#' @param id (Optional) An identifier that can be provided to perform a panel forecast.
-#'  A single quoted column name (e.g. `id = "id"`).
-#' @param chunk_size The size of the smallest lag used in `transform`. If the
-#' smallest lag necessary is n, the forecasts can be computed in chunks of n,
-#' which can dramatically improve performance. Defaults to 1. Must be a whole
-#' number; other values stop with an error.
+#'  * It may only look back. A feature that uses later rows, such as a centered rolling mean,
+#'    differs between training and forecasting, because later rows are not known yet.
+#'  * It must keep the rows to predict. Use steps such as `drop_na()` on the training data only.
+#'  * For a single series, it can also be a recipe.
+#' @param train_tail A tibble with the last rows of the training data. It must cover the
+#'  longest lag or window of `transform`. With fewer rows, a rolling mean with
+#'  `.partial = TRUE` or `na.rm = TRUE` uses too few values without a message.
+#' @param ... Not used.
+#' @param id The name of the column that identifies each time series, as a string (e.g.
+#'  `id = "id"`). Needed for panel data only.
+#' @param chunk_size The number of rows to predict in each step, a whole number. Default: 1. If
+#'  the smallest lag in `transform` is n, set `chunk_size = n` to predict in fewer, faster steps.
 #'
-#' `chunk_size` must not be larger than the smallest lag. The rows of a chunk
-#' are predicted together, so a lag that points to an earlier row of the same
-#' chunk has no value yet and is `NA`. Models that propagate missing values
-#' return `NA` for those predictions, and for later ones that depend on them,
-#' with a warning. Models that accept missing predictors (for example
-#' xgboost) return predictions from the missing lags without a warning. The
-#' outcome values in `new_data` are never used after the first chunk. The
-#' first chunk is predicted from the lags already in `new_data`, so with a
-#' larger `chunk_size` its later rows use lags of actual values when
-#' calibrating on test data, which a real forecast does not have.
+#' `chunk_size` must not be larger than the smallest lag, because a lag that points to an
+#' earlier row of the same chunk is `NA`. Models that propagate missing values then return `NA`
+#' for those rows, and for later rows that depend on them, with a warning. Models that accept
+#' missing predictors (for example xgboost) return predictions without a warning.
 #'
-#' @return An object with added `recursive` class
+#' @return The model with the added class `recursive`, or `recursive_panel` if you give an
+#'  `id`.
 #'
 #' @details
 #'
-#' __What is a Recursive Model?__
+#' __How the Forecast Works__
 #'
-#' A _recursive model_ uses predictions to generate
-#' new values for independent features. These features are typically
-#' lags used in autoregressive models. It's important to understand that
-#' a recursive model is only needed when the __Lag Size < Forecast Horizon.__
+#' 1. `predict()` predicts the first chunk of `new_data` from the lags already in `new_data`.
+#'    These rows cannot have `NA` in a column that the model needs.
+#' 2. It writes the predictions into the outcome column.
+#' 3. It applies `transform` to `train_tail` followed by `new_data`, which gives the features of
+#'    the next chunk.
+#' 4. It predicts that chunk and repeats from step 2 until all rows have a prediction.
 #'
+#' After the first chunk, `predict()` ignores the outcome values in `new_data`. If you calibrate
+#' on test data with a larger `chunk_size`, the later rows of the first chunk use lags of
+#' actual values, which a real forecast does not have.
 #'
-#' __Why is Recursive needed for Autoregressive Models with Lag Size < Forecast Horizon?__
+#' `predict()` returns numeric point predictions only (`type = NULL` or `type = "numeric"`) and
+#' stops with an error for other types such as `"pred_int"`. Use [fc_calibrate()] to get
+#' confidence intervals.
 #'
-#' When the lag length is less than the forecast horizon,
-#' a problem exists were missing values (`NA`) are
-#' generated in the future data. A solution that `recursive()` implements
-#' is to iteratively fill these missing values in with values generated
-#' from predictions.
+#' Transform the outcome in the data before you compute the lags. A transformation in the model
+#' formula or recipe, such as `log(value) ~ .`, mixes two scales in the lags, with a warning.
 #'
-#' __Recursive Process__
+#' __Panel Data__
 #'
-#' When producing forecast, the following steps are performed:
+#' For several time series, set `id` to the name of the ID column, compute the lags by group in
+#' `transform`, and create `train_tail` with [panel_tail()] instead of [tail()].
 #'
-#' 1. Computing forecast for first row of new data.
-#' The first row cannot contain NA in any required column.
-#' 2. Filling i-th place of the dependent variable column with
-#' already computed forecast.
-#' 3. Computing missing features for next step, based on
-#' already calculated prediction. These features are computed
-#' with on a tibble object made from binded `train_tail` (i.e. tail of
-#' training data set) and `new_data` (which is an argument of predict function).
-#' 4. Jumping into point 2., and repeating rest of steps till the for-loop is ended.
-#'
-#' Because each step uses the point prediction of the previous step,
-#' `predict()` returns numeric point predictions only (`type = NULL` or
-#' `type = "numeric"`) and errors for other types such as `"pred_int"`. Use
-#' [fc_calibrate()] to get prediction intervals.
-#'
-#' __Recursion for Panel Data__
-#'
-#' Panel data is time series data with multiple groups identified by an ID column.
-#' The `recursive()` function can be used for Panel Data with the following modifications:
-#'
-#' 1. Supply an `id` column as a quoted column name
-#'
-#' 2. Replace [tail()] with [panel_tail()] to use tails for each time series group.
-#'
-#' 3. Every `id` in `new_data` needs its last rows in `train_tail`. `predict()`
-#' errors when no `id` of `new_data` has rows there and an `id` has more than
-#' `chunk_size` rows in `new_data`. For an `id` without rows, the lags after
-#' its first chunk are `NA`, so its predictions there are usually `NA`, with a
-#' warning.
+#' `train_tail` needs the last rows of every `id` in `new_data`. For an `id` without rows, the
+#' predictions after its first chunk are usually `NA`, with a warning. `predict()` stops with
+#' an error when `train_tail` has no rows for any `id` and an `id` has more than `chunk_size`
+#' rows in `new_data`.
 #'
 #' __Data Order__
 #'
-#' Lags are computed from `train_tail` followed by `new_data` in row order.
-#' Both must be sorted by date (within each `id` for panel data), and
-#' `new_data` must start one time step after the last date in `train_tail`.
-#' `predict()`, [fc_calibrate()] and [fc_forecast()] warn when
-#' `train_tail` or `new_data` is out of date order, or when `new_data` starts
-#' on or before the last `train_tail` date. They do not detect missing dates
-#' between `train_tail` and `new_data`, because series that skip weekends,
-#' holidays or nights have regular jumps between dates.
+#' Sort `train_tail` and `new_data` by date (within each `id` for panel data), and start
+#' `new_data` one time step after the last date in `train_tail`. `predict()` computes the lags
+#' in row order.
 #'
-#' [fc_refit()] replaces `train_tail` with the last rows of the refit
-#' data in date order. It keeps the number of rows of the old `train_tail`;
-#' for panel data it keeps, for every `id`, as many rows as the longest old
-#' tail. After a refit, `train_tail` ends where the refit data ends, so
-#' calibrating on data from inside the refit period gives lags from the wrong
-#' dates and triggers the warning.
+#' `predict()`, [fc_calibrate()] and [fc_forecast()] warn when the dates are out of order, or
+#' when `new_data` starts on or before the last `train_tail` date. They do not detect missing
+#' dates between the two, because series that skip weekends or holidays have regular jumps.
+#'
+#' [fc_refit()] replaces `train_tail` with the same number of last rows of the refit data, in
+#' date order. For panel data, every `id` gets as many rows as the longest old tail. If you then
+#' calibrate on data from inside the refit period, the lags come from the wrong dates and you
+#' get the warning above.
 #'
 #' @seealso
-#' - [panel_tail()] - Used to generate tails for multiple time series groups.
+#' - [panel_tail()] - Gets the last rows of each time series.
 #'
 #' @examples
 #'
 #' \donttest{
-#' # Libraries & Setup ----
+#' # Libraries & Setup
 #' library(parsnip)
 #' library(dplyr)
 #' library(tidyr)
 #' library(timetk)
 #'
-#' # ---- SINGLE TIME SERIES (NON-PANEL) -----
+#' # Single time series (non-panel)
 #'
 #' m750
 #'
@@ -133,8 +104,8 @@
 #'     ) %>%
 #'     ungroup()
 #'
-#' # TRANSFORM FUNCTION ----
-#' # - Function runs recursively that updates the forecasted dataset
+#' # Transform function
+#' # - Runs after each step to update the features
 #' lag_roll_transformer <- function(data){
 #'     data %>%
 #'         # Lags
@@ -192,7 +163,7 @@
 #'         .conf_interval_show = FALSE
 #'     )
 #'
-#' # MULTIPLE TIME SERIES (PANEL DATA) -----
+#' # Multiple time series (panel data)
 #'
 #' m4_monthly
 #'
@@ -206,8 +177,8 @@
 #'     ) %>%
 #'     ungroup()
 #'
-#' # TRANSFORM FUNCTION ----
-#' # - NOTE - We create lags by group
+#' # Transform function
+#' # - Computes the lags by group
 #' lag_transformer_grouped <- function(data){
 #'     data %>%
 #'         group_by(id) %>%
@@ -269,6 +240,14 @@ recursive.model_fit <- function(object, transform, train_tail, id = NULL, chunk_
     check_chunk_size(chunk_size)
     transform <- if (!is.null(id)) .prepare_panel_transform(transform) else .prepare_transform(transform)
     check_recursive_id(id, train_tail)
+
+    # fit_xy() does not store the name of the outcome
+    if (length(dot_list$y_var %||% object$preproc$y_var) == 0) {
+        cli::cli_abort(c(
+            "{.fn recursive} cannot tell which column of {.arg train_tail} is the outcome of this model.",
+            i = "Fit the model with {.fn fit} and a formula, or in a workflow, instead of {.fn fit_xy}."
+        ), call = NULL)
+    }
 
     warn_recursive_outcome(outcome_transform_model_fit(object, train_tail))
 
@@ -439,7 +418,8 @@ predict_recursive_model_fit <- function(object, new_data, type = NULL, opts = li
     }
     pred_fun   <- parsnip::predict.model_fit
     .transform <- object$spec[["transform"]]
-    train_tail <- object$spec$train_tail
+    train_tail <- dplyr::ungroup(object$spec$train_tail)
+    new_data   <- dplyr::ungroup(new_data)
     chunk_size <- object$spec$chunk_size
 
     if (.check_order) {
@@ -505,12 +485,15 @@ predict_recursive_model_fit <- function(object, new_data, type = NULL, opts = li
              transform_from <- function(start) {
                  .transform(.temp_new_data[start:transform_window_end,], length(idx_sets[[i]]))
              }
-             .nth_slice <- transform_from(transform_window_start)
+             .nth_slice <- tryCatch(
+                 transform_from(transform_window_start),
+                 fc_recursive_rows_removed = function(e) NULL
+             )
 
              # The window holds as many earlier rows as train_tail. When
              # train_tail is shorter than the longest lag, a lag can point to
              # an earlier row that is known but outside the window.
-             if (transform_window_start > 1 && lacks_history(.nth_slice, lag_cols)) {
+             if (is.null(.nth_slice) || lacks_history(.nth_slice, lag_cols)) {
                  .nth_slice <- transform_from(1L)
              }
 
@@ -595,7 +578,7 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
     # Ids of new_data without rows in train_tail have no history for their lags.
     # The first chunk uses the lags already in new_data, so the tail is only
     # needed when an id has more rows than chunk_size.
-    ids_without_tail <- setdiff(as.character(unique_id_new_data), as.character(unique_id_train_tail))
+    ids_without_tail <- setdiff(refit_key_string(unique_id_new_data), refit_key_string(unique_id_train_tail))
     if (length(ids_without_tail) == length(unique_id_new_data) &&
         max(table(new_data[[id]], useNA = "ifany")) > chunk_size) {
         rlang::abort(c(
@@ -633,20 +616,22 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
     # Row lookup: position in new_data of the k-th row of each id. Predictions
     # are matched back by (id, rowid..) so they land on the right rows no
     # matter how new_data is ordered.
-    new_ids    <- as.character(new_data[[id]])
+    new_ids    <- refit_key_string(new_data[[id]])
     grp_rows   <- split(seq_len(nrow(new_data)), factor(new_ids, levels = unique(new_ids)))
     flat_rows  <- unlist(grp_rows, use.names = FALSE)
     grp_offset <- stats::setNames(c(0L, cumsum(lengths(grp_rows)))[seq_along(grp_rows)], names(grp_rows))
 
     row_lookup <- function(data) {
-        flat_rows[grp_offset[as.character(data[[id]])] + data$rowid..]
+        flat_rows[grp_offset[refit_key_string(data[[id]])] + data$rowid..]
     }
 
     pred_values <- function(new_data) {
         recursive_pred_column(pred_fun(object, new_data = new_data, type = type, opts = opts, ...))
     }
 
-    .preds <- numeric(nrow(new_data))
+    # A row that `transform` removes gets no prediction, and stays NA
+    .preds   <- rep(NA_real_, nrow(new_data))
+    n_missed <- 0L
 
     if (!y_var %in% names(new_data)) {
         new_data[[y_var]] <- NA_real_
@@ -718,12 +703,17 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
                            idx_sets[[i]], id)
             }
             .nth_slice <- transform_window(n_train_tail)
+            n_expected <- length(window_rows(0))
 
             # When every tail is shorter than the longest lag, a lag can point
             # to an earlier row that is known but outside the window
-            if (min(idx_sets[[i]]) > 1 && lacks_history(.nth_slice, lag_cols)) {
+            if (min(idx_sets[[i]]) > 1 &&
+                (nrow(.nth_slice) < n_expected || lacks_history(.nth_slice, lag_cols))) {
                 .nth_slice <- transform_window(Inf)
             }
+
+            n_missed <- n_missed + max(0L, n_expected - nrow(.nth_slice))
+            if (nrow(.nth_slice) == 0) next
 
             target_rows <- row_lookup(.nth_slice)
 
@@ -739,7 +729,15 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
         }
     }
 
-    warn_recursive_na(.preds[later_rows], chunk_size, ids_without_tail = ids_without_tail)
+    if (n_missed > 0) {
+        rlang::warn(c(
+            paste0("`transform` removed ", n_missed, " of the rows to predict. Their predictions are NA."),
+            "i" = recursive_dropped_rows_hint
+        ), class = "fc_recursive_rows_removed")
+    }
+    if (sum(is.na(.preds[later_rows])) > n_missed) {
+        warn_recursive_na(.preds[later_rows], chunk_size, ids_without_tail = ids_without_tail)
+    }
 
     return(tibble::tibble(.pred = .preds))
 
@@ -791,17 +789,20 @@ predict_recursive_panel_workflow <- function(object, new_data, type = NULL, opts
 
 # PANEL TAIL ----
 
-#' Filter the last N rows (Tail) for multiple time series
+#' Get the last rows of each time series
 #'
-#' @param data A data frame
-#' @param id An "id" feature indicating which column differentiates the time series panels
-#' @param n The number of rows to filter
+#' Returns the last `n` rows of each series in panel data. Use it to create the `train_tail`
+#' of a panel model in [recursive()].
+#'
+#' @param data A data frame, sorted by date within each series.
+#' @param id The column that identifies the time series, unquoted.
+#' @param n The number of rows to keep per series.
 #'
 #' @return
-#' A data frame
+#' An ungrouped data frame with the selected rows in their original order.
 #'
 #' @seealso
-#' - [recursive()] - used to generate recursive autoregressive models
+#' - [recursive()] - Makes an autoregressive model recursive.
 #'
 #' @examples
 #' library(timetk)
@@ -830,12 +831,13 @@ panel_tail <- function(data, id, n){
 
 # HELPERS ----
 
-#' Prepare Recursive Transformations
+#' Prepare recursive transformations
 #'
-#' @param .transform A transformation function
+#' Wraps the `transform` of [recursive()] so that it returns only the rows to predict.
 #'
-#' @return A function that applies a recursive transformation
+#' @param .transform A transformation function. `.prepare_transform()` also accepts a recipe.
 #'
+#' @return A function that applies the transformation and keeps the rows to predict.
 #' @rdname dot_prepare_transform
 #' @keywords internal
 #' @export
@@ -863,17 +865,13 @@ panel_tail <- function(data, id, n){
             temp_new_data <- temp_new_data %>%
                 dplyr::select(-!!.derived_features)
 
-            recipes::bake(.recipe, new_data = temp_new_data) %>%
-                dplyr::slice_tail(n = as.integer(chunk_size))
-                #dplyr::slice_tail(n = as.integer(new_data_size)) %>%
-                #.[slice_idx, ]
+            rows_to_predict(temp_new_data, chunk_size, function(data) {
+                recipes::bake(.recipe, new_data = data)
+            })
         }
     } else if (inherits(.transform, "function")){
         .transform_fun <- function(temp_new_data, chunk_size){
-            .transform(temp_new_data) %>%
-                dplyr::slice_tail(n = as.integer(chunk_size))
-                #dplyr::slice_tail(n = as.integer(new_data_size)) %>%
-                #.[slice_idx, ]
+            rows_to_predict(temp_new_data, chunk_size, .transform)
         }
     } else {
         abort_recursive_transform("a function or a recipe", .transform)
@@ -904,6 +902,52 @@ panel_tail <- function(data, id, n){
 
     .transform_fun
 }
+
+# The last `n` rows of `data` after `transform`. Stops when `transform` removed some
+# of them: the rows before would take their place.
+#
+# A transform that returns fewer rows may only have removed old ones. The dates
+# of the last rows tell. When they differ, `transform` runs again on numbered
+# rows. It can fail on the extra column, drop it or change it, so it runs only
+# then, and its errors do not count. Without dates and numbers in the result, removed
+# rows are not found.
+rows_to_predict <- function(data, n, transform) {
+
+    n   <- as.integer(n)
+    ret <- dplyr::ungroup(transform(data))
+    if (nrow(ret) >= nrow(data)) return(dplyr::slice_tail(ret, n = n))
+
+    idx_col  <- recursive_index_col(data)
+    has_date <- !is.null(idx_col) && idx_col %in% names(ret)
+    dates    <- if (has_date) as.numeric(ret[[idx_col]])
+    known    <- if (has_date) as.numeric(data[[idx_col]])
+    if (has_date && identical(utils::tail(dates, n), utils::tail(known, n))) {
+        return(dplyr::slice_tail(ret, n = n))
+    }
+
+    marks         <- as.character(seq_len(nrow(data)))
+    data$rowid..  <- marks
+    kept <- withr::with_preserve_seed(suppressMessages(suppressWarnings(
+        tryCatch(as.list(transform(data))[["rowid.."]], error = function(e) NULL)
+    )))
+    removed <- if (is.null(kept)) {
+        has_date && all(dates %in% known)
+    } else {
+        !all(utils::tail(marks, n) %in% kept)
+    }
+    if (removed) {
+        rlang::abort(c(
+            "`transform` removed rows that are to be predicted.",
+            "i" = recursive_dropped_rows_hint
+        ), class = "fc_recursive_rows_removed", call = NULL)
+    }
+    dplyr::slice_tail(ret, n = n)
+}
+
+recursive_dropped_rows_hint <- paste(
+    "Steps such as `drop_na()` belong in the preparation of the training data, not in `transform`:",
+    "the outcome of a row to predict is NA, and so is a lag that reaches back further than `train_tail`."
+)
 
 # ARGUMENT CHECKS ----
 
@@ -1255,6 +1299,7 @@ recursive_index_col <- function(data) {
 # these as the tail that recursive predictions continue from. Without a date
 # column the row order is kept.
 recursive_refit_tail <- function(data, n, id = NULL) {
+    data    <- dplyr::ungroup(data)
     idx_col <- recursive_index_col(data)
     if (!is.null(idx_col)) {
         data <- data[order(data[[idx_col]], method = "radix"), , drop = FALSE]
@@ -1296,8 +1341,8 @@ check_recursive_continuity <- function(train_tail, new_data, id = NULL) {
         tail_grp <- rep("1", length(tail_idx))
         new_grp  <- rep("1", length(new_idx))
     } else {
-        tail_grp <- as.character(train_tail[[id]])
-        new_grp  <- as.character(new_data[[id]])
+        tail_grp <- refit_key_string(train_tail[[id]])
+        new_grp  <- refit_key_string(new_data[[id]])
     }
 
     tail_split <- split(tail_idx, factor(tail_grp, levels = unique(tail_grp)))

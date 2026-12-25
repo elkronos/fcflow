@@ -11,7 +11,7 @@
 \alias{extract_nested_fc_table}
 \alias{extract_nested_train_split}
 \alias{extract_nested_test_split}
-\title{Log Extractor Functions for Nested Model Tables}
+\title{Extract results from a Nested Model Table}
 \usage{
 extract_nested_test_accuracy(object)
 
@@ -36,29 +36,45 @@ extract_nested_train_split(object, .row_id = 1)
 extract_nested_test_split(object, .row_id = 1)
 }
 \arguments{
-\item{object}{A nested model table}
+\item{object}{A Nested Model Table. \code{extract_nested_error_report()} and
+\code{extract_nested_warning_report()} also take a result of \code{\link[=fc_nested_forecast]{fc_nested_forecast()}}.
+The two split functions also take data from \code{\link[=split_nested_timeseries]{split_nested_timeseries()}}.}
 
-\item{.include_actual}{Whether or not to include the actual data in the extracted forecast.
-Default: TRUE.}
+\item{.include_actual}{\code{TRUE} (default) includes the actual data in the
+forecast. \code{FALSE} returns the predictions only.}
 
-\item{.id_subset}{Can supply a vector of id's to extract forcasts for one or more id's,
-rather than extracting all forecasts. If \code{NULL}, extracts forecasts for all id's.}
+\item{.id_subset}{A vector of ids to return forecasts for. \code{NULL} (default)
+returns all ids.}
 
-\item{.row_id}{The row number to extract from the nested data.}
+\item{.row_id}{The row number of the time series in the nested data. Default: 1.}
+}
+\value{
+A tibble, or \code{NULL} when the step that logs the result has not run:
+\itemize{
+\item \code{extract_nested_test_accuracy()} and \code{extract_nested_test_forecast()}: the accuracy
+and forecast on the test splits, from the fit.
+\item \code{extract_nested_best_model_report()}: the best model per id with its accuracy.
+\item \code{extract_nested_future_forecast()}: the forecast of \code{.future_data}, from the refit.
+\item \code{extract_nested_error_report()} and \code{extract_nested_warning_report()}: the errors
+and warnings of the last fit or refit.
+\item \code{extract_nested_fc_table()}: the Model Table of one time series, with its id.
+\item \code{extract_nested_train_split()} and \code{extract_nested_test_split()}: the training
+and testing rows of one time series.
+}
 }
 \description{
-Extract logged information calculated during the \code{fc_nested_fit()},
-\code{fc_nested_select_best()}, and \code{fc_nested_refit()} processes.
+Get the results that \code{\link[=fc_nested_fit]{fc_nested_fit()}}, \code{\link[=fc_nested_select_best]{fc_nested_select_best()}} and
+\code{\link[=fc_nested_refit]{fc_nested_refit()}} log in a Nested Model Table, or the models and data of one
+time series.
 }
 \details{
-\code{extract_nested_error_report()} returns one row per failed model and stage with the
-columns: the id column, \code{.model_id}, \code{.model_desc}, \code{.stage} and \code{.error_desc}.
-The stage is \code{"fit"}, \code{"calibration"}, \code{"accuracy"} or \code{"test_forecast"} after \code{\link[=fc_nested_fit]{fc_nested_fit()}},
-\code{"fit"} or \code{"future_forecast"} after \code{\link[=fc_nested_refit]{fc_nested_refit()}}, and \code{"forecast"} in the
-\code{"error_tbl"} attribute of \code{\link[=fc_nested_forecast]{fc_nested_forecast()}} results.
+\code{extract_nested_error_report()} returns one row per failed model and stage, with
+the id column, \code{.model_id}, \code{.model_desc}, \code{.stage} and \code{.error_desc}.
+The stage is \code{"fit"}, \code{"calibration"}, \code{"accuracy"} or \code{"test_forecast"} after
+\code{\link[=fc_nested_fit]{fc_nested_fit()}}, \code{"fit"} or \code{"future_forecast"} after \code{\link[=fc_nested_refit]{fc_nested_refit()}}, and
+\code{"forecast"} for a result of \code{\link[=fc_nested_forecast]{fc_nested_forecast()}}.
 
 \code{extract_nested_warning_report()} returns one row per warning, with the text in
 \code{.warning_desc}. \code{.model_id} is \code{NA} for a warning of a step that runs all models of
-an id together; the text then names the model. It also takes a result of
-\code{\link[=fc_nested_forecast]{fc_nested_forecast()}}.
+an id together.
 }

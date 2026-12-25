@@ -3,28 +3,31 @@
 \name{maape}
 \alias{maape}
 \alias{maape.data.frame}
-\title{Mean Arctangent Absolute Percentage Error}
+\title{Mean arctangent absolute percentage error}
 \usage{
 maape(data, ...)
 
 \method{maape}{data.frame}(data, truth, estimate, na_rm = TRUE, case_weights = NULL, ...)
 }
 \arguments{
-\item{data}{A data frame containing the truth and estimate columns.}
+\item{data}{A data frame with the true and the predicted values.}
 
-\item{...}{Additional arguments (not used).}
+\item{...}{Not used.}
 
-\item{truth}{The column identifier for the true results (numeric).}
+\item{truth}{The column with the true values (numeric, unquoted).}
 
-\item{estimate}{The column identifier for the predicted results (numeric).}
+\item{estimate}{The column with the predicted values (numeric, unquoted).}
 
-\item{na_rm}{Logical, whether to remove missing values before computation.}
+\item{na_rm}{\code{TRUE} (default) removes missing values. With \code{FALSE}, a missing value
+makes the result \code{NA}.}
 
-\item{case_weights}{Optional column identifier for non-negative case weights (not used by \code{maape}).}
+\item{case_weights}{Not used in the calculation.}
 }
 \value{
-A tibble with columns \code{.metric}, \code{.estimator}, and \code{.estimate}.
+A tibble with the columns \code{.metric}, \code{.estimator} and \code{.estimate}.
 }
 \description{
-Useful when MAPE returns Inf (e.g., intermittent data with zeros).
+Use MAAPE for intermittent data, where zeros in the actual values make MAPE \code{Inf}.
+MAAPE is 100 times the mean of \code{atan(abs((truth - estimate) / truth))}, so it
+stays between 0 (best) and 157.1. It needs the TSrepr package.
 }

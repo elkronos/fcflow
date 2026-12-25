@@ -1,76 +1,27 @@
 # PROPHET BOOST ----
 
-#' General Interface for Boosted PROPHET Time Series Models
+#' General interface for boosted PROPHET time series models
 #'
-#' `prophet_boost()` is a way to generate a _specification_ of a Boosted PROPHET model
-#'  before fitting and allows the model to be created using
-#'  different packages. Currently the only package is `prophet`.
+#' `prophet_boost()` creates a _specification_ of a PROPHET model whose residuals
+#'  XGBoost models with the regressors. Its engine requires the `prophet` and
+#'  `xgboost` packages.
 #'
 #' @inheritParams arima_boost
 #' @inheritParams prophet_reg
 #'
+#' @return A parsnip model specification of class `prophet_boost`.
 #'
 #' @details
-#' The data given to the function are not saved and are only used
-#'  to determine the _mode_ of the model. For `prophet_boost()`, the
-#'  mode will always be "regression".
+#' Choose an engine with `set_engine()`. Without it, the engine is "prophet_xgboost":
 #'
-#' The model can be created using the `fit()` function using the
-#'  following _engines_:
+#'  - "prophet_xgboost": [prophet::prophet()] and [xgboost::xgb.train()]
 #'
-#'  - "prophet_xgboost" (default) - Connects to [prophet::prophet()] and [xgboost::xgb.train()]
-#'
-#' __Main Arguments__
-#'
-#' The main arguments (tuning parameters) for the __PROPHET__ model are:
-#'
-#' - `growth`: String 'linear', 'logistic' or 'flat' to specify a linear, logistic or flat trend.
-#' - `changepoint_num`: Number of potential changepoints to include for modeling trend.
-#' - `changepoint_range`: Range changepoints that adjusts how close to the end
-#'    the last changepoint can be located.
-#' - `season`: 'additive' (default) or 'multiplicative'.
-#' - `prior_scale_changepoints`: Parameter modulating the flexibility of the
-#'   automatic changepoint selection. Large values will allow many changepoints,
-#'   small values will allow few changepoints.
-#' - `prior_scale_seasonality`: Parameter modulating the strength of the
-#'  seasonality model. Larger values allow the model to fit larger seasonal
-#'  fluctuations, smaller values dampen the seasonality.
-#' - `prior_scale_holidays`: Parameter modulating the strength of the holiday components model,
-#'  unless overridden in the holidays input.
-#' - `logistic_cap`: When growth is logistic, the upper-bound for "saturation".
-#' - `logistic_floor`: When growth is logistic, the lower-bound for "saturation".
-#'
-#' The main arguments (tuning parameters) for the model __XGBoost model__ are:
-#'
-#'  - `mtry`: The number of predictors that will be
-#'   randomly sampled at each split when creating the tree models.
-#'  - `trees`: The number of trees contained in the ensemble.
-#'  - `min_n`: The minimum number of data points in a node
-#'   that are required for the node to be split further.
-#'  - `tree_depth`: The maximum depth of the tree (i.e. number of
-#'  splits).
-#'  - `learn_rate`: The rate at which the boosting algorithm adapts
-#'   from iteration-to-iteration.
-#'  - `loss_reduction`: The reduction in the loss function required
-#'   to split further.
-#'  - `sample_size`: The proportion of rows exposed to the fitting routine.
-#'  - `stop_iter`: The number of iterations without improvement before
-#'   stopping.
-#'
-#' These arguments are converted to their specific names at the
-#'  time that the model is fit.
-#'
-#' Other options and argument can be
-#'  set using `set_engine()` (See Engine Details below).
-#'
-#' If parameters need to be modified, `update()` can be used
-#'  in lieu of recreating the object from scratch.
-#'
+#' To change the arguments of an existing specification, use `update()`.
 #'
 #' @section Engine Details:
 #'
-#' The standardized parameter names in `fcflow` can be mapped to their original
-#' names in each engine:
+#' The model arguments map to these engine arguments (engine defaults in
+#' parentheses).
 #'
 #' Model 1: PROPHET:
 #'
@@ -79,7 +30,7 @@
 #'     ~ "fcflow", ~ "prophet",
 #'     "growth", "growth ('linear')",
 #'     "changepoint_num", "n.changepoints (25)",
-#'     "changepoint_range", "changepoints.range (0.8)",
+#'     "changepoint_range", "changepoint.range (0.8)",
 #'     "seasonality_yearly", "yearly.seasonality ('auto')",
 #'     "seasonality_weekly", "weekly.seasonality ('auto')",
 #'     "seasonality_daily", "daily.seasonality ('auto')",
@@ -95,13 +46,13 @@
 #' Model 2: XGBoost:
 #'
 #' ```{r echo = FALSE}
-#' # parsnip::convert_args("arima_boost")
+#' # parsnip::convert_args("prophet_boost")
 #' tibble::tribble(
 #'     ~ "fcflow", ~ "xgboost::xgb.train",
 #'     "tree_depth", "max_depth (6)",
 #'     "trees", "nrounds (15)",
 #'     "learn_rate", "eta (0.3)",
-#'     "mtry", "colsample_bynode (1)",
+#'     "mtry", "colsample_bynode (all columns)",
 #'     "min_n", "min_child_weight (1)",
 #'     "loss_reduction", "gamma (0)",
 #'     "sample_size", "subsample (1)",
@@ -109,93 +60,67 @@
 #' ) %>% knitr::kable()
 #' ```
 #'
-#'
-#' Other options can be set using `set_engine()`.
-#'
+#' Set other options with `set_engine()`.
 #'
 #' __prophet_xgboost__
-#'
 #'
 #' Model 1: PROPHET (`prophet::prophet`):
 #' ```{r echo = FALSE}
 #' str(prophet::prophet)
 #' ```
 #'
-#' Parameter Notes:
-#' - `df`: This is supplied via the parsnip / fcflow `fit()` interface
-#'  (so don't provide this manually). See Fit Details (below).
-#' - `holidays`: A data.frame of holidays can be supplied via `set_engine()`
-#' - `stan_args`: A named list of arguments passed to Stan through
-#'  `prophet::fit.prophet()`, for example
-#'  `set_engine("prophet_xgboost", stan_args = list(seed = 123))`. Other
-#'  `set_engine()` arguments go to XGBoost.
-#' - `uncertainty.samples`: The default is set to 0 because the prophet
-#'  uncertainty intervals are not used as part of the fcflow workflow.
-#'  You can override this setting if you plan to use prophet's uncertainty tools.
+#' Parameter notes:
+#' - `df`: Comes from the outcome and predictors in `fit()`. Do not set it yourself.
+#' - `holidays`: Supply a data frame of holidays with `set_engine()`.
+#' - `stan_args`: A named list of arguments for Stan, which go through
+#'   `prophet::fit.prophet()`, for example
+#'   `set_engine("prophet_xgboost", stan_args = list(seed = 123))`.
+#' - `uncertainty.samples`: 0 by default, because fcflow does not use prophet's
+#'   uncertainty intervals. Set it with `set_engine()` if you plan to use them.
 #'
-#' Logistic Growth and Saturation Levels:
-#' - For `growth = "logistic"`, add a numeric value for `logistic_cap` and,
-#'   optionally, `logistic_floor`. prophet requires the cap. There is _no need_
-#'   to add additional columns for "cap" and "floor" to your data frame.
+#' Logistic growth:
+#' - `growth = "logistic"` requires a number for `logistic_cap`; `logistic_floor`
+#'   is optional. You do not need "cap" and "floor" columns in your data.
 #'
 #' Limitations:
-#' - `prophet::add_seasonality()` is not currently implemented. It's used to
-#'  specify non-standard seasonalities using fourier series. An alternative is to use
-#'  `step_fourier()` and supply custom seasonalities as Extra Regressors.
+#' - You cannot use `prophet::add_seasonality()`. For other seasonalities, add
+#'   Fourier terms as regressors, for example with `step_fourier()`.
 #'
 #' Model 2: XGBoost (`xgboost::xgb.train`):
 #' ```{r echo = FALSE}
 #' str(xgboost::xgb.train)
 #' ```
 #'
-#' Parameter Notes:
-#' - XGBoost uses a `params = list()` to capture.
-#'  Parsnip / fcflow automatically sends any args provided as `...` inside of `set_engine()` to
-#'  the `params = list(...)`.
+#' Parameter notes:
+#' - `set_engine()` arguments that do not belong to PROPHET go to XGBoost. Name them
+#'   one by one, for example `nthread = 1`; you do not need a `params` list.
+#' - `mtry` is a number of columns. To give a proportion instead, add
+#'   `counts = FALSE` to `set_engine()`.
 #'
 #' @section Fit Details:
 #'
-#' __Date and Date-Time Variable__
+#' __Dates__
 #'
-#' It's a requirement to have a date or date-time variable as a predictor.
-#' The `fit()` interface accepts date and date-time features and handles them internally.
+#' Include a date or date-time column as a predictor, for example
+#' `fit(y ~ date)`.
 #'
-#' - `fit(y ~ date)`
+#' __Regressors__
 #'
+#' XGBoost uses the regressors, and PROPHET does not. Without regressors, you
+#' get a PROPHET model alone.
 #'
-#' __Univariate (No Extra Regressors):__
+#' Add regressors as predictors next to the date. Both of these calls use
+#' `month.lbl` as a regressor:
 #'
-#' For univariate analysis, you must include a date or date-time feature. Simply use:
+#' - `fit(y ~ date + month.lbl, data = data)`
+#' - `fit_xy(data[, c("date", "month.lbl")], y = data$y)`
 #'
-#'  - Formula Interface (recommended): `fit(y ~ date)` will ignore xreg's.
-#'  - XY Interface: `fit_xy(x = data[,"date"], y = data$y)` will ignore xreg's.
+#' Numeric and logical columns enter as they are. The engine converts factor and
+#' character columns to dummy variables. It leaves out date columns, and columns that
+#' are constant in the training data. The data you predict on must have the
+#' same regressor columns.
 #'
-#' __Multivariate (Extra Regressors)__
-#'
-#'  Extra Regressors parameter is populated using the `fit()` or `fit_xy()` function:
-#'
-#'  - Only `factor`, `ordered factor`, and `numeric` data will be used as xregs.
-#'  - Date and Date-time variables are not used as xregs
-#'  - `character` data should be converted to factor.
-#'
-#'  _Xreg Example:_ Suppose you have 3 features:
-#'
-#'  1. `y` (target)
-#'  2. `date` (time stamp),
-#'  3. `month.lbl` (labeled month as a ordered factor).
-#'
-#'  The `month.lbl` is an exogenous regressor that can be passed to the `arima_reg()` using
-#'  `fit()`:
-#'
-#'  - `fit(y ~ date + month.lbl)` will pass `month.lbl` on as an exogenous regressor.
-#'  - `fit_xy(data[,c("date", "month.lbl")], y = data$y)` will pass x, where x is a data frame containing `month.lbl`
-#'   and the `date` feature. Only `month.lbl` will be used as an exogenous regressor.
-#'
-#'  Note that date or date-time class values are excluded from `xreg`.
-#'
-#'
-#'
-#' @seealso `fit.model_spec()`, `set_engine()`
+#' @seealso [parsnip::fit.model_spec()], [parsnip::set_engine()]
 #'
 #' @examplesIf rlang::is_installed(c("prophet", "xgboost"))
 #' \donttest{
@@ -209,26 +134,24 @@
 #' m750 <- m4_monthly %>% filter(id == "M750")
 #' m750
 #'
-#' # Split Data 80/20
+#' # Split data 80/20
 #' splits <- initial_time_split(m750, prop = 0.8)
 #'
-#' # ---- PROPHET ----
+#' # PROPHET
 #'
-#' # Model Spec
+#' # Model spec
 #' model_spec <- prophet_boost(
 #'     learn_rate = 0.1
 #' ) %>%
 #'     set_engine("prophet_xgboost", nthread = 1)
 #'
-#' # Fit Spec
+#' # Fit
 #'
 #' model_fit <- model_spec %>%
 #'     fit(log(value) ~ date + as.numeric(date) + month(date, label = TRUE),
 #'         data = training(splits))
 #' model_fit
 #' }
-#'
-#'
 #'
 #' @export
 prophet_boost <- function(mode = "regression",
@@ -276,7 +199,7 @@ prophet_boost <- function(mode = "regression",
         eng_args = NULL,
         mode     = mode,
         method   = NULL,
-        engine   = NULL
+        engine   = "prophet_xgboost"
     )
 
 }
@@ -383,33 +306,31 @@ translate.prophet_boost <- function(x, engine = x$engine, ...) {
 
 # FIT - prophet -----
 
-#' Low-Level PROPHET function for translating fcflow to Boosted PROPHET
+#' Low-level boosted PROPHET fit function
 #'
 #' @inheritParams prophet::prophet
 #' @inheritParams prophet_boost
 #' @inheritParams parsnip::xgb_train
-#' @param x A dataframe of xreg (exogenous regressors)
-#' @param y A numeric vector of values to fit
+#' @param x A data frame of predictors, including a date or date-time column.
+#' @param y A numeric vector of values to fit.
 #' @param stan_args A named list of arguments passed to Stan through
 #'  `prophet::fit.prophet()`, for example `list(seed = 123)`.
-#' @param max_depth An integer for the maximum depth of the tree.
-#' @param nrounds An integer for the number of boosting iterations.
-#' @param eta A numeric value between zero and one to control the learning rate.
-#' @param colsample_bytree Subsampling proportion of columns.
-#' @param min_child_weight A numeric value for the minimum sum of instance
-#'  weights needed in a child to continue to split.
-#' @param gamma A number for the minimum loss reduction required to make a
-#'  further partition on a leaf node of the tree
-#' @param subsample Subsampling proportion of rows.
-#' @param validation A positive number. If on `[0, 1)` the value, `validation`
-#' is a random proportion of data in `x` and `y` that are used for performance
-#' assessment and potential early stopping. If 1 or greater, it is the _number_
-#' of training set samples use for these purposes.
-#' @param early_stop An integer or `NULL`. If not `NULL`, it is the number of
-#' training iterations without improvement before stopping. If `validation` is
-#' used, performance is base on the validation set; otherwise the training set
-#' is used.
-#' @param ... Additional arguments passed to `xgboost::xgb.train`
+#' @param max_depth The maximum depth of a tree, a whole number.
+#' @param nrounds The number of boosting iterations.
+#' @param eta The learning rate, between 0 and 1.
+#' @param colsample_bytree The columns to sample for each tree: a number of columns, or
+#'  a proportion with `counts = FALSE`.
+#' @param min_child_weight The minimum sum of instance weights that a child node needs
+#'  to split further.
+#' @param gamma The minimum loss reduction for a further partition of a leaf node.
+#' @param subsample The proportion of rows to sample.
+#' @param validation The proportion of rows, in `[0, 1)`, to hold out at random
+#'  for performance assessment and early stopping.
+#' @param early_stop `NULL` or a whole number of at least 2: training stops after
+#'  this many iterations without improvement. Performance comes from the validation
+#'  set if `validation` is above 0, otherwise from the training set. A value of
+#'  `nrounds` or more becomes `nrounds - 1`, with a warning.
+#' @param ... Additional arguments passed to `xgboost::xgb.train()`.
 #'
 #' @keywords internal
 #' @export
@@ -667,10 +588,10 @@ predict.prophet_xgboost_fit_impl <- function(object, new_data, ...) {
     prophet_xgboost_predict_impl(object, new_data, ...)
 }
 
-#' Bridge prediction function for Boosted PROPHET models
+#' Bridge prediction function for boosted PROPHET models
 #'
 #' @inheritParams parsnip::predict.model_fit
-#' @param ... Additional arguments passed to `prophet::predict()`
+#' @param ... Additional arguments passed to the `predict()` method of the XGBoost model.
 #'
 #' @keywords internal
 #' @export

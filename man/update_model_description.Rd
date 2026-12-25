@@ -2,20 +2,24 @@
 % Please edit documentation in R/helpers-fc_table.R
 \name{update_model_description}
 \alias{update_model_description}
-\title{Update the model description by model id in a Model Table}
+\title{Change the description of a model}
 \usage{
 update_model_description(object, .model_id, .new_model_desc)
 }
 \arguments{
-\item{object}{A Model Table}
+\item{object}{A Model Table.}
 
 \item{.model_id}{A single number matching the \code{.model_id} of the model to update.
-An id that is not in the table is an error.}
+An ID that is not in the table is an error.}
 
-\item{.new_model_desc}{Text describing the new model description}
+\item{.new_model_desc}{The new description, as a single string.}
+}
+\value{
+The updated Model Table.
 }
 \description{
-Update the model description by model id in a Model Table
+Sets the description of the model with the given ID. \code{\link[=fc_refit]{fc_refit()}} keeps a description that
+you set.
 }
 \examples{
 
@@ -25,11 +29,11 @@ m750_models \%>\%
 }
 \seealso{
 \itemize{
-\item \code{\link[=combine_fc_tables]{combine_fc_tables()}}: Combine 2 or more Model Tables together
-\item \code{\link[=add_fc_model]{add_fc_model()}}: Adds a new row with a new model to a Model Table
-\item \code{\link[=drop_fc_model]{drop_fc_model()}}: Drop one or more models from a Model Table
-\item \code{\link[=update_model_description]{update_model_description()}}: Updates a description for a model inside a Model Table
-\item \code{\link[=update_fc_model]{update_fc_model()}}: Updates a model inside a Model Table
-\item \code{\link[=pluck_fc_model]{pluck_fc_model()}}: Extracts a model from a Model Table
+\item \code{\link[=combine_fc_tables]{combine_fc_tables()}}: Combine Model Tables
+\item \code{\link[=add_fc_model]{add_fc_model()}}: Add a model to a Model Table
+\item \code{\link[=drop_fc_model]{drop_fc_model()}}: Drop models from a Model Table
+\item \code{\link[=update_model_description]{update_model_description()}}: Change the description of a model
+\item \code{\link[=update_fc_model]{update_fc_model()}}: Replace a model
+\item \code{\link[=pluck_fc_model]{pluck_fc_model()}}: Extract a model
 }
 }

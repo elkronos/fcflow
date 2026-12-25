@@ -20,260 +20,180 @@ fc_forecast(
 \arguments{
 \item{object}{A Model Table. Each model needs its own \code{.model_id}.}
 
-\item{new_data}{A \code{tibble} containing future information to forecast.
-If \code{NULL}, forecasts the calibration data.}
+\item{new_data}{A tibble with the future rows to forecast. If \code{NULL} (and without \code{h}),
+\code{fc_forecast()} forecasts the calibration data.}
 
-\item{h}{The forecast horizon (can be used instead of \code{new_data} for
-time series with no exogenous regressors).
-Extends the calibration data \code{h} periods into the future.
-Cannot be combined with \code{new_data}.}
+\item{h}{The forecast horizon, such as \code{12} or \code{"1 year"}. Extends the calibration data
+\code{h} periods into the future. Use it for a single series without external regressors.
+You cannot combine it with \code{new_data}.}
 
-\item{actual_data}{Reference data that is combined with the output tibble and given a \code{.key = "actual"}}
+\item{actual_data}{Observed data to add to the output, with \code{.key = "actual"}.}
 
-\item{conf_interval}{An estimated confidence interval based on the calibration data.
-This is designed to estimate future confidence from \emph{out-of-sample prediction error}.
-A single proportion between 0 and 1, such as 0.95.}
+\item{conf_interval}{The confidence level: a single proportion between 0 and 1, such as
+0.95. Use \code{NULL} to leave out the intervals.}
 
-\item{conf_by_id}{Whether or not to produce confidence interval estimates by an ID feature.
+\item{conf_by_id}{Whether to compute the intervals per time series.
 \itemize{
-\item When \code{FALSE}, a global model confidence interval is provided.
-\item If \code{TRUE}, a local confidence interval is provided group-wise for each time series ID.
-To enable local confidence interval, an \code{id} must be provided during \code{fc_calibrate()}.
-Has no effect when the table is not calibrated, because no intervals are computed.
+\item \code{FALSE}: one interval estimate per model.
+\item \code{TRUE}: one per model and series. Needs a table calibrated with
+\code{fc_calibrate(id = ...)}. Without calibration, it has no effect.
 }}
 
-\item{conf_method}{Algorithm used to produce confidence intervals. Choose one of:
+\item{conf_method}{The interval method. One of:
 \itemize{
 \item \code{conformal_default}: A normal approximation. Uses \code{qnorm()} with a standard deviation
-estimated from the out-of-sample (test set) residuals. Despite the name, it is not a
-conformal method.
-\item \code{conformal_split}: Uses the split conformal inference method described by Lei \emph{et al} (2018)
-\item \code{normal_by_horizon}: A normal approximation with one standard deviation per step ahead, so
-intervals widen with the horizon. Needs a table calibrated on resamples (see
+estimated from the calibration residuals. Despite the name, it is not a conformal
+method.
+\item \code{conformal_split}: Split conformal inference, as described by Lei \emph{et al} (2018).
+\item \code{normal_by_horizon}: A normal approximation with one standard deviation per step ahead,
+so intervals widen with the horizon. Needs a table calibrated on resamples (see
 \code{\link[=fc_calibrate]{fc_calibrate()}}). Not available for nested forecasting.
 }}
 
-\item{keep_data}{Whether or not to keep the \code{new_data} and \code{actual_data} as extra columns in the results.
-This can be useful if there is an important feature in the \code{new_data} and \code{actual_data} needed
-when forecasting. A column with the name of a forecast column (\code{.model_id}, \code{.model_desc},
-\code{.key}, \code{.index}, \code{.value}, \code{.conf_lo} or \code{.conf_hi}) is kept with the prefix \code{data}, for
-example \code{data.value}, with a warning.
-Default: \code{FALSE}.}
+\item{keep_data}{Whether to add the columns of \code{new_data} and \code{actual_data} to the output.
+Default: \code{FALSE}. A column with the name of a forecast column (\code{.model_id},
+\code{.model_desc}, \code{.key}, \code{.index}, \code{.value}, \code{.conf_lo} or \code{.conf_hi}) gets the prefix
+\code{data}, for example \code{data.value}, with a warning.}
 
-\item{arrange_index}{Whether or not to sort the index in rowwise chronological order (oldest to newest) or to
-keep the original order of the data.
-Default: \code{FALSE}.}
+\item{arrange_index}{Whether to sort the rows of each model by \code{.key} and \code{.index}, oldest
+first. \code{FALSE} (the default) keeps the order of the data.}
 
-\item{...}{Arguments passed to \code{\link[timetk:future_frame]{timetk::future_frame()}} when \code{h} is used:
+\item{...}{Arguments passed to \code{\link[timetk:future_frame]{timetk::future_frame()}} when you use \code{h}:
 \code{.inspect_weekdays}, \code{.inspect_months}, \code{.skip_values} and
 \code{.insert_values}. \code{fc_forecast()} ignores any other argument, and any
-argument when \code{h} is not used, with a warning.}
+argument when you do not use \code{h}, with a warning.}
 }
 \value{
-A tibble with predictions and time-stamp data. For ease of plotting and calculations,
-the column names are transformed to:
+A tibble with one row per model and forecast date, plus the rows of \code{actual_data}:
 \itemize{
-\item \code{.key}: Values labeled either "prediction" or "actual"
-\item \code{.index}: The timestamp index.
-\item \code{.value}: The value being forecasted.
+\item \code{.model_id} and \code{.model_desc}: The model's ID and description in the Model Table. Actual
+rows have \code{NA} and "ACTUAL".
+\item \code{.key}: "actual" or "prediction".
+\item \code{.index}: The date or date-time.
+\item \code{.value}: The actual or predicted value.
+\item \code{.conf_lo} and \code{.conf_hi}: The limits of the confidence interval. A table without
+calibration does not give these columns.
 }
 
-Additionally, if the Model Table has been previously calibrated using \code{\link[=fc_calibrate]{fc_calibrate()}},
-you will gain confidence intervals.
-\itemize{
-\item \code{.conf_lo}: The lower limit of the confidence interval.
-\item \code{.conf_hi}: The upper limit of the confidence interval.
-}
-
-Additional descriptive columns are included:
-\itemize{
-\item \code{.model_id}: Model ID from the Model Table
-\item \code{.model_desc}: Model Description from the Model Table
-}
-
-Unnecessary columns are \emph{dropped} to save space:
-\itemize{
-\item \code{.model}
-\item \code{.calibration_data}
-}
+\code{fc_forecast()} leaves out models that fail to forecast, with a warning. If all models fail,
+it stops with an error.
 }
 \description{
-The goal of \code{fc_forecast()} is to simplify the process of
-forecasting future data.
+Forecasts new data with each model of a Model Table and returns the predictions in one
+tibble. A calibrated table also gives confidence intervals.
 }
 \details{
-The \code{fc_forecast()} function prepares a forecast for visualization with
-with \code{\link[=plot_fc_forecast]{plot_fc_forecast()}}. The forecast is controlled by \code{new_data} or \code{h},
-which can be combined with existing data (controlled by \code{actual_data}).
-Confidence intervals are included if the incoming Model Table has been
-calibrated using \code{\link[=fc_calibrate]{fc_calibrate()}}.
-Otherwise confidence intervals are not estimated.
-
 \strong{New Data}
 
-When forecasting you can specify future data using \code{new_data}.
-This is a future tibble with date column and columns for xregs
-extending the trained dates and exogonous regressors (xregs) if used.
+\code{new_data} needs the date column and any external regressors (xregs) that the models use.
 \itemize{
-\item \strong{Forecasting Evaluation Data}: By default, the \code{new_data} will use the \code{.calibration_data}
-if \code{new_data} is not provided.
-This is the equivalent of using \code{rsample::testing()} for getting test data sets.
-\item \strong{Forecasting Future Data}: See \code{timetk::future_frame()} for creating future tibbles.
-\item \strong{Xregs}: Can be used with this method
-\item \strong{Outcome}: Workflows forecast \code{new_data} without an outcome column by filling in a
-placeholder outcome so the recipe can run. When the recipe computes predictors from
-the outcome (for example \code{step_lag()} on the outcome), those predictors would come
-from the placeholder, so the model fails to forecast with an error. Add the outcome
-to \code{new_data} or use \code{\link[=recursive]{recursive()}}.
-\item \strong{Postprocessors}: Workflows with a tailor postprocessor are not supported.
-\item \strong{Single-Series Models}: ARIMA, ETS, TBATS, STLM, NNETAR, ADAM, Croston, Theta,
-THIEF, naive and window models (without an id) forecast the rows of \code{new_data} in
-order, as consecutive periods after the end of their training data, and do not use
-the dates. A warning is shown when \code{new_data} has rows on or before the last training
-date (as with an rsample split made with \code{lag}), skips periods, or is not in date order.
-Window and SNAIVE models take the rows in date order, so rows out of date order do
-not warn for them. SNAIVE models that place seasons by calendar time also count
-skipped periods, so they warn only about rows on or before the last training date.
-NAIVE, Croston and window models whose window function returns one value forecast
-the same value for every row, so they also warn only about those rows.
+\item \strong{Evaluation data}: Pass the test set, such as \code{rsample::testing(splits)}. Without
+\code{new_data} and \code{h}, \code{fc_forecast()} uses the calibration data, or \code{actual_data} when
+the table is not calibrated. A table calibrated on resamples needs \code{new_data} or \code{h}.
+\item \strong{Future data}: Create it with \code{\link[timetk:future_frame]{timetk::future_frame()}} and add the xregs.
+\item \strong{Outcome}: Workflows can forecast \code{new_data} without an outcome column, unless the
+recipe computes predictors from the outcome (for example \code{step_lag()}). The model then
+fails with an error. Add the outcome to \code{new_data} or use \code{\link[=recursive]{recursive()}}.
+\item \strong{Postprocessors}: Workflows with a tailor postprocessor fail with an error.
+\item \strong{Single-series models}: ARIMA, ETS, TBATS, STLM, NNETAR, ADAM, Croston, Theta,
+THIEF, naive and window models (without an id) do not use the dates of \code{new_data}.
+They forecast its rows in order, as consecutive periods after their training data.
+\code{fc_forecast()} warns when rows are on or before the last training date (as with an
+rsample split made with \code{lag}), skip periods, or are out of date order.
+Some models need fewer checks: window and SNAIVE models sort the rows by date, SNAIVE
+models that place seasons by calendar time count skipped periods, and models that
+repeat one value (NAIVE, Croston, some window models) give it to every row.
 }
 
 \strong{H (Horizon)}
 
-When forecasting, you can specify \code{h}. This is a phrase like "1 year",
-which extends the \code{.calibration_data} (1st priority) or the \code{actual_data} (2nd priority)
-into the future. \code{h} cannot be combined with \code{new_data}.
+\code{h} extends the calibration data. If the table is not calibrated, it extends \code{actual_data}.
 \itemize{
-\item \strong{Forecasting Future Data}: All forecasts using \code{h} are
-\emph{\strong{extended after the calibration data or actual_data}}.
-\item Extending \code{.calibration_data} - Calibration data is given 1st priority.
-The forecast starts right after the last calibration date, also after
-\code{\link[=fc_refit]{fc_refit()}}, which keeps the calibration data. When \code{actual_data} or
-the refit data end later than the calibration data, the forecast overlaps
-observed data and a message is shown. To forecast after the end of the data,
-pass \verb{new_data = timetk::future_frame(<data>, .length_out = h)} instead.
-Internally, a call is made to \code{timetk::future_frame()} to
-expedite creating new data using the date feature.
-\item Extending \code{actual_data} - If \code{h} is provided, and the model table has not been
-calibrated, the "actual_data" will be extended into the future. This is useful
-in situations where you want to go directly from \code{fc_table()} to \code{fc_forecast()}
-without calibrating or refitting.
-\item \strong{Future frame options}: In both cases, the arguments \code{.inspect_weekdays},
-\code{.inspect_months}, \code{.skip_values} and \code{.insert_values} in \code{...} are passed
-to \code{timetk::future_frame()}, for example to skip holidays. The date column
-is found from the data.
-\item \strong{Xregs}: Cannot be used because future data must include new xregs.
-If xregs are desired, build a future data frame and use \code{new_data}.
+\item \strong{Start}: The forecast starts right after the last calibration date, also after
+\code{\link[=fc_refit]{fc_refit()}}, which keeps the calibration data. When \code{actual_data} or the refit data
+end later, the forecast overlaps observed data and \code{fc_forecast()} shows a message.
+To forecast after the end of the data, pass
+\verb{new_data = timetk::future_frame(<data>, .length_out = h)} instead.
+\item \strong{Refit first}: Single-series models count periods from the end of their training
+data. Refit them on data that includes the calibration period, or their forecasts get
+the wrong dates, with a warning.
+\item \strong{Limits}: \code{h} cannot supply xregs, and stops with an error for data with overlapping
+dates from several series. Use \code{new_data} for both.
 }
 
 \strong{Actual Data}
 
-This is reference data that contains the true values of the time-stamp data.
-It helps in visualizing the performance of the forecast vs the actual data.
-
-When \code{h} is used and the Model Table has \emph{not been calibrated}, then the
-actual data is extended into the future periods that are defined by \code{h}.
-
 For a workflow, the actual values are the outcome after the recipe is applied to
-\code{actual_data}, so they are on the same scale as the predictions (for example after
-\code{step_log()}). Recipe steps that clean the outcome, such as \code{step_ts_clean()},
-imputation or smoothing, also clean these actual values. When such steps changed values
-of \code{actual_data}, a warning names the steps and counts the changed values. When the
-actual rows cannot be compared with \code{actual_data} (for example because the recipe
-removes rows), the warning says that the steps can change them. Set \code{skip = TRUE} on
-these steps so that only the training data is processed.
+\code{actual_data}, on the same scale as the predictions (for example after \code{step_log()}).
+
+Recipe steps that clean the outcome, such as \code{step_ts_clean()}, imputation or smoothing,
+also clean these values. \code{fc_forecast()} then warns, names the steps and counts the changed
+values. If it cannot compare the values (for example because the recipe removes rows), it
+warns that the steps can change them. Set \code{skip = TRUE} on these steps to clean only the
+training data.
 
 \strong{Confidence Interval Estimation}
 
-Confidence intervals (\code{.conf_lo}, \code{.conf_hi}) are estimated from the testing errors
-(out-of-sample residuals) stored by \code{\link[=fc_calibrate]{fc_calibrate()}}.
-Each model (or each series, with \code{conf_by_id = TRUE}) gets one interval width, which is
-applied to every forecast row, whatever the horizon. Only \code{conf_method = "normal_by_horizon"}
-gives each step ahead its own width.
+The intervals come from the out-of-sample residuals that \code{\link[=fc_calibrate]{fc_calibrate()}} stores. Each model
+(or each series, with \code{conf_by_id = TRUE}) gets one interval width for all forecast rows.
+Only \code{conf_method = "normal_by_horizon"} gives each step ahead its own width.
 
 The intervals rest on two assumptions:
 \itemize{
 \item The calibration residuals behave like the future forecast errors: they come from data
 the model was not trained on, and the size of the errors does not change over time.
-\item The forecast horizon is no longer than the calibration window. Residuals from a
-12-period test set describe errors up to 12 steps ahead. Errors usually grow with the
-horizon, so intervals for later steps are likely too narrow. A message is shown when a
-forecast covers more dates than its calibration data.
+\item The forecast horizon is no longer than the calibration window. Errors usually grow with
+the horizon, so intervals for later steps are likely too narrow. \code{fc_forecast()} shows a
+message when a forecast covers more dates than its calibration data.
 }
 
-Even within the calibration window, one width for all steps is usually too wide for the
-first steps and too narrow for the last ones. The errors of a single test set are also
-one draw: the same model can do much worse from the next origin. Calibrate on resamples
-(see \code{\link[=fc_calibrate]{fc_calibrate()}}) when the intervals matter.
+One width for all steps is usually too wide for the first steps and too narrow for the last
+ones. A single test set also shows only one draw of the errors. Calibrate on resamples (see
+\code{\link[=fc_calibrate]{fc_calibrate()}}) when you rely on the intervals.
 
-The confidence interval can be adjusted with the \code{conf_interval} parameter. The algorithm used
-to produce confidence intervals can be changed with the \code{conf_method} parameter.
+All methods drop \code{NA} and infinite calibration residuals, with a warning.
 
 \emph{Conformal Default Method:}
 
-When \code{conf_method = "conformal_default"} (default), the interval is a normal approximation:
-\code{qnorm()} with a standard deviation estimated from the out-of-sample errors (residuals).
-Despite its name, this method is not conformal and has no distribution-free coverage guarantee.
-
-The interval is symmetric around the prediction. The standard deviation is computed from
-the residuals together with their negatives, which gives the root mean squared error:
-if the mean of the residuals is non-zero, the interval is widened instead of shifted.
+The interval is symmetric around the prediction and has no distribution-free coverage
+guarantee. Its standard deviation is close to the root mean squared error of the residuals.
+If their mean is not zero, the interval gets wider and does not shift.
 
 \emph{Conformal Split Method:}
 
-When \code{conf_method = "conformal_split"}, this method uses the split conformal inference method
-described by Lei \emph{et al} (2018). This is also implemented in the \code{probably} R package's
-\code{int_conformal_split()} function. The interval half-width is the
-\code{ceiling(conf_interval * (n + 1))}-th smallest absolute calibration residual. A 95\% interval
-needs at least 19 residuals; with fewer, the method uses the largest residual and warns.
+The half-width is the \code{ceiling(conf_interval * (n + 1))}-th smallest absolute calibration
+residual, as in \code{probably::int_conformal_split()}. A 95\% interval needs at least 19
+residuals. With fewer, \code{fc_forecast()} uses the largest residual and warns.
 
 \emph{Normal By Horizon Method:}
 
-When \code{conf_method = "normal_by_horizon"}, the interval is a normal approximation like the default,
-but the root mean squared error is computed for each step ahead over the resamples.
-Where it would fall from one step to the next, it is averaged with its neighbours, so the
-intervals never get narrower with the horizon. Steps beyond the assessment window of the
-resamples keep its last width.
+The standard deviation is the root mean squared error of each step ahead over the resamples.
+Where it would fall from one step to the next, \code{fc_forecast()} averages it with its
+neighbours, so the intervals never get narrower with the horizon. Steps beyond the
+assessment window of the resamples keep its last width.
 
-The steps of the forecast are counted from its first date (of each series with
-\code{conf_by_id = TRUE}), so the forecast must start right after the data the models are fitted
-on. The coverage is approximate. With few resamples it tends to be below \code{conf_interval}.
+The first date of the forecast (of each series with \code{conf_by_id = TRUE}) counts as step 1,
+so start the forecast right after the data you fitted the models on. The coverage is
+approximate, and tends to be below \code{conf_interval} with few resamples.
 
-All methods drop \code{NA} and infinite calibration residuals and warn when they do.
+\emph{Intervals After a Refit:}
 
-\emph{What happens to the confidence interval after refitting models?}
-
-Refitting does not change the intervals: they still come from the calibration residuals of
-the models before the refit (see \code{\link[=fc_refit]{fc_refit()}}). Do not assume that they are
-conservative. For a trending series, or a horizon longer than the calibration window, they
-can be too narrow. To update them, calibrate the refit models on data the refit did not use.
+\code{\link[=fc_refit]{fc_refit()}} does not change the intervals: they still come from the calibration residuals
+of the models before the refit. They can be too narrow for a trending series, or for a
+horizon longer than the calibration window. To update them, calibrate the refit models on
+data that the refit did not use.
 
 \strong{Keep Data}
 
-Include the new data (and actual data) as extra columns with the results of the model forecasts.
-This can be helpful when the new data includes information useful to the forecasts.
-An example is when forecasting \emph{Panel Data} and the new data contains
-ID features related to the time series group that the forecast belongs to.
+Use \code{keep_data = TRUE} when you need columns of \code{new_data} next to the forecasts, such as
+the series id in panel data.
 
-A workflow's recipe can remove rows (for example \code{step_naomit()}), add rows
-(\code{step_ts_pad()}) or reorder them (\code{step_arrange()}). The rows of \code{new_data} are then
-matched to the forecasts by their missing values or by date. Rows reordered by
-\code{step_arrange()} or selected by \code{step_slice()} are matched by passing their row
-numbers through the recipe in the outcome column, also when the recipe removes the date
-column or when dates repeat in panel data. Rows whose dates the recipe changes (for
-example \code{lubridate::floor_date()} in \code{step_mutate()}) are matched by their row numbers
-in the same way. The row numbers also pass through a step that transforms the outcome
-but keeps the order of its values, such as \code{step_log()}. \code{step_sample()} draws different
-rows each time the recipe runs, so its rows can only be matched by a date predictor with
-unique values.
-When the rows cannot be matched, \code{keep_data = TRUE} stops with an error. A recipe that
-removes the date column then stops the forecast as well, because the dates come from
-the rows of \code{new_data}.
-
-\strong{Arrange Index}
-
-By default, \code{fc_forecast()} keeps the original order of the data.
-If desired, the user can sort the output by \code{.key}, \code{.model_id} and \code{.index}.
+If a workflow's recipe adds, removes or reorders rows (for example \code{step_naomit()} or
+\code{step_arrange()}), \code{fc_forecast()} matches the forecasts to the rows of \code{new_data} by missing
+values, row number or date. If it cannot match them, the model fails with
+\code{keep_data = TRUE}. It also fails without \code{keep_data} when the recipe removes the date
+column, because the dates then come from the rows of \code{new_data}. \code{step_sample()} draws
+different rows on each run, so it needs a date predictor with unique values.
 }
 \examples{
 library(dplyr)
@@ -284,34 +204,34 @@ library(rsample)
 # Data
 m750 <- m4_monthly \%>\% filter(id == "M750")
 
-# Split Data 80/20
+# Split Data 90/10
 splits <- initial_time_split(m750, prop = 0.9)
 
-# --- MODELS ---
+# Models
 
-# Model 1: auto_arima ----
+# Model 1: auto_arima
 model_fit_arima <- arima_reg() \%>\%
     set_engine(engine = "auto_arima") \%>\%
     fit(value ~ date, data = training(splits))
 
 
-# ---- MODEL TABLE ----
+# Model table
 
 models_tbl <- fc_table(
     model_fit_arima
 )
 
-# ---- CALIBRATE ----
+# Calibrate
 
 calibration_tbl <- models_tbl \%>\%
     fc_calibrate(new_data = testing(splits))
 
-# ---- ACCURACY ----
+# Accuracy
 
 calibration_tbl \%>\%
     fc_accuracy()
 
-# ---- FUTURE FORECAST ----
+# Future forecast
 
 calibration_tbl \%>\%
     fc_forecast(
@@ -319,8 +239,8 @@ calibration_tbl \%>\%
         actual_data = m750
     )
 
-# ---- ALTERNATIVE: FORECAST WITHOUT CONFIDENCE INTERVALS ----
-# Skips Calibration Step, No Confidence Intervals
+# Alternative: forecast without confidence intervals
+# Skips the calibration step
 
 models_tbl \%>\%
     fc_forecast(
@@ -328,10 +248,8 @@ models_tbl \%>\%
         actual_data = m750
     )
 
-# ---- KEEP NEW DATA WITH FORECAST ----
-# Keeps the new data. Useful if new data has information
-#  like ID features that should be kept with the forecast data
-
+# Keep new data with forecast
+# Adds the columns of the new data, such as an ID
 calibration_tbl \%>\%
     fc_forecast(
         new_data      = testing(splits),

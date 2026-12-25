@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-prophet_boost.R
 \name{prophet_xgboost_predict_impl}
 \alias{prophet_xgboost_predict_impl}
-\title{Bridge prediction function for Boosted PROPHET models}
+\title{Bridge prediction function for boosted PROPHET models}
 \usage{
 prophet_xgboost_predict_impl(object, new_data, ...)
 }
@@ -11,9 +11,9 @@ prophet_xgboost_predict_impl(object, new_data, ...)
 
 \item{new_data}{A rectangular data object, such as a data frame.}
 
-\item{...}{Additional arguments passed to \code{prophet::predict()}}
+\item{...}{Additional arguments passed to the \code{predict()} method of the XGBoost model.}
 }
 \description{
-Bridge prediction function for Boosted PROPHET models
+Bridge prediction function for boosted PROPHET models
 }
 \keyword{internal}

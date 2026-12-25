@@ -1,30 +1,35 @@
-#' Tuning Parameters for Exponential Smoothing Models
+#' Tuning parameters for exponential smoothing models
+#'
+#' Use these parameters to tune the arguments of [exp_smoothing()].
 #'
 #' @inheritParams dials::Laplace
-#' @param values A character string of possible values.
-#'
+#' @param values A character vector of possible values.
 #'
 #' @details
-#' The main parameters for Exponential Smoothing models are:
 #'
-#' - `error`: The form of the error term: additive", or "multiplicative".
-#'  If the error is multiplicative, the data must be non-negative.
-#' - `trend`: The form of the trend term: "additive", "multiplicative" or "none".
-#' - `season`: The form of the seasonal term: "additive", "multiplicative" or "none"..
-#' - `damping`: Apply damping to a trend: "damped", or "none".
-#' - `smooth_level`: This is often called the "alpha" parameter used as the base level smoothing factor for exponential smoothing models.
-#' - `smooth_trend`: This is often called the "beta" parameter used as the trend smoothing factor for exponential smoothing models.
-#' - `smooth_seasonal`: This is often called the "gamma" parameter used as the seasonal smoothing factor for exponential smoothing models.
-#' - `damping_smooth`: The damping parameter "phi" of a damped trend in the `smooth_es` engine.
-#'  It must be above 0 and at most 1: the forecast grows without bound for larger values.
+#' - `error()`: The form of the error term. A multiplicative error needs data
+#'    above zero.
+#' - `trend()`: The form of the trend term for the `ets` engine.
+#' - `trend_smooth()`: The form of the trend term for the `smooth_es` engine,
+#'    which adds the damped trends.
+#' - `season()`: The form of the seasonal term.
+#' - `damping()`: Whether the `ets` engine damps the trend.
+#' - `damping_smooth()`: The damping parameter "phi" of a damped trend in the
+#'    `smooth_es` engine. Keep it above 0 and at most 1: the forecast grows
+#'    without bound for larger values.
+#' - `smooth_level()`: The smoothing factor for the level, often called "alpha".
+#' - `smooth_trend()`: The smoothing factor for the trend, often called "beta".
+#' - `smooth_seasonal()`: The smoothing factor for the seasonal component, often
+#'    called "gamma".
 #'
-#' The smoothing parameters default to a range of 0.001 to 0.999 because
+#' The smoothing factors default to a range of 0.001 to 0.999 because
 #' `forecast::ets()` rejects 0 and 1. `forecast::ets()` also needs
 #' `smooth_trend <= smooth_level` and `smooth_seasonal <= 1 - smooth_level`.
-#' A grid that tunes several of them together contains candidates that break
-#' these constraints, and those candidates fail to fit. Narrow the ranges with
-#' `update()` (for example `smooth_trend(c(0.001, 0.2))`) to avoid them.
+#' If you tune several of them together, the candidates that break these
+#' constraints fail to fit. To avoid them, narrow the ranges with `update()`, for
+#' example to `smooth_trend(c(0.001, 0.2))`.
 #'
+#' @return A dials parameter object.
 #'
 #' @examples
 #'

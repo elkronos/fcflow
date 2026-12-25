@@ -1,9 +1,9 @@
-#' Test if object contains a fitted fcflow model
+#' Test if an object contains a fitted fcflow model
 #'
-#' This function returns `TRUE` for trained workflows and parsnip objects
-#' that contain fcflow models
+#' @param object The object to test.
 #'
-#' @param object An object to detect if contains a fitted fcflow model
+#' @return `TRUE` for a trained workflow or a fitted parsnip model that contains a model
+#'  from fcflow, otherwise `FALSE`.
 #'
 #' @keywords internal
 #' @export
@@ -26,11 +26,11 @@ is_fc_model.model_fit <- function(object) {
     inherits(object$fit, "fc_bridge")
 }
 
-#' Test if object is a Model Table
+#' Test if an object is a Model Table
 #'
-#' This function returns `TRUE` for objects that contain class `fc_tbl`
+#' @param object The object to test.
 #'
-#' @param object An object to detect if is a Model Table
+#' @return `TRUE` if the object has the class `fc_tbl`, otherwise `FALSE`.
 #'
 #' @keywords internal
 #' @export
@@ -40,10 +40,10 @@ is_fc_table <- function(object) {
 
 #' Test if a Model Table has been calibrated
 #'
-#' This function returns `TRUE` for objects that contains columns
-#' ".type" and ".calibration_data"
+#' @param object The object to test.
 #'
-#' @param object An object to detect if is a Calibrated Model Table
+#' @return `TRUE` if the object has the columns `.type` and `.calibration_data`,
+#'  otherwise `FALSE`.
 #'
 #' @keywords internal
 #' @export
@@ -53,11 +53,11 @@ is_calibrated <- function(object) {
 
 
 
-#' Test if a table contains residuals.
+#' Test if a table contains residuals
 #'
-#' This function returns `TRUE` for objects that contains the column name '.residuals'.
+#' @param object The object to test, such as a result of [fc_residuals()].
 #'
-#' @param object An object to detect if it provides from fcflow::fc_residuals().
+#' @return `TRUE` if the object has a `.residuals` column, otherwise `FALSE`.
 #'
 #' @keywords internal
 #' @export

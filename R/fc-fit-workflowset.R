@@ -1,22 +1,23 @@
 # FCFLOW FIT WORKFLOWSET ----
 
-#' Fit a `workflowset` object to one or multiple time series
+#' Fit the workflows of a workflow set
 #'
-#' This is a wrapper for `fit()` that takes a
-#' `workflowset` object and fits each model on one or multiple
-#' time series either sequentially or in parallel.
+#' Fits each workflow in a `workflow_set` to your data, in sequence or in
+#' parallel, and collects the fitted models in a Model Table.
 #'
-#' @param object A workflow_set object, created with workflowsets::workflow_set().
-#' @param data A `tibble` that contains data to fit the models.
-#' @param control An object used to modify the fitting process. See [control_fit_workflowset()].
-#' @param ... Not currently used.
+#' @param object A `workflow_set`, created with `workflowsets::workflow_set()`.
+#' @param data A tibble with the data to fit the models to. It can hold several time
+#'  series.
+#' @param control Settings for printing and parallel processing. See
+#'  [control_fit_workflowset()].
+#' @param ... Not used.
 #'
 #' @details
-#' Each workflow is fitted as it is in the set. A workflow with parameters marked with
-#' `tune()` cannot be fitted, so `fc_fit_workflowset()` stops and names them. Tune the
-#' set first (for example with `workflowsets::workflow_map()`), then fit a set of
-#' workflows that hold the chosen values (see `tune::finalize_workflow()` and
-#' `workflowsets::as_workflow_set()`).
+#' `fc_fit_workflowset()` does not tune. If a workflow has parameters marked with
+#' `tune()`, it stops and names them. Tune the set first, for example with
+#' `workflowsets::workflow_map()`. Then put the chosen values into the workflows
+#' with `tune::finalize_workflow()` and build a new set with
+#' `workflowsets::as_workflow_set()`.
 #'
 #' @seealso
 #' [control_fit_workflowset()]
@@ -31,7 +32,7 @@
 #'
 #' data_set <- m4_monthly
 #'
-#' # SETUP WORKFLOWSETS
+#' # Workflow set: one recipe with two models
 #'
 #' rec1 <- recipe(value ~ date + id, data_set) %>%
 #'     step_mutate(date_num = as.numeric(date)) %>%
@@ -51,13 +52,13 @@
 #'     cross   = TRUE
 #' )
 #'
-#' # FIT WORKFLOWSETS
-#' # - Returns a Model Table with fitted workflowsets
-#'
+#' # Fit the workflows. The result is a Model Table.
 #' wfsets %>% fc_fit_workflowset(data_set)
 #'
 #' @return
-#' A Model Table containing one or more fitted models.
+#' A Model Table with one row per workflow. `.model_desc` holds the workflow id in
+#' upper case. A workflow that fails to fit has `NULL` in `.model`, and a message
+#' gives the error.
 #' @export
 fc_fit_workflowset <- function(object, data, ..., control = control_fit_workflowset()) {
 
@@ -275,54 +276,40 @@ fc_fit_workflowset_parallel <- function(object, data, control, ...) {
 
 # CREATE MODEL GRID ----
 
-#' Helper to make `parsnip` model specs from a `dials` parameter grid
+#' Create model specs from a parameter grid
 #'
-#' @param grid A tibble that forms a grid of parameters to adjust
+#' Makes one `parsnip` model specification for each row of a `dials` grid.
+#'
+#' @param grid A tibble with one column per parameter and one row per combination.
 #' @param f_model_spec A `parsnip` model specification function. It can be
 #'  a function name (quoted or unquoted), a namespaced function such as
-#'  `parsnip::boost_tree`, or a function object, including one defined locally.
-#' @param engine_name A name of an engine to use. Gets passed to `parsnip::set_engine()`.
-#' @param ... Static parameters that get passed to the f_model_spec
-#' @param engine_params A `list` of additional parameters that can be passed to the
-#'  engine via `parsnip::set_engine(...)`.
-#'
-#' @details
-#'
-#' This is a helper function that combines `dials` grids with
-#' `parsnip` model specifications. The intent is to make it easier
-#' to generate `workflowset` objects for forecast evaluations
-#' with `fc_fit_workflowset()`.
-#'
-#' The process follows:
-#'
-#' 1. Generate a grid (hyperparemeter combination)
-#' 2. Use `create_model_grid()` to apply the parameter combinations to
-#'    a parsnip model spec and engine.
-#'
-#' The output contains ".model" column that can be used as a list
-#' of models inside the `workflow_set()` function.
+#'  `parsnip::boost_tree`, or a function object, including one you define yourself.
+#' @param engine_name The name of the engine, passed to `parsnip::set_engine()`.
+#' @param ... Arguments for `f_model_spec` that are the same for every model.
+#' @param engine_params A `list` of arguments for the engine, passed to
+#'  `parsnip::set_engine()`. They are the same for every model.
 #'
 #' @return
-#' Tibble with a new colum named `.models`
-#'
+#' The `grid` with a new list column `.models` that holds the model specifications.
+#' Use this column as the `models` of a workflow set.
 #'
 #' @seealso
-#' - [dials::grid_regular()]: For making parameter grids.
-#' - [workflowsets::workflow_set()]: For creating a `workflowset` from the `.models` list stored in the ".models" column.
-#' - [fc_fit_workflowset()]: For fitting a `workflowset` to forecast data.
+#' - [dials::grid_regular()] makes parameter grids.
+#' - [workflowsets::workflow_set()] creates a workflow set from the `.models` column.
+#' - [fc_fit_workflowset()] fits the workflow set.
 #'
 #' @examples
 #'
 #' library(dials)
 #' library(parsnip)
 #'
-#' # Parameters that get optimized
+#' # Parameters to vary
 #' grid_tbl <- grid_regular(
 #'     learn_rate(),
 #'     levels = 3
 #' )
 #'
-#' # Generate model specs
+#' # Create the model specs
 #' grid_tbl %>%
 #'     create_model_grid(
 #'         f_model_spec = boost_tree,

@@ -2,7 +2,7 @@
 % Please edit documentation in R/nested-fc_fit.R
 \name{fc_nested_fit}
 \alias{fc_nested_fit}
-\title{Fit Tidymodels Workflows to Nested Time Series}
+\title{Fit models to nested time series}
 \usage{
 fc_nested_fit(
   nested_data,
@@ -15,83 +15,72 @@ fc_nested_fit(
 )
 }
 \arguments{
-\item{nested_data}{Nested time series data}
+\item{nested_data}{Nested time series data with train/test splits. See
+\code{\link[=split_nested_timeseries]{split_nested_timeseries()}}.}
 
-\item{...}{Tidymodels \code{workflow} objects that will be fit to the nested time series data.
-The name of an argument becomes the description of its model.}
+\item{...}{Workflows to fit to each time series. If you name an argument, the name
+becomes the description of its model.}
 
-\item{model_list}{Optionally, a \code{list()} of Tidymodels \code{workflow} objects can be provided.
-The names of the list become the descriptions of the models.}
+\item{model_list}{An optional \code{list()} of workflows, fitted together with those in
+\code{...}. The names of the list become the descriptions of the models.}
 
-\item{metric_set}{A \code{yardstick::metric_set()} that is used to summarize one or more
-forecast accuracy (regression) metrics.}
+\item{metric_set}{A \code{\link[yardstick:metric_set]{yardstick::metric_set()}} of forecast accuracy (regression) metrics.}
 
-\item{conf_interval}{An estimated confidence interval based on the calibration data.
-This is designed to estimate future confidence from \emph{out-of-sample prediction error}.
-A single proportion between 0 and 1, such as 0.95.}
+\item{conf_interval}{The confidence level: a single proportion between 0 and 1, such as
+0.95. Use \code{NULL} to leave out the intervals.}
 
-\item{conf_method}{Algorithm used to produce confidence intervals. Choose one of:
+\item{conf_method}{The interval method. One of:
 \itemize{
 \item \code{conformal_default}: A normal approximation. Uses \code{qnorm()} with a standard deviation
-estimated from the out-of-sample (test set) residuals. Despite the name, it is not a
-conformal method.
-\item \code{conformal_split}: Uses the split conformal inference method described by Lei \emph{et al} (2018)
-\item \code{normal_by_horizon}: A normal approximation with one standard deviation per step ahead, so
-intervals widen with the horizon. Needs a table calibrated on resamples (see
+estimated from the calibration residuals. Despite the name, it is not a conformal
+method.
+\item \code{conformal_split}: Split conformal inference, as described by Lei \emph{et al} (2018).
+\item \code{normal_by_horizon}: A normal approximation with one standard deviation per step ahead,
+so intervals widen with the horizon. Needs a table calibrated on resamples (see
 \code{\link[=fc_calibrate]{fc_calibrate()}}). Not available for nested forecasting.
 }}
 
-\item{control}{Used to control verbosity and parallel processing. See \code{\link[=control_nested_fit]{control_nested_fit()}}.}
+\item{control}{Settings for printing and parallel processing. See
+\code{\link[=control_nested_fit]{control_nested_fit()}}.}
+}
+\value{
+A Nested Model Table: the id, \code{.actual_data}, \code{.future_data} and \code{.splits}
+columns of \code{nested_data}, and a new column \code{.model_tables} with a Model Table of
+the fitted and calibrated models for each time series.
 }
 \description{
-Fits one or more \code{tidymodels} workflow objects to nested time series data using the following process:
+Fits one or more workflows to each time series in a nested data frame.
+\code{fc_nested_fit()} does the following for each time series:
 \enumerate{
-\item Models are iteratively fit to training splits.
-\item Accuracy is calculated on testing splits and is logged.
-Accuracy results can be retrieved with \code{\link[=extract_nested_test_accuracy]{extract_nested_test_accuracy()}}
-\item Any model that returns an error while fitting, calibrating or forecasting the
-testing split is logged with the stage that failed.
-Error logs can be retrieved with \code{\link[=extract_nested_error_report]{extract_nested_error_report()}}
-\item Forecast is predicted on testing splits and is logged.
-Forecast results can be retrieved with \code{\link[=extract_nested_test_forecast]{extract_nested_test_forecast()}}
+\item Fits each model to the training split.
+\item Measures the accuracy on the testing split and logs it. Get it with
+\code{\link[=extract_nested_test_accuracy]{extract_nested_test_accuracy()}}.
+\item Forecasts the testing split and logs the forecast. Get it with
+\code{\link[=extract_nested_test_forecast]{extract_nested_test_forecast()}}.
+\item Logs each model that fails, with the stage that failed. Get the errors with
+\code{\link[=extract_nested_error_report]{extract_nested_error_report()}}.
 }
 }
 \details{
-\subsection{Preparing Data for Nested Forecasting}{
+\subsection{Preparing the data}{
 
-Use \code{\link[=extend_timeseries]{extend_timeseries()}}, \code{\link[=nest_timeseries]{nest_timeseries()}}, and \code{\link[=split_nested_timeseries]{split_nested_timeseries()}} for preparing
-data for Nested Forecasting. The structure must be a nested data frame, which is suppplied in
-\code{fc_nested_fit(nested_data)}.
-
-The id column is the one named in the \code{"id"} attribute that \code{\link[=nest_timeseries]{nest_timeseries()}} sets.
-Nested data without this attribute uses its first column as the id. That column must
-have one row per series and must not be a list column or a column whose name starts
-with a dot.
+Create \code{nested_data} with \code{\link[=extend_timeseries]{extend_timeseries()}}, \code{\link[=nest_timeseries]{nest_timeseries()}} and
+\code{\link[=split_nested_timeseries]{split_nested_timeseries()}}. If you nest the data by hand, see
+\code{\link[=nest_timeseries]{nest_timeseries()}} for the rules on the id column.
 }
 
-\subsection{Fitting Models}{
+\subsection{Supplying the models}{
 
-Models must be in the form of \verb{tidymodels workflow} objects. The models can be provided in two ways:
-\enumerate{
-\item Using \code{...} (dots): The workflow objects can be provided as dots.
-\item Using \code{model_list} parameter: You can supply one or more workflow objects that are wrapped in a \code{list()}.
-}
+Pass workflows in \code{...}, in \code{model_list} or in both. If you name a model, as in
+\code{fc_nested_fit(nested_data, ets = wflw_ets)} or \code{model_list = list(ets = wflw_ets)},
+the Model Tables, accuracy, forecasts and error report show the name in
+\code{.model_desc}. A model without a name gets the description of the fitted model in
+capital letters, without regressors, punctuation or digits: "ETS(M,AD,M)" becomes
+"ETSMADM".
 
-A model with a name, such as \code{fc_nested_fit(nested_data, ets = wflw_ets)} or
-\code{model_list = list(ets = wflw_ets)}, has the name as its description (\code{.model_desc}) in
-the Model Tables, accuracy, forecasts and error report. Other models are described by
-their fitted model, in capital letters without punctuation or digits, such as "ETSMADM"
-for "ETS(M,AD,M)".
-
-Fitted parsnip models (\code{model_fit} objects) are also accepted, as are objects of any
+You can also pass fitted parsnip models (\code{model_fit} objects) and objects of any
 other class with its own \code{fc_model_refit()} method. Extension packages can register
-such methods for their model classes.
-Supplying no models, or an object without such a method, is an error.
-}
-
-\subsection{Controlling the fitting process}{
-
-A \code{control} object can be provided during fitting to adjust the verbosity and parallel processing.
-See \code{\link[=control_nested_fit]{control_nested_fit()}}.
+such methods. The function stops when you supply no models, or an object without
+such a method.
 }
 }

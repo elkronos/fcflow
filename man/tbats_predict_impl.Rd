@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-seasonal_reg.R
 \name{tbats_predict_impl}
 \alias{tbats_predict_impl}
-\title{Bridge prediction function for ARIMA models}
+\title{Predict from a TBATS model}
 \usage{
 tbats_predict_impl(object, new_data, ...)
 }
@@ -13,7 +13,10 @@ tbats_predict_impl(object, new_data, ...)
 
 \item{...}{Additional arguments passed to \code{forecast::forecast()}}
 }
+\value{
+A numeric vector with one prediction per row of \code{new_data}.
+}
 \description{
-Bridge prediction function for ARIMA models
+Predict from a TBATS model
 }
 \keyword{internal}

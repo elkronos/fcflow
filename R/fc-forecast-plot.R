@@ -1,21 +1,22 @@
-#' Interactive Forecast Visualization
+#' Plot a forecast
 #'
-#' This is a wrapper for `timetk::plot_time_series()` that generates an interactive (`plotly`) or static
-#' (`ggplot2`) plot with the forecasted data.
+#' Plots the result of [fc_forecast()] with [timetk::plot_time_series()], as an interactive
+#' (`plotly`) or static (`ggplot2`) plot.
 #'
 #' @inheritParams timetk::plot_time_series
-#' @param .data A `tibble` that is the output of [fc_forecast()]
-#' @param .legend_show Logical. Whether or not to show the legend.
-#'  Can save space with long model descriptions.
-#' @param .legend_max_width Numeric. The width of truncation to apply to the legend text.
-#' @param .conf_interval_show Logical. Whether or not to include the confidence interval as a ribbon.
-#' @param .conf_interval_fill Fill color for the confidence interval
-#' @param .conf_interval_alpha Fill opacity for the confidence interval. Range (0, 1).
+#' @param .data A tibble from [fc_forecast()]. Group it with `dplyr::group_by()` to get
+#'  one panel per group.
+#' @param .legend_show Logical. Whether to show the legend.
+#'  Hide it to save space with long model descriptions.
+#' @param .legend_max_width Numeric. The maximum number of characters of a legend label.
+#' @param .conf_interval_show Logical. Whether to show the confidence interval as a ribbon.
+#'  If `.data` has no intervals, the plot leaves them out with a warning.
+#' @param .conf_interval_fill Fill color for the confidence interval.
+#' @param .conf_interval_alpha Fill opacity for the confidence interval, from 0 to 1.
 #' @param ... Additional arguments passed to [timetk::plot_time_series()].
 #'
-#' @return A static `ggplot2` plot or an interactive `plotly` plot containing a forecast
-#'
-#'
+#' @return A `plotly` plot, or a `ggplot2` plot with `.interactive = FALSE`. With
+#'  `.trelliscope = TRUE`, a trelliscope display, which needs the trelliscopejs package.
 #'
 #' @examples
 #' library(dplyr)
@@ -27,24 +28,24 @@
 #' # Data
 #' m750 <- m4_monthly %>% filter(id == "M750")
 #'
-#' # Split Data 80/20
+#' # Split Data 90/10
 #' splits <- initial_time_split(m750, prop = 0.9)
 #'
-#' # --- MODELS ---
+#' # Models
 #'
-#' # Model 1: auto_arima ----
+#' # Model 1: auto_arima
 #' model_fit_arima <- arima_reg() %>%
 #'     set_engine(engine = "auto_arima") %>%
 #'     fit(value ~ date, data = training(splits))
 #'
 #'
-#' # ---- MODEL TABLE ----
+#' # Model table
 #'
 #' models_tbl <- fc_table(
 #'     model_fit_arima
 #' )
 #'
-#' # ---- FORECAST ----
+#' # Forecast
 #'
 #' models_tbl %>%
 #'     fc_calibrate(new_data = testing(splits)) %>%

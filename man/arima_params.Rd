@@ -8,7 +8,7 @@
 \alias{seasonal_ar}
 \alias{seasonal_differences}
 \alias{seasonal_ma}
-\title{Tuning Parameters for ARIMA Models}
+\title{Tuning parameters for ARIMA models}
 \usage{
 non_seasonal_ar(range = c(0L, 5L), trans = NULL)
 
@@ -32,28 +32,29 @@ these values should be in the \emph{transformed units}.}
 the default is used which matches the units used in \code{range}. If no
 transformation, \code{NULL}.}
 }
+\value{
+A dials parameter object.
+}
 \description{
-Tuning Parameters for ARIMA Models
+Use these parameters to tune the arguments of \code{\link[=arima_reg]{arima_reg()}} and
+\code{\link[=arima_boost]{arima_boost()}}. With an auto ARIMA engine, the values are upper limits for the
+orders.
 }
 \details{
-The main parameters for ARIMA models are:
 \itemize{
-\item \code{non_seasonal_ar}: The order of the non-seasonal auto-regressive (AR) terms.
-\item \code{non_seasonal_differences}: The order of integration for non-seasonal differencing.
-\item \code{non_seasonal_ma}: The order of the non-seasonal moving average (MA) terms.
-\item \code{seasonal_ar}: The order of the seasonal auto-regressive (SAR) terms.
-\item \code{seasonal_differences}: The order of integration for seasonal differencing.
-\item \code{seasonal_ma}: The order of the seasonal moving average (SMA) terms.
+\item \code{non_seasonal_ar()}: The order of the non-seasonal auto-regressive (AR) terms.
+\item \code{non_seasonal_differences()}: The order of non-seasonal differencing.
+\item \code{non_seasonal_ma()}: The order of the non-seasonal moving average (MA) terms.
+\item \code{seasonal_ar()}: The order of the seasonal auto-regressive (SAR) terms.
+\item \code{seasonal_differences()}: The order of seasonal differencing.
+\item \code{seasonal_ma()}: The order of the seasonal moving average (SMA) terms.
 }
 }
 \examples{
-ets_model()
-
 non_seasonal_ar()
 
 non_seasonal_differences()
 
 non_seasonal_ma()
-
 
 }

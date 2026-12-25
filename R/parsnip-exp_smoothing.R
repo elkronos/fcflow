@@ -1,201 +1,148 @@
 # EXPONENTIAL SMOOTHING ----
 
-#' General Interface for Exponential Smoothing State Space Models
+#' Exponential smoothing models
 #'
 #' @description
-#' `exp_smoothing()` is a way to generate a _specification_ of an Exponential Smoothing model
-#'  before fitting and allows the model to be created using
-#'  different packages. Currently the only package is `forecast`. Several algorithms are implemented:
+#' `exp_smoothing()` specifies an exponential smoothing model: ETS, Croston's
+#' method for intermittent demand, or the Theta method. The engines come from the
+#' `forecast` and `smooth` packages.
 #'
-#'  - ETS - Automated Exponential Smoothing
-#'  - CROSTON - Croston's forecast is a special case
-#'     of Exponential Smoothing for intermittent demand
-#'  - Theta - A special case of Exponential Smoothing with Drift that
-#'     performed well in the M3 Competition
-#'
-#' @param mode A single character string for the type of model.
-#'  The only possible value for this model is "regression".
-#' @param seasonal_period A seasonal frequency. Uses "auto" by default.
-#'  A character phrase of "auto" or time-based phrase of "2 weeks"
-#'  can be used if a date or date-time variable is provided.
+#' @param mode The model mode. The only value is "regression".
+#' @param seasonal_period The seasonal period: `"auto"` (the default), a number of
+#'  rows such as `12`, or a time-based phrase such as `"1 year"`.
 #'  See Fit Details below.
 #' @param error The form of the error term: "auto", "additive", or "multiplicative".
-#'  If the error is multiplicative, the data must be non-negative.
+#'  A multiplicative error needs data above zero.
 #' @param trend The form of the trend term: "auto", "additive", "multiplicative" or "none".
+#'  The `smooth_es` engine also takes "additive_damped" and "multiplicative_damped".
 #' @param season The form of the seasonal term: "auto", "additive", "multiplicative" or "none".
-#' @param damping Apply damping to a trend: "auto", "damped", or "none".
-#' @param smooth_level This is often called the "alpha" parameter used as the base level smoothing
-#'  factor for exponential smoothing models.
-#' @param smooth_trend This is often called the "beta" parameter used as the trend smoothing
-#'  factor for exponential smoothing models.
-#' @param smooth_seasonal This is often called the "gamma" parameter used as the seasonal smoothing
-#'  factor for exponential smoothing models.
+#' @param damping For the `ets` engine, whether to damp the trend: "auto", "damped", or "none".
+#'  For the `smooth_es` engine, a number: the damping parameter "phi".
+#' @param smooth_level The smoothing factor for the level, often called "alpha".
+#' @param smooth_trend The smoothing factor for the trend, often called "beta".
+#' @param smooth_seasonal The smoothing factor for the seasonal component, often called "gamma".
 #'
 #' @details
+#' Choose an engine with `set_engine()`. Without it, the engine is "ets":
 #'
-#' Models can be created using the following _engines_:
+#' - "ets": [forecast::ets()]
+#' - "croston": [forecast::croston()]
+#' - "theta": [forecast::thetaf()]
+#' - "smooth_es": [smooth::es()], which needs the `smooth` package
 #'
-#'  - "ets" (default) - Connects to [forecast::ets()]
-#'  - "croston" - Connects to [forecast::croston()]
-#'  - "theta" - Connects to [forecast::thetaf()]
-#'  - "smooth_es" - Connects to [smooth::es()]
+#' To change the arguments of an existing specification, use `update()`.
+#'
+#' @return A parsnip model specification of class `exp_smoothing`.
 #'
 #' @section Engine Details:
 #'
-#' The standardized parameter names in `fcflow` can be mapped to their original
-#' names in each engine:
+#' The arguments of `exp_smoothing()` map to these engine arguments
+#' (engine defaults in parentheses):
 #'
 #' ```{r echo = FALSE}
 #' # parsnip::convert_args("exp_smoothing")
-#'tibble::tribble(
+#' tibble::tribble(
 #'    ~ "fcflow", ~ "forecast::ets", ~ "forecast::croston()", ~ "forecast::thetaf()", ~ "smooth::es()",
 #'    "seasonal_period()", "ts(frequency)", "NA", "ts(frequency)", "ts(frequency)",
 #'    "error(), trend(), season()", "model ('ZZZ')", "NA", "NA", "model('ZZZ')",
 #'    "damping()", "damped (NULL)", "NA", "NA", "phi",
-#'    "smooth_level()", "alpha (NULL)", "alpha (0.1)", "NA", "persistence(alpha)",
-#'    "smooth_trend()", "beta (NULL)", "NA", "NA", "persistence(beta)",
-#'    "smooth_seasonal()", "gamma (NULL)", "NA", "NA", "persistence(gamma)"
-#') %>% knitr::kable()
+#'    "smooth_level()", "alpha (NULL)", "alpha (0.1)", "NA", "persistence(level)",
+#'    "smooth_trend()", "beta (NULL)", "NA", "NA", "persistence(trend)",
+#'    "smooth_seasonal()", "gamma (NULL)", "NA", "NA", "persistence(seasonal)"
+#' ) %>% knitr::kable()
 #' ```
 #'
-#' Other options can be set using `set_engine()`.
+#' An engine ignores the arguments marked `NA`. Set other engine arguments in
+#' `set_engine()`.
 #'
-#' __ets (default engine)__
+#' __ets__
 #'
-#' The engine uses [forecast::ets()].
+#' By default, `forecast::ets()` selects the error, trend, season and damping on
+#' the training data and estimates the smoothing parameters.
 #'
-#' Function Parameters:
+#' - `error`, `trend` and `season` form the `model` argument: "auto" is "Z",
+#'    "additive" is "A", "multiplicative" is "M" and "none" is "N".
+#' - `damping`: "auto" is `NULL`, "damped" is `TRUE` and "none" is `FALSE`.
+#' - `set_engine()` does not take `model` or `damped`. Use the main arguments.
+#'
 #' ```{r echo = FALSE}
 #' str(forecast::ets)
 #' ```
-#' The main arguments are `model` and `damped` are defined using:
-#' - `error()` = "auto", "additive", and "multiplicative" are converted to  "Z", "A", and "M"
-#' - `trend()` = "auto", "additive", "multiplicative", and "none" are converted to "Z","A","M" and "N"
-#' - `season()` = "auto", "additive", "multiplicative", and "none" are converted to "Z","A","M" and "N"
-#' - `damping()` - "auto", "damped", "none" are converted to NULL, TRUE, FALSE
-#' - `smooth_level()`, `smooth_trend()`, and `smooth_seasonal()` are
-#'    automatically determined if not provided. They are mapped to "alpha", "beta" and "gamma", respectively.
-#'
-#' By default, all arguments are set to "auto" to perform automated Exponential Smoothing using
-#' _in-sample data_ following the underlying `forecast::ets()` automation routine.
-#'
-#' Other options and argument can be set using `set_engine()`.
-#'
-#' Parameter Notes:
-#' - `xreg` - This model is not set up to use exogenous regressors. Only univariate
-#'  models will be fit.
 #'
 #' __croston__
 #'
-#' The engine uses [forecast::croston()].
+#' The data must not contain negative values. `smooth_level` sets `alpha`.
 #'
-#' Function Parameters:
 #' ```{r echo = FALSE}
 #' str(forecast::croston)
 #' ```
-#' The main arguments are defined using:
-#' - `smooth_level()`: The "alpha" parameter
-#'
-#' Parameter Notes:
-#' - `xreg` - This model is not set up to use exogenous regressors. Only univariate
-#'   models will be fit.
 #'
 #' __theta__
 #'
-#' The engine uses [forecast::thetaf()]
-#'
-#' The main arguments are defined using:
-#' - `seasonal_period()`: The frequency of the series. `thetaf()` tests the
-#'   series for seasonality at this frequency and, when the test is significant,
-#'   removes it with a multiplicative decomposition before fitting.
-#'
-#' Parameter Notes:
-#' - `xreg` - This model is not set up to use exogenous regressors. Only univariate
-#'   models will be fit.
-#'
+#' `thetaf()` tests the series for seasonality at `seasonal_period`. When the test
+#' is significant, it removes the seasonality before fitting, by default with a
+#' multiplicative decomposition.
 #'
 #' __smooth_es__
 #'
-#' The engine uses [smooth::es()].
+#' By default, `smooth::es()` selects the error, trend and season on the training
+#' data and estimates the smoothing parameters.
 #'
-#' Function Parameters:
+#' - `error`, `trend` and `season` form the `model` argument with the letters of the
+#'    `ets` engine. "additive_damped" is "Ad" and "multiplicative_damped" is "Md".
+#' - `damping` sets `phi`. Leave it out to estimate it for a damped trend.
+#' - `smooth_level`, `smooth_trend` and `smooth_seasonal` form `persistence`.
+#'    `smooth::es()` estimates those you leave out. They need a fixed model:
+#'    while `error`, `trend` or `season` is "auto", the engine ignores them with a warning.
+#' - The engine arguments `model`, `persistence` and `phi` replace the values
+#'    built from the main arguments.
+#' - The engine rounds the seasonal period to a whole number.
+#'
+#' Pass regressors as predictors in `fit()`. Do not set `xreg` in `set_engine()`.
+#'
 #' ```{r echo = FALSE, eval = rlang::is_installed("smooth")}
 #' str(smooth::es)
 #' ```
-#' The main arguments `model` and `phi` are defined using:
-#' - `error()` = "auto", "additive" and "multiplicative" are converted to "Z", "A" and "M"
-#' - `trend()` = "auto", "additive", "multiplicative", "additive_damped", "multiplicative_damped" and "none" are converted to "Z", "A", "M", "Ad", "Md" and "N".
-#' - `season()` = "auto", "additive", "multiplicative", and "none" are converted "Z", "A","M" and "N"
-#' - `damping()` - Value of damping parameter. If NULL, then it is estimated.
-#' - `smooth_level()`, `smooth_trend()`, and `smooth_seasonal()` are
-#'    automatically determined if not provided. They are mapped to "persistence"("alpha", "beta" and "gamma", respectively).
-#'    Each one is passed by name, so the ones not provided are estimated. They are only used with a
-#'    fixed model: when any of `error()`, `trend()` or `season()` is "auto", `smooth::es()` selects
-#'    the model and the smoothing parameters are ignored with a warning.
-#'
-#' By default, all arguments are set to "auto" to perform automated Exponential Smoothing using
-#' _in-sample data_ following the underlying `smooth::es()` automation routine.
-#'
-#' Other options and argument can be set using `set_engine()`. Engine arguments
-#' `model`, `persistence` and `phi` replace the values built from the main arguments.
-#'
-#' Parameter Notes:
-#' - `xreg` - This is supplied via the parsnip / fcflow `fit()` interface
-#'  (so don't provide this manually). See Fit Details (below).
 #'
 #' @section Fit Details:
 #'
-#' __Date and Date-Time Variable__
+#' __Dates__
 #'
-#' It's a requirement to have a date or date-time variable as a predictor.
-#' The `fit()` interface accepts date and date-time features and handles them internally.
+#' Include a date or date-time column as a predictor, for example
+#' `fit(y ~ date)`. The engine sorts the rows by date and takes them as
+#' consecutive periods of one series. It warns when dates repeat or when the
+#' series skips periods (the `croston` engine checks only for repeats).
+#' `fit()` with a formula drops the rows with a missing outcome.
 #'
-#' - `fit(y ~ date)`
+#' __Seasonal period__
 #'
-#' _Seasonal Period Specification_
+#' Set `seasonal_period` to one of:
 #'
-#' The period can be non-seasonal (`seasonal_period = 1` or `"none"`) or seasonal (e.g. `seasonal_period = 12` or `seasonal_period = "12 months"`).
-#' There are 3 ways to specify:
+#' - `"auto"`: the usual season of the time scale, such as 12 for monthly
+#'    and 7 for daily data. A series with fewer than three such cycles gets the
+#'    next shorter period (3 for monthly data), or 1 when that is too long as well.
+#' - A number of rows, such as `12` for a yearly season in monthly data.
+#' - A time-based phrase, such as `"1 year"` or `"12 months"`, which gives 12 for
+#'    monthly data. `"daily"`, `"weekly"` and `"yearly"` also work.
+#' - `1` or `"none"`: no seasonality.
 #'
-#' 1. `seasonal_period = "auto"`: A period is selected based on the periodicity of the data (e.g. 12 if monthly)
-#' 2. `seasonal_period = 12`: A numeric frequency. For example, 12 is common for monthly data
-#' 3. `seasonal_period = "1 year"`: A time-based phrase. For example, "1 year" would convert to 12 for monthly data.
+#' __Regressors (xregs)__
 #'
+#' The `smooth_es` engine accepts regressors. Add them as predictors next to the
+#' date. The `ets`, `croston` and `theta` engines ignore them without a message.
 #'
-#' __Univariate:__
+#' - Numeric and logical columns enter as they are. The engine converts
+#'    factors, ordered factors and character columns to dummy variables.
+#' - It leaves out date and date-time columns, and columns that are constant
+#'    in the training data.
+#' - The data you predict on must have the same regressor columns.
 #'
-#' For univariate analysis, you must include a date or date-time feature. Simply use:
+#' For example, both of these calls use `month.lbl` as a regressor:
 #'
-#'  - Formula Interface (recommended): `fit(y ~ date)` will ignore xreg's.
-#'  - XY Interface: `fit_xy(x = data[,"date"], y = data$y)` will ignore xreg's.
+#' - `fit(y ~ date + month.lbl, data = data)`
+#' - `fit_xy(data[, c("date", "month.lbl")], y = data$y)`
 #'
-#' __Multivariate (xregs, Exogenous Regressors)__
-#'
-#'  Just for `smooth` engine.
-#'
-#'  The `xreg` parameter is populated using the `fit()` or `fit_xy()` function:
-#'
-#'  - Only `factor`, `ordered factor`, and `numeric` data will be used as xregs.
-#'  - Date and Date-time variables are not used as xregs
-#'  - `character` data should be converted to factor.
-#'
-#'  _Xreg Example:_ Suppose you have 3 features:
-#'
-#'  1. `y` (target)
-#'  2. `date` (time stamp),
-#'  3. `month.lbl` (labeled month as a ordered factor).
-#'
-#'  The `month.lbl` is an exogenous regressor that can be passed to the `arima_reg()` using
-#'  `fit()`:
-#'
-#'  - `fit(y ~ date + month.lbl)` will pass `month.lbl` on as an exogenous regressor.
-#'  - `fit_xy(data[,c("date", "month.lbl")], y = data$y)` will pass x, where x is a data frame containing `month.lbl`
-#'   and the `date` feature. Only `month.lbl` will be used as an exogenous regressor.
-#'
-#'  Note that date or date-time class values are excluded from `xreg`.
-#'
-#'
-#' @seealso `fit.model_spec()`, `set_engine()`
+#' @seealso [parsnip::fit.model_spec()], [parsnip::set_engine()]
 #'
 #' @examplesIf rlang::is_installed("smooth")
 #' library(dplyr)
@@ -208,25 +155,24 @@
 #' m750 <- m4_monthly %>% filter(id == "M750")
 #' m750
 #'
-#' # Split Data 80/20
+#' # Split the data 80/20
 #' splits <- initial_time_split(m750, prop = 0.8)
 #'
-#' # ---- AUTO ETS ----
+#' # Automatic ETS
 #'
-#' # Model Spec - The default parameters are all set
-#' # to "auto" if none are provided
+#' # Model specification. The engine selects the components you
+#' # leave out
 #' model_spec <- exp_smoothing() %>%
 #'     set_engine("ets")
 #'
-#' # Fit Spec
+#' # Fit
 #' model_fit <- model_spec %>%
 #'     fit(log(value) ~ date, data = training(splits))
 #' model_fit
 #'
+#' # ETS with fixed components
 #'
-#' # ---- STANDARD ETS ----
-#'
-#' # Model Spec
+#' # Model specification
 #' model_spec <- exp_smoothing(
 #'         seasonal_period  = 12,
 #'         error            = "multiplicative",
@@ -235,46 +181,40 @@
 #'     ) %>%
 #'     set_engine("ets")
 #'
-#' # Fit Spec
+#' # Fit
 #' model_fit <- model_spec %>%
 #'     fit(log(value) ~ date, data = training(splits))
 #' model_fit
 #'
-#'
-#' # ---- CROSTON ----
+#' # Croston
 #' \donttest{
-#' # Model Spec
+#' # Model specification
 #' model_spec <- exp_smoothing(
 #'         smooth_level = 0.2
 #'     ) %>%
 #'     set_engine("croston")
 #'
-#' # Fit Spec
+#' # Fit
 #' model_fit <- model_spec %>%
 #'     fit(log(value) ~ date, data = training(splits))
 #' model_fit
 #' }
 #'
-#'
-#'
-#' # ---- THETA ----
+#' # Theta
 #' \donttest{
-#' #' # Model Spec
+#' # Model specification
 #' model_spec <- exp_smoothing() %>%
 #'     set_engine("theta")
 #'
-#' # Fit Spec
+#' # Fit
 #' model_fit <- model_spec %>%
 #'     fit(log(value) ~ date, data = training(splits))
 #' model_fit
 #' }
 #'
-#'
-#'
-#'
-#' #' # ---- SMOOTH ----
+#' # ETS with the smooth package
 #' \donttest{
-#' #' # Model Spec
+#' # Model specification
 #' model_spec <- exp_smoothing(
 #'                seasonal_period  = 12,
 #'                error            = "multiplicative",
@@ -283,7 +223,7 @@
 #'          ) %>%
 #'     set_engine("smooth_es")
 #'
-#' # Fit Spec
+#' # Fit
 #' model_fit <- model_spec %>%
 #'     fit(value ~ date, data = training(splits))
 #' model_fit
@@ -312,7 +252,7 @@ exp_smoothing <- function(mode = "regression", seasonal_period = NULL,
         eng_args = NULL,
         mode     = mode,
         method   = NULL,
-        engine   = NULL
+        engine   = "ets"
     )
 
 }
@@ -396,15 +336,18 @@ translate.exp_smoothing <- function(x, engine = x$engine, ...) {
 
 # ETS -----
 
-#' Low-Level Exponential Smoothing function for translating fcflow to forecast
+#' Fit an exponential smoothing model with forecast::ets()
 #'
 #' @inheritParams exp_smoothing
 #' @inheritParams forecast::ets
-#' @param x A dataframe of xreg (exogenous regressors)
+#' @param x A data frame of predictors: a date or date-time column. The model ignores other columns.
 #' @param y A numeric vector of values to fit
-#' @param period A seasonal frequency. Uses "auto" by default. A character phrase
-#'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
-#' @param ... Additional arguments passed to `forecast::ets`
+#' @param period The seasonal period: `"auto"`, a number of rows, or a
+#'  time-based phrase such as `"2 weeks"`.
+#' @param ... Additional arguments passed to `forecast::ets()`, except `model` and
+#'  `damped`, which are an error
+#'
+#' @return An object of class `ets_fit_impl`, made with [new_fc_bridge()].
 #'
 #' @keywords internal
 #' @export
@@ -538,10 +481,12 @@ predict.ets_fit_impl <- function(object, new_data, ...) {
     ets_predict_impl(object, new_data, ...)
 }
 
-#' Bridge prediction function for Exponential Smoothing models
+#' Predict from an ETS model
 #'
 #' @inheritParams parsnip::predict.model_fit
-#' @param ... Additional arguments passed to `forecast::ets()`
+#' @param ... Additional arguments passed to `forecast::forecast()`
+#'
+#' @return A numeric vector with one prediction per row of `new_data`.
 #'
 #' @keywords internal
 #' @export
@@ -569,15 +514,17 @@ ets_predict_impl <- function(object, new_data, ...) {
 
 # SMOOTH -----
 
-#' Low-Level Exponential Smoothing function for translating fcflow to forecast
+#' Fit an exponential smoothing model with smooth::es()
 #'
 #' @inheritParams exp_smoothing
 #' @inheritParams forecast::ets
-#' @param x A dataframe of xreg (exogenous regressors)
+#' @param x A data frame of predictors: a date or date-time column and any regressors
 #' @param y A numeric vector of values to fit
-#' @param period A seasonal frequency. Uses "auto" by default. A character phrase
-#'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
-#' @param ... Additional arguments passed to `smooth::es`
+#' @param period The seasonal period: `"auto"`, a number of rows, or a
+#'  time-based phrase such as `"2 weeks"`.
+#' @param ... Additional arguments passed to `smooth::es()`
+#'
+#' @return An object of class `smooth_fit_impl`, made with [new_fc_bridge()].
 #'
 #' @keywords internal
 #' @export
@@ -743,10 +690,12 @@ predict.smooth_fit_impl <- function(object, new_data, ...) {
     smooth_predict_impl(object, new_data, ...)
 }
 
-#' Bridge prediction function for Exponential Smoothing models
+#' Predict from a smooth::es() model
 #'
 #' @inheritParams parsnip::predict.model_fit
-#' @param ... Additional arguments passed to `smooth::es()`
+#' @param ... Additional arguments passed to `greybox::forecast()`
+#'
+#' @return A numeric vector with one prediction per row of `new_data`.
 #'
 #' @keywords internal
 #' @export
@@ -794,13 +743,15 @@ smooth_predict_impl <- function(object, new_data, ...) {
 
 # CROSTON ----
 
-#' Low-Level Exponential Smoothing function for translating fcflow to forecast
+#' Fit a Croston model with forecast::croston()
 #'
 #' @inheritParams exp_smoothing
 #' @inheritParams forecast::croston
-#' @param x A dataframe of xreg (exogenous regressors)
+#' @param x A data frame of predictors: a date or date-time column. The model ignores other columns.
 #' @param y A numeric vector of values to fit
-#' @param ... Additional arguments passed to `forecast::ets`
+#' @param ... Additional arguments passed to `forecast::croston()`
+#'
+#' @return An object of class `croston_fit_impl`, made with [new_fc_bridge()].
 #'
 #' @keywords internal
 #' @export
@@ -859,10 +810,12 @@ predict.croston_fit_impl <- function(object, new_data, ...) {
     croston_predict_impl(object, new_data, ...)
 }
 
-#' Bridge prediction function for CROSTON models
+#' Predict from a Croston model
 #'
 #' @inheritParams parsnip::predict.model_fit
-#' @param ... Additional arguments passed to `stats::predict()`
+#' @param ... Not used
+#'
+#' @return A numeric vector with one prediction per row of `new_data`.
 #'
 #' @keywords internal
 #' @export
@@ -896,15 +849,17 @@ croston_predict_impl <- function(object, new_data, ...) {
 
 # THETA ----
 
-#' Low-Level Exponential Smoothing function for translating fcflow to forecast
+#' Fit a Theta model with forecast::thetaf()
 #'
-#' @param x A dataframe of xreg (exogenous regressors)
+#' @param x A data frame of predictors: a date or date-time column. The model ignores other columns.
 #' @param y A numeric vector of values to fit
-#' @param period A seasonal frequency. Uses "auto" by default. A character phrase
-#'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
-#'  `thetaf()` removes the seasonality with a multiplicative decomposition when
-#'  a seasonality test on the series is significant.
-#' @param ... Additional arguments passed to `forecast::thetaf`
+#' @param period The seasonal period: `"auto"`, a number of rows, or a
+#'  time-based phrase such as `"2 weeks"`.
+#'  `thetaf()` removes the seasonality when a seasonality test on the series is
+#'  significant.
+#' @param ... Additional arguments passed to `forecast::thetaf()`
+#'
+#' @return An object of class `theta_fit_impl`, made with [new_fc_bridge()].
 #'
 #' @keywords internal
 #' @export
@@ -969,10 +924,12 @@ predict.theta_fit_impl <- function(object, new_data, ...) {
     theta_predict_impl(object, new_data, ...)
 }
 
-#' Bridge prediction function for THETA models
+#' Predict from a Theta model
 #'
 #' @inheritParams parsnip::predict.model_fit
-#' @param ... Additional arguments passed to `stats::predict()`
+#' @param ... Not used
+#'
+#' @return A numeric vector with one prediction per row of `new_data`.
 #'
 #' @keywords internal
 #' @export

@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-arima_boost.R
 \name{arima_xgboost_predict_impl}
 \alias{arima_xgboost_predict_impl}
-\title{Bridge prediction Function for ARIMA-XGBoost Models}
+\title{Predict from a boosted ARIMA model}
 \usage{
 arima_xgboost_predict_impl(object, new_data, ...)
 }
@@ -11,9 +11,12 @@ arima_xgboost_predict_impl(object, new_data, ...)
 
 \item{new_data}{A rectangular data object, such as a data frame.}
 
-\item{...}{Additional arguments passed to \code{predict.xgb.Booster()}}
+\item{...}{Additional arguments passed to the \code{predict()} method of the XGBoost model}
+}
+\value{
+A numeric vector with one prediction per row of \code{new_data}.
 }
 \description{
-Bridge prediction Function for ARIMA-XGBoost Models
+Predict from a boosted ARIMA model
 }
 \keyword{internal}

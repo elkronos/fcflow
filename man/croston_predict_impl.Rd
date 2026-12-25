@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-exp_smoothing.R
 \name{croston_predict_impl}
 \alias{croston_predict_impl}
-\title{Bridge prediction function for CROSTON models}
+\title{Predict from a Croston model}
 \usage{
 croston_predict_impl(object, new_data, ...)
 }
@@ -11,9 +11,12 @@ croston_predict_impl(object, new_data, ...)
 
 \item{new_data}{A rectangular data object, such as a data frame.}
 
-\item{...}{Additional arguments passed to \code{stats::predict()}}
+\item{...}{Not used}
+}
+\value{
+A numeric vector with one prediction per row of \code{new_data}.
 }
 \description{
-Bridge prediction function for CROSTON models
+Predict from a Croston model
 }
 \keyword{internal}

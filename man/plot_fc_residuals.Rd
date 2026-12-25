@@ -2,7 +2,7 @@
 % Please edit documentation in R/fc-residuals-plot.R
 \name{plot_fc_residuals}
 \alias{plot_fc_residuals}
-\title{Interactive Residuals Visualization}
+\title{Plot residuals}
 \usage{
 plot_fc_residuals(
   .data,
@@ -20,26 +20,25 @@ plot_fc_residuals(
 )
 }
 \arguments{
-\item{.data}{A \code{tibble} that is the output of \code{\link[=fc_residuals]{fc_residuals()}}}
+\item{.data}{A tibble from \code{\link[=fc_residuals]{fc_residuals()}}.}
 
 \item{.type}{One of "timeplot", "acf", or "seasonality". The default is "timeplot".
-When the residuals have an id column (from \code{fc_calibrate(id = ...)}), the
-"acf" and "seasonality" plots have one panel per model and id (see \code{.by_id}).
-The "acf" plot warns when repeated timestamps within a model, or within a model
-and id, show that several series are pooled, and then uses their residuals in
-row order. A panel with a single residual is left out of the "acf" plot, and
-a panel with a single timestamp is left out of the "seasonality" plot, with a
-warning. For example, a series with one row in the calibration data has no
-panel. A model that failed calibration has no residuals, so both plots
-leave it out and warn that it failed.}
+
+If you calibrated with \code{fc_calibrate(id = ...)}, the "acf" and "seasonality" plots have one
+panel per model and id (see \code{.by_id}). Both leave out panels with too little data, with a
+warning: a single residual for "acf", a single timestamp for "seasonality". They also leave
+out models that failed calibration, with a warning.
+
+The "acf" plot warns when repeated timestamps show that a panel pools several series. It
+then uses their residuals in row order.}
 
 \item{.smooth}{Logical - Whether or not to include a trendline smoother.
 Uses See \code{\link[timetk:smooth_vec]{smooth_vec()}} to apply a LOESS smoother.}
 
-\item{.legend_show}{Logical. Whether or not to show the legend.
-Can save space with long model descriptions.}
+\item{.legend_show}{Logical. Whether to show the legend.
+Hide it to save space with long model descriptions.}
 
-\item{.legend_max_width}{Numeric. The width of truncation to apply to the legend text.}
+\item{.legend_max_width}{Numeric. The maximum number of characters of a model label.}
 
 \item{.title}{Title for the plot}
 
@@ -51,32 +50,22 @@ Can save space with long model descriptions.}
 
 \item{.interactive}{Returns either a static (\code{ggplot2}) visualization or an interactive (\code{plotly}) visualization}
 
-\item{.by_id}{Logical. Used by the "acf" and "seasonality" plots when the
-residuals have an id column. \code{TRUE} (the default) draws one panel per model
-and id. Many series make a plot that is slow to draw and hard to read:
-2 models and 100 series give 200 sets of panels, one per model and id, which
-take several seconds to draw. \code{FALSE} draws one panel per model. Its series
-are pooled as for residuals without an id, in row order when timestamps
-repeat, and no warning is given. The "timeplot" does not use \code{.by_id}, and
+\item{.by_id}{Logical. Whether the "acf" and "seasonality" plots draw one panel per model and
+id (\code{TRUE}, the default) or one per model (\code{FALSE}). Many series make a plot that is slow to
+draw and hard to read: 2 models and 100 series give 200 sets of panels, which take several
+seconds. \code{FALSE} pools the series of each model, in row order when timestamps repeat, without
+the warning about pooled series. The "timeplot" does not use \code{.by_id}, and
 \code{\link[=fc_residuals_test]{fc_residuals_test()}} always tests each series.}
 
-\item{...}{Additional arguments passed to:
-\itemize{
-\item Time Plot: \code{timetk::plot_time_series()}
-\item ACF Plot: \code{timetk::plot_acf_diagnostics()}
-\item Seasonality Plot: \code{timetk::plot_seasonal_diagnostics()}
-}}
+\item{...}{Additional arguments passed to the timetk function of the plot type.}
 }
 \value{
-A static \code{ggplot2} plot or an interactive \code{plotly} plot containing residuals vs time
+A \code{plotly} plot, or a \code{ggplot2} plot with \code{.interactive = FALSE}.
 }
 \description{
-This is a wrapper for examining residuals using:
-\itemize{
-\item Time Plot: \code{timetk::plot_time_series()}
-\item ACF Plot: \code{timetk::plot_acf_diagnostics()}
-\item Seasonality Plot: \code{timetk::plot_seasonal_diagnostics()}
-}
+Plots the result of \code{\link[=fc_residuals]{fc_residuals()}} over time (\code{\link[timetk:plot_time_series]{timetk::plot_time_series()}}), as
+autocorrelations (\code{\link[timetk:plot_acf_diagnostics]{timetk::plot_acf_diagnostics()}}) or by season
+(\code{\link[timetk:plot_seasonal_diagnostics]{timetk::plot_seasonal_diagnostics()}}).
 }
 \examples{
 library(dplyr)
@@ -87,24 +76,24 @@ library(rsample)
 # Data
 m750 <- m4_monthly \%>\% filter(id == "M750")
 
-# Split Data 80/20
+# Split Data 90/10
 splits <- initial_time_split(m750, prop = 0.9)
 
-# --- MODELS ---
+# Models
 
-# Model 1: auto_arima ----
+# Model 1: auto_arima
 model_fit_arima <- arima_reg() \%>\%
     set_engine(engine = "auto_arima") \%>\%
     fit(value ~ date, data = training(splits))
 
 
-# ---- MODEL TABLE ----
+# Model table
 
 models_tbl <- fc_table(
     model_fit_arima
 )
 
-# ---- RESIDUALS ----
+# Residuals
 
 residuals_tbl <- models_tbl \%>\%
     fc_calibrate(new_data = testing(splits)) \%>\%

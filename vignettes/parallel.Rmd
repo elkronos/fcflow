@@ -1,0 +1,131 @@
+---
+title: "Tuning and parallel processing"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Tuning and parallel processing}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+    collapse = TRUE, comment = "#>", message = FALSE, warning = FALSE,
+    fig.width = 7, fig.height = 4, fig.align = "center", out.width = "100%"
+)
+```
+
+Fit a grid of models by hand, tune them with the tune package, and spread the fits over your cores.
+
+## Fit a grid of models
+
+`create_model_grid()` makes one model per row of a table of parameters. Combine them with a recipe in a workflow set and fit them in one call.
+
+```{r}
+library(fcflow)
+library(parsnip)
+library(recipes)
+library(workflows)
+library(workflowsets)
+library(timetk)
+library(dplyr)
+
+data  <- m750 %>% select(date, value)
+train <- head(data, -24)
+test  <- tail(data, 24)
+```
+
+```{r, eval = rlang::is_installed("xgboost")}
+library(xgboost)
+
+trees <- tibble(learn_rate = c(0.05, 0.1, 0.3)) %>%
+    create_model_grid(f_model_spec = boost_tree, engine_name = "xgboost", mode = "regression")
+
+rec <- recipe(value ~ date, train) %>%
+    step_timeseries_signature(date) %>%
+    step_rm(date) %>%
+    step_zv(all_predictors()) %>%
+    step_dummy(all_nominal_predictors())
+
+fitted <- workflow_set(preproc = list(calendar = rec), models = trees$.models) %>%
+    fc_fit_workflowset(data = train)
+
+fitted %>% fc_calibrate(test) %>% fc_accuracy() %>% select(.model_id, mae, rmse)
+```
+
+If you pick the best row from this table, test it on other rows before you report its error.
+
+## Tune with the tune package
+
+Mark the parameters with `tune()` and pass time series resamples to `tune_grid()`. fcflow has a dials function for each tunable parameter.
+
+```{r}
+library(tune)
+library(dials)
+
+spec <- exp_smoothing(damping = tune(), season = "multiplicative") %>%
+    set_engine("ets")
+
+wf <- workflow() %>%
+    add_recipe(recipe(value ~ date, train)) %>%
+    add_model(spec)
+
+resamples <- time_series_cv(train, date_var = date, assess = 24, skip = 24, cumulative = TRUE, slice_limit = 3)
+
+tuned <- tune_grid(
+    wf,
+    resamples = resamples,
+    grid      = tibble(damping = c("none", "damped")),
+    metrics   = yardstick::metric_set(yardstick::mae)
+)
+
+show_best(tuned, metric = "mae")
+```
+
+Finish the workflow with the best values, fit it, and put it in a model table.
+
+```{r}
+final <- finalize_workflow(wf, select_best(tuned, metric = "mae")) %>% fit(train)
+
+fc_table(final) %>% fc_calibrate(test) %>% fc_accuracy()
+```
+
+## Run in parallel
+
+Start the workers once and stop them when you are done.
+
+```{r, eval = FALSE}
+parallel_start(4)
+
+fitted <- workflow_set(preproc = list(calendar = rec), models = trees$.models) %>%
+    fc_fit_workflowset(data = train, control = control_fit_workflowset(allow_par = TRUE))
+
+parallel_stop()
+```
+
+| You call | Pass |
+|---|---|
+| `fc_fit_workflowset()` | `control_fit_workflowset(allow_par = TRUE)` |
+| `fc_refit()`, or `fc_calibrate()` with resamples | `control_refit(allow_par = TRUE)` |
+| `fc_nested_fit()` | `control_nested_fit(allow_par = TRUE)` |
+| `fc_nested_refit()` | `control_nested_refit(allow_par = TRUE)` |
+| `fc_nested_forecast()` | `control_nested_forecast(allow_par = TRUE)` |
+
+If you skip `parallel_start()`, set `cores` too, as in `control_refit(allow_par = TRUE, cores = 4)`. fcflow then starts workers for that call and stops them at its end. With the default `cores = 1`, the call runs in sequence. Starting workers can take longer than the fits you want to speed up, so use `parallel_start()` for more than one call.
+
+You get the same results in parallel as in sequence after the same `set.seed()`.
+
+## Use Spark
+
+Connect with sparklyr and pass the connection to `parallel_start()`. Each Spark worker needs R and fcflow.
+
+```{r, eval = FALSE}
+library(sparklyr)
+
+sc <- spark_connect(master = "local")
+parallel_start(sc, .method = "spark")
+
+# fit with allow_par = TRUE, as above
+
+parallel_stop()
+spark_disconnect(sc)
+```

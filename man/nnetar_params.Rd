@@ -3,7 +3,7 @@
 \name{nnetar_params}
 \alias{nnetar_params}
 \alias{num_networks}
-\title{Tuning Parameters for NNETAR Models}
+\title{Tuning parameters for NNETAR models}
 \usage{
 num_networks(range = c(1L, 100L), trans = NULL)
 }
@@ -17,18 +17,21 @@ these values should be in the \emph{transformed units}.}
 the default is used which matches the units used in \code{range}. If no
 transformation, \code{NULL}.}
 }
+\value{
+A \code{dials} parameter.
+}
 \description{
-Tuning Parameters for NNETAR Models
+\code{num_networks()} creates a \code{dials} parameter for tuning \code{\link[=nnetar_reg]{nnetar_reg()}}. The other
+arguments of the model use parameters from the functions under See Also.
 }
 \details{
-The main parameters for NNETAR models are:
 \itemize{
-\item \code{non_seasonal_ar}: Number of non-seasonal auto-regressive (AR) lags. Often denoted "p" in pdq-notation.
-\item \code{seasonal_ar}: Number of seasonal auto-regressive (SAR) lags. Often denoted "P" in PDQ-notation.
-\item \code{hidden_units}: An integer for the number of units in the hidden model.
-\item \code{num_networks}: Number of networks to fit with different random starting weights. These are then averaged when producing forecasts.
-\item \code{penalty}: A non-negative numeric value for the amount of weight decay.
-\item \code{epochs}: An integer for the number of training iterations.
+\item \code{non_seasonal_ar}: The number of non-seasonal auto-regressive (AR) lags, "p" in pdq-notation.
+\item \code{seasonal_ar}: The number of seasonal auto-regressive (SAR) lags, "P" in PDQ-notation.
+\item \code{hidden_units}: The number of units in the hidden layer.
+\item \code{num_networks}: The number of networks to fit, each with different random starting weights. The forecast is their average.
+\item \code{penalty}: The weight decay, a non-negative number.
+\item \code{epochs}: The number of training iterations.
 }
 }
 \examples{

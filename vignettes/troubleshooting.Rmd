@@ -1,0 +1,103 @@
+---
+title: "Warnings and errors"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Warnings and errors}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+    collapse = TRUE, comment = "#>", message = FALSE, warning = FALSE,
+    fig.width = 7, fig.height = 4, fig.align = "center", out.width = "100%"
+)
+```
+
+Find the message you got, then follow the fix.
+
+## Dates
+
+### "No date or date-time variable provided"
+
+Your predictors do not include a date. In a workflow, use `add_recipe()`: `add_formula()` converts dates to numbers.
+
+### The training data skips N period(s)
+
+Your model reads each row as the next period, and some dates are missing. A formula drops rows with a missing outcome, which is a common cause. Fill the dates with `timetk::pad_by_time()` and the values with `timetk::ts_impute_vec()`, or fit in a workflow with a recipe, which keeps those rows. For the `theta` and `tbats` engines, fill the values: `theta` stops on missing values, and `tbats` uses the longest stretch without them.
+
+### The training data repeats dates
+
+You passed several series to a model for one series. Use `fc_nested_fit()` for one model per series, or a [global model](panel.html).
+
+### Overlapping dates detected indicating time series groups
+
+`h` extends one series. For a panel, build the future rows with `timetk::future_frame()` and pass them as `new_data`.
+
+## Calibration
+
+### N of M rows of `new_data` fall within the data passed to fc_refit()
+
+The model has seen these rows, so its errors look too small. Calibrate before `fc_refit()`, or on rows after the refit data.
+
+### `h` extends the calibration data, which ends on ...
+
+Your observed data goes on after the calibration data, and `h` starts at the end of the calibration data. Pass `new_data = timetk::future_frame(your_data, .length_out = 12)` to start after the observed values.
+
+### Recipe steps changed the outcome of new data
+
+An imputation or cleaning step altered your test values. The accuracy looks better than it is. Set `skip = TRUE` in that step, so that it runs on the training data alone.
+
+### Recipe steps with `skip = TRUE` transformed the outcome of the training data only
+
+Your predictions are on the transformed scale and your test values are not. Transform the outcome in the data before you fit.
+
+## Accuracy
+
+### `mase()` is scaled by the mean absolute lag-1 change of the pooled actual values
+
+You measured several series as one. Pass `id` to `fc_calibrate()` and `acc_by_id = TRUE` to `fc_accuracy()`.
+
+### A metric is NA for one series
+
+MASE needs two test rows, and `rsq` needs values that vary. Use a longer test set.
+
+### `mape` is `Inf`
+
+Your test data contains a zero. Read `mae` instead, or add `maape()`, which needs the TSrepr package.
+
+## Intervals
+
+### Some forecasts reach further than their calibration data
+
+You have no errors for the later steps. Calibrate on a test set as long as your forecast.
+
+### The conformal interval uses the largest error
+
+A 95% split interval needs 19 calibration errors. Use more test rows, a lower `conf_interval` or `conf_method = "conformal_default"`.
+
+### normal_by_horizon needs a table calibrated on resamples
+
+Pass `timetk::time_series_cv()` resamples to `fc_calibrate()`. See [Accuracy and intervals](accuracy-and-intervals.html).
+
+## Recursive models
+
+### `transform` removed rows that are to be predicted
+
+Your lag function drops rows with missing values, and the outcome of a future row is missing. Move `drop_na()` out of the function and call it on the training data.
+
+### Recursive predictions are NA after the first chunk
+
+`train_tail` has fewer rows than your longest lag, or `chunk_size` is larger than your shortest lag.
+
+### The model transforms its outcome
+
+Take the log in the data before you compute the lags, and leave it out of the formula.
+
+## Failed models
+
+fcflow keeps the working models and names the ones that failed. For the full error of a model, run `fc_calibrate(quiet = FALSE)`. In a nested table, read `extract_nested_error_report()`.
+
+### An error names modeltime
+
+You loaded fcflow and modeltime in one session. Both register the same models with parsnip. Restart R and load one of them.

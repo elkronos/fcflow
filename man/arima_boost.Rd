@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-arima_boost.R
 \name{arima_boost}
 \alias{arima_boost}
-\title{General Interface for "Boosted" ARIMA Regression Models}
+\title{Boosted ARIMA regression models}
 \usage{
 arima_boost(
   mode = "regression",
@@ -24,25 +24,23 @@ arima_boost(
 )
 }
 \arguments{
-\item{mode}{A single character string for the type of model.
-The only possible value for this model is "regression".}
+\item{mode}{The model mode. The only value is "regression".}
 
-\item{seasonal_period}{A seasonal frequency. Uses "auto" by default.
-A character phrase of "auto" or time-based phrase of "2 weeks"
-can be used if a date or date-time variable is provided.
+\item{seasonal_period}{The seasonal period: \code{"auto"} (the default), a number of
+rows such as \code{12}, or a time-based phrase such as \code{"1 year"}.
 See Fit Details below.}
 
-\item{non_seasonal_ar}{The order of the non-seasonal auto-regressive (AR) terms. Often denoted "p" in pdq-notation.}
+\item{non_seasonal_ar}{The order of the non-seasonal auto-regressive (AR) terms ("p").}
 
-\item{non_seasonal_differences}{The order of integration for non-seasonal differencing. Often denoted "d" in pdq-notation.}
+\item{non_seasonal_differences}{The order of non-seasonal differencing ("d").}
 
-\item{non_seasonal_ma}{The order of the non-seasonal moving average (MA) terms. Often denoted "q" in pdq-notation.}
+\item{non_seasonal_ma}{The order of the non-seasonal moving average (MA) terms ("q").}
 
-\item{seasonal_ar}{The order of the seasonal auto-regressive (SAR) terms. Often denoted "P" in PDQ-notation.}
+\item{seasonal_ar}{The order of the seasonal auto-regressive (SAR) terms ("P").}
 
-\item{seasonal_differences}{The order of integration for seasonal differencing. Often denoted "D" in PDQ-notation.}
+\item{seasonal_differences}{The order of seasonal differencing ("D").}
 
-\item{seasonal_ma}{The order of the seasonal moving average (SMA) terms. Often denoted "Q" in PDQ-notation.}
+\item{seasonal_ma}{The order of the seasonal moving average (SMA) terms ("Q").}
 
 \item{mtry}{A number for the number (or proportion) of predictors that will
 be randomly sampled at each split when creating the tree models
@@ -65,83 +63,38 @@ as the shrinkage parameter.}
 to split further (specific engines only).}
 
 \item{sample_size}{A number between 0 and 1 for the proportion of rows
-sampled for each boosting iteration (xgboost \code{subsample}). When tuned, the
-candidates come from \code{dials::sample_prop()} with a range of 0.5 to 1.}
+sampled for each boosting iteration (xgboost \code{subsample}). When you tune it,
+the candidates come from \code{dials::sample_prop()} with a range of 0.5 to 1.}
 
 \item{stop_iter}{The number of iterations without improvement before
-stopping  (\code{xgboost} only).}
+stopping, at least 2 (\code{xgboost} only).}
+}
+\value{
+A parsnip model specification of class \code{arima_boost}.
 }
 \description{
-\code{arima_boost()} is a way to generate a \emph{specification} of a time series model
-that uses boosting to improve modeling errors (residuals) on Exogenous Regressors.
-It works with both "automated" ARIMA (\code{auto.arima}) and standard ARIMA (\code{arima}).
-The main algorithms are:
-\itemize{
-\item Auto ARIMA + XGBoost Errors (engine = \code{auto_arima_xgboost}, default)
-\item ARIMA + XGBoost Errors (engine = \code{arima_xgboost})
-}
+\code{arima_boost()} specifies a model in two stages: an ARIMA model of the series,
+then an XGBoost model that uses your regressors to predict the errors of the
+ARIMA model. The forecast is the sum of both. You need the \code{xgboost} package.
 }
 \details{
-The data given to the function are not saved and are only used
-to determine the \emph{mode} of the model. For \code{arima_boost()}, the
-mode will always be "regression".
-
-The model can be created using the \code{fit()} function using the
-following \emph{engines}:
+Choose an engine with \code{set_engine()}. Without it, the engine is "auto_arima_xgboost":
 \itemize{
-\item "auto_arima_xgboost" (default) - Connects to \code{\link[forecast:auto.arima]{forecast::auto.arima()}} and
-\link[xgboost:xgb.train]{xgboost::xgb.train}
-\item "arima_xgboost" - Connects to \code{\link[forecast:Arima]{forecast::Arima()}} and
-\link[xgboost:xgb.train]{xgboost::xgb.train}
+\item "auto_arima_xgboost": \code{\link[forecast:auto.arima]{forecast::auto.arima()}} selects the ARIMA orders,
+then \code{\link[xgboost:xgb.train]{xgboost::xgb.train()}} fits the errors
+\item "arima_xgboost": \code{\link[forecast:Arima]{forecast::Arima()}} fits the orders you give, then
+\code{\link[xgboost:xgb.train]{xgboost::xgb.train()}} fits the errors
 }
 
-\strong{Main Arguments}
-
-The main arguments (tuning parameters) for the \strong{ARIMA model} are:
-\itemize{
-\item \code{seasonal_period}: The periodic nature of the seasonality. Uses "auto" by default.
-\item \code{non_seasonal_ar}: The order of the non-seasonal auto-regressive (AR) terms.
-\item \code{non_seasonal_differences}: The order of integration for non-seasonal differencing.
-\item \code{non_seasonal_ma}: The order of the non-seasonal moving average (MA) terms.
-\item \code{seasonal_ar}: The order of the seasonal auto-regressive (SAR) terms.
-\item \code{seasonal_differences}: The order of integration for seasonal differencing.
-\item \code{seasonal_ma}: The order of the seasonal moving average (SMA) terms.
-}
-
-The main arguments (tuning parameters) for the model \strong{XGBoost model} are:
-\itemize{
-\item \code{mtry}: The number of predictors that will be
-randomly sampled at each split when creating the tree models.
-\item \code{trees}: The number of trees contained in the ensemble.
-\item \code{min_n}: The minimum number of data points in a node
-that are required for the node to be split further.
-\item \code{tree_depth}: The maximum depth of the tree (i.e. number of
-splits).
-\item \code{learn_rate}: The rate at which the boosting algorithm adapts
-from iteration-to-iteration.
-\item \code{loss_reduction}: The reduction in the loss function required
-to split further.
-\item \code{sample_size}: The proportion of rows exposed to the fitting routine.
-\item \code{stop_iter}: The number of iterations without improvement before
-stopping.
-}
-
-These arguments are converted to their specific names at the
-time that the model is fit.
-
-Other options and argument can be
-set using \code{set_engine()} (See Engine Details below).
-
-If parameters need to be modified, \code{update()} can be used
-in lieu of recreating the object from scratch.
+To change the arguments of an existing specification, use \code{update()}.
 }
 \section{Engine Details}{
 
 
-The standardized parameter names in \code{fcflow} can be mapped to their original
-names in each engine:
+The arguments of \code{arima_boost()} map to these engine arguments
+(engine defaults in parentheses):
 
-Model 1: ARIMA:\tabular{lll}{
+Model 1, ARIMA:\tabular{lll}{
    fcflow \tab forecast::auto.arima \tab forecast::Arima \cr
    seasonal_period \tab ts(frequency) \tab ts(frequency) \cr
    non_seasonal_ar, non_seasonal_differences, non_seasonal_ma \tab max.p(5), max.d(2), max.q(5) \tab order = c(p(0), d(0), q(0)) \cr
@@ -149,20 +102,24 @@ Model 1: ARIMA:\tabular{lll}{
 }
 
 
-Model 2: XGBoost:\tabular{ll}{
+Model 2, XGBoost:\tabular{ll}{
    fcflow \tab xgboost::xgb.train \cr
    tree_depth \tab max_depth (6) \cr
    trees \tab nrounds (15) \cr
    learn_rate \tab eta (0.3) \cr
-   mtry \tab colsample_bynode (1) \cr
+   mtry \tab colsample_bynode (all columns) \cr
    min_n \tab min_child_weight (1) \cr
    loss_reduction \tab gamma (0) \cr
    sample_size \tab subsample (1) \cr
-   stop_iter \tab early_stop \cr
+   stop_iter \tab early_stopping_rounds (none) \cr
 }
 
 
-Other options can be set using \code{set_engine()}.
+\code{mtry} is a number of columns. To give a proportion, add \code{counts = FALSE} in
+\code{set_engine()}.
+
+With the \code{auto_arima_xgboost} engine, the ARIMA orders you set are upper
+limits. \code{auto.arima()} selects the orders of the model within them.
 
 \strong{Options for the ARIMA stage}
 
@@ -171,6 +128,7 @@ Give options for the ARIMA model in the \code{arima_args} engine argument, a nam
 passed to \code{forecast::auto.arima()} or \code{forecast::Arima()}, for example
 \code{set_engine("arima_xgboost", arima_args = list(method = "ML", optim.control = list(maxit = 500)))}.
 A value in \code{arima_args} takes precedence over an engine argument of the same name.
+
 \code{arima_args} cannot set the series (\code{y}, \code{x}), the regressors (\code{xreg}, which go to
 XGBoost) or the orders that the model specification sets (\code{order} and \code{seasonal}
 for \code{forecast::Arima()}, \code{max.p} to \code{max.Q} for \code{forecast::auto.arima()}).
@@ -179,29 +137,18 @@ The \code{arima_xgboost} engine fits with \code{method = "CSS-ML"}, the default 
 \code{forecast::Arima()}. The \code{arima} engine of \code{\link[=arima_reg]{arima_reg()}} uses \code{"ML"}; to match it, use
 \code{arima_args = list(method = "ML")}.
 
-\strong{auto_arima_xgboost (default engine)}
-
-Model 1: Auto ARIMA (\code{forecast::auto.arima}):
+\strong{Engine functions}
 
 \if{html}{\out{<div class="sourceCode">}}\preformatted{#> function (y, d = NA, D = NA, max.p = 5, max.q = 5, max.P = 2, max.Q = 2, 
 #>     max.order = 5, max.d = 2, max.D = 1, start.p = 2, start.q = 2, start.P = 1, 
 #>     start.Q = 1, stationary = FALSE, seasonal = TRUE, ic = c("aicc", "aic", 
 #>         "bic"), stepwise = TRUE, nmodels = 94, trace = FALSE, approximation = (length(x) > 
-#>         150 | frequency(x) > 12), method = NULL, truncate = NULL, xreg = NULL, 
+#>         150 || frequency(x) > 12), method = NULL, truncate = NULL, xreg = NULL, 
 #>     test = c("kpss", "adf", "pp"), test.args = list(), seasonal.test = c("seas", 
 #>         "ocsb", "hegy", "ch"), seasonal.test.args = list(), allowdrift = TRUE, 
 #>     allowmean = TRUE, lambda = NULL, biasadj = FALSE, parallel = FALSE, 
 #>     num.cores = 2, x = y, ...)
 }\if{html}{\out{</div>}}
-
-Parameter Notes:
-\itemize{
-\item All values of nonseasonal pdq and seasonal PDQ are maximums.
-The \code{auto.arima} will select a value using these as an upper limit.
-\item \code{xreg} - This should not be used since XGBoost will be doing the regression
-}
-
-Model 2: XGBoost (\code{xgboost::xgb.train}):
 
 \if{html}{\out{<div class="sourceCode">}}\preformatted{#> function (params = xgb.params(), data, nrounds, evals = list(), objective = NULL, 
 #>     custom_metric = NULL, verbose = 1, print_every_n = 1L, early_stopping_rounds = NULL, 
@@ -209,68 +156,51 @@ Model 2: XGBoost (\code{xgboost::xgb.train}):
 #>     callbacks = list(), ...)
 }\if{html}{\out{</div>}}
 
-Parameter Notes:
-\itemize{
-\item XGBoost uses a \code{params = list()} to capture.
-Parsnip / fcflow automatically sends any args provided as \code{...} inside of \code{set_engine()} to
-the \code{params = list(...)}.
-}
+fcflow puts the XGBoost parameters you give in \code{set_engine()} into the
+\code{params} list of \code{xgb.train()}.
 }
 
 \section{Fit Details}{
 
 
-\strong{Date and Date-Time Variable}
+\strong{Dates}
 
-It's a requirement to have a date or date-time variable as a predictor.
-The \code{fit()} interface accepts date and date-time features and handles them internally.
+Include a date or date-time column as a predictor, for example
+\code{fit(y ~ date)}. The engine sorts the rows by date and takes them as
+consecutive periods of one series. It warns when dates repeat or when the
+series skips periods.
+\code{fit()} with a formula drops the rows with a missing outcome.
+
+\strong{Seasonal period}
+
+Set \code{seasonal_period} to one of:
 \itemize{
-\item \code{fit(y ~ date)}
+\item \code{"auto"}: the usual season of the time scale, such as 12 for monthly
+and 7 for daily data. A series with fewer than three such cycles gets the
+next shorter period (3 for monthly data), or 1 when that is too long as well.
+\item A number of rows, such as \code{12} for a yearly season in monthly data.
+\item A time-based phrase, such as \code{"1 year"} or \code{"12 months"}, which gives 12 for
+monthly data. \code{"daily"}, \code{"weekly"} and \code{"yearly"} also work.
+\item \code{1} or \code{"none"}: no seasonality.
 }
 
-\emph{Seasonal Period Specification}
+\strong{Regressors (xregs)}
 
-The period can be non-seasonal (\code{seasonal_period = 1}) or seasonal (e.g. \code{seasonal_period = 12} or \code{seasonal_period = "12 months"}).
-There are 3 ways to specify:
-\enumerate{
-\item \code{seasonal_period = "auto"}: A period is selected based on the periodicity of the data (e.g. 12 if monthly)
-\item \code{seasonal_period = 12}: A numeric frequency. For example, 12 is common for monthly data
-\item \code{seasonal_period = "1 year"}: A time-based phrase. For example, "1 year" would convert to 12 for monthly data.
-}
-
-\strong{Univariate (No xregs, Exogenous Regressors):}
-
-For univariate analysis, you must include a date or date-time feature. Simply use:
+XGBoost uses the regressors; the ARIMA stage does not. Add them as predictors
+next to the date. Without regressors, the engine fits the ARIMA model alone.
 \itemize{
-\item Formula Interface (recommended): \code{fit(y ~ date)} will ignore xreg's.
-\item XY Interface: \code{fit_xy(x = data[,"date"], y = data$y)} will ignore xreg's.
+\item Numeric and logical columns enter as they are. The engine converts
+factors, ordered factors and character columns to dummy variables.
+\item It leaves out date and date-time columns, and columns that are constant
+in the training data.
+\item The data you predict on must have the same regressor columns.
 }
 
-\strong{Multivariate (xregs, Exogenous Regressors)}
-
-The \code{xreg} parameter is populated using the \code{fit()} or \code{fit_xy()} function:
+For example, both of these calls use \code{month.lbl} as a regressor:
 \itemize{
-\item Only \code{factor}, \verb{ordered factor}, and \code{numeric} data will be used as xregs.
-\item Date and Date-time variables are not used as xregs
-\item \code{character} data should be converted to factor.
+\item \code{fit(y ~ date + month.lbl, data = data)}
+\item \code{fit_xy(data[, c("date", "month.lbl")], y = data$y)}
 }
-
-\emph{Xreg Example:} Suppose you have 3 features:
-\enumerate{
-\item \code{y} (target)
-\item \code{date} (time stamp),
-\item \code{month.lbl} (labeled month as a ordered factor).
-}
-
-The \code{month.lbl} is an exogenous regressor that can be passed to the \code{arima_boost()} using
-\code{fit()}:
-\itemize{
-\item \code{fit(y ~ date + month.lbl)} will pass \code{month.lbl} on as an exogenous regressor.
-\item \code{fit_xy(data[,c("date", "month.lbl")], y = data$y)} will pass x, where x is a data frame containing \code{month.lbl}
-and the \code{date} feature. Only \code{month.lbl} will be used as an exogenous regressor.
-}
-
-Note that date or date-time class values are excluded from \code{xreg}.
 }
 
 \examples{
@@ -285,15 +215,15 @@ library(timetk)
 # Data
 m750 <- m4_monthly \%>\% filter(id == "M750")
 
-# Split Data 80/20
+# Split the data 90/10
 splits <- initial_time_split(m750, prop = 0.9)
 
-# MODEL SPEC ----
+# Model specification
 
-# Set engine and boosting parameters
+# Set the ARIMA orders, boosting parameters and engine
 model_spec <- arima_boost(
 
-    # ARIMA args
+    # ARIMA arguments
     seasonal_period = 12,
     non_seasonal_ar = 0,
     non_seasonal_differences = 1,
@@ -302,23 +232,22 @@ model_spec <- arima_boost(
     seasonal_differences = 1,
     seasonal_ma     = 1,
 
-    # XGBoost Args
+    # XGBoost arguments
     tree_depth = 6,
     learn_rate = 0.1
 ) \%>\%
     set_engine(engine = "arima_xgboost")
 
-# FIT ----
+# Fit
 
-# Boosting - Happens by adding numeric date and month features
+# The numeric date and the month are the regressors for XGBoost
 model_fit_boosted <- model_spec \%>\%
     fit(value ~ date + as.numeric(date) + month(date, label = TRUE),
         data = training(splits))
 model_fit_boosted
 }
-
 \dontshow{\}) # examplesIf}
 }
 \seealso{
-\code{fit.model_spec()}, \code{set_engine()}
+\code{\link[parsnip:fit]{parsnip::fit.model_spec()}}, \code{\link[parsnip:set_engine]{parsnip::set_engine()}}
 }
