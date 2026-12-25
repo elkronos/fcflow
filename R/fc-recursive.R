@@ -74,6 +74,10 @@
 #' `id` and an `id` has more than `chunk_size` rows in `new_data`, and when an `id` in
 #' `new_data` is `NA`.
 #'
+#' A feature that combines several series, such as the lag of the total over all ids, is right
+#' only when `new_data` has the same dates for every `id` that the feature uses. When an `id` is
+#' absent from `new_data` or has fewer rows than others, the feature is wrong without a warning.
+#'
 #' __Data Order__
 #'
 #' Sort `train_tail` and `new_data` by date (within each `id` for panel data), and start

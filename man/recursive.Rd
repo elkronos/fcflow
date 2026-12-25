@@ -87,6 +87,10 @@ of the missing rows. \code{predict()} stops with an error when \code{train_tail}
 \code{id} and an \code{id} has more than \code{chunk_size} rows in \code{new_data}, and when an \code{id} in
 \code{new_data} is \code{NA}.
 
+A feature that combines several series, such as the lag of the total over all ids, is right
+only when \code{new_data} has the same dates for every \code{id} that the feature uses. When an \code{id} is
+absent from \code{new_data} or has fewer rows than others, the feature is wrong without a warning.
+
 \strong{Data Order}
 
 Sort \code{train_tail} and \code{new_data} by date (within each \code{id} for panel data), and start
