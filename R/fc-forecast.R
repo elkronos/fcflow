@@ -530,7 +530,9 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
             dplyr::select(-.nested.col)
     }
 
-    ret <- dplyr::bind_rows(ret_1, ret_2)
+    # Not with an empty table: bind_rows() then fills the columns with missing
+    # values, which fails for a yearmon or yearqtr index
+    ret <- if (nrow(data) > 1) dplyr::bind_rows(ret_1, ret_2) else ret_1
 
     # Workflow actuals come from the processed outcome: warn when recipe
     # steps cleaned it. Without arrange_index the actual rows are in the order
@@ -898,7 +900,23 @@ safe_fc_forecast_map <- function(data, new_data = NULL, h = NULL, actual_data = 
         }
     )
 
-    failed    <- purrr::map_lgl(results, function(r) !is.null(r$error))
+    # Keep the errors so fc_forecast() can report them
+    failed <- purrr::map_lgl(results, function(r) !is.null(r$error))
+    errors <- tibble::tibble(
+        .model_id   = data$.model_id[failed],
+        .model_desc = data$.model_desc[failed],
+        .error_desc = purrr::map_chr(results[failed], function(r) {
+            msg <- cli::ansi_strip(conditionMessage(r$error))
+            gsub("\\s*\n\\s*", " ", msg)
+        })
+    )
+
+    # A failed model gets no row next to the forecasts of others: it has no
+    # index, and vctrs cannot make a missing yearmon or yearqtr
+    if (any(failed) && !all(failed)) {
+        data    <- data[!failed, ]
+        results <- results[!failed]
+    }
     forecasts <- purrr::map(results, "result")
 
     # Rows of each forecast after the model's columns, without the
@@ -913,15 +931,7 @@ safe_fc_forecast_map <- function(data, new_data = NULL, h = NULL, actual_data = 
             tidyr::unnest(cols = .nested.col)
     }
 
-    # Keep the errors so fc_forecast() can report them
-    attr(ret, "forecast_errors") <- tibble::tibble(
-        .model_id   = data$.model_id[failed],
-        .model_desc = data$.model_desc[failed],
-        .error_desc = purrr::map_chr(results[failed], function(r) {
-            msg <- cli::ansi_strip(conditionMessage(r$error))
-            gsub("\\s*\n\\s*", " ", msg)
-        })
-    )
+    attr(ret, "forecast_errors") <- errors
 
     ret
 }
