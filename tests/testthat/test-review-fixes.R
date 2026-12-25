@@ -61,7 +61,15 @@ test_that("panel recursion keeps the history of ids with a short tail", {
     for (n_tail in c(24, 5)) {
         tail_rows <- panel_tail(filter(panel, !is.na(value)), id, n_tail)
         rec   <- recursive(model, lag_panel, tail_rows, id = "id")
-        preds <- future %>% mutate(.pred = predict(rec, future)$.pred)
+        if (n_tail == 24) {
+            expect_no_warning(preds <- future %>% mutate(.pred = predict(rec, future)$.pred))
+        } else {
+            # Five rows are all that id young has, but not id long
+            expect_warning(
+                preds <- future %>% mutate(.pred = predict(rec, future)$.pred),
+                "for id long used missing lags"
+            )
+        }
         expect_equal(
             preds$.pred[preds$id == "young"],
             review_hand_recursion(model, young$value[1:5], 24)

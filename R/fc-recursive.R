@@ -20,8 +20,12 @@
 #'    `parallel_start(.export_vars = )`.
 #'  * For a single series, it can also be a recipe.
 #' @param train_tail A tibble with the last rows of the training data. It must cover the
-#'  longest lag or window of `transform`. With fewer rows, a rolling mean with
-#'  `.partial = TRUE` or `na.rm = TRUE` uses too few values without a message.
+#'  longest lag or window of `transform`. With fewer rows, `predict()` warns when a model that
+#'  accepts missing predictors used lags that are missing, but that more rows would fill in.
+#'  A series that is too young for a lag gives no warning. `predict()` recognizes it by the lags
+#'  in `new_data`, which are then missing from the first row on, so compute these from the whole
+#'  series. A rolling mean with `.partial = TRUE` or `na.rm = TRUE` can use too few values
+#'  without a message.
 #' @param ... Not used.
 #' @param id The name of the column that identifies each time series, as a string (e.g.
 #'  `id = "id"`). Needed for panel data only.
@@ -64,9 +68,10 @@
 #' `transform`, and create `train_tail` with [panel_tail()] instead of [tail()].
 #'
 #' `train_tail` needs the last rows of every `id` in `new_data`. For an `id` without rows, the
-#' predictions after its first chunk are usually `NA`, with a warning. `predict()` stops with
-#' an error when `train_tail` has no rows for any `id` and an `id` has more than `chunk_size`
-#' rows in `new_data`.
+#' predictions after its first chunk are usually `NA`, with a warning. Models that accept missing
+#' predictors return predictions, with a warning when they used lags that are missing because
+#' of the missing rows. `predict()` stops with an error when `train_tail` has no rows for any
+#' `id` and an `id` has more than `chunk_size` rows in `new_data`.
 #'
 #' __Data Order__
 #'
@@ -488,6 +493,7 @@ predict_recursive_model_fit <- function(object, new_data, type = NULL, opts = li
 
      n_train_tail <- nrow(train_tail)
      lag_cols     <- if (is.null(raw)) setdiff(model_fit_predictors(object, names(.first_slice)), y_var) else raw$used
+     any_missing  <- FALSE
 
      if (length(idx_sets) > 1){
          for (i in 2:length(idx_sets)) {
@@ -507,7 +513,8 @@ predict_recursive_model_fit <- function(object, new_data, type = NULL, opts = li
              # train_tail is shorter than the longest lag, a lag can point to
              # an earlier row that is known but outside the window.
              if (is.null(.nth_slice) || lacks_history(.nth_slice, lag_cols)) {
-                 .nth_slice <- transform_from(1L)
+                 .nth_slice  <- transform_from(1L)
+                 any_missing <- any_missing || lacks_history(.nth_slice, lag_cols)
              }
 
              .nth_slice <- if (is.null(raw)) {
@@ -522,6 +529,16 @@ predict_recursive_model_fit <- function(object, new_data, type = NULL, opts = li
      }
 
     warn_recursive_na(.preds$.pred[later_rows], chunk_size)
+
+    if (any_missing) {
+        short <- find_short_tail(
+            .temp_new_data, new_data, rep("1", nrow(.temp_new_data)),
+            transform_rows = function(data) .transform(data, length(later_rows)),
+            rows = later_rows, predicted = !is.na(.preds$.pred[later_rows]), cols = lag_cols,
+            y_var = y_var, idx_col = object$spec$index_col, forge = raw$forge
+        )
+        if (length(short$rows) > 0) warn_recursive_short_tail(short$cols)
+    }
 
     return(.preds)
 
@@ -694,6 +711,7 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
     temp_grp_rows <- split(seq_len(nrow(.temp_new_data)), .temp_new_data[[id]])
     n_tail_by_id  <- purrr::map_int(temp_grp_rows, function(r) sum(r <= n_tail_rows))
     lag_cols      <- if (is.null(raw)) setdiff(model_fit_predictors(object, names(.first_slice)), y_var) else raw$used
+    any_missing   <- FALSE
 
     if (length(idx_sets) > 1){
         for (i in 2:length(idx_sets)) {
@@ -724,7 +742,8 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
             # to an earlier row that is known but outside the window
             if (min(idx_sets[[i]]) > 1 &&
                 (nrow(.nth_slice) < n_expected || lacks_history(.nth_slice, lag_cols))) {
-                .nth_slice <- transform_window(Inf)
+                .nth_slice  <- transform_window(Inf)
+                any_missing <- any_missing || lacks_history(.nth_slice, lag_cols)
             }
 
             n_missed <- n_missed + max(0L, n_expected - nrow(.nth_slice))
@@ -752,6 +771,26 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
     }
     if (sum(is.na(.preds[later_rows])) > n_missed) {
         warn_recursive_na(.preds[later_rows], chunk_size, ids_without_tail = ids_without_tail)
+    }
+
+    if (any_missing) {
+        # With the ids that are not in new_data: a feature can use their rows
+        new_data[[y_var]] <- utils::tail(y_temp, nrow(new_data))
+        data <- dplyr::bind_rows(recursive_double_outcome(dplyr::ungroup(object$spec$train_tail), y_var), new_data)
+        short <- find_short_tail(
+            data, new_data, refit_key_string(data[[id]]),
+            transform_rows = function(data) {
+                data$rowid.. <- seq_len(nrow(data))
+                wanted       <- nrow(data) - nrow(new_data) + later_rows
+                out          <- .transform(dplyr::group_by(data, !! .id), wanted, id)
+                vctrs::vec_slice(out, match(wanted, out$rowid..))
+            },
+            rows = later_rows, predicted = !is.na(.preds[later_rows]), cols = lag_cols,
+            y_var = y_var, idx_col = object$spec$index_col, forge = raw$forge
+        )
+        if (length(short$rows) > 0) {
+            warn_recursive_short_tail(short$cols, unique(new_ids[short$rows]), ids_without_tail)
+        }
     }
 
     return(tibble::tibble(.pred = .preds))
@@ -1324,6 +1363,169 @@ warn_recursive_na <- function(later_preds, chunk_size, ids_without_tail = NULL) 
         ))
     }
     rlang::warn(msg)
+}
+
+# Models that accept missing predictors return a prediction for these rows
+# too, so the check needs another sign that `train_tail` is too short: `transform`
+# runs once on `data` (train_tail, then new_data with the predictions), and again
+# with made-up older rows before it. A predictor that is missing in the first run only
+# needs more rows than `train_tail` has. When the tail covers the lags, older rows
+# change nothing, whatever else is missing: a predictor of new_data, a gap in the
+# history, a lead() at the end or 0 / 0.
+#
+# Whether older rows exist is not in `data`. `new_data` tells, because its lags come
+# from the whole series: see has_older_rows().
+#
+# - ids: the ids of `data`
+# - transform_rows: a function of `data`, with or without older rows, that returns
+#   the transformed `rows`, in the same order
+# - rows, predicted: positions in new_data after the first chunk, and whether they
+#   have a prediction
+# - forge: for a workflow, gives the predictors that reach the model. The recipe
+#   can remove a lag, or replace it by columns such as principal components.
+#
+# Returns the rows that were predicted without a lag, and the names of these lags. This
+# is a check only, so its errors do not count.
+find_short_tail <- function(data, new_data, ids, transform_rows, rows, predicted, cols,
+                            y_var, idx_col = NULL, forge = NULL) {
+
+    quietly <- function(expr) {
+        withr::with_preserve_seed(suppressMessages(suppressWarnings(
+            tryCatch(expr, error = function(e) NULL)
+        )))
+    }
+    none <- list(rows = integer(0), cols = character(0))
+
+    slice <- quietly(transform_rows(data))
+    if (is.null(slice)) return(none)
+
+    n_tail  <- nrow(data) - nrow(new_data)
+    new_ids <- utils::tail(ids, nrow(new_data))
+    cols    <- Filter(
+        function(nm) is.atomic(slice[[nm]]) && is.null(dim(slice[[nm]])) && anyNA(slice[[nm]]),
+        intersect(cols, intersect(names(slice), names(new_data)))
+    )
+    open <- lapply(stats::setNames(nm = cols), function(nm) {
+        predicted & is.na(slice[[nm]]) & has_older_rows(new_data[[nm]], new_ids)[rows]
+    })
+    lost   <- lapply(open, function(x) x & FALSE)
+    filled <- slice
+
+    # A value that is missing after a known one, as in a predictor with gaps
+    after_known <- lapply(stats::setNames(nm = cols), function(nm) {
+        known <- !is.na(slice[[nm]])
+        for (r in split(seq_along(rows), new_ids[rows])) known[r] <- cummax(known[r]) == 1
+        known
+    })
+
+    # The longest lag is not known, so the number of older rows grows. To save time it
+    # does not grow for the values in `after_known`, because a longer lag would be
+    # missing from the start. Large panels go in batches, those with the fewest rows
+    # in train_tail first.
+    n_by_id <- table(factor(ids[seq_len(n_tail)], levels = unique(new_ids)))
+    n_older <- max(n_by_id, 8)
+    sizes   <- unique(c(n_older, pmin(n_older * 8^(1:4), max(n_older, 1e4))))
+    for (n in sizes) {
+        is_open <- Reduce(`|`, open, rep(FALSE, length(rows)))
+        if (!any(is_open)) break
+        open_ids <- names(sort(n_by_id[unique(new_ids[rows[is_open]])]))
+        batches  <- split(open_ids, (seq_along(open_ids) - 1) %/% max(1, 1e5 %/% n))
+        for (batch in batches) {
+            longer <- quietly(transform_rows(add_older_rows(data, ids, batch, n, y_var, idx_col)))
+            found  <- FALSE
+            for (nm in intersect(cols, names(longer))) {
+                now <- open[[nm]] & !is.na(longer[[nm]])
+                if (!any(now)) next
+                found        <- TRUE
+                filled[[nm]] <- replace_rows(filled[[nm]], which(now), longer[[nm]][now])
+                lost[[nm]]   <- lost[[nm]] | now
+                open[[nm]]   <- open[[nm]] & !now
+            }
+            if (!found) break
+        }
+        open <- Map(function(x, after) x & !after, open, after_known)
+    }
+
+    is_lost <- Reduce(`|`, lost, rep(FALSE, length(rows)))
+    if (any(is_lost) && !is.null(forge)) {
+        # A recipe step can fail when all values are missing. Then it reads the lag.
+        same    <- quietly(vctrs::vec_equal(forge(filled, rows), forge(slice, rows), na_equal = TRUE))
+        is_lost <- is_lost & !(same %||% FALSE)
+    }
+    is_lost <- which(is_lost)
+    if (length(is_lost) == 0) return(none)
+    list(rows = rows[is_lost], cols = names(Filter(function(x) any(x[is_lost]), lost)))
+}
+
+# TRUE for the rows whose value of a predictor needs no older rows than the series
+# has. `x` is the predictor in new_data: it was computed from the whole series, but
+# before the forecast, so a lag of a later row is NA. A row can be computed when
+# new_data has its value, or has one for a row before it and none from there on. The lags of
+# a young series are missing from the first row on.
+has_older_rows <- function(x, ids) {
+    known <- !is.na(x)
+    ret   <- known
+    for (r in split(seq_along(ids), ids)) {
+        ret[r] <- known[r] | (cummax(known[r]) == 1 & rev(cummax(rev(known[r]))) == 0)
+    }
+    ret
+}
+
+# `n` made-up rows before the rows of `data`, for each of `add_ids`: repeated rows of
+# the series without missing values, on earlier dates. The outcome rises, so lags differ.
+add_older_rows <- function(data, ids, add_ids, n, y_var, idx_col = NULL) {
+    series <- split(seq_along(ids), ids)[add_ids]
+    older  <- vctrs::vec_slice(data, unlist(lapply(series, rep_len, length.out = n), use.names = FALSE))
+
+    for (nm in names(older)) {
+        gaps <- is.atomic(older[[nm]]) && is.null(dim(older[[nm]])) && anyNA(older[[nm]])
+        if (gaps && !all(is.na(data[[nm]]))) {
+            older[[nm]][is.na(older[[nm]])] <- data[[nm]][!is.na(data[[nm]])][1]
+        }
+    }
+    older[[y_var]] <- older[[y_var]] + (1 + abs(older[[y_var]])) * rep(seq_len(n) / n, length(add_ids))
+
+    idx_col <- recursive_index_col(data, idx_col)
+    if (!is.null(idx_col)) {
+        older[[idx_col]] <- do.call(c, unname(lapply(series, function(r) earlier_dates(data[[idx_col]][r], n))))
+    }
+    dplyr::bind_rows(older, data)
+}
+
+# `n` dates before the first of `x`, with the same step. Months, quarters and years
+# have no fixed length.
+earlier_dates <- function(x, n) {
+    first <- min(x)
+    back  <- n:1
+    if (inherits(x, c("Date", "POSIXct"))) {
+        months    <- stats::median(diff(sort(12 * lubridate::year(x) + lubridate::month(x))))
+        month_end <- all(lubridate::mday(x) == lubridate::days_in_month(x))
+        if (months >= 1 && (month_end || length(unique(lubridate::mday(x))) == 1)) {
+            shift <- lubridate::days(if (month_end) 1 else 0)
+            return(lubridate::add_with_rollback(first + shift, lubridate::period(month = -months * back)) - shift)
+        }
+    }
+    steps <- diff(sort(unique(as.numeric(x))))
+    first - back * (if (length(steps) > 0) stats::median(steps) else 1)
+}
+
+warn_recursive_short_tail <- function(cols, ids = NULL, ids_without_tail = NULL) {
+    no_tail <- intersect(ids, ids_without_tail)
+    msg <- c(
+        paste0(
+            "Recursive predictions", if (!is.null(ids)) paste0(" for id ", format_recursive_ids(ids)),
+            " used missing lags, because `train_tail` has too few rows for ", format_recursive_ids(cols), "."
+        ),
+        "i" = paste(
+            "The model or its recipe accepts missing predictors, so these predictions are not NA, but they can be wrong.",
+            "`train_tail` needs at least as many rows", if (!is.null(ids)) "for each id", "as the longest lag or window in `transform`.",
+            "If a series is shorter than that, `transform` must fill in its lags as they are filled in `new_data`."
+        )
+    )
+    if (length(no_tail) > 0) {
+        msg <- c(msg, "i" = paste0("`train_tail` has no rows for id ", format_recursive_ids(no_tail), "."))
+    }
+    rlang::warn(msg, class = "fc_recursive_short_tail")
 }
 
 # Integer or logical (all NA) outcome columns become double, so that
