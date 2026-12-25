@@ -401,16 +401,20 @@ warn_pooled_mase <- function(calibration_data, metric_set, acc_by_id) {
     pooling <- function(cal) {
         if (!is.data.frame(cal) || ncol(cal) == 0) return("none")
         id_cols <- calibration_id_cols(cal)
-        # Each resample gets its own MASE, so look for several series in one
-        if (is_resampled_calibration(cal)) cal <- cal[cal$.resample %in% cal$.resample[1], ]
+        # Each resample gets its own MASE, so look for several series within any
+        # of them: a series can start or end between two resamples
+        origin  <- if (is_resampled_calibration(cal)) ".resample"
         # calc_accuracy_2() groups by the id column when there is exactly one.
         # An id with repeated timestamps still holds several series.
         if (acc_by_id && length(id_cols) == 1) {
-            within_id <- anyDuplicated(cal[c(names(cal)[1], id_cols)]) > 0
+            within_id <- anyDuplicated(cal[c(names(cal)[1], id_cols, origin)]) > 0
             return(if (within_id) "within_id" else "none")
         }
-        several_ids <- any(purrr::map_lgl(cal[id_cols], ~ dplyr::n_distinct(.x) > 1))
-        if (several_ids || anyDuplicated(cal[[1]]) > 0) "global" else "none"
+        several_ids <- any(purrr::map_lgl(id_cols, function(col) {
+            pairs <- dplyr::distinct(cal[c(col, origin)])
+            if (is.null(origin)) nrow(pairs) > 1 else anyDuplicated(pairs[[origin]]) > 0
+        }))
+        if (several_ids || anyDuplicated(cal[c(names(cal)[1], origin)]) > 0) "global" else "none"
     }
 
     pooled <- purrr::map_chr(calibration_data, pooling)
