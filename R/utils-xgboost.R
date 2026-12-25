@@ -106,6 +106,11 @@ xgboost_predict <- function(object, newdata, ...) {
         objective <- object$params$objective
         num_class <- object$params$num_class
     }
+
+    # xgboost does not store an objective that is a function. Its predictions
+    # are then used as they are, as parsnip does.
+    if (!is.character(objective)) return(res)
+
     x = switch(
         objective,
         "reg:linear" = , "reg:logistic" = , "binary:logistic" = res,
