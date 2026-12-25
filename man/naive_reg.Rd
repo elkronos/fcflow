@@ -109,6 +109,11 @@ monthly data. \code{"daily"}, \code{"weekly"} and \code{"yearly"} also work.
 
 A season is a whole number of observations, so fcflow rounds the period.
 
+In panel data, \code{"auto"} or a phrase counts the dates of all series together, as series with
+gaps complete each other. Monthly series are counted by month, also when some have the first
+and others the last day. Series on different days, such as Mondays and Tuesdays, are counted
+separately. One period applies to all series, so the model warns when these counts differ.
+
 \strong{Regressors}
 
 These models are univariate. They ignore predictors other than the date and

@@ -80,6 +80,12 @@ parse_period_from_index.default <- function(data, period) {
 
 #' @export
 parse_period_from_index.data.frame <- function(data, period) {
+    parse_period(data, period)
+}
+
+# parse_period_from_index() for one model of several series: `group` is the
+# series of each row, or NULL
+parse_period <- function(data, period, group = NULL) {
 
     period <- switch_period(period)
 
@@ -89,7 +95,7 @@ parse_period_from_index.data.frame <- function(data, period) {
             period <- tolower(period)
             if (period != "none") {
                 idx     <- data %>% timetk::tk_index()
-                period  <- index_frequency(sort(unique(idx)), period)
+                period  <- index_frequency(if (is.null(group)) sort(unique(idx)) else idx, period, group)
             } else {
                 # period = "none"
                 message("Using period = 1 (no seasonal period).")
@@ -112,7 +118,15 @@ parse_period_from_index.data.frame <- function(data, period) {
 # give 6, 12, 12 and 6 rows per year, and a period of 9. Here the median leaves
 # out the first and last period. With fewer than three periods, the fullest
 # one counts, or the first full period from the first date.
-index_frequency <- function(idx, period) {
+#
+# With several series, `idx` holds the dates of all rows and `group` the series
+# of each row.
+index_frequency <- function(idx, period, group = NULL) {
+
+    if (!is.null(group)) {
+        group <- group[!is.na(idx)]
+        idx   <- idx[!is.na(idx)]
+    }
 
     # timetk knows the periods of dates only. Both classes count in years.
     if (inherits(idx, c("yearmon", "yearqtr"))) {
@@ -120,23 +134,26 @@ index_frequency <- function(idx, period) {
         idx    <- as.Date(sprintf("%04d-%02d-01", months %/% 12, months %% 12 + 1))
     }
 
-    if (!inherits(idx, c("Date", "POSIXct")) || length(idx) <= 1) {
-        return(timetk::tk_get_frequency(idx, period, message = TRUE))
+    dates <- if (is.null(group)) idx else sort(unique(idx))
+    if (!inherits(dates, c("Date", "POSIXct")) || length(dates) <= 1) {
+        return(timetk::tk_get_frequency(dates, period, message = TRUE))
     }
 
-    result <- index_period(idx, period)
+    result <- index_period(dates, period)
+    if (!is.null(group)) result <- panel_period(result, dates, match(idx, dates), match(group, unique(group)), period)
     message("frequency = ", result$freq, result$text)
     result$freq
 }
 
 # The period of the sorted, unique dates `idx` of one series: `freq`, the number
-# of rows, the `unit` it was counted in (NULL when the data has no season) and
-# the `text` that explains it
+# of rows, the `unit` it was counted in (NULL when the data has no season),
+# `short` when "auto" fell back on a shorter season than usual, for lack of data,
+# and the `text` that explains it
 index_period <- function(idx, period) {
 
     clock  <- steady_clock(idx)
-    result <- function(freq, unit) {
-        list(freq = freq, unit = unit, text = paste(" observations per", unit))
+    result <- function(freq, unit, short = FALSE) {
+        list(freq = freq, unit = unit, short = short, text = paste(" observations per", unit))
     }
 
     if (period != "auto") return(result(count_rows(clock, period)$freq, period))
@@ -158,9 +175,159 @@ index_period <- function(idx, period) {
     for (unit in template$frequency[row - 0:1]) {
         if (is.na(unit)) next
         count <- count_rows(clock, unit)
-        if (count$rows >= 3 * count$freq) return(result(count$freq, unit))
+        if (count$rows >= 3 * count$freq) return(result(count$freq, unit, unit != template$frequency[row]))
     }
     list(freq = 1, text = " (Number of observations insufficient for higher frequencies.")
+}
+
+# The period of several series, given the period `together` of all their sorted
+# `dates`. Each row has the `slot` of its date in `dates` and its series `group`.
+#
+# The dates of all series together show the season best, as short series and ones
+# with gaps complete each other. That fails only for series that never have a row
+# on each other's days: Mondays and Tuesdays are two rows a week together, and one
+# in each series. So `together` stays the result unless most rows clearly belong
+# to such different calendars.
+panel_period <- function(together, dates, slot, group, period) {
+
+    calendars <- panel_calendars(dates, slot, group)
+    if (length(calendars) == 0) return(together)
+
+    counts <- lapply(calendars, index_period, period)
+    n_rows <- lengths(calendars)
+    if (period == "auto") {
+        # The season of the calendars with enough data for it. The others count
+        # in the same unit, and not in the shorter one of a series on its own.
+        short <- vapply(counts, function(x) !isFALSE(x$short), logical(1))
+        if (any(short) && !all(short)) {
+            units <- vapply(counts[!short], function(x) x$unit, character(1))
+            unit  <- names(which.max(tapply(n_rows[!short], units, sum)))
+            counts[short] <- lapply(calendars[short], index_period, unit)
+        }
+    }
+    freq <- vapply(counts, function(x) x$freq, numeric(1))
+    if (period == "auto" && all(freq == 1)) return(counts[[1]])
+
+    # A calendar shorter than the period does not tell. "auto" gives 1 for it.
+    known <- mapply(function(x, result) {
+        days <- if (!is.null(result$unit)) unit_days(result$unit)
+        secs <- as.numeric(as.POSIXct(x))
+        !is.null(days) && (period != "auto" || result$freq > 1) &&
+            diff(range(secs)) + stats::median(diff(secs)) >= 0.99 * days * 86400
+    }, calendars, counts)
+    if (!any(known)) return(together)
+    counts <- counts[known]
+    freq   <- freq[known]
+
+    # The count of the most rows. Counts such as 4 and 5 Mondays per month, or 48
+    # and 52 weeks per year in a series with gaps, are the same season.
+    votes  <- tapply(n_rows[known], freq, sum)
+    usual  <- as.numeric(names(votes)[max(which(votes == max(votes)))])
+    result <- counts[[match(usual, freq)]]
+    slack  <- if (unit_days(result$unit) >= 28 && max(freq) > 3) 1 else 0
+    units  <- unique(vapply(counts, function(x) x$unit, character(1)))
+    if (diff(range(freq)) == 0) return(result)
+    if (length(units) == 1 && diff(range(freq)) <= max(slack, 0.2 * max(freq))) return(result)
+
+    rlang::warn(c(
+        paste0("The series have different numbers of rows per season: ", paste(sort(unique(freq)), collapse = ", "), "."),
+        "x" = paste0("The model uses one period for all series, ", usual, " rows, which does not fit the others."),
+        "i" = "Fit the series with different time scales in separate models, for example with `fc_nested_fit()`."
+    ), class = "fc_mixed_periods")
+    result
+}
+
+# The dates of each calendar of a panel. An empty list when all series have the
+# same calendar, or when this is not certain.
+panel_calendars <- function(dates, slot, group) {
+
+    # One row per series and date, sorted
+    row    <- sort(unique((group - 1) * length(dates) + slot)) - 1
+    group  <- row %/% length(dates) + 1
+    slot   <- row %% length(dates) + 1
+    n_rows <- tabulate(group)
+    share  <- function(test) tabulate(group[test], length(n_rows)) / n_rows
+
+    # Series with at most one row a month are compared by month, as some have the
+    # last day of it and others the first. Next to other series, they need a clear
+    # yearly pattern, and dates that the other series do not have.
+    lt      <- as.POSIXlt(dates)
+    month   <- (lt$year * 12 + lt$mon)[slot]
+    monthly <- share(c(FALSE, diff(group) == 0 & diff(month) == 0)) == 0
+    if (!all(monthly)) {
+        yearly  <- share(usual_rows(month, group, 12)) > 0
+        monthly <- monthly & yearly & share(slot %in% slot[!monthly[group]]) < 0.5
+    }
+    rows   <- which(monthly[group])
+    months <- split_calendars(month[rows], group[rows], 12)
+    # Short series complete each other. One to three rows show no time scale.
+    if (all(monthly) && length(months) < 2 && sum(n_rows[n_rows > 3]) >= length(slot) / 2) months <- list(rows)
+
+    # Clock time, so that a day with a time change is one day. Data within the
+    # day can be too short to compare its weeks.
+    secs  <- as.numeric(if (inherits(dates, "POSIXct")) lubridate::force_tz(dates, "UTC") else as.POSIXct(dates))
+    rest  <- which(!monthly[group])
+    weeks <- split_calendars(secs[slot[rest]], group[rest], 14 * 86400)
+    if (length(weeks) == 0) weeks <- split_calendars(secs[slot[rest]], group[rest], 86400)
+
+    if (sum(lengths(months), lengths(weeks)) < length(slot) / 2) return(list())
+    calendars <- c(
+        lapply(months, function(i) {
+            x <- sort(unique(month[rows[i]]))
+            as.Date(sprintf("%04d-%02d-01", x %/% 12 + 1900, x %% 12 + 1))
+        }),
+        lapply(weeks, function(i) dates[sort(unique(slot[rest[i]]))])
+    )
+    calendars <- calendars[lengths(calendars) > 2]
+    # One calendar has the dates of all series, except for months with two dates
+    if (length(calendars) == 1 && (length(months) == 0 || length(calendars[[1]]) == length(dates))) return(list())
+    # The calendars with the most rows are enough to find the usual count
+    calendars[utils::head(order(-lengths(calendars)), 50)]
+}
+
+# Splits the rows of several series into calendars: series have the same one when
+# they share a position of the `cycle` at which they usually have a row, such as
+# the Monday. Gives the rows of each calendar, without the few rows at a position of
+# another one, such as a Monday moved to Tuesday, and without series that have no
+# clear pattern. An empty list when these have most rows.
+split_calendars <- function(time, group, cycle) {
+
+    usual <- usual_rows(time, group, cycle)
+    clear <- group %in% group[usual]
+    if (length(time) == 0 || sum(clear) < length(time) / 2) return(list())
+
+    position  <- round(time %% cycle, 3)
+    position  <- match(position, unique(position))
+    # Each position starts as a calendar, and each different pattern joins some
+    calendar  <- seq_len(max(position))
+    for (pattern in unique(split(position[usual], group[usual]))) {
+        joined <- unique(calendar[pattern])
+        if (length(joined) > 1) calendar[calendar %in% joined] <- joined[1]
+    }
+    own  <- calendar[position[usual]][match(group, group[usual])]
+    keep <- clear & (calendar[position] == own | !position %in% position[usual])
+    unname(split(which(keep), own[keep]))
+}
+
+# TRUE for the rows at a position of the `cycle` at which their series usually has
+# one: in more than 60% of its cycles, and at least two. All FALSE for series that
+# have fewer than four such rows, or a fifth of their rows elsewhere. The rows are
+# in the order of `group`, and of `time` within it.
+usual_rows <- function(time, group, cycle) {
+
+    if (length(time) == 0) return(logical(0))
+    position <- round(time %% cycle, 3)
+    key      <- (group - 1) * length(time) + match(position, unique(position))
+    key      <- match(key, unique(key))
+    first    <- time[match(group, group)]
+    last     <- time[(length(group):1)[match(group, rev(group))]]
+    # How often the position occurs between the first and last row of the series
+    n_cycles <- floor((last - position) / cycle + 1e-6) - ceiling((first - position) / cycle - 1e-6) + 1
+    usual    <- n_cycles >= 2 & tabulate(key)[key] > 0.6 * n_cycles
+
+    n_usual  <- tabulate(group[usual], max(group))
+    n_known  <- tabulate(group[n_cycles >= 2], max(group))
+    usual & (n_usual >= 4 & n_usual > 0.8 * n_known)[group]
 }
 
 # `freq`, the number of rows per `unit` in the dates `idx` of a steady_clock(),

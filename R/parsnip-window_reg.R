@@ -69,6 +69,11 @@
 #' 3. A time-based phrase, for example `"1 year"`, which gives 12 for monthly data.
 #'    `"yearly"`, `"weekly"` and `"daily"` also work.
 #'
+#' In panel data, a phrase counts the dates of all series together, as series with
+#' gaps complete each other. Monthly series are counted by month, also when some have the first
+#' and others the last day. Series on different days, such as Mondays and Tuesdays, are counted
+#' separately. One period applies to all series, so the model warns when these counts differ.
+#'
 #' __Regressors__
 #'
 #' These models are univariate. They ignore predictors other than the date and
@@ -313,7 +318,7 @@ window_function_fit_impl <- function(x, y, id = NULL,
         period = Inf
     } else {
         # A phrase such as "12 months" can give a median like 10.5 rows
-        period    <- round(parse_period_from_index(index_tbl, window_size))
+        period    <- round(parse_period(index_tbl, window_size, group = series_ids(predictor, id)))
     }
     idx_col   <- names(index_tbl)
     idx       <- timetk::tk_index(index_tbl)
