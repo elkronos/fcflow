@@ -561,7 +561,7 @@ smooth_fit_impl <- function(x, y, period = "auto",
 
     # XREGS
     # Clean names, get xreg recipe, process predictors
-    xreg_recipe <- create_xreg_recipe(predictor, prepare = TRUE)
+    xreg_recipe <- engine_xreg_recipe(predictor)
     xreg_matrix <- juice_xreg_recipe(xreg_recipe, format = "matrix")
     xreg_recipe <- drop_recipe_training_data(xreg_recipe)
 
@@ -756,7 +756,9 @@ smooth_predict_impl <- function(object, new_data, ...) {
 
     #PREDICTIONS
 
-    if (is.null(xreg_recipe)){
+    xreg_matrix <- bake_xreg_recipe(xreg_recipe, new_data, format = "matrix")
+
+    if (is.null(xreg_matrix)){
         newdata <- add_outlier_columns(NULL, model, h_horizon)
         preds   <- if (is.null(newdata)) {
             as.numeric(greybox::forecast(model, h = h_horizon, ...)$mean)
@@ -764,7 +766,6 @@ smooth_predict_impl <- function(object, new_data, ...) {
             as.numeric(greybox::forecast(model, h = h_horizon, newdata = newdata, ...)$mean)
         }
     } else {
-        xreg_matrix <- bake_xreg_recipe(xreg_recipe, new_data, format = "matrix")
         xreg_matrix <- if (is.null(object$extras$xreg_names)) {
             rename_es_regressors(xreg_matrix)
         } else {
@@ -783,7 +784,7 @@ smooth_predict_impl <- function(object, new_data, ...) {
         }
         xreg_matrix <- add_outlier_columns(xreg_matrix, model, h_horizon)
 
-        preds <- as.numeric(greybox::forecast(model, h = h_horizon, newdata = xreg_matrix, ...)$mean)
+        preds <- forecast_with_regressors(model, h_horizon, xreg_matrix, ...)
     }
 
     return(preds)

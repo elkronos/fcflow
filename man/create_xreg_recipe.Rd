@@ -48,7 +48,10 @@ The recipe has these steps:
 \item Clean the column names.
 \item Remove constant columns.
 \item Convert ordered factors to unordered factors.
-\item Convert factor and character columns to dummy variables.
+\item Convert factor and character columns to dummy variables. A factor level that
+\code{data} declares but does not use counts as a new level: processing a row with it
+gives missing values and a warning. A factor with only one level in use is a
+constant column, which step 2 removes: another level then only gives a warning.
 \item Remove date columns.
 \item Remove columns that are constant after the earlier steps.
 }

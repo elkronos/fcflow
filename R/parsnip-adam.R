@@ -450,7 +450,7 @@ adam_fit_impl <- function(x, y, period = "auto", p = 0, d = 0, q = 0, P = 0, D =
     # # XREGS
     # # Clean names, get xreg recipe, process predictors
 
-    xreg_recipe <- create_xreg_recipe(predictor, prepare = TRUE)
+    xreg_recipe <- engine_xreg_recipe(predictor)
     xreg_tbl    <- juice_xreg_recipe(xreg_recipe, format = "tbl")
     xreg_recipe <- drop_recipe_training_data(xreg_recipe)
     xreg_names  <- safe_smooth_names(colnames(xreg_tbl), outliers = args[["outliers"]])
@@ -622,6 +622,26 @@ rename_formula_vars <- function(formula, from, to) {
     stats::as.formula(renamed_formula, env = rlang::f_env(formula))
 }
 
+# The forecast of an adam model for the regressors in `newdata`. smooth drops the
+# rows with a missing regressor, such as the dummy of a new factor level, and
+# gives every later row the forecast of the next one. These rows get NA here, and
+# the others their own forecast: a regressor only changes the forecast of its row,
+# unless the formula transforms it, for example with a lag.
+forecast_with_regressors <- function(model, h, newdata, ...) {
+    is_missing <- is.na(as.matrix(newdata))
+    if (any(is_missing)) {
+        newdata[is_missing] <- 0
+        terms <- tryCatch(stats::formula(model)[[3]], error = function(e) quote(.))
+        used  <- intersect(all.vars(terms), colnames(newdata))
+        if (length(used) > 0) is_missing <- is_missing[, used, drop = FALSE]
+        is_missing <- rowSums(is_missing) > 0
+        if (!all(all.names(terms) %in% c("+", ".", used, "trend"))) is_missing <- cumsum(is_missing) > 0
+    }
+    preds <- as.numeric(greybox::forecast(model, h = h, newdata = newdata, ...)$mean)
+    preds[which(is_missing)] <- NA
+    preds
+}
+
 #' Bridge prediction function for ADAM models
 #'
 #' @inheritParams parsnip::predict.model_fit
@@ -645,7 +665,7 @@ Adam_predict_impl <- function(object, new_data, ...) {
 
     # PREDICTIONS
     if (!is.null(xreg_tbl)) {
-        preds_forecast <- greybox::forecast(model, h = h_horizon, newdata = xreg_tbl, ...)$mean %>% as.vector()
+        preds_forecast <- forecast_with_regressors(model, h_horizon, xreg_tbl, ...)
     } else {
         preds_forecast <- greybox::forecast(model, h = h_horizon, ...)$mean %>% as.vector()
     }
@@ -816,7 +836,7 @@ auto_adam_fit_impl <- function(
 
     # # XREGS
     # # Clean names, get xreg recipe, process predictors
-    xreg_recipe <- create_xreg_recipe(predictor, prepare = TRUE)
+    xreg_recipe <- engine_xreg_recipe(predictor)
     xreg_tbl    <- juice_xreg_recipe(xreg_recipe, format = "tbl")
     xreg_recipe <- drop_recipe_training_data(xreg_recipe)
     xreg_names  <- safe_smooth_names(colnames(xreg_tbl), outliers = args[["outliers"]])
@@ -1055,7 +1075,7 @@ Auto_adam_predict_impl <- function(object, new_data, ...) {
 
     # PREDICTIONS
     if (!is.null(xreg_tbl)) {
-        preds_forecast <- greybox::forecast(model, h = h_horizon, newdata = xreg_tbl, ...)$mean %>% as.vector()
+        preds_forecast <- forecast_with_regressors(model, h_horizon, xreg_tbl, ...)
     } else {
         preds_forecast <- greybox::forecast(model, h = h_horizon, ...)$mean %>% as.vector()
     }

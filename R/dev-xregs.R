@@ -29,7 +29,10 @@
 #' 1. Clean the column names.
 #' 2. Remove constant columns.
 #' 3. Convert ordered factors to unordered factors.
-#' 4. Convert factor and character columns to dummy variables.
+#' 4. Convert factor and character columns to dummy variables. A factor level that
+#'    `data` declares but does not use counts as a new level: processing a row with it
+#'    gives missing values and a warning. A factor with only one level in use is a
+#'    constant column, which step 2 removes: another level then only gives a warning.
 #' 5. Remove date columns.
 #' 6. Remove columns that are constant after the earlier steps.
 #'
@@ -181,6 +184,10 @@ bake_xreg_recipe <- function(recipe, new_data, format = c("tbl", "matrix")) {
     format      <- format[1]
 
     if (!is.null(xreg_recipe)) {
+        warn_constant_levels(xreg_recipe, new_data)
+        # The models were fit without regressors
+        if (inherits(xreg_recipe, "fc_no_regressors")) return(NULL)
+
         xreg_baked <- xreg_recipe %>% recipes::bake(new_data)
 
         if (format == "tbl") {
@@ -212,10 +219,18 @@ xreg_as_matrix <- function(data) {
     mat
 }
 
+# The xreg recipe that a fitted model keeps. For a constant factor with other
+# levels as the only regressor, create_xreg_recipe() gives NULL. The model keeps
+# the recipe, for bake_xreg_recipe() to warn about these levels in new data.
+engine_xreg_recipe <- function(data) {
+    prepare_xreg_recipe_from_predictors(data, keep_constant_factor = TRUE)
+}
+
 prepare_xreg_recipe_from_predictors <- function(data, prepare = TRUE,
                                                 clean_names = TRUE,
                                                 dummy_encode = TRUE,
-                                                one_hot = FALSE) {
+                                                one_hot = FALSE,
+                                                keep_constant_factor = FALSE) {
 
     xregs <- TRUE
     if (ncol(data) == 1) {
@@ -232,6 +247,18 @@ prepare_xreg_recipe_from_predictors <- function(data, prepare = TRUE,
     }
 
     if (xregs) {
+
+        # A declared level without training rows gets no coefficient. Kept, its
+        # dummy column is constant and removed, so that a forecast for the level
+        # silently is that of the first level. As the first level, it leaves
+        # dummies that add up to 1. Without it, step_dummy() treats the
+        # level as a new one: a warning and NA.
+        constant_factor <- FALSE
+        if (dummy_encode) {
+            declared        <- vapply(data, nlevels, integer(1))
+            data            <- drop_unused_levels(data)
+            constant_factor <- any(declared > 1 & vapply(data, nlevels, integer(1)) == 1)
+        }
 
         recipe_spec <- tryCatch({
 
@@ -309,7 +336,11 @@ prepare_xreg_recipe_from_predictors <- function(data, prepare = TRUE,
         # window): return NULL so the engines fit without xreg
         if (prepare && !is.null(recipe_spec) && ncol(recipes::bake(recipe_spec, new_data = NULL)) == 0) {
             inform_no_xregs()
-            recipe_spec <- NULL
+            if (keep_constant_factor && constant_factor) {
+                class(recipe_spec) <- c("fc_no_regressors", class(recipe_spec))
+            } else {
+                recipe_spec <- NULL
+            }
         }
 
     } else {
@@ -318,6 +349,30 @@ prepare_xreg_recipe_from_predictors <- function(data, prepare = TRUE,
 
     return(recipe_spec)
 
+}
+
+# droplevels() for the factor columns that need it
+drop_unused_levels <- function(data) {
+    is_unused <- vapply(data, function(x) is.factor(x) && !all(levels(x) %in% x), logical(1))
+    data[is_unused] <- lapply(data[is_unused], droplevels)
+    data
+}
+
+# A factor with one level in the training data is a constant column, which the
+# recipe removes. The model cannot tell the other levels from that one.
+warn_constant_levels <- function(recipe, new_data) {
+    for (col in intersect(names(recipe$orig_lvls), names(new_data))) {
+        trained <- recipe$orig_lvls[[col]]
+        if (!isTRUE(trained$factor) || length(trained$values) != 1) next
+        new <- setdiff(as.character(new_data[[col]]), c(trained$values, NA))
+        if (length(new) == 0) next
+        rlang::warn(c(
+            paste0("There are new levels in `", col, "`: ", paste0('"', new, '"', collapse = ", "), "."),
+            "x" = paste0("The training data has only the level \"", trained$values, "\", so the model leaves `", col, "` out."),
+            "i" = "The forecast for the new levels is the same as for that level."
+        ), class = "fc_constant_levels")
+    }
+    invisible(NULL)
 }
 
 # Column selector for the steps of the xreg recipe. A step keeps its
