@@ -923,7 +923,7 @@ fit_adam_distributions <- function(args) {
             }
         )
         if (is.null(fit)) next
-        score <- criterion(fit)
+        score <- if (inherits(fit, "adamCombined")) combined_adam_ic(fit) else criterion(fit)
         if (!is.finite(score)) score <- Inf
         if (is.null(best) || score < best_score) {
             best       <- fit
@@ -944,6 +944,13 @@ fit_adam_distributions <- function(args) {
         ), class = "fc_adam_distribution_failed")
     }
     best
+}
+
+# A combined model ("CCC") has no likelihood, and so no information criterion
+# of its own. As auto.adam() does, use the weighted mean of its models.
+combined_adam_ic <- function(fit) {
+    finite <- is.finite(fit$ICs)
+    sum(fit$ICs[finite] * fit$ICw[finite])
 }
 
 # Maximum ARIMA orders that smooth::auto.adam() searches by default
