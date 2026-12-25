@@ -8,7 +8,8 @@ recursive(object, transform, train_tail, id = NULL, chunk_size = 1, ...)
 }
 \arguments{
 \item{object}{A fitted parsnip model (\code{model_fit}) or \code{workflow}. Fit a parsnip model with a
-formula: \code{recursive()} does not accept models from \code{fit_xy()}.}
+formula: \code{recursive()} does not accept models from \code{fit_xy()}. It also does not accept
+workflows with a tailor postprocessor.}
 
 \item{transform}{A function with one argument, \code{data}, that returns the data with the lags
 and other features (see Examples). \code{predict()} runs it after each step.

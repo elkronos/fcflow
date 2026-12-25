@@ -6,7 +6,8 @@
 #' lag. You do not need it when the smallest lag is at least as long as the forecast horizon.
 #'
 #' @param object A fitted parsnip model (`model_fit`) or `workflow`. Fit a parsnip model with a
-#'  formula: `recursive()` does not accept models from `fit_xy()`.
+#'  formula: `recursive()` does not accept models from `fit_xy()`. It also does not accept
+#'  workflows with a tailor postprocessor.
 #' @param transform A function with one argument, `data`, that returns the data with the lags
 #'  and other features (see Examples). `predict()` runs it after each step.
 #'
@@ -281,6 +282,8 @@ recursive.workflow <- function(object, transform, train_tail, id = NULL, chunk_s
     # object$fit$fit$fit$spec[["transform"]] <- .prepare_transform(transform)
     # object$fit$fit$fit$spec[["train_tail"]] <- train_tail
 
+    check_recursive_postprocessor(object)
+
     mld         <- object %>% workflows::extract_mold()
     y_var       <- names(mld$outcomes)
 
@@ -531,6 +534,8 @@ predict_recursive_workflow <- function(object, new_data, type = NULL, opts = lis
         rlang::abort("Workflow has not yet been trained. Do you need to call `fit()`?")
     }
 
+    check_recursive_postprocessor(workflow)
+
     fit <- workflow$fit$fit
 
     # Check date order on the raw new_data. The forged predictors often do
@@ -763,6 +768,8 @@ predict_recursive_panel_workflow <- function(object, new_data, type = NULL, opts
     if (!workflow$trained) {
         rlang::abort("Workflow has not yet been trained. Do you need to call `fit()`?")
     }
+
+    check_recursive_postprocessor(workflow)
 
     # Check date order on the raw new_data. The forged predictors often do
     # not include the date column.
@@ -1006,6 +1013,18 @@ check_recursive_id <- function(id, train_tail) {
         cli::cli_abort(c(
             "`id` is not a column of `train_tail`: {.val {id}}.",
             i = "The columns of `train_tail` are {.val {names(train_tail)}}."
+        ), call = NULL)
+    }
+    invisible(NULL)
+}
+
+# Recursion predicts with the parsnip fit of a workflow, so a tailor would be
+# skipped. fc_forecast() stops for the same workflows.
+check_recursive_postprocessor <- function(object) {
+    if ("tailor" %in% names(object$post$actions)) {
+        rlang::abort(c(
+            "Workflows with a tailor postprocessor are not supported.",
+            i = "Recursive predictions would skip the postprocessor. Remove it with `workflows::remove_tailor()`."
         ), call = NULL)
     }
     invisible(NULL)
