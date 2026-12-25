@@ -101,6 +101,8 @@ plot_fc_residuals <- function(.data,
 
     data_prepared <- .data %>%
         # dplyr::ungroup() %>%
+        # ifelse() would take the codes of a factor
+        dplyr::mutate(.model_desc = as.character(.model_desc)) %>%
         dplyr::mutate(.model_desc = ifelse(!is.na(.model_id), stringr::str_c(.model_id, "_", .model_desc), .model_desc)) %>%
         dplyr::mutate(.model_desc = ifelse(is.na(.type), stringr::str_c("(ERROR) ", .model_desc), .model_desc)) %>%
         dplyr::mutate(.model_desc = .model_desc %>% stringr::str_trunc(width = .env$.legend_max_width)) %>%

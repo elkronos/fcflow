@@ -795,6 +795,8 @@ inform_h_inside_data <- function(calibration_data, actual_data, refit_range) {
 # Relabel actual rows bound by the first model
 label_actual_rows <- function(x) {
     if (".key" %in% names(x) && "actual" %in% x$.key) {
+        # ifelse() would take the codes of a factor
+        if (is.factor(x$.model_desc)) x$.model_desc <- as.character(x$.model_desc)
         if (is_tbl_df_class(x) && all(c(".model_desc", ".model_id") %in% names(x))) {
             is_actual     <- x$.key == "actual"
             x$.model_desc <- ifelse(is_actual, "ACTUAL", x$.model_desc)
