@@ -107,7 +107,10 @@ test_that("rows that get the same date in the recipe keep their own values", {
         expect_equal(cal$data$.actual, weeks$value[rows])
         expect_equal(cal$data$.prediction, lags[rows])
     }
-    part <- cal_of(wf, weeks[36, ])$data
+    expect_warning(
+        part <- cal_of(wf, weeks[36, ])$data,
+        "had several for the same series and date", class = "fc_no_fitted_value"
+    )
     expect_true(is.na(part$.prediction))
 })
 
@@ -121,6 +124,13 @@ test_that("a refit on unsorted data keeps the values of rows with the same date"
     expect_equal(cal$type, "Fitted")
     expect_equal(cal$data$.actual, shuffled$value)
     expect_equal(cal$data$.prediction, wf$fit$fit$fit$data$.fitted)
+    # In another order, the rows of a month cannot be told apart
+    expect_warning(cal <- cal_of(wf, weeks)$data, class = "fc_no_fitted_value")
+    expect_equal(cal$.actual, weeks$value)
+    several <- duplicated(cal[c("id", "date")]) | duplicated(cal[c("id", "date")], fromLast = TRUE)
+    expect_true(all(is.na(cal$.prediction[several])))
+    fitted <- wf$fit$fit$fit$data$.fitted[match(paste(weeks$id, weeks$date), paste(shuffled$id, shuffled$date))]
+    expect_equal(cal$.prediction[!several], fitted[!several])
 })
 
 test_that("a test set that starts in the last training period is not in-sample", {

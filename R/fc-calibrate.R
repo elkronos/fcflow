@@ -847,7 +847,7 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ...) {
                     residual_tbl[[1]]      <- seen$shown
                     names(residual_tbl)[1] <- idx_var_text
 
-                    warn_other_actuals(object, test_data, residual_tbl$.actual)
+                    warn_other_actuals(object, model_outcome(object, test_data), residual_tbl$.actual)
 
                     # Recompute residuals on the data scale. Some bridges store
                     # residuals on a relative or Box-Cox scale (multiplicative ETS,
@@ -948,36 +948,44 @@ model_seen_dates <- function(object, data, date_name, recipe_order = FALSE) {
 
 # In-sample calibration compares the stored fitted values with the stored
 # training outcome. Warn when test_data has other values for these dates: a
-# revised series, or another series with the same dates.
-warn_other_actuals <- function(object, test_data, stored) {
+# revised series, or another series with the same dates. `given` is the outcome
+# of test_data from model_outcome(), and `rows` tells which rows have a stored one.
+warn_other_actuals <- function(object, given, stored, rows = rep(TRUE, length(stored))) {
 
-    given <- tryCatch(suppressWarnings(suppressMessages(model_outcome(object, test_data))), error = function(e) NULL)
+    given <- tryCatch(suppressWarnings(suppressMessages(given)), error = function(e) NULL)
     if (!is.numeric(given) || !is.numeric(stored) || length(given) != length(stored)) return(invisible(NULL))
 
-    both  <- !is.na(given) & !is.na(stored)
+    both  <- rows & !is.na(given) & !is.na(stored)
     n_off <- sum(outcome_values_differ(given[both], stored[both]))
     if (n_off == 0) return(invisible(NULL))
 
     model_desc <- tryCatch(get_model_description(object), error = function(e) "A model")
     rlang::warn(c(
-        paste0(model_desc, " was trained on the dates of `new_data`, but with other outcome values in ", n_off, " of ", sum(both), " rows."),
-        "x" = "The calibration uses the training values and the stored fitted values, not the outcome of `new_data`.",
+        paste0(
+            model_desc, " was trained on ", if (all(rows)) "the dates" else paste(sum(rows), "of the rows"),
+            " of `new_data`, but with other outcome values in ", n_off, " of ", sum(both), " rows."
+        ),
+        "x" = "The calibration of these rows uses the training values and the stored fitted values, not the outcome of `new_data`.",
         "i" = "Calibrate on the series the model was trained on, or refit the model with `fc_refit()`."
     ), class = "fc_other_actuals")
     invisible(NULL)
 }
 
 # The outcome of `data` as the model sees it, one value per row, or NULL when
-# this cannot be told
-model_outcome <- function(object, data) {
+# this cannot be told. With `forged`, the data processed by the workflow of a
+# model with a recipe, the values are in the order of its rows.
+model_outcome <- function(object, data, forged = NULL) {
 
     if (inherits(object, "workflow")) {
         mld   <- get_workflow_mold(object)
         steps <- mld$blueprint$recipe$steps
         # The training outcome also went through the steps with skip = TRUE
-        if (any(purrr::map_lgl(steps, ~ isTRUE(.x$skip) || is_row_order_step(.x)))) return(NULL)
-        forged <- hardhat::forge(data, mld$blueprint, outcomes = TRUE)
-        if (nrow(forged$outcomes) != nrow(data)) return(NULL)
+        if (any(purrr::map_lgl(steps, ~ isTRUE(.x$skip)))) return(NULL)
+        if (is.null(forged)) {
+            if (any(purrr::map_lgl(steps, is_row_order_step))) return(NULL)
+            forged <- hardhat::forge(data, mld$blueprint, outcomes = TRUE)
+            if (nrow(forged$outcomes) != nrow(data)) return(NULL)
+        }
         return(check_forged_outcome(forged, data, mld)$outcomes[[1]])
     }
 
@@ -1181,8 +1189,10 @@ match_changed_dates <- function(residual_tbl, stored_series, rows, series) {
 # models forecast from the end of each series whatever the date, so a row
 # inside its own series' training data must use the stored one-step fitted
 # value. Each row is checked against its own series' last training date:
-# - rows inside it take the stored fitted value for (date, id), or NA when
-#   the model has none (fits made before ids were saved, rows dropped at fit);
+# - rows inside it take the stored fitted value and the training outcome for
+#   (date, id), as single series do. Without a stored row (fits made before ids
+#   were saved, rows that the training data lacked) the prediction is NA, and
+#   .actual is the outcome of test_data;
 # - rows after it are predicted.
 calibrate_grouped_baseline <- function(object, test_data, id, idx_var_text, residual_tbl) {
 
@@ -1251,10 +1261,18 @@ calibrate_grouped_baseline <- function(object, test_data, id, idx_var_text, resi
         )
     } else {
         rlang::warn(paste0(unmatched_msg, "The model was fit before ids were saved; refit it."))
-        stored <- NULL
+        stored_rows <- rep(NA_integer_, length(in_sample))
+        stored      <- tibble::tibble(.stored_act = NA_real_, .stored = NA_real_)[stored_rows, ]
     }
 
-    if (all(in_sample) && has_ids) {
+    has_stored <- in_sample & !is.na(stored_rows)
+    if (any(has_stored)) {
+        warn_other_actuals(
+            object, model_outcome(object, test_data, test_rows$forged), stored$.stored_act, has_stored
+        )
+    }
+
+    if (all(has_stored)) {
         cal_data <- tibble::tibble(
             !! idx_var_text := test_rows$shown,
             .actual          = stored$.stored_act,
@@ -1269,7 +1287,19 @@ calibrate_grouped_baseline <- function(object, test_data, id, idx_var_text, resi
     cal_tbl  <- calc_residuals_by_prediction(object, test_data, idx_var_text, id)
     cal_data <- cal_tbl$.calibration_data[[1]]
 
-    cal_data$.prediction[in_sample] <- if (is.null(stored)) NA_real_ else stored$.stored[in_sample]
+    n_unknown <- sum(in_sample & !has_stored & !is.na(cal_data$.actual))
+    if (has_ids && n_unknown > 0) {
+        rlang::warn(c(
+            paste0(
+                n_unknown, " of ", length(in_sample), " rows of `new_data` are within the training dates of their series, but ",
+                get_model_description(object), " has no fitted value for them."
+            ),
+            i = "The training data did not have these rows, or it had several for the same series and date. Their predictions are NA."
+        ), class = "fc_no_fitted_value")
+    }
+
+    cal_data$.prediction[in_sample] <- stored$.stored[in_sample]
+    cal_data$.actual[has_stored]    <- stored$.stored_act[has_stored]
     if (any(!in_sample)) {
         # Positional (seasonal) forecasts must start at the first out-of-sample
         # row. The recipe can sort these rows too, so they are matched back.
