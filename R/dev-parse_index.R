@@ -88,7 +88,7 @@ parse_period_from_index.data.frame <- function(data, period) {
             period <- tolower(period)
             if (period != "none") {
                 idx     <- data %>% timetk::tk_index()
-                period  <- unique(idx) %>% sort() %>% index_frequency(period)
+                period  <- index_frequency(sort(unique(idx)), period)
             } else {
                 # period = "none"
                 message("Using period = 1 (no seasonal period).")
@@ -123,31 +123,22 @@ index_frequency <- function(idx, period) {
         return(timetk::tk_get_frequency(idx, period, message = TRUE))
     }
 
-    rows <- clock_change_rows(idx)
+    result <- index_period(idx, period)
+    message("frequency = ", result$freq, result$text)
+    result$freq
+}
 
-    count_rows <- function(unit) {
-        # floor_date() starts periods of several units again every month, day or
-        # hour: it cuts a year into 8 and 4 months for "8 months"
-        window <- period_windows(idx, unit)
-        bucket <- if (is.null(window) || window$n == 1) lubridate::floor_date(idx, unit) else window$number
-        n      <- as.vector(rowsum(rows, match(bucket, unique(bucket))))
-        if (length(n) < 3) {
-            # 11 + 11 months in two calendar years, or 12 from July to June:
-            # count the first 12 months from the first date
-            first <- if (!is.null(window)) sum(rows[window$number == 0]) else 0
-            return(min(max(n, first), window$most))
-        }
-        # Between two whole numbers, such as 13 and 14 weeks per quarter or
-        # days of 24 and 25 hours, the lower one: ets() drops a season of 13.5
-        count <- floor(stats::median(n[-c(1, length(n))]))
-        if (is.null(window) || window$n == 1) count else min(count, window$most)
-    }
-    inform <- function(freq, unit) {
-        message("frequency = ", freq, " observations per ", unit)
-        freq
+# The period of the sorted, unique dates `idx` of one series: `freq`, the number
+# of rows, the `unit` it was counted in (NULL when the data has no season) and
+# the `text` that explains it
+index_period <- function(idx, period) {
+
+    clock  <- steady_clock(idx)
+    result <- function(freq, unit) {
+        list(freq = freq, unit = unit, text = paste(" observations per", unit))
     }
 
-    if (period != "auto") return(inform(count_rows(period), period))
+    if (period != "auto") return(result(count_rows(clock, period)$freq, period))
 
     # "auto" follows timetk's time scale template: the usual period of the time
     # scale, or the next shorter one with fewer than three cycles of data
@@ -158,26 +149,76 @@ index_frequency <- function(idx, period) {
     # template that the user changed is followed. timetk also gives this scale to
     # half-yearly and 4-monthly data, whose season is the year.
     if (identical(template$time_scale[row], "year") && identical(template$frequency[row], "5 years")) {
-        per_year <- count_rows("1 year")
-        if (per_year > 1 && length(idx) >= 3 * per_year) return(inform(per_year, "1 year"))
-        message("frequency = 1 (Yearly data has no season within the year.")
-        return(1)
+        per_year <- count_rows(clock, "1 year")
+        if (per_year$freq > 1 && per_year$rows >= 3 * per_year$freq) return(result(per_year$freq, "1 year"))
+        return(list(freq = 1, text = " (Yearly data has no season within the year."))
     }
 
     for (unit in template$frequency[row - 0:1]) {
         if (is.na(unit)) next
-        freq <- count_rows(unit)
-        if (length(idx) >= 3 * freq) return(inform(freq, unit))
+        count <- count_rows(clock, unit)
+        if (count$rows >= 3 * count$freq) return(result(count$freq, unit))
     }
-    message("frequency = 1 (Number of observations insufficient for higher frequencies.")
-    1
+    list(freq = 1, text = " (Number of observations insufficient for higher frequencies.")
 }
 
-# How many rows each of the sorted dates `idx` counts for: 1, except at a clock
-# change that a series passes without a gap. An hourly series has 23 rows on the
-# day the clocks go forward and 25 on the day they go back, and its season is
-# 24. The first row after the change stands for the hour that was left out as
-# well (2 rows), or repeats one (0 rows).
+# `freq`, the number of rows per `unit` in the dates `idx` of a steady_clock(),
+# and `rows`, the length of the series.
+count_rows <- function(idx, unit) {
+    # floor_date() starts periods of several units again every month, day or
+    # hour: it cuts a year into 8 and 4 months for "8 months"
+    window <- period_windows(idx, unit)
+    bucket <- if (is.null(window) || window$n == 1) lubridate::floor_date(idx, unit) else window$number
+    n      <- tabulate(match(bucket, unique(bucket)))
+    freq   <- if (length(n) < 3) {
+        # 11 + 11 months in two calendar years, or 12 from July to June:
+        # count the first 12 months from the first date
+        first <- if (!is.null(window)) sum(window$number == 0) else 0
+        min(max(n, first), window$most)
+    } else {
+        # Between two whole numbers, such as 13 and 14 weeks per quarter, the
+        # lower one: ets() drops a season of 13.5
+        count <- floor(stats::median(n[-c(1, length(n))]))
+        if (is.null(window) || window$n == 1) count else min(count, window$most)
+    }
+    list(freq = freq, rows = length(idx))
+}
+
+# CLOCK CHANGES ----
+
+# The dates on a clock without time changes, as UTC. A series with a fixed
+# interval day and night, such as every 6 hours, passes a clock change without a
+# gap: it has a day of 23 or 25 hours, and its local times shift. It counts on
+# the clock of its first date. Any other series follows the local clock, such as
+# opening hours or readings at 00:00, 04:00, ... local time.
+steady_clock <- function(idx) {
+    if (!inherits(idx, "POSIXct")) return(idx)
+    secs  <- as.numeric(idx)
+    local <- as.numeric(lubridate::force_tz(idx, "UTC"))
+    if (any(diff(local - secs) != 0)) {
+        rows  <- clock_change_rows(idx)
+        step  <- stats::median(diff(secs))
+        # Elapsed time keeps the interval, and the local clock does not, or keeps
+        # it as well, such as an hour, and the series is not closed at any time
+        # of day. Months at local midnight are neither.
+        fixed <- is_regular_step(secs) && (!is_regular_step(local) ||
+            (any(rows != 1) && step < 86400 && length(unique(round(local %% 86400, 3))) >= 86400 / step))
+        if (fixed) {
+            local <- secs + local[1] - secs[1]
+        } else {
+            # An hour of local time is skipped in spring and comes twice in autumn
+            spring  <- which(rows >= 2)
+            skipped <- Map(function(from, n) from + step * seq_len(n - 1), local[spring - 1], rows[spring])
+            local   <- sort(unique(c(local, unlist(skipped))))
+        }
+    }
+    as.POSIXct(local, origin = "1970-01-01", tz = "UTC")
+}
+
+# How many steps of the local clock each of the sorted dates `idx` stands for:
+# 1, except at a clock change that a series passes without a gap. The first row
+# after the change of an hourly series is 2 hours later on the clock in spring,
+# and 0 hours in autumn.
 clock_change_rows <- function(idx) {
     rows <- rep(1, length(idx))
     if (!inherits(idx, "POSIXct")) return(rows)
@@ -187,8 +228,37 @@ clock_change_rows <- function(idx) {
     steps  <- diff(secs)
     step   <- stats::median(steps)
     at     <- which(change != 0 & abs(steps - step) < 1e-6 * step)
-    rows[at + 1] <- pmax(1 + round(change[at] / step), 0)
+    rows[at + 1] <- 1 + change[at] / step
     rows
+}
+
+# TRUE when all times are a whole number of median steps apart
+is_regular_step <- function(secs) {
+    slot <- (secs - secs[1]) / stats::median(diff(secs))
+    all(is.finite(slot)) && all(abs(slot - round(slot)) < 0.01)
+}
+
+# Splits a period such as "8 months" into `n` and `size`. NULL for a period that
+# is not a whole number of units.
+split_period <- function(unit) {
+    parts <- regmatches(unit, regexec(
+        "^\\s*([0-9]*)\\s*(sec|second|min|minute|hour|day|week|month|quarter|year)s?\\s*$",
+        unit, ignore.case = TRUE
+    ))[[1]]
+    if (length(parts) == 0) return(NULL)
+    n <- if (nzchar(parts[2])) as.numeric(parts[2]) else 1
+    if (n < 1) return(NULL)
+    list(n = n, size = tolower(parts[3]))
+}
+
+# Length of a period in days, on average. NULL as in split_period().
+unit_days <- function(unit) {
+    parts <- split_period(unit)
+    if (is.null(parts)) return(NULL)
+    parts$n * c(
+        sec = 1 / 86400, second = 1 / 86400, min = 1 / 1440, minute = 1 / 1440, hour = 1 / 24,
+        day = 1, week = 7, month = 365.25 / 12, quarter = 365.25 / 4, year = 365.25
+    )[[parts$size]]
 }
 
 # Windows of a period such as "8 months", counted from the first of the sorted
@@ -197,14 +267,10 @@ clock_change_rows <- function(idx) {
 # NULL for a period that is not a whole number of units.
 period_windows <- function(idx, unit) {
 
-    parts <- regmatches(unit, regexec(
-        "^\\s*([0-9]*)\\s*(sec|second|min|minute|hour|day|week|month|quarter|year)s?\\s*$",
-        unit, ignore.case = TRUE
-    ))[[1]]
-    if (length(parts) == 0) return(NULL)
-    n    <- if (nzchar(parts[2])) as.numeric(parts[2]) else 1
-    size <- tolower(parts[3])
-    if (n < 1) return(NULL)
+    parts <- split_period(unit)
+    if (is.null(parts)) return(NULL)
+    n    <- parts$n
+    size <- parts$size
 
     # A window that starts on a date holds 53 weekly dates of a year with 52.2
     # weeks. Months have no fixed length, so monthly data has no such limit.
@@ -212,10 +278,7 @@ period_windows <- function(idx, unit) {
     months <- lt$year * 12 + lt$mon
     sparse <- anyDuplicated(months) == 0
     step   <- stats::median(diff(as.numeric(as.POSIXct(idx)))) / 86400
-    days   <- n * c(
-        sec = 1 / 86400, second = 1 / 86400, min = 1 / 1440, minute = 1 / 1440, hour = 1 / 24,
-        day = 1, week = 7, month = 365.25 / 12, quarter = 365.25 / 4, year = 365.25
-    )[[size]]
+    days   <- unit_days(unit)
     most   <- if (sparse || step <= 1.01) Inf else max(floor(days / step + 0.01), 1)
 
     if (size %in% c("month", "quarter", "year")) {
