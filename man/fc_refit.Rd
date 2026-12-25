@@ -57,7 +57,8 @@ the training, the refit uses the updated values. If only the values of the varia
 only the data, the refit uses the values from the training. It warns if the variable changed.
 
 \code{fc_refit()} cannot refit models trained with \code{fit_xy()}. It refits parsnip models without
-their case weights, with a warning. To keep case weights, use a workflow with
+their case weights, with a warning if the fit shows that it had some (fits of
+"xgboost" do not). To keep case weights, use a workflow with
 \code{\link[workflows:add_case_weights]{workflows::add_case_weights()}}.
 
 \strong{Model Descriptions}
