@@ -17,7 +17,8 @@ bake_xreg_recipe(recipe, new_data, format = c("tbl", "matrix"))
 \itemize{
 \item \code{"tbl"} (default): Returns a tibble.
 \item \code{"matrix"}: Returns a matrix. Logical data become numeric, and a column named
-\code{drift} becomes \code{xreg_drift}, because the forecast package reserves that name.
+\code{drift} or \code{intercept} becomes \code{xreg_drift} or \code{xreg_intercept}, because ARIMA
+models reserve these names.
 }}
 
 \item{new_data}{A data frame to process with the recipe.}

@@ -114,6 +114,7 @@ Set \code{seasonal_period} to one of:
 \item \code{"auto"}: the usual season of the time scale, such as 12 for monthly
 and 7 for daily data. A series with fewer than three such cycles gets the
 next shorter period (3 for monthly data), or 1 when that is too long as well.
+Yearly data gets 1, and half-yearly data 2.
 \item A number of rows, such as \code{12} for a yearly season in monthly data.
 \item A time-based phrase, such as \code{"1 year"} or \code{"12 months"}, which gives 12 for
 monthly data. \code{"daily"}, \code{"weekly"} and \code{"yearly"} also work.

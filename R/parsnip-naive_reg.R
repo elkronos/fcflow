@@ -84,6 +84,7 @@
 #' - `"auto"`: the usual season of the time scale, such as 12 for monthly
 #'   and 7 for daily data. A series with fewer than three such cycles gets the
 #'   next shorter period (3 for monthly data), or 1 when that is too long as well.
+#'   Yearly data gets 1, and half-yearly data 2.
 #' - A number of rows, such as `12` for a yearly season in monthly data.
 #' - A time-based phrase, such as `"1 year"` or `"12 months"`, which gives 12 for
 #'   monthly data. `"daily"`, `"weekly"` and `"yearly"` also work.
@@ -229,18 +230,21 @@ translate.naive_reg <- function(x, engine = x$engine, ...) {
 
 # NAIVE ----
 
+naive_dots_info <- c(i = "{.fn naive_reg} has no engine arguments. Its options are {.arg id} and {.arg seasonal_period}.")
+
 #' Low-level NAIVE fit function
 #'
 #' @param x A data frame of predictors, including a date or date-time column.
 #' @param y A numeric vector of values to fit.
 #' @param id The name of the column that identifies each series, as a string, or `NULL`.
 #' @param seasonal_period Not used. Present for consistency with SNAIVE.
-#' @param ... Not used.
+#' @param ... Not used. Arguments here give a warning.
 #'
 #' @keywords internal
 #' @export
 naive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
 
+    use_dots(rlang::enquos(...), fn = "naive_fit_impl", info = naive_dots_info)
 
     # X & Y
     # Expect outcomes  = vector
@@ -392,12 +396,13 @@ predict.naive_fit_impl <- function(object, new_data, ...) {
 #' @param id The name of the column that identifies each series, as a string, or `NULL`.
 #' @param seasonal_period The seasonal period: `"auto"`, a number of rows, or a
 #'  time-based phrase such as `"2 weeks"`.
-#' @param ... Not used.
+#' @param ... Not used. Arguments here give a warning.
 #'
 #' @keywords internal
 #' @export
 snaive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
 
+    use_dots(rlang::enquos(...), fn = "snaive_fit_impl", info = naive_dots_info)
 
     # X & Y
     # Expect outcomes  = vector

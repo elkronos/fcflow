@@ -59,9 +59,9 @@ latest_resample_window <- function(object) {
 # calibration rows went through the recipe, which can change them. A window of
 # one or two dates does not show the frequency of the series, which `h` needs to
 # extend it, so training dates fill it up to 10 dates.
-origin_dates <- function(split) {
-    train <- sort(unique(timetk::tk_index(rsample::analysis(split))))
-    test  <- sort(timetk::tk_index(rsample::assessment(split)))
+origin_dates <- function(split, models) {
+    train <- sort(unique(table_index(models, rsample::analysis(split))))
+    test  <- sort(table_index(models, rsample::assessment(split)))
     c(utils::tail(train, max(0, 10 - length(unique(test)))), test)
 }
 
@@ -88,10 +88,10 @@ resample_labels <- function(resamples) {
 
 # Stops unless every origin forecasts dates after its training dates. Folds
 # drawn at random, or a split with lagged rows, would test on known data.
-check_resamples_are_ordered <- function(resamples, labels, call = rlang::caller_env()) {
+check_resamples_are_ordered <- function(resamples, labels, models, call = rlang::caller_env()) {
     ordered <- purrr::map_lgl(resamples$splits, function(split) {
-        train <- timetk::tk_index(rsample::analysis(split))
-        test  <- timetk::tk_index(rsample::assessment(split))
+        train <- table_index(models, rsample::analysis(split))
+        test  <- table_index(models, rsample::assessment(split))
         length(train) > 0 && length(test) > 0 && isTRUE(max(train) < min(test))
     })
     if (!all(ordered)) {
@@ -125,7 +125,7 @@ calibrate_on_resamples <- function(object, resamples, id = NULL, quiet = TRUE,
                                    control = control_refit(), call = rlang::caller_env()) {
 
     labels <- resample_labels(resamples)
-    check_resamples_are_ordered(resamples, labels, call = call)
+    check_resamples_are_ordered(resamples, labels, object$.model, call = call)
 
     if (!is.null(id) && id %in% resample_cols) {
         cli::cli_abort("{.arg id} cannot be named {.val {id}}: calibration on resamples adds a column with this name.", call = call)
@@ -167,7 +167,7 @@ calibrate_on_resamples <- function(object, resamples, id = NULL, quiet = TRUE,
         last <- cal$.resample[which.max(as.numeric(cal[[1]]))]
         attr(cal, "fc_origin_dates") <- list(
             resample = last,
-            dates    = origin_dates(resamples$splits[[match(last, labels)]])
+            dates    = origin_dates(resamples$splits[[match(last, labels)]], data$.model)
         )
         cal
     })
@@ -208,7 +208,7 @@ calibrate_on_resamples <- function(object, resamples, id = NULL, quiet = TRUE,
 calibrate_one_origin <- function(data, split, label, id, quiet, control) {
 
     train <- dplyr::ungroup(rsample::analysis(split))
-    test  <- dplyr::ungroup(rsample::assessment(split))
+    test  <- table_index_first(data$.model, dplyr::ungroup(rsample::assessment(split)))
 
     refit  <- if (control$cores > 1 && control$allow_par) fc_refit_parallel else fc_refit_sequential
     refits <- refit(data, data = train, control = control)
@@ -244,8 +244,8 @@ calibrate_one_origin <- function(data, split, label, id, quiet, control) {
     # recipe removed. When the recipe changed the dates (step_mutate(date =
     # floor_date(date, "month"))), it counts the new ones, as
     # horizon_interval_cols() does for a forecast.
-    idx     <- timetk::tk_index(test)
-    groups  <- if (is.null(id)) NULL else as.character(test[[id]])
+    idx     <- table_index(data$.model, test)
+    groups  <- if (is.null(id)) NULL else refit_key_string(test[[id]])
     ref     <- date_rank(idx, groups)
     ref_key <- paste(as.numeric(idx), groups)
     # Each key with how often it occurred so far: the calibration rows are
@@ -254,7 +254,7 @@ calibrate_one_origin <- function(data, split, label, id, quiet, control) {
     rows <- purrr::map(results, function(r) {
         cal <- r$rows
         if (is.null(cal)) return(NULL)
-        cal_groups    <- if (is.null(id)) NULL else as.character(cal[[id]])
+        cal_groups    <- if (is.null(id)) NULL else refit_key_string(cal[[id]])
         key           <- paste(as.numeric(cal[[1]]), cal_groups)
         same_dates    <- all(numbered(key) %in% numbered(ref_key))
         cal$.resample <- rep(label, nrow(cal))

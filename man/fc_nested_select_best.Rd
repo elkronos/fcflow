@@ -39,7 +39,9 @@ models in the test forecast log, and in the future forecast log if there is one.
 }
 \value{
 The Nested Model Table with one model per time series. When models tie, it
-keeps the one with the lowest \code{.model_id}. A time series without a value for \code{metric}
+keeps the one with the lowest \code{.model_id}. When \code{metric} is
+infinite for all models of a time series, for example \code{"mape"} with a test value of 0,
+\code{"rmse"}, \code{"mae"} or another metric decides, with a warning. A time series without a value for \code{metric}
 gets no model, and you get a warning.
 }
 \description{

@@ -353,7 +353,15 @@ window_function_fit_impl <- function(x, y, id = NULL,
             dplyr::across(value, .fns = function(.x) .env$window_function(.x, ...)),
             )
 
-    # return(window_model)
+    # Without a warning, the forecasts of these series would be NA unnoticed
+    n_na <- sum(is.na(window_model$value))
+    if (n_na > 0) {
+        n_series <- if (is_grouped) length(unique(window_model[[id]][is.na(window_model$value)])) else 1
+        rlang::warn(c(
+            paste0("The window function returns NA for ", n_series, " series, so ", if (n_series == 1) "its" else "their", " forecasts are NA."),
+            "i" = "The window has missing values, or too few rows for the function. With `mean()` and similar functions, set `na.rm = TRUE` in `set_engine()`."
+        ), class = "fc_window_na")
+    }
 
     # RETURN A NEW FCFLOW BRIDGE
 

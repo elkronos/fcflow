@@ -78,6 +78,8 @@
 #' __Options for the ARIMA stage__
 #'
 #' Arguments in `set_engine()` that the engine does not name go to XGBoost.
+#' `lambda` is the Box-Cox parameter of the ARIMA model, so set the L2 penalty of XGBoost
+#' with `reg_lambda`.
 #' Give options for the ARIMA model in the `arima_args` engine argument, a named list
 #' passed to `forecast::auto.arima()` or `forecast::Arima()`, for example
 #' `set_engine("arima_xgboost", arima_args = list(method = "ML", optim.control = list(maxit = 500)))`.
@@ -121,6 +123,7 @@
 #' - `"auto"`: the usual season of the time scale, such as 12 for monthly
 #'    and 7 for daily data. A series with fewer than three such cycles gets the
 #'    next shorter period (3 for monthly data), or 1 when that is too long as well.
+#'    Yearly data gets 1, and half-yearly data 2.
 #' - A number of rows, such as `12` for a yearly season in monthly data.
 #' - A time-based phrase, such as `"1 year"` or `"12 months"`, which gives 12 for
 #'    monthly data. `"daily"`, `"weekly"` and `"yearly"` also work.

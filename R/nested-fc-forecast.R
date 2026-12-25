@@ -105,6 +105,7 @@ fc_nested_forecast.fc_nested_tbl <- function(object, h = NULL, include_actual = 
 
         id_text <- attr(object, "id")
         id_expr <- rlang::sym(id_text)
+        warn_unknown_ids(id_subset, object[[id_text]], "id_subset")
 
         object <- object %>%
             dplyr::filter(!! id_expr %in% .env$id_subset)

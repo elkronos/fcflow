@@ -31,7 +31,9 @@
 #'  [extract_nested_test_forecast()].
 #'
 #' @return The Nested Model Table with one model per time series. When models tie, it
-#'  keeps the one with the lowest `.model_id`. A time series without a value for `metric`
+#'  keeps the one with the lowest `.model_id`. When `metric` is
+#'  infinite for all models of a time series, for example `"mape"` with a test value of 0,
+#'  `"rmse"`, `"mae"` or another metric decides, with a warning. A time series without a value for `metric`
 #'  gets no model, and you get a warning.
 #'
 #' @export
@@ -91,16 +93,34 @@ fc_nested_select_best <- function(object, metric = "rmse", minimize = NULL,
         score_fun <- if (minimize) function(x) x else function(x) -x
     }
 
-    best_score <- function(x) suppressWarnings(min(score_fun(x), na.rm = TRUE))
+    # Infinite scores rank nothing: mape is Inf for every model when a test value
+    # is 0. A series with only such scores is ranked by another metric below.
+    best_score <- function(x) {
+        scores <- score_fun(x)
+        suppressWarnings(min(scores[is.finite(scores)]))
+    }
 
     # Select best from accuracy ----
     best_model_by_id_tbl <- acc_tbl %>%
         dplyr::group_by(!! id_expr) %>%
 
-        dplyr::filter( score_fun(!! metric_expr) == best_score(!! metric_expr) ) %>%
+        dplyr::filter(
+            is.finite(!! metric_expr),
+            score_fun(!! metric_expr) == best_score(!! metric_expr)
+        ) %>%
 
         dplyr::slice(1) %>%
         dplyr::ungroup()
+
+    unranked <- acc_tbl %>%
+        dplyr::filter(
+            !!id_expr %in% setdiff(.env$acc_tbl[[id_text]], .env$best_model_by_id_tbl[[id_text]]),
+            !is.na(!! metric_expr)
+        )
+    if (nrow(unranked) > 0) {
+        by_other <- best_by_other_metric(unranked, id_text, metric[[1]], attr(object, "metric_set"))
+        best_model_by_id_tbl <- dplyr::bind_rows(best_model_by_id_tbl, by_other)
+    }
 
     # One row per id, as a plain tibble: a selection from `object` would keep
     # its class and every log in its attributes, and the report would store
@@ -117,9 +137,15 @@ fc_nested_select_best <- function(object, metric = "rmse", minimize = NULL,
     if (any_missing) {
 
         # Warn if any missing
-        rlang::warn(
-            stringr::str_glue("Best Model Selection: Some time series did not have a best local model. Review with `extract_nested_best_model_report()`.")
-        )
+        no_best      <- best_model_by_id_tbl[[id_text]][is.na(best_model_by_id_tbl$.model_id)]
+        has_infinite <- any(is.infinite(acc_tbl[[metric[[1]]]][acc_tbl[[id_text]] %in% no_best]))
+        rlang::warn(c(
+            "Best Model Selection: Some time series did not have a best local model. Review with `extract_nested_best_model_report()`.",
+            i = if (has_infinite) paste0(
+                "`", metric[[1]], "` is infinite for some of them, for example because a test value is 0. ",
+                "Try another metric."
+            )
+        ))
 
         # if Model ID provided, fill missing with models
         # if (!is.null(fill_model_id)) {
@@ -293,4 +319,49 @@ metric_direction <- function(metric_set, metric) {
         direction <- "minimize"
     }
     direction
+}
+
+# The best model of the series in `acc_tbl`, whose scores of `metric` are all
+# infinite: by rmse, mae or else another metric, or the only model there is. No row
+# for a series that has neither.
+best_by_other_metric <- function(acc_tbl, id_text, metric, metric_set) {
+
+    is_score <- purrr::map_lgl(acc_tbl, is.numeric) & !names(acc_tbl) %in% c(id_text, ".model_id", metric)
+    others   <- names(acc_tbl)[is_score]
+    others   <- c(intersect(c("rmse", "mae"), others), setdiff(others, c("rmse", "mae")))
+    # Lower is better
+    scores <- purrr::map(rlang::set_names(others), function(other) {
+        x <- switch(
+            suppressWarnings(metric_direction(metric_set, other)),
+            maximize = -acc_tbl[[other]],
+            zero     = abs(acc_tbl[[other]]),
+            acc_tbl[[other]]
+        )
+        replace(x, !is.finite(x), NA)
+    })
+
+    used <- character()
+    keep <- integer()
+    for (rows in split(seq_len(nrow(acc_tbl)), match(acc_tbl[[id_text]], unique(acc_tbl[[id_text]])))) {
+        found <- Find(function(other) !all(is.na(scores[[other]][rows])), others)
+        if (!is.null(found)) {
+            keep <- c(keep, rows[which.min(scores[[found]][rows])])
+            if (length(rows) > 1) used <- c(used, found)
+        } else if (length(rows) == 1) {
+            keep <- c(keep, rows)
+        }
+    }
+
+    if (length(keep) > 0) {
+        rlang::warn(c(
+            paste0(
+                "Best Model Selection: `", metric, "` is infinite for every model of ", length(keep),
+                " time series, for example because a test value is 0."
+            ),
+            i = if (length(used) > 0) paste0(
+                "Their best model was chosen by ", paste0("`", unique(used), "`", collapse = " or "), " instead."
+            )
+        ), class = "fc_infinite_metric")
+    }
+    acc_tbl[keep, ]
 }

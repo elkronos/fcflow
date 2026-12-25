@@ -272,6 +272,20 @@ plot_fc_forecast_multi <- function(
     # Add ribbon
     if (.conf_interval_show) {
 
+        # A ribbon needs two dates, so the interval of a single date is a line
+        if (nrow(one_step_data) > 0) {
+            g <- g +
+                ggplot2::geom_linerange(
+                    ggplot2::aes(ymin = .conf_lo, ymax = .conf_hi, color = .model_desc),
+                    data = . %>%
+                        dplyr::semi_join(
+                            dplyr::ungroup(one_step_data),
+                            by = c(group_names, ".key", ".model_desc", ".index")
+                        ) %>%
+                        dplyr::filter(!is.na(.conf_lo), !is.na(.conf_hi))
+                )
+        }
+
         if (!all_one_step) {
 
             # Add ribbon

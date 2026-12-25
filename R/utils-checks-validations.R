@@ -115,12 +115,12 @@ check_unused_factor_levels <- function(data) {
 
 # VALIDATIONS ----
 
-validate_no_overlapping_dates <- function(data, abort_message) {
+validate_no_overlapping_dates <- function(data, abort_message, date_var = NULL) {
 
     # Nothing to check when no model has calibration data
     if (!is.data.frame(data)) return(invisible(NULL))
 
-    date_var_expr <- rlang::sym(timetk::tk_get_timeseries_variables(data)[1])
+    date_var_expr <- rlang::sym(date_var %||% timetk::tk_get_timeseries_variables(data)[1])
     idx <- data %>% dplyr::pull(!! date_var_expr)
     if (length(idx) != length(unique(idx)) ) {
         rlang::abort(abort_message)

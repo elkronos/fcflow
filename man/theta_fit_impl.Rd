@@ -4,7 +4,7 @@
 \alias{theta_fit_impl}
 \title{Fit a Theta model with forecast::thetaf()}
 \usage{
-theta_fit_impl(x, y, period = "auto", ...)
+theta_fit_impl(x, y, period = "auto", h = NULL, ...)
 }
 \arguments{
 \item{x}{A data frame of predictors: a date or date-time column. The model ignores other columns.}
@@ -15,6 +15,9 @@ theta_fit_impl(x, y, period = "auto", ...)
 time-based phrase such as \code{"2 weeks"}.
 \code{thetaf()} removes the seasonality when a seasonality test on the series is
 significant.}
+
+\item{h}{The number of steps to store. \code{NULL} stores as many as there are training rows.
+A longer forecast fits the model again.}
 
 \item{...}{Additional arguments passed to \code{forecast::thetaf()}}
 }

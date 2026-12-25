@@ -16,6 +16,10 @@ and other features (see Examples). \code{predict()} runs it after each step.
 \item It may only look back. A feature that uses later rows, such as a centered rolling mean,
 differs between training and forecasting, because later rows are not known yet.
 \item It must keep the rows to predict. Use steps such as \code{drop_na()} on the training data only.
+\item It can leave out columns that the model does not use, but keep the id and date columns.
+\item Define the values it uses, such as a vector of lags, inside the function. Parallel
+workers do not see a variable of your workspace, unless you copy it with
+\code{parallel_start(.export_vars = )}.
 \item For a single series, it can also be a recipe.
 }}
 

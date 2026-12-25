@@ -31,7 +31,7 @@ seasonal_period <- function(values = c("none", "daily", "weekly", "yearly")) {
         type     = c("character"),
         values   = values,
         # default  = "none",
-        label    = c(period = "Period (Seasonal Frequency)"),
+        label    = c(seasonal_period = "Period (Seasonal Frequency)"),
         finalize = NULL
     )
 }

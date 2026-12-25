@@ -16,7 +16,7 @@
 \usage{
 ets_model(values = c("ZZZ", "XXX", "YYY", "CCC", "PPP", "FFF"))
 
-loss(values = c("likelihood", "MSE", "MAE", "HAM", "LASSO", "RIDGE"))
+loss(values = c("likelihood", "MSE", "MAE", "HAM"))
 
 use_constant(values = c(FALSE, TRUE))
 
@@ -79,7 +79,9 @@ These functions create \code{dials} parameters for tuning \code{\link[=adam_reg]
 \item "MSE" is the mean squared error.
 \item "MAE" is the mean absolute error.
 \item "HAM" is the half absolute moment.
-\item "LASSO" and "RIDGE" shrink the parameters of the model.
+\item "LASSO" and "RIDGE" shrink the parameters of the model. The default values omit
+them because they need the penalty: combine \code{set_engine("adam", lambda = 0.1)} with
+\code{loss(values = c("likelihood", "LASSO"))}. With \code{lambda = 0} they do not shrink.
 \item "TMSE" (trace mean squared error), "GTMSE" (geometric trace mean squared error),
 "MSEh" (error h steps ahead) and "MSCE" (mean squared cumulative error) use several
 steps ahead. The default values omit them because they need the horizon:

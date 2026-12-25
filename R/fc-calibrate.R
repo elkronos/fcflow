@@ -213,6 +213,8 @@ fc_calibrate.fc_tbl <- function(object, new_data, id = NULL,
 
     data <- object
 
+    new_data <- table_index_first(data$.model, new_data)
+
     # After fc_refit(), warn when new_data overlaps the refit data
     refit_info <- attr(object, "fc_refit")
     warn_calibration_in_refit_data(new_data, refit_info)
@@ -771,7 +773,7 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ...) {
     # CALIBRATION -----
     if (!is.null(test_data)) {
 
-        idx_var_text <- timetk::tk_get_timeseries_variables(test_data)[1]
+        idx_var_text <- model_index_name(object, test_data)
 
         if (is_fc_model(object)) {
             # Is fcflow Object
@@ -787,7 +789,7 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ...) {
             }
 
             idx_resid <- timetk::tk_index(residual_tbl)
-            idx_test  <- timetk::tk_index(test_data)
+            idx_test  <- model_index(object, test_data)
 
             is_panel  <- anyDuplicated(idx_resid) > 0
             same_rows <- length(idx_test) == length(idx_resid) && isTRUE(all(idx_test == idx_resid))
@@ -915,13 +917,21 @@ model_outcome <- function(object, data) {
     transform_outcome(form, data, nm, training_outcome(object))
 }
 
+warn_calibration_rows_removed <- function(n_before, n_after) {
+    if (n_after >= n_before) return(invisible(NULL))
+    rlang::warn(paste0(
+        "The recipe removed ", n_before - n_after, " of ", n_before,
+        " rows of `new_data`. The calibration leaves them out."
+    ), class = "fc_calibration_rows_removed")
+}
+
 # Calibration data from predictions of test_data ("Test")
 calc_residuals_by_prediction <- function(object, test_data, idx_var_text, id) {
 
     # keep_data returns the columns of test_data in the order of the
     # forecast rows, so each id stays with its row when a recipe reorders
-    # them. Columns of test_data named like the forecast columns would clash.
-    keep_ids <- !is.null(id) && !any(c(".key", ".index", ".value") %in% names(test_data))
+    # them. Columns named like the forecast columns are kept under another name.
+    keep_ids <- !is.null(id) && !id %in% c(".key", ".index", ".value")
 
     forecast_tbl <- tryCatch(
         fc_model_forecast(
@@ -954,10 +964,7 @@ calc_residuals_by_prediction <- function(object, test_data, idx_var_text, id) {
                 i = "Filter or impute `new_data` before calibrating instead of in the recipe."
             ))
         }
-        rlang::warn(paste0(
-            "The recipe removed ", nrow(test_data) - n_pred, " of ", nrow(test_data),
-            " rows of `new_data`. The calibration leaves them out."
-        ), class = "fc_calibration_rows_removed")
+        warn_calibration_rows_removed(nrow(test_data), n_pred)
         forecast_tbl <- dplyr::bind_rows(
             dplyr::dplyr_row_slice(forecast_tbl, which(key == "actual")[pairs]),
             dplyr::dplyr_row_slice(forecast_tbl, which(key == "prediction"))
@@ -976,19 +983,29 @@ calc_residuals_by_prediction <- function(object, test_data, idx_var_text, id) {
 
 # Ids of test_data rows as the model saw them. A workflow's recipe can rename
 # or transform the id (for example step_normalize on a numeric id), so the
-# rows are passed through the stored blueprint first.
-grouped_baseline_test_ids <- function(object, test_data, id_col) {
+# rows are passed through the stored blueprint first. The recipe can also sort
+# or remove rows: `map` holds the row of test_data behind each id, NULL when
+# the recipe's rows cannot be told apart.
+grouped_baseline_test_rows <- function(object, test_data, id_col) {
+    map <- seq_len(nrow(test_data))
     if (inherits(object, "workflow")) {
+        blueprint <- workflows::extract_mold(object)$blueprint
         forged <- tryCatch(
-            hardhat::forge(test_data, workflows::extract_mold(object)$blueprint, outcomes = TRUE)$predictors,
+            suppressWarnings(suppressMessages(
+                hardhat::forge(test_data, blueprint, outcomes = TRUE)$predictors
+            )),
             error = function(e) NULL
         )
-        if (!is.null(forged) && id_col %in% names(forged) && nrow(forged) == nrow(test_data)) {
-            return(as.character(forged[[id_col]]))
+        if (!is.null(forged)) {
+            map <- forged_row_map(
+                test_data, forged, timetk::tk_get_timeseries_variables(forged)[1], blueprint
+            )
+            if (is.null(map)) return(list(map = NULL, ids = NULL))
+            if (id_col %in% names(forged)) return(list(map = map, ids = refit_key_string(forged[[id_col]])))
         }
     }
-    if (id_col %in% names(test_data)) return(as.character(test_data[[id_col]]))
-    NULL
+    ids <- if (id_col %in% names(test_data)) refit_key_string(test_data[[id_col]])[map]
+    list(map = map, ids = ids)
 }
 
 # Last training date of each series, keyed by the model's id values
@@ -997,7 +1014,7 @@ grouped_baseline_last_dates <- function(object, residual_tbl) {
     idx_col <- names(residual_tbl)[1]
 
     if (!is.null(extras$id_values) && length(extras$id_values) == nrow(residual_tbl)) {
-        series <- as.character(extras$id_values)
+        series <- refit_key_string(extras$id_values)
         dates  <- residual_tbl[[idx_col]]
     } else {
         # Fits made before ids were saved: naive and snaive keep each series'
@@ -1005,7 +1022,7 @@ grouped_baseline_last_dates <- function(object, residual_tbl) {
         fit_obj <- if (inherits(object, "workflow")) object$fit$fit else object
         m1      <- fit_obj$fit$models$model_1
         if (!is.data.frame(m1) || !all(c(extras$id, extras$idx_column) %in% names(m1))) return(NULL)
-        series <- as.character(m1[[extras$id]])
+        series <- refit_key_string(m1[[extras$id]])
         dates  <- m1[[extras$idx_column]]
     }
 
@@ -1023,9 +1040,15 @@ grouped_baseline_last_dates <- function(object, residual_tbl) {
 calibrate_grouped_baseline <- function(object, test_data, id, idx_var_text, residual_tbl, in_dates) {
 
     extras   <- stored_bridge_extras(object)
-    idx_test <- timetk::tk_index(test_data)
 
-    test_ids <- grouped_baseline_test_ids(object, test_data, extras$id)
+    # The calibration rows are in the order of the recipe, so the dates and ids
+    # have to be as well
+    test_rows <- grouped_baseline_test_rows(object, test_data, extras$id)
+    row_map   <- test_rows$map
+    test_ids  <- test_rows$ids
+    idx_test  <- model_index(object, test_data)
+    if (!is.null(row_map)) idx_test <- idx_test[row_map]
+
     last_tbl <- grouped_baseline_last_dates(object, residual_tbl)
     has_ids  <- !is.null(extras$id_values) && length(extras$id_values) == nrow(residual_tbl)
 
@@ -1057,7 +1080,7 @@ calibrate_grouped_baseline <- function(object, test_data, id, idx_var_text, resi
         key_tbl <- tibble::tibble(.date = idx_test, .series = test_ids)
         stored_tbl <- tibble::tibble(
             .date       = residual_tbl[[1]],
-            .series     = as.character(extras$id_values),
+            .series     = refit_key_string(extras$id_values),
             .stored_act = residual_tbl$.actual,
             .stored     = residual_tbl$.prediction
         )
@@ -1075,7 +1098,8 @@ calibrate_grouped_baseline <- function(object, test_data, id, idx_var_text, resi
             .prediction      = stored$.stored
         ) %>%
             dplyr::mutate(.residuals = .actual - .prediction)
-        if (!is.null(id)) cal_data[[id]] <- test_data[[id]]
+        if (!is.null(id)) cal_data[[id]] <- test_data[[id]][row_map]
+        warn_calibration_rows_removed(nrow(test_data), nrow(cal_data))
         return(fc_residuals_to_calibration(cal_data, .type = "Fitted"))
     }
 
@@ -1084,9 +1108,17 @@ calibrate_grouped_baseline <- function(object, test_data, id, idx_var_text, resi
 
     cal_data$.prediction[in_sample] <- if (is.null(stored)) NA_real_ else stored$.stored[in_sample]
     if (any(!in_sample)) {
-        # Positional (seasonal) forecasts must start at the first out-of-sample row
-        oos_tbl <- calc_residuals_by_prediction(object, test_data[!in_sample, , drop = FALSE], idx_var_text, NULL)
-        cal_data$.prediction[!in_sample] <- oos_tbl$.calibration_data[[1]]$.prediction
+        # Positional (seasonal) forecasts must start at the first out-of-sample
+        # row. The recipe can sort these rows too, so they are matched back.
+        oos_rows <- sort(row_map[!in_sample])
+        oos_data <- test_data[oos_rows, , drop = FALSE]
+        oos_tbl  <- calc_residuals_by_prediction(object, oos_data, idx_var_text, NULL)
+        oos_map  <- oos_rows[grouped_baseline_test_rows(object, oos_data, extras$id)$map]
+        oos_pred <- oos_tbl$.calibration_data[[1]]$.prediction
+        if (length(oos_pred) != length(oos_map)) {
+            rlang::abort("`fc_calibrate()` could not match the calibration rows to the rows of `new_data`.")
+        }
+        cal_data$.prediction[!in_sample] <- oos_pred[match(row_map[!in_sample], oos_map)]
     }
     cal_data$.residuals <- cal_data$.actual - cal_data$.prediction
     cal_tbl$.calibration_data[[1]] <- cal_data

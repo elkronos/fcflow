@@ -25,8 +25,10 @@ backend. See Details.}
 \item \code{"future"} uses the \code{future} package, and \code{doFuture} when it is installed.
 }}
 
-\item{.export_vars}{Names of variables to copy to the workers. Used by
-\code{"parallel"} only. \code{"future"} finds the variables it needs.}
+\item{.export_vars}{Names of variables to copy to the workers, such as those that the
+\code{transform} function of a \code{\link[=recursive]{recursive()}} model takes from your workspace. Used by
+\code{"parallel"} only. \code{"future"} finds the variables that its own calls name, but not
+those used inside a fitted model.}
 
 \item{.packages}{Names of packages to load on the workers. Used by
 \code{"parallel"} only. \code{"future"} loads the packages it needs.}

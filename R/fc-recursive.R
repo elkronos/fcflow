@@ -13,6 +13,10 @@
 #'  * It may only look back. A feature that uses later rows, such as a centered rolling mean,
 #'    differs between training and forecasting, because later rows are not known yet.
 #'  * It must keep the rows to predict. Use steps such as `drop_na()` on the training data only.
+#'  * It can leave out columns that the model does not use, but keep the id and date columns.
+#'  * Define the values it uses, such as a vector of lags, inside the function. Parallel
+#'    workers do not see a variable of your workspace, unless you copy it with
+#'    `parallel_start(.export_vars = )`.
 #'  * For a single series, it can also be a recipe.
 #' @param train_tail A tibble with the last rows of the training data. It must cover the
 #'  longest lag or window of `transform`. With fewer rows, a rolling mean with
@@ -257,6 +261,8 @@ recursive.model_fit <- function(object, transform, train_tail, id = NULL, chunk_
     object$spec[["id"]]         <- id
     object$spec[["chunk_size"]] <- as.integer(chunk_size)
 
+    object$spec[["index_col"]]  <- dot_list$index_col %||% recursive_model_index_col(object, train_tail, id)
+
     # Workflow: Need to pass in the y_var
     object$spec[["y_var"]]      <- dot_list$y_var # Could be NULL or provided by workflow
 
@@ -284,6 +290,8 @@ recursive.workflow <- function(object, transform, train_tail, id = NULL, chunk_s
 
     check_chunk_size(chunk_size)
 
+    index_col <- recursive_model_index_col(object, train_tail, id)
+
     if (is.null(id)){
 
         object$fit$fit <- recursive(
@@ -291,7 +299,8 @@ recursive.workflow <- function(object, transform, train_tail, id = NULL, chunk_s
             transform  = transform,
             train_tail = train_tail,
             chunk_size = as.integer(chunk_size),
-            y_var      = y_var
+            y_var      = y_var,
+            index_col  = index_col
         )
         # Refitting calls recursive() again, so drop any earlier recursive class
         class(object) <- c("recursive", setdiff(class(object), recursive_classes))
@@ -303,7 +312,8 @@ recursive.workflow <- function(object, transform, train_tail, id = NULL, chunk_s
             train_tail = train_tail,
             id         = id,
             chunk_size = as.integer(chunk_size),
-            y_var      = y_var
+            y_var      = y_var,
+            index_col  = index_col
         )
         class(object) <- c("recursive_panel", setdiff(class(object), recursive_classes))
 
@@ -423,7 +433,7 @@ predict_recursive_model_fit <- function(object, new_data, type = NULL, opts = li
     chunk_size <- object$spec$chunk_size
 
     if (.check_order) {
-        check_recursive_continuity(train_tail, new_data)
+        check_recursive_continuity(train_tail, new_data, idx_col = object$spec$index_col)
     }
 
     idx_sets <- split(x = seq_len(nrow(new_data)),
@@ -498,7 +508,7 @@ predict_recursive_model_fit <- function(object, new_data, type = NULL, opts = li
              }
 
              .nth_slice <- if (is.null(raw)) {
-                 .nth_slice[names(.first_slice)]
+                 .nth_slice[intersect(names(.first_slice), names(.nth_slice))]
              } else {
                  raw$forge(.nth_slice, idx_sets[[i]])
              }
@@ -525,7 +535,7 @@ predict_recursive_workflow <- function(object, new_data, type = NULL, opts = lis
 
     # Check date order on the raw new_data. The forged predictors often do
     # not include the date column.
-    check_recursive_continuity(fit$spec$train_tail, new_data)
+    check_recursive_continuity(fit$spec$train_tail, new_data, idx_col = fit$spec$index_col)
 
     mld          <- get_workflow_mold(workflow)
     forged       <- hardhat::forge(new_data, mld$blueprint)
@@ -594,7 +604,7 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
     }
 
     if (.check_order) {
-        check_recursive_continuity(train_tail, new_data, id = id)
+        check_recursive_continuity(train_tail, new_data, id = id, idx_col = object$spec$index_col)
     }
 
     # Predictions are written into the outcome column
@@ -718,7 +728,7 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
             target_rows <- row_lookup(.nth_slice)
 
             .nth_slice <- if (is.null(raw)) {
-                .nth_slice[names(.first_slice)]
+                .nth_slice[intersect(names(.first_slice), names(.nth_slice))]
             } else {
                 raw$forge(.nth_slice, target_rows)
             }
@@ -756,7 +766,9 @@ predict_recursive_panel_workflow <- function(object, new_data, type = NULL, opts
 
     # Check date order on the raw new_data. The forged predictors often do
     # not include the date column.
-    check_recursive_continuity(workflow$fit$fit$spec$train_tail, new_data, id = id)
+    check_recursive_continuity(
+        workflow$fit$fit$spec$train_tail, new_data, id = id, idx_col = workflow$fit$fit$spec$index_col
+    )
 
     mld          <- get_workflow_mold(workflow)
     forged       <- hardhat::forge(new_data, mld$blueprint)
@@ -892,6 +904,7 @@ panel_tail <- function(data, id, n){
             # re-sorting by row id
             .transform(temp_new_data) %>%
                 dplyr::ungroup() %>%
+                restore_panel_rowid(temp_new_data, id) %>%
                 dplyr::filter(rowid.. %in% .env$slice_idx)
         }
     } else if (inherits(.transform, "recipe")) {
@@ -901,6 +914,31 @@ panel_tail <- function(data, id, n){
     }
 
     .transform_fun
+}
+
+# A panel transform can drop the column that numbers the rows, for example with
+# select(). It is put back when the rows are still the same ones in the same order.
+restore_panel_rowid <- function(ret, data, id) {
+
+    if ("rowid.." %in% names(ret)) return(ret)
+
+    data      <- dplyr::ungroup(data)
+    idx_col   <- recursive_index_col(data)
+    key_cols  <- c(id, idx_col)
+    same_rows <- nrow(ret) == nrow(data) && all(key_cols %in% names(ret)) &&
+        all(vapply(key_cols, function(col) {
+            identical(refit_key_string(ret[[col]]), refit_key_string(data[[col]]))
+        }, logical(1)))
+
+    if (!same_rows) {
+        rlang::abort(c(
+            "The rows that `transform` returned could not be matched to the rows to predict.",
+            i = "Keep all columns, or keep the id and date columns and return the rows in the same order."
+        ), call = NULL)
+    }
+
+    ret$rowid.. <- data$rowid..
+    ret
 }
 
 # The last `n` rows of `data` after `transform`. Stops when `transform` removed some
@@ -1286,8 +1324,35 @@ recursive_double_outcome <- function(data, y_var) {
 # row order. That only gives the right lags when both are in date order and
 # new_data starts one step after the last train_tail date.
 
-# Name of the first date or date-time column, or NULL when there is none
-recursive_index_col <- function(data) {
+# Name of the date column that orders the rows, or NULL when there is none. With
+# several, such as the date a row was loaded, the one that the model uses. Lags are
+# often its only predictors, and then it is the first one in whose order the rows of
+# `train_tail` are.
+recursive_model_index_col <- function(object, train_tail, id = NULL) {
+
+    idx_cols <- timetk::tk_get_timeseries_variables(train_tail)
+    if (length(idx_cols) <= 1) return(recursive_index_col(train_tail))
+
+    used       <- model_date_columns(object, idx_cols)
+    candidates <- if (length(used) > 0) used else idx_cols
+    series     <- if (is.null(id)) rep("1", nrow(train_tail)) else refit_key_string(train_tail[[id]])
+    ordered    <- vapply(candidates, function(col) {
+        steps <- tapply(as.numeric(train_tail[[col]]), series, function(x) all(diff(x) > 0))
+        isTRUE(all(steps))
+    }, logical(1))
+    c(candidates[ordered], candidates)[1]
+}
+
+# The date column of a recursive model. Those saved by earlier versions do not store it.
+recursive_refit_index_col <- function(object) {
+    spec <- if (inherits(object, "workflow")) object$fit$fit$spec else object$spec
+    spec$index_col %||% recursive_model_index_col(object, dplyr::ungroup(spec$train_tail), spec$id)
+}
+
+# `idx_col` when `data` has it, or else the name of its first date or date-time
+# column, or NULL when there is none
+recursive_index_col <- function(data, idx_col = NULL) {
+    if (!is.null(idx_col) && idx_col %in% names(data)) return(idx_col)
     idx_col <- tryCatch(
         timetk::tk_get_timeseries_variables(data)[1],
         error = function(e) NA_character_
@@ -1298,9 +1363,9 @@ recursive_index_col <- function(data) {
 # Last n rows of data (per id for panel data) in date order. Refit stores
 # these as the tail that recursive predictions continue from. Without a date
 # column the row order is kept.
-recursive_refit_tail <- function(data, n, id = NULL) {
+recursive_refit_tail <- function(data, n, id = NULL, idx_col = NULL) {
     data    <- dplyr::ungroup(data)
-    idx_col <- recursive_index_col(data)
+    idx_col <- recursive_index_col(data, idx_col)
     if (!is.null(idx_col)) {
         data <- data[order(data[[idx_col]], method = "radix"), , drop = FALSE]
     }
@@ -1324,9 +1389,9 @@ format_recursive_ids <- function(ids, max_show = 5) {
 # out of date order, or new_data starting on or before the last tail date.
 # Gaps after the tail are not checked. Series that skip weekends, holidays or
 # nights have regular jumps between dates that look like gaps.
-check_recursive_continuity <- function(train_tail, new_data, id = NULL) {
+check_recursive_continuity <- function(train_tail, new_data, id = NULL, idx_col = NULL) {
 
-    idx_col <- recursive_index_col(train_tail)
+    idx_col <- recursive_index_col(train_tail, idx_col)
     if (is.null(idx_col) || !idx_col %in% names(new_data)) return(invisible(NULL))
     if (nrow(train_tail) == 0 || nrow(new_data) == 0) return(invisible(NULL))
 

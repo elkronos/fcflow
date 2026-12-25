@@ -139,7 +139,14 @@ extend_timeseries <- function(.data, .id_var, .date_var, .length_future, ...) {
 
     # EXTEND
 
-    .data %>%
+    if (is.character(.length_future) && ...length() == 0) {
+        dates <- split(dplyr::pull(.data, !! date_expr), series_number(dplyr::pull(.data, !! id_expr)))
+        rows  <- unique(lapply(unique(unname(dates)), exact_horizon, h = .length_future))
+        # One number of rows for all series
+        if (length(rows) == 1) .length_future <- rows[[1]]
+    }
+
+    ret <- .data %>%
         dplyr::group_by(!! id_expr) %>%
         dplyr::arrange(!! date_expr) %>%
         timetk::future_frame(
@@ -149,6 +156,31 @@ extend_timeseries <- function(.data, .id_var, .date_var, .length_future, ...) {
             ...
         ) %>%
         dplyr::ungroup()
+
+    date_text <- names(dplyr::select(ret[0, ], !! date_expr))
+    id_text   <- names(dplyr::select(ret[0, ], !! id_expr))
+    if (!inherits(ret[[date_text]], c("Date", "POSIXct"))) return(ret)
+
+    # Dates that timetk gets wrong (see repair_future_dates()). The new rows of a
+    # series follow its own.
+    if (...length() == 0) {
+        dates <- ret[[date_text]]
+        known <- split(.data[[date_text]], series_number(.data[[id_text]]))
+        rows  <- split(seq_len(nrow(ret)), series_number(ret[[id_text]], .data[[id_text]]))
+        for (key in names(rows)) {
+            at  <- rows[[key]]
+            idx <- sort(known[[key]])
+            n   <- length(idx)
+            if (n == 0 || n >= length(at) || !isTRUE(all(dates[at[seq_len(n)]] == idx))) next
+            # Not the rows of the series whose date is missing
+            new <- at[-seq_len(length(known[[key]]))]
+            if (length(new) == 0) next
+            dates[new] <- exact_future_dates(idx, dates[new])
+        }
+        ret[[date_text]] <- dates
+    }
+    if (inherits(ret[[date_text]], "POSIXct") && anyNA(ret[[date_text]]) && !anyNA(.data[[date_text]])) warn_missing_future_dates()
+    ret
 }
 
 
@@ -408,4 +440,8 @@ print.ts_split_indicies <- function(x, ...) {
 #
 # @name extract_split
 
-
+# The number of the series of each id, among those of `all_ids`. A missing id is a
+# series too, which split() would leave out.
+series_number <- function(ids, all_ids = ids) {
+    match(refit_key_string(ids), unique(refit_key_string(all_ids)))
+}

@@ -533,6 +533,8 @@ predict.prophet_fit_impl <- function(object, new_data, ...) {
 #' @export
 prophet_predict_impl <- function(object, new_data, ...) {
 
+    if (nrow(new_data) == 0) return(numeric())
+
     # Loading prophet registers its predict() method. parsnip's predict() loads
     # it too (load_libs()), so this matters for direct calls of this function
     check_engine_pkg("prophet")
