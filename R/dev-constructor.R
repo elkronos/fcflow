@@ -1,16 +1,23 @@
-#' Constructor for creating fcflow models
+#' Construct a bridge object for a new fcflow model
 #'
-#' These functions are used to construct new `fcflow` bridge functions that
-#' connect the `tidymodels` infrastructure to time-series models containing date or date-time features.
+#' Use `new_fc_bridge()` in the fit function of a parsnip engine you add. It
+#' bundles the fitted models with the training data, and fcflow recognises the
+#' result as one of its models.
 #'
-#' @param class A class name that is used for creating custom printing messages
-#' @param models A list containing one or more models
-#' @param data A data frame (or tibble) containing 4 columns:
-#'  (date column with name that matches input data), .actual, .fitted, and .residuals.
-#' @param extras An optional list that is typically used for transferring preprocessing recipes
-#'  to the predict method.
-#' @param desc An optional model description to appear when printing your fcflow objects
+#' @param class Character vector. The class of the bridge object, which you use
+#'  to write its `print()` and `predict()` methods.
+#' @param models A list of one or more fitted models, named `model_1`,
+#'  `model_2` and so on.
+#' @param data A data frame with 4 columns: the date column, with the same name
+#'  as in the input data, `.actual`, `.fitted` and `.residuals`.
+#' @param extras An optional list for anything else the predict method needs,
+#'  such as a preprocessing recipe.
+#' @param desc An optional string that describes the model. `print()` shows it, and
+#'  [get_model_description()] returns it.
 #'
+#' @return A list with the elements `models`, `data`, `extras` and `desc`, and the
+#'  classes `class` and `"fc_bridge"`. The function stops when an argument does
+#'  not have the form described above.
 #'
 #' @examples
 #' library(dplyr)
@@ -21,8 +28,8 @@
 #'                data = taylor_30_min)
 #'
 #' data = tibble(
-#'     date        = taylor_30_min$date, # Important - The column name must match the modeled data
-#'     # These are standardized names: .actual, .fitted, .residuals
+#'     date        = taylor_30_min$date, # Use the name of the date column in the modeled data
+#'     # The next three names are fixed
 #'     .actual     = taylor_30_min$value,
 #'     .fitted     = lm_model$fitted.values %>% as.numeric(),
 #'     .residuals  = lm_model$residuals %>% as.numeric()

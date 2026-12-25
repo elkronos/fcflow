@@ -2,7 +2,7 @@
 % Please edit documentation in R/dev-model_descriptions.R
 \name{get_arima_description}
 \alias{get_arima_description}
-\title{Get model descriptions for Arima objects}
+\title{Get the description of an Arima model}
 \source{
 \itemize{
 \item Forecast R Package, \code{forecast:::arima.string()}
@@ -12,12 +12,16 @@
 get_arima_description(object, padding = FALSE)
 }
 \arguments{
-\item{object}{Objects of class \code{Arima}}
+\item{object}{An object of class \code{Arima}.}
 
-\item{padding}{Whether or not to include padding}
+\item{padding}{Set to \code{TRUE} to pad the description with spaces, so that
+several descriptions line up. Default: \code{FALSE}.}
+}
+\value{
+A string, such as \code{"ARIMA(0,1,1)(0,1,1)[12]"}.
 }
 \description{
-Get model descriptions for Arima objects
+Returns the orders of the model, with a note on drift, mean or regressors.
 }
 \examples{
 library(forecast)

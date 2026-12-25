@@ -1,0 +1,131 @@
+---
+title: "Accuracy and intervals"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Accuracy and intervals}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+    collapse = TRUE, comment = "#>", message = FALSE, warning = FALSE,
+    fig.width = 7, fig.height = 4, fig.align = "center", out.width = "100%"
+)
+```
+
+fcflow measures your models on rows you held back and builds the prediction intervals from the same errors. If your test set is odd, both are off. This page covers the choices that you control.
+
+```{r}
+library(fcflow)
+library(parsnip)
+library(timetk)
+library(dplyr)
+
+fit_ets <- exp_smoothing() %>%
+    set_engine("ets") %>%
+    fit(value ~ date, data = head(m750, -24))
+
+fit_naive <- naive_reg(seasonal_period = 12) %>%
+    set_engine("snaive") %>%
+    fit(value ~ date, data = head(m750, -24))
+
+models <- fc_table(ETS = fit_ets, "Last year" = fit_naive)
+```
+
+## Calibrate on one test set
+
+```{r}
+one_test <- models %>% fc_calibrate(tail(m750, 24))
+
+one_test %>% fc_accuracy()
+```
+
+| Metric | Read it as |
+|---|---|
+| `mae` | Average error in the units of your data |
+| `rmse` | Like `mae`, with more weight on large errors |
+| `mape`, `smape` | Average error in percent. Do not use them if the series reaches zero |
+| `mase` | Error divided by the average change from one test row to the next |
+| `rsq` | Squared correlation of forecast and actual values. A biased forecast can score 1 |
+
+Pass your own set with `metric_set`. For intermittent series, `extended_forecast_accuracy_metric_set()` adds MAAPE and needs the TSrepr package.
+
+```{r}
+one_test %>% fc_accuracy(metric_set = yardstick::metric_set(yardstick::mae, yardstick::rmse))
+```
+
+## Calibrate on several origins
+
+One test set shows you how a model did once. Pass resamples to repeat the test from several start dates. fcflow refits each model for each of them, so 5 resamples of 2 models cost 10 fits.
+
+```{r}
+resamples <- time_series_cv(
+    m750,
+    assess = 12, skip = 6, cumulative = TRUE, slice_limit = 8
+)
+
+backtest <- models %>% fc_calibrate(resamples)
+
+backtest %>% fc_accuracy()
+```
+
+`fc_accuracy()` averages each metric over the resamples. For the error at each step ahead, group the residuals yourself:
+
+```{r}
+backtest %>%
+    fc_residuals() %>%
+    group_by(.model_desc, .horizon) %>%
+    summarise(mae = mean(abs(.residuals)), .groups = "drop") %>%
+    filter(.horizon %in% c(1, 6, 12))
+```
+
+Use an assessment window as long as the forecast you need.
+
+## Pick an interval method
+
+Set `conf_interval` to the coverage you want, such as `0.8`, and `conf_method` to one of these:
+
+| `conf_method` | Width | Use it if |
+|---|---|---|
+| `"conformal_default"` | One width, from a normal distribution with mean 0 and the spread of the errors | You have one test set |
+| `"conformal_split"` | One width, a quantile of the absolute errors | Your errors are far from normal and you have 40 or more of them |
+| `"normal_by_horizon"` | One width per step ahead, which cannot shrink with distance | You calibrated on resamples |
+
+The split method needs at least 19 errors for a 95% interval. With fewer, it uses the largest error and warns you.
+
+Errors grow with distance. A method with one width is too narrow for your last steps and too wide for the first. We measured this on 362 series of the M3 competition: in the last third of the forecast, nominal 95% intervals from one test set covered 73 to 74% of the values. With resamples and `"normal_by_horizon"`, they covered 87 to 89%.
+
+```{r}
+backtest %>%
+    fc_refit(m750) %>%
+    fc_forecast(
+        h = 12, actual_data = tail(m750, 60),
+        conf_method = "normal_by_horizon"
+    ) %>%
+    plot_fc_forecast(.interactive = FALSE)
+```
+
+## Check the residuals
+
+Errors that follow a pattern hold information your model missed. Plot them, then test them.
+
+```{r}
+residuals <- one_test %>% fc_residuals()
+
+residuals %>% plot_fc_residuals(.interactive = FALSE)
+```
+
+"Last year" stays below the actual values because the series grows and the model does not follow it.
+
+```{r}
+residuals %>% fc_residuals_test()
+```
+
+`shapiro_wilk`, `box_pierce` and `ljung_box` are p-values. A small one is evidence against normal errors, or against independent errors for the two Box tests. `durbin_watson` is a statistic: near 2 means no correlation between neighbouring errors.
+
+Forecast errors more than one step ahead share the same start date and correlate with each other. Expect small Box p-values from a multi-step test set even for a good model.
+
+## Avoid testing on known data
+
+`fc_refit()` trains on the data you pass. If you calibrate the refitted table on rows from that data, the errors look better than your future errors will be. fcflow warns you if the dates overlap.

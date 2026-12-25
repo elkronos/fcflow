@@ -1,30 +1,25 @@
-#' Tuning Parameters for Time Series (ts-class) Models
+#' Tuning parameter for the seasonal period
 #'
-#' @param values A time-based phrase
+#' Use `seasonal_period()` to tune the seasonal period of a time series model.
+#'
+#' @param values A character vector of time-based phrases, or `"none"` for no
+#'  seasonality.
 #'
 #' @details
+#' Set the period from what you know about the data where you can, and tune it only
+#' to experiment. Common choices are:
 #'
-#' Time series models (e.g. `Arima()` and `ets()`) use [stats::ts()] or [forecast::msts()]
-#'  to apply seasonality. We can do the same process using the following
-#'  general time series parameter:
+#' - Hourly data: a daily season (24 rows)
+#' - Daily data: a weekly season (7 rows)
+#' - Weekly, monthly and quarterly data: a yearly season (12 rows for monthly data)
 #'
-#'  - `period`: The periodic nature of the seasonality.
+#' [temporal_hierarchy()] needs a period greater than 1, and so does the first period
+#' of [seasonal_reg()]. The candidate `"none"` fails there.
 #'
-#' It's usually best practice to _not_ tune this parameter, but rather set
-#' to obvious values based on the seasonality of the data:
-#'
-#'  - __Daily Seasonality:__ Often used with __hourly data__ (e.g. 24 hourly timestamps per day)
-#'  - __Weekly Seasonality:__ Often used with __daily data__ (e.g. 7 daily timestamps per week)
-#'  - __Yearly Seasonalty:__ Often used with __weekly, monthly, and quarterly data__
-#'    (e.g. 12 monthly observations per year).
-#'
-#' However, in the event that users want to experiment with period tuning, you
-#' can do so with `seasonal_period()`.
+#' @return A dials parameter object.
 #'
 #' @examples
 #' seasonal_period()
-#'
-#'
 #'
 #' @name time_series_params
 

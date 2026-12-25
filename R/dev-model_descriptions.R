@@ -1,12 +1,22 @@
 
 # GENERAL MODEL DESCRIPTIONS -----
 
-#' Get model descriptions for parsnip, workflows & fcflow objects
+#' Get the description of a model
 #'
+#' Returns the short text that fcflow shows for a model, such as
+#' `"ARIMA(0,1,1)(0,1,1)[12]"`.
 #'
-#' @param object Parsnip or workflow objects
-#' @param upper_case Whether to return upper or lower case model descriptions
-#' @param indicate_training Whether or not to indicate if the model has been trained
+#' @param object A parsnip model specification, a fitted parsnip model or a
+#'  workflow.
+#' @param upper_case `TRUE` (default) returns the description in upper case,
+#'  `FALSE` in lower case.
+#' @param indicate_training Set to `TRUE` to append "(Trained)" or "(Not Trained)".
+#'  Default: `FALSE`.
+#'
+#' @return A string. Fitted fcflow models return the description that their fit
+#'  function stored, and models from [recursive()] get the prefix "RECURSIVE".
+#'  Other objects return the engine name. A workflow you have not fitted returns the
+#'  class of its model, such as "LINEAR_REG".
 #'
 #' @examples
 #' library(dplyr)
@@ -213,10 +223,15 @@ get_model_description.NULL <- function(object, indicate_training = FALSE, upper_
 
 # ARIMA Model Descriptions ----
 
-#' Get model descriptions for Arima objects
+#' Get the description of an Arima model
 #'
-#' @param object Objects of class `Arima`
-#' @param padding Whether or not to include padding
+#' Returns the orders of the model, with a note on drift, mean or regressors.
+#'
+#' @param object An object of class `Arima`.
+#' @param padding Set to `TRUE` to pad the description with spaces, so that
+#'  several descriptions line up. Default: `FALSE`.
+#'
+#' @return A string, such as `"ARIMA(0,1,1)(0,1,1)[12]"`.
 #'
 #' @source
 #' - Forecast R Package, `forecast:::arima.string()`
@@ -287,9 +302,11 @@ get_arima_description.Arima <- function(object, padding = FALSE) {
 
 # TBATS Model Descriptions ----
 
-#' Get model descriptions for TBATS objects
+#' Get the description of a TBATS model
 #'
-#' @param object Objects of class `tbats`
+#' @param object An object of class `tbats` or `bats`.
+#'
+#' @return A string.
 #'
 #' @source
 #' - Forecast R Package, `forecast:::as.character.tbats()`

@@ -1,61 +1,33 @@
-#' General Interface for ARIMA Regression Models
+#' ARIMA regression models
 #'
-#' `arima_reg()` is a way to generate a _specification_ of an ARIMA model
-#'  before fitting and allows the model to be created using
-#'  different packages. Currently the only package is `forecast`.
+#' `arima_reg()` specifies an ARIMA model, with automatic or fixed orders. The
+#' engines come from the `forecast` package.
 #'
-#' @param mode A single character string for the type of model.
-#'  The only possible value for this model is "regression".
-#' @param seasonal_period A seasonal frequency. Uses "auto" by default.
-#'  A character phrase of "auto" or time-based phrase of "2 weeks"
-#'  can be used if a date or date-time variable is provided.
+#' @param mode The model mode. The only value is "regression".
+#' @param seasonal_period The seasonal period: `"auto"` (the default), a number of
+#'  rows such as `12`, or a time-based phrase such as `"1 year"`.
 #'  See Fit Details below.
-#' @param non_seasonal_ar The order of the non-seasonal auto-regressive (AR) terms. Often denoted "p" in pdq-notation.
-#' @param non_seasonal_differences The order of integration for non-seasonal differencing. Often denoted "d" in pdq-notation.
-#' @param non_seasonal_ma The order of the non-seasonal moving average (MA) terms. Often denoted "q" in pdq-notation.
-#' @param seasonal_ar The order of the seasonal auto-regressive (SAR) terms. Often denoted "P" in PDQ-notation.
-#' @param seasonal_differences The order of integration for seasonal differencing. Often denoted "D" in PDQ-notation.
-#' @param seasonal_ma The order of the seasonal moving average (SMA) terms. Often denoted "Q" in PDQ-notation.
-#'
-#'
+#' @param non_seasonal_ar The order of the non-seasonal auto-regressive (AR) terms ("p").
+#' @param non_seasonal_differences The order of non-seasonal differencing ("d").
+#' @param non_seasonal_ma The order of the non-seasonal moving average (MA) terms ("q").
+#' @param seasonal_ar The order of the seasonal auto-regressive (SAR) terms ("P").
+#' @param seasonal_differences The order of seasonal differencing ("D").
+#' @param seasonal_ma The order of the seasonal moving average (SMA) terms ("Q").
 #'
 #' @details
-#' The data given to the function are not saved and are only used
-#'  to determine the _mode_ of the model. For `arima_reg()`, the
-#'  mode will always be "regression".
+#' Choose an engine with `set_engine()`. Without it, the engine is "auto_arima":
 #'
-#' The model can be created using the `fit()` function using the
-#'  following _engines_:
+#' - "auto_arima": [forecast::auto.arima()] selects the orders
+#' - "arima": [forecast::Arima()] fits the orders you give
 #'
-#'  - "auto_arima" (default) - Connects to [forecast::auto.arima()]
-#'  - "arima" - Connects to [forecast::Arima()]
+#' To change the arguments of an existing specification, use `update()`.
 #'
-#' __Main Arguments__
-#'
-#' The main arguments (tuning parameters) for the model are:
-#'
-#'  - `seasonal_period`: The periodic nature of the seasonality. Uses "auto" by default.
-#'  - `non_seasonal_ar`: The order of the non-seasonal auto-regressive (AR) terms.
-#'  - `non_seasonal_differences`: The order of integration for non-seasonal differencing.
-#'  - `non_seasonal_ma`: The order of the non-seasonal moving average (MA) terms.
-#'  - `seasonal_ar`: The order of the seasonal auto-regressive (SAR) terms.
-#'  - `seasonal_differences`: The order of integration for seasonal differencing.
-#'  - `seasonal_ma`: The order of the seasonal moving average (SMA) terms.
-#'
-#' These arguments are converted to their specific names at the
-#'  time that the model is fit.
-#'
-#' Other options and argument can be
-#'  set using `set_engine()` (See Engine Details below).
-#'
-#'  If parameters need to be modified, `update()` can be used
-#'  in lieu of recreating the object from scratch.
-#'
+#' @return A parsnip model specification of class `arima_reg`.
 #'
 #' @section Engine Details:
 #'
-#' The standardized parameter names in `fcflow` can be mapped to their original
-#' names in each engine:
+#' The arguments of `arima_reg()` map to these engine arguments
+#' (engine defaults in parentheses):
 #'
 #' ```{r echo = FALSE}
 #' # parsnip::convert_args("arima_reg")
@@ -67,102 +39,69 @@
 #' ) %>% knitr::kable()
 #' ```
 #'
-#' Other options can be set using `set_engine()`.
+#' Set other engine arguments in `set_engine()`. Pass regressors as predictors in `fit()`. Do not set `xreg` in `set_engine()`:
+#' the forecast would
+#' fail.
 #'
-#' __auto_arima (default engine)__
+#' __auto_arima__
 #'
-#' The engine uses [forecast::auto.arima()].
+#' The orders you set are upper limits. `auto.arima()` selects the orders of the
+#' model within them.
 #'
-#' Function Parameters:
 #' ```{r echo = FALSE}
 #' str(forecast::auto.arima)
 #' ```
-#' The _MAXIMUM_ nonseasonal ARIMA terms (`max.p`, `max.d`, `max.q`) and
-#' seasonal ARIMA terms (`max.P`, `max.D`, `max.Q`) are provided to
-#' [forecast::auto.arima()] via `arima_reg()` parameters.
-#' Other options and argument can be set using `set_engine()`.
-#'
-#' Parameter Notes:
-#' - All values of nonseasonal pdq and seasonal PDQ are maximums.
-#'  The `forecast::auto.arima()` model will select a value using these as an upper limit.
-#' - `xreg` - This is supplied via the parsnip / fcflow `fit()` interface
-#'  (so don't provide this manually). See Fit Details (below).
 #'
 #' __arima__
 #'
-#' The engine uses [forecast::Arima()].
+#' This engine sets `method = "ML"` (maximum likelihood), where
+#' `forecast::Arima()` itself defaults to `"CSS-ML"`. `"ML"` is slower and more
+#' robust. With
+#' `set_engine("arima", method = "CSS-ML")`, the fit takes its starting values
+#' from the conditional sum of squares.
 #'
-#' Function Parameters:
 #' ```{r echo = FALSE}
 #' str(forecast::Arima)
 #' ```
 #'
-#' The nonseasonal ARIMA terms (`order`) and seasonal ARIMA terms (`seasonal`)
-#' are provided to [forecast::Arima()] via `arima_reg()` parameters.
-#' Other options and argument can be set using `set_engine()`.
-#'
-#' Parameter Notes:
-#' - `xreg` - This is supplied via the parsnip / fcflow `fit()` interface
-#'  (so don't provide this manually). See Fit Details (below).
-#' - `method` - The default is set to "ML" (Maximum Likelihood).
-#'  This method is more robust at the expense of speed and possible
-#'  selections may fail unit root inversion testing. Alternatively, you can add `method = "CSS-ML"` to
-#'  evaluate Conditional Sum of Squares for starting values, then Maximium Likelihood.
-#'
-#'
 #' @section Fit Details:
 #'
-#' __Date and Date-Time Variable__
+#' __Dates__
 #'
-#' It's a requirement to have a date or date-time variable as a predictor.
-#' The `fit()` interface accepts date and date-time features and handles them internally.
+#' Include a date or date-time column as a predictor, for example
+#' `fit(y ~ date)`. The engine sorts the rows by date and takes them as
+#' consecutive periods of one series. It warns when dates repeat or when the
+#' series skips periods.
+#' `fit()` with a formula drops the rows with a missing outcome.
 #'
-#' - `fit(y ~ date)`
+#' __Seasonal period__
 #'
-#' _Seasonal Period Specification_
+#' Set `seasonal_period` to one of:
 #'
-#' The period can be non-seasonal (`seasonal_period = 1 or "none"`) or
-#' yearly seasonal (e.g. For monthly time stamps, `seasonal_period = 12`, `seasonal_period = "12 months"`, or `seasonal_period = "yearly"`).
-#' There are 3 ways to specify:
+#' - `"auto"`: the usual season of the time scale, such as 12 for monthly
+#'    and 7 for daily data. A series with fewer than three such cycles gets the
+#'    next shorter period (3 for monthly data), or 1 when that is too long as well.
+#' - A number of rows, such as `12` for a yearly season in monthly data.
+#' - A time-based phrase, such as `"1 year"` or `"12 months"`, which gives 12 for
+#'    monthly data. `"daily"`, `"weekly"` and `"yearly"` also work.
+#' - `1` or `"none"`: no seasonality.
 #'
-#' 1. `seasonal_period = "auto"`: A seasonal period is selected based on the periodicity of the data (e.g. 12 if monthly)
-#' 2. `seasonal_period = 12`: A numeric frequency. For example, 12 is common for monthly data
-#' 3. `seasonal_period = "1 year"`: A time-based phrase. For example, "1 year" would convert to 12 for monthly data.
+#' __Regressors (xregs)__
 #'
+#' Both engines accept regressors. Add them as predictors next to the date.
 #'
-#' __Univariate (No xregs, Exogenous Regressors):__
+#' - Numeric and logical columns enter as they are. The engine converts
+#'    factors, ordered factors and character columns to dummy variables.
+#' - It leaves out date and date-time columns, and columns that are constant
+#'    in the training data.
+#' - The data you predict on must have the same regressor columns.
 #'
-#' For univariate analysis, you must include a date or date-time feature. Simply use:
+#' For example, both of these calls use `month.lbl` as a regressor:
 #'
-#'  - Formula Interface (recommended): `fit(y ~ date)` will ignore xreg's.
-#'  - XY Interface: `fit_xy(x = data[,"date"], y = data$y)` will ignore xreg's.
+#' - `fit(y ~ date + month.lbl, data = data)`
+#' - `fit_xy(data[, c("date", "month.lbl")], y = data$y)`
 #'
-#' __Multivariate (xregs, Exogenous Regressors)__
-#'
-#'  The `xreg` parameter is populated using the `fit()` or `fit_xy()` function:
-#'
-#'  - Only `factor`, `ordered factor`, and `numeric` data will be used as xregs.
-#'  - Date and Date-time variables are not used as xregs
-#'  - `character` data should be converted to factor.
-#'
-#'  _Xreg Example:_ Suppose you have 3 features:
-#'
-#'  1. `y` (target)
-#'  2. `date` (time stamp),
-#'  3. `month.lbl` (labeled month as a ordered factor).
-#'
-#'  The `month.lbl` is an exogenous regressor that can be passed to the `arima_reg()` using
-#'  `fit()`:
-#'
-#'  - `fit(y ~ date + month.lbl)` will pass `month.lbl` on as an exogenous regressor.
-#'  - `fit_xy(data[,c("date", "month.lbl")], y = data$y)` will pass x, where x is a data frame containing `month.lbl`
-#'   and the `date` feature. Only `month.lbl` will be used as an exogenous regressor.
-#'
-#'  Note that date or date-time class values are excluded from `xreg`.
-#'
-#'
-#'
-#' @seealso `fit.model_spec()`, `set_engine()`
+#' @seealso [parsnip::fit.model_spec()], [parsnip::set_engine()]
 #'
 #' @examples
 #' library(dplyr)
@@ -174,24 +113,23 @@
 #' m750 <- m4_monthly %>% filter(id == "M750")
 #' m750
 #'
-#' # Split Data 80/20
+#' # Split the data 80/20
 #' splits <- initial_time_split(m750, prop = 0.8)
 #'
-#' # ---- AUTO ARIMA ----
+#' # Automatic ARIMA
 #'
-#' # Model Spec
+#' # Model specification
 #' model_spec <- arima_reg() %>%
 #'     set_engine("auto_arima")
 #'
-#' # Fit Spec
+#' # Fit
 #' model_fit <- model_spec %>%
 #'     fit(log(value) ~ date, data = training(splits))
 #' model_fit
 #'
+#' # ARIMA with fixed orders
 #'
-#' # ---- STANDARD ARIMA ----
-#'
-#' # Model Spec
+#' # Model specification
 #' model_spec <- arima_reg(
 #'         seasonal_period          = 12,
 #'         non_seasonal_ar          = 3,
@@ -203,7 +141,7 @@
 #'     ) %>%
 #'     set_engine("arima")
 #'
-#' # Fit Spec
+#' # Fit
 #' model_fit <- model_spec %>%
 #'     fit(log(value) ~ date, data = training(splits))
 #' model_fit
@@ -229,7 +167,7 @@ arima_reg <- function(mode = "regression", seasonal_period = NULL,
         eng_args = NULL,
         mode     = mode,
         method   = NULL,
-        engine   = NULL
+        engine   = "auto_arima"
     )
 
 }
@@ -311,19 +249,21 @@ translate.arima_reg <- function(x, engine = x$engine, ...) {
 
 # FIT - Arima -----
 
-#' Low-Level ARIMA function for translating fcflow to forecast
+#' Fit an ARIMA model with forecast::Arima()
 #'
-#' @param x A dataframe of xreg (exogenous regressors)
+#' @param x A data frame of predictors: a date or date-time column and any regressors
 #' @param y A numeric vector of values to fit
-#' @param period A seasonal frequency. Uses "auto" by default. A character phrase
-#'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
-#' @param p The order of the non-seasonal auto-regressive (AR) terms. Often denoted "p" in pdq-notation.
-#' @param d The order of integration for non-seasonal differencing. Often denoted "d" in pdq-notation.
-#' @param q The order of the non-seasonal moving average (MA) terms. Often denoted "q" in pdq-notation.
-#' @param P The order of the seasonal auto-regressive (SAR) terms. Often denoted "P" in PDQ-notation.
-#' @param D The order of integration for seasonal differencing. Often denoted "D" in PDQ-notation.
-#' @param Q The order of the seasonal moving average (SMA) terms. Often denoted "Q" in PDQ-notation.
-#' @param ... Additional arguments passed to `forecast::Arima`
+#' @param period The seasonal period: `"auto"`, a number of rows, or a
+#'  time-based phrase such as `"2 weeks"`.
+#' @param p The order of the non-seasonal auto-regressive (AR) terms.
+#' @param d The order of non-seasonal differencing.
+#' @param q The order of the non-seasonal moving average (MA) terms.
+#' @param P The order of the seasonal auto-regressive (SAR) terms.
+#' @param D The order of seasonal differencing.
+#' @param Q The order of the seasonal moving average (SMA) terms.
+#' @param ... Additional arguments passed to `forecast::Arima()`
+#'
+#' @return An object of class `Arima_fit_impl`, made with [new_fc_bridge()].
 #'
 #' @keywords internal
 #' @export
@@ -404,19 +344,21 @@ print.Arima_fit_impl <- function(x, ...) {
 
 # FIT - Auto Arima -----
 
-#' Low-Level ARIMA function for translating fcflow to forecast
+#' Fit an ARIMA model with forecast::auto.arima()
 #'
-#' @param x A dataframe of xreg (exogenous regressors)
+#' @param x A data frame of predictors: a date or date-time column and any regressors
 #' @param y A numeric vector of values to fit
-#' @param period A seasonal frequency. Uses "auto" by default. A character phrase
-#'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
+#' @param period The seasonal period: `"auto"`, a number of rows, or a
+#'  time-based phrase such as `"2 weeks"`.
 #' @param max.p The maximum order of the non-seasonal auto-regressive (AR) terms.
-#' @param max.d The maximum order of integration for non-seasonal differencing.
+#' @param max.d The maximum order of non-seasonal differencing.
 #' @param max.q The maximum order of the non-seasonal moving average (MA) terms.
 #' @param max.P The maximum order of the seasonal auto-regressive (SAR) terms.
-#' @param max.D The maximum order of integration for seasonal differencing.
+#' @param max.D The maximum order of seasonal differencing.
 #' @param max.Q The maximum order of the seasonal moving average (SMA) terms.
-#' @param ... Additional arguments passed to `forecast::auto.arima`
+#' @param ... Additional arguments passed to `forecast::auto.arima()`
+#'
+#' @return An object of class `auto_arima_fit_impl`, made with [new_fc_bridge()].
 #'
 #' @keywords internal
 #' @export
@@ -516,10 +458,12 @@ predict.Arima_fit_impl <- function(object, new_data, ...) {
     Arima_predict_impl(object, new_data, ...)
 }
 
-#' Bridge prediction function for ARIMA models
+#' Predict from an ARIMA model
 #'
 #' @inheritParams parsnip::predict.model_fit
-#' @param ... Additional arguments passed to `forecast::Arima()`
+#' @param ... Additional arguments passed to `forecast::forecast()`
+#'
+#' @return A numeric vector with one prediction per row of `new_data`.
 #'
 #' @keywords internal
 #' @export

@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-seasonal_reg.R
 \name{tbats_fit_impl}
 \alias{tbats_fit_impl}
-\title{Low-Level tbats function for translating fcflow to forecast}
+\title{Fit a TBATS model with forecast::tbats()}
 \usage{
 tbats_fit_impl(
   x,
@@ -15,25 +15,30 @@ tbats_fit_impl(
 )
 }
 \arguments{
-\item{x}{A dataframe of xreg (exogenous regressors)}
+\item{x}{A data frame of predictors: a date or date-time column. The model ignores other columns.}
 
 \item{y}{A numeric vector of values to fit}
 
-\item{period_1}{(required) First seasonal frequency. Uses "auto" by default. A character phrase
-of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
-It must resolve to a period greater than 1.}
+\item{period_1}{(required) The first seasonal period: \code{"auto"}, a number of rows, or a
+time-based phrase such as \code{"2 weeks"}. It must
+resolve to a period greater than 1.}
 
-\item{period_2}{(optional) Second seasonal frequency. Not used by default (\code{NULL}). A character phrase
-of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.}
+\item{period_2}{(optional) The second seasonal period: \code{"auto"}, a number of rows, or a
+time-based phrase such as \code{"2 weeks"}.
+\code{NULL} (the default) leaves it out.}
 
-\item{period_3}{(optional) Third seasonal frequency. Not used by default (\code{NULL}). A character phrase
-of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.}
+\item{period_3}{(optional) The third seasonal period: \code{"auto"}, a number of rows, or a
+time-based phrase such as \code{"2 weeks"}.
+\code{NULL} (the default) leaves it out.}
 
-\item{use.parallel}{\code{TRUE/FALSE} indicates whether or not to use parallel processing.}
+\item{use.parallel}{Whether to use parallel processing.}
 
 \item{...}{Additional arguments passed to \code{forecast::tbats()}}
 }
+\value{
+An object of class \code{tbats_fit_impl}, made with \code{\link[=new_fc_bridge]{new_fc_bridge()}}.
+}
 \description{
-Low-Level tbats function for translating fcflow to forecast
+Fit a TBATS model with forecast::tbats()
 }
 \keyword{internal}

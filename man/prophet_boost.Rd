@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-prophet_boost.R
 \name{prophet_boost}
 \alias{prophet_boost}
-\title{General Interface for Boosted PROPHET Time Series Models}
+\title{General interface for boosted PROPHET time series models}
 \usage{
 prophet_boost(
   mode = "regression",
@@ -29,42 +29,36 @@ prophet_boost(
 )
 }
 \arguments{
-\item{mode}{A single character string for the type of model.
-The only possible value for this model is "regression".}
+\item{mode}{The model mode. The only value is "regression".}
 
-\item{growth}{String 'linear', 'logistic' or 'flat' to specify a linear,
-logistic or flat (constant) trend. 'flat' needs prophet 1.0 or later.}
+\item{growth}{The trend: "linear" (default), "logistic" or "flat" (constant).
+"flat" needs prophet 1.0 or later.}
 
-\item{changepoint_num}{Number of potential changepoints to include for modeling trend.}
+\item{changepoint_num}{The number of potential changepoints in the trend.}
 
-\item{changepoint_range}{Adjusts the flexibility of the trend component by limiting to a percentage of data
-before the end of the time series. 0.80 means that a changepoint cannot exist after the first 80\% of the data.}
+\item{changepoint_range}{The proportion of the series, counted from its start, that can
+hold changepoints. With 0.80, the last 20\% of the data has none.}
 
-\item{seasonality_yearly}{One of "auto", TRUE or FALSE. Toggles on/off a seasonal component that
-models year-over-year seasonality.}
+\item{seasonality_yearly}{"auto", \code{TRUE} or \code{FALSE}: whether to model yearly seasonality.}
 
-\item{seasonality_weekly}{One of "auto", TRUE or FALSE. Toggles on/off a seasonal component that
-models week-over-week seasonality.}
+\item{seasonality_weekly}{"auto", \code{TRUE} or \code{FALSE}: whether to model weekly seasonality.}
 
-\item{seasonality_daily}{One of "auto", TRUE or FALSE. Toggles on/off a seasonal componet that
-models day-over-day seasonality.}
+\item{seasonality_daily}{"auto", \code{TRUE} or \code{FALSE}: whether to model daily seasonality.}
 
-\item{season}{'additive' (default) or 'multiplicative'.}
+\item{season}{The form of the seasonality: "additive" (default) or "multiplicative".}
 
-\item{prior_scale_changepoints}{Parameter modulating the flexibility of the
-automatic changepoint selection. Large values will allow many changepoints,
-small values will allow few changepoints.}
+\item{prior_scale_changepoints}{The flexibility of the trend. Larger values allow
+more changepoints, smaller values fewer.}
 
-\item{prior_scale_seasonality}{Parameter modulating the strength of the
-seasonality model. Larger values allow the model to fit larger seasonal
-fluctuations, smaller values dampen the seasonality.}
+\item{prior_scale_seasonality}{The strength of the seasonality. Larger
+values allow larger seasonal fluctuations, smaller values dampen them.}
 
-\item{prior_scale_holidays}{Parameter modulating the strength of the holiday components model,
-unless overridden in the holidays input.}
+\item{prior_scale_holidays}{The strength of the holiday effects, unless the
+\code{holidays} data frame overrides it.}
 
-\item{logistic_cap}{When growth is logistic, the upper-bound for "saturation".}
+\item{logistic_cap}{The upper bound of logistic growth, on the scale of the outcome.}
 
-\item{logistic_floor}{When growth is logistic, the lower-bound for "saturation".}
+\item{logistic_floor}{The lower bound of logistic growth, on the scale of the outcome.}
 
 \item{mtry}{A number for the number (or proportion) of predictors that will
 be randomly sampled at each split when creating the tree models
@@ -87,87 +81,39 @@ as the shrinkage parameter.}
 to split further (specific engines only).}
 
 \item{sample_size}{A number between 0 and 1 for the proportion of rows
-sampled for each boosting iteration (xgboost \code{subsample}). When tuned, the
-candidates come from \code{dials::sample_prop()} with a range of 0.5 to 1.}
+sampled for each boosting iteration (xgboost \code{subsample}). When you tune it,
+the candidates come from \code{dials::sample_prop()} with a range of 0.5 to 1.}
 
 \item{stop_iter}{The number of iterations without improvement before
-stopping  (\code{xgboost} only).}
+stopping, at least 2 (\code{xgboost} only).}
+}
+\value{
+A parsnip model specification of class \code{prophet_boost}.
 }
 \description{
-\code{prophet_boost()} is a way to generate a \emph{specification} of a Boosted PROPHET model
-before fitting and allows the model to be created using
-different packages. Currently the only package is \code{prophet}.
+\code{prophet_boost()} creates a \emph{specification} of a PROPHET model whose residuals
+XGBoost models with the regressors. Its engine requires the \code{prophet} and
+\code{xgboost} packages.
 }
 \details{
-The data given to the function are not saved and are only used
-to determine the \emph{mode} of the model. For \code{prophet_boost()}, the
-mode will always be "regression".
-
-The model can be created using the \code{fit()} function using the
-following \emph{engines}:
+Choose an engine with \code{set_engine()}. Without it, the engine is "prophet_xgboost":
 \itemize{
-\item "prophet_xgboost" (default) - Connects to \code{\link[prophet:prophet]{prophet::prophet()}} and \code{\link[xgboost:xgb.train]{xgboost::xgb.train()}}
+\item "prophet_xgboost": \code{\link[prophet:prophet]{prophet::prophet()}} and \code{\link[xgboost:xgb.train]{xgboost::xgb.train()}}
 }
 
-\strong{Main Arguments}
-
-The main arguments (tuning parameters) for the \strong{PROPHET} model are:
-\itemize{
-\item \code{growth}: String 'linear', 'logistic' or 'flat' to specify a linear, logistic or flat trend.
-\item \code{changepoint_num}: Number of potential changepoints to include for modeling trend.
-\item \code{changepoint_range}: Range changepoints that adjusts how close to the end
-the last changepoint can be located.
-\item \code{season}: 'additive' (default) or 'multiplicative'.
-\item \code{prior_scale_changepoints}: Parameter modulating the flexibility of the
-automatic changepoint selection. Large values will allow many changepoints,
-small values will allow few changepoints.
-\item \code{prior_scale_seasonality}: Parameter modulating the strength of the
-seasonality model. Larger values allow the model to fit larger seasonal
-fluctuations, smaller values dampen the seasonality.
-\item \code{prior_scale_holidays}: Parameter modulating the strength of the holiday components model,
-unless overridden in the holidays input.
-\item \code{logistic_cap}: When growth is logistic, the upper-bound for "saturation".
-\item \code{logistic_floor}: When growth is logistic, the lower-bound for "saturation".
-}
-
-The main arguments (tuning parameters) for the model \strong{XGBoost model} are:
-\itemize{
-\item \code{mtry}: The number of predictors that will be
-randomly sampled at each split when creating the tree models.
-\item \code{trees}: The number of trees contained in the ensemble.
-\item \code{min_n}: The minimum number of data points in a node
-that are required for the node to be split further.
-\item \code{tree_depth}: The maximum depth of the tree (i.e. number of
-splits).
-\item \code{learn_rate}: The rate at which the boosting algorithm adapts
-from iteration-to-iteration.
-\item \code{loss_reduction}: The reduction in the loss function required
-to split further.
-\item \code{sample_size}: The proportion of rows exposed to the fitting routine.
-\item \code{stop_iter}: The number of iterations without improvement before
-stopping.
-}
-
-These arguments are converted to their specific names at the
-time that the model is fit.
-
-Other options and argument can be
-set using \code{set_engine()} (See Engine Details below).
-
-If parameters need to be modified, \code{update()} can be used
-in lieu of recreating the object from scratch.
+To change the arguments of an existing specification, use \code{update()}.
 }
 \section{Engine Details}{
 
 
-The standardized parameter names in \code{fcflow} can be mapped to their original
-names in each engine:
+The model arguments map to these engine arguments (engine defaults in
+parentheses).
 
 Model 1: PROPHET:\tabular{ll}{
    fcflow \tab prophet \cr
    growth \tab growth ('linear') \cr
    changepoint_num \tab n.changepoints (25) \cr
-   changepoint_range \tab changepoints.range (0.8) \cr
+   changepoint_range \tab changepoint.range (0.8) \cr
    seasonality_yearly \tab yearly.seasonality ('auto') \cr
    seasonality_weekly \tab weekly.seasonality ('auto') \cr
    seasonality_daily \tab daily.seasonality ('auto') \cr
@@ -185,7 +131,7 @@ Model 2: XGBoost:\tabular{ll}{
    tree_depth \tab max_depth (6) \cr
    trees \tab nrounds (15) \cr
    learn_rate \tab eta (0.3) \cr
-   mtry \tab colsample_bynode (1) \cr
+   mtry \tab colsample_bynode (all columns) \cr
    min_n \tab min_child_weight (1) \cr
    loss_reduction \tab gamma (0) \cr
    sample_size \tab subsample (1) \cr
@@ -193,7 +139,7 @@ Model 2: XGBoost:\tabular{ll}{
 }
 
 
-Other options can be set using \code{set_engine()}.
+Set other options with \code{set_engine()}.
 
 \strong{prophet_xgboost}
 
@@ -204,35 +150,30 @@ Model 1: PROPHET (\code{prophet::prophet}):
 #>     daily.seasonality = "auto", holidays = NULL, seasonality.mode = "additive", 
 #>     seasonality.prior.scale = 10, holidays.prior.scale = 10, changepoint.prior.scale = 0.05, 
 #>     mcmc.samples = 0, interval.width = 0.8, uncertainty.samples = 1000, 
-#>     fit = TRUE, ...)
+#>     fit = TRUE, backend = NULL, ...)
 }\if{html}{\out{</div>}}
 
-Parameter Notes:
+Parameter notes:
 \itemize{
-\item \code{df}: This is supplied via the parsnip / fcflow \code{fit()} interface
-(so don't provide this manually). See Fit Details (below).
-\item \code{holidays}: A data.frame of holidays can be supplied via \code{set_engine()}
-\item \code{stan_args}: A named list of arguments passed to Stan through
+\item \code{df}: Comes from the outcome and predictors in \code{fit()}. Do not set it yourself.
+\item \code{holidays}: Supply a data frame of holidays with \code{set_engine()}.
+\item \code{stan_args}: A named list of arguments for Stan, which go through
 \code{prophet::fit.prophet()}, for example
-\code{set_engine("prophet_xgboost", stan_args = list(seed = 123))}. Other
-\code{set_engine()} arguments go to XGBoost.
-\item \code{uncertainty.samples}: The default is set to 0 because the prophet
-uncertainty intervals are not used as part of the fcflow workflow.
-You can override this setting if you plan to use prophet's uncertainty tools.
+\code{set_engine("prophet_xgboost", stan_args = list(seed = 123))}.
+\item \code{uncertainty.samples}: 0 by default, because fcflow does not use prophet's
+uncertainty intervals. Set it with \code{set_engine()} if you plan to use them.
 }
 
-Logistic Growth and Saturation Levels:
+Logistic growth:
 \itemize{
-\item For \code{growth = "logistic"}, add a numeric value for \code{logistic_cap} and,
-optionally, \code{logistic_floor}. prophet requires the cap. There is \emph{no need}
-to add additional columns for "cap" and "floor" to your data frame.
+\item \code{growth = "logistic"} requires a number for \code{logistic_cap}; \code{logistic_floor}
+is optional. You do not need "cap" and "floor" columns in your data.
 }
 
 Limitations:
 \itemize{
-\item \code{prophet::add_seasonality()} is not currently implemented. It's used to
-specify non-standard seasonalities using fourier series. An alternative is to use
-\code{step_fourier()} and supply custom seasonalities as Extra Regressors.
+\item You cannot use \code{prophet::add_seasonality()}. For other seasonalities, add
+Fourier terms as regressors, for example with \code{step_fourier()}.
 }
 
 Model 2: XGBoost (\code{xgboost::xgb.train}):
@@ -243,58 +184,39 @@ Model 2: XGBoost (\code{xgboost::xgb.train}):
 #>     callbacks = list(), ...)
 }\if{html}{\out{</div>}}
 
-Parameter Notes:
+Parameter notes:
 \itemize{
-\item XGBoost uses a \code{params = list()} to capture.
-Parsnip / fcflow automatically sends any args provided as \code{...} inside of \code{set_engine()} to
-the \code{params = list(...)}.
+\item \code{set_engine()} arguments that do not belong to PROPHET go to XGBoost. Name them
+one by one, for example \code{nthread = 1}; you do not need a \code{params} list.
+\item \code{mtry} is a number of columns. To give a proportion instead, add
+\code{counts = FALSE} to \code{set_engine()}.
 }
 }
 
 \section{Fit Details}{
 
 
-\strong{Date and Date-Time Variable}
+\strong{Dates}
 
-It's a requirement to have a date or date-time variable as a predictor.
-The \code{fit()} interface accepts date and date-time features and handles them internally.
+Include a date or date-time column as a predictor, for example
+\code{fit(y ~ date)}.
+
+\strong{Regressors}
+
+XGBoost uses the regressors, and PROPHET does not. Without regressors, you
+get a PROPHET model alone.
+
+Add regressors as predictors next to the date. Both of these calls use
+\code{month.lbl} as a regressor:
 \itemize{
-\item \code{fit(y ~ date)}
+\item \code{fit(y ~ date + month.lbl, data = data)}
+\item \code{fit_xy(data[, c("date", "month.lbl")], y = data$y)}
 }
 
-\strong{Univariate (No Extra Regressors):}
-
-For univariate analysis, you must include a date or date-time feature. Simply use:
-\itemize{
-\item Formula Interface (recommended): \code{fit(y ~ date)} will ignore xreg's.
-\item XY Interface: \code{fit_xy(x = data[,"date"], y = data$y)} will ignore xreg's.
-}
-
-\strong{Multivariate (Extra Regressors)}
-
-Extra Regressors parameter is populated using the \code{fit()} or \code{fit_xy()} function:
-\itemize{
-\item Only \code{factor}, \verb{ordered factor}, and \code{numeric} data will be used as xregs.
-\item Date and Date-time variables are not used as xregs
-\item \code{character} data should be converted to factor.
-}
-
-\emph{Xreg Example:} Suppose you have 3 features:
-\enumerate{
-\item \code{y} (target)
-\item \code{date} (time stamp),
-\item \code{month.lbl} (labeled month as a ordered factor).
-}
-
-The \code{month.lbl} is an exogenous regressor that can be passed to the \code{arima_reg()} using
-\code{fit()}:
-\itemize{
-\item \code{fit(y ~ date + month.lbl)} will pass \code{month.lbl} on as an exogenous regressor.
-\item \code{fit_xy(data[,c("date", "month.lbl")], y = data$y)} will pass x, where x is a data frame containing \code{month.lbl}
-and the \code{date} feature. Only \code{month.lbl} will be used as an exogenous regressor.
-}
-
-Note that date or date-time class values are excluded from \code{xreg}.
+Numeric and logical columns enter as they are. The engine converts factor and
+character columns to dummy variables. It leaves out date columns, and columns that
+are constant in the training data. The data you predict on must have the
+same regressor columns.
 }
 
 \examples{
@@ -310,28 +232,26 @@ library(timetk)
 m750 <- m4_monthly \%>\% filter(id == "M750")
 m750
 
-# Split Data 80/20
+# Split data 80/20
 splits <- initial_time_split(m750, prop = 0.8)
 
-# ---- PROPHET ----
+# PROPHET
 
-# Model Spec
+# Model spec
 model_spec <- prophet_boost(
     learn_rate = 0.1
 ) \%>\%
     set_engine("prophet_xgboost", nthread = 1)
 
-# Fit Spec
+# Fit
 
 model_fit <- model_spec \%>\%
     fit(log(value) ~ date + as.numeric(date) + month(date, label = TRUE),
         data = training(splits))
 model_fit
 }
-
-
 \dontshow{\}) # examplesIf}
 }
 \seealso{
-\code{fit.model_spec()}, \code{set_engine()}
+\code{\link[parsnip:fit]{parsnip::fit.model_spec()}}, \code{\link[parsnip:set_engine]{parsnip::set_engine()}}
 }

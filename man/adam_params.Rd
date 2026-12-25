@@ -12,7 +12,7 @@
 \alias{distribution}
 \alias{information_criteria}
 \alias{select_order}
-\title{Tuning Parameters for ADAM Models}
+\title{Tuning parameters for ADAM models}
 \usage{
 ets_model(values = c("ZZZ", "XXX", "YYY", "CCC", "PPP", "FFF"))
 
@@ -41,7 +41,7 @@ information_criteria(values = c("AICc", "AIC", "BICc", "BIC"))
 select_order(values = c(FALSE, TRUE))
 }
 \arguments{
-\item{values}{A character string of possible values.}
+\item{values}{A vector of possible values.}
 
 \item{range}{A two-element vector holding the \emph{defaults} for the smallest and
 largest possible values, respectively. If a transformation is specified,
@@ -53,78 +53,55 @@ the default is used which matches the units used in \code{range}. If no
 transformation, \code{NULL}.}
 }
 \value{
-A \code{dials} parameter
-
-A parameter
-
-A parameter
-
-A parameter
-
-A parameter
-
-A parameter
-
-A parameter
-
-A parameter
-
-A parameter
-
-A parameter
+A \code{dials} parameter.
 
 A parameter
 }
 \description{
-Tuning Parameters for ADAM Models
+These functions create \code{dials} parameters for tuning \code{\link[=adam_reg]{adam_reg()}}.
 }
 \details{
-The main parameters for ADAM models are:
 \itemize{
-\item \code{ets_model}:
+\item \code{ets_model}: The type of ETS model. The defaults select or combine models:
 \itemize{
-\item model="ZZZ" means that the model will be selected based on the chosen information criteria type. The Branch and Bound is used in the process.
-\item model="XXX" means that only additive components are tested, using Branch and Bound.
-\item model="YYY" implies selecting between multiplicative components.
-\item model="CCC" triggers the combination of forecasts of models using information criteria weights (Kolassa, 2011).
-\item combinations between these four and the classical components are also accepted. For example, model="CAY" will combine models with additive trend and either none or multiplicative seasonality.
-\item model="PPP" will produce the selection between pure additive and pure multiplicative models. "P" stands for "Pure". This cannot be mixed with other types of components.
-\item model="FFF" will select between all the 30 types of models. "F" stands for "Full". This cannot be mixed with other types of components.
-\item The parameter model can also be a vector of names of models for a finer tuning (pool of models). For example, model=c("ANN","AAA") will estimate only two models and select the best of them.
+\item "ZZZ" selects the model by information criterion.
+\item "XXX" tests additive components only.
+\item "YYY" selects between multiplicative components.
+\item "CCC" combines the forecasts of the models with information criterion weights (Kolassa, 2011).
+\item "PPP" selects between pure additive and pure multiplicative models.
+\item "FFF" selects among all 30 types of models.
+\item You can mix "Z", "X", "Y" and "C" with the classical components. For example, "CAY" combines models with an additive trend and either no or multiplicative seasonality. "P" and "F" do not mix with other letters.
+\item \code{adam_reg()} also accepts a vector of models and selects the best, for example \code{c("ANN", "AAA")}.
 }
-\item \code{loss}:
+\item \code{loss}: The loss function to optimize:
 \itemize{
-\item likelihood - the model is estimated via the maximization of the likelihood of the function specified in distribution;
-\item MSE (Mean Squared Error),
-\item MAE (Mean Absolute Error),
-\item HAM (Half Absolute Moment),
-\item LASSO - use LASSO to shrink the parameters of the model;
-\item RIDGE - use RIDGE to shrink the parameters of the model;
-\item The next four use several steps ahead. They are not in the default values, because they
-need the horizon: \code{set_engine("adam", h = 12)} with \code{loss(values = c("MSE", "TMSE"))}.
-\item TMSE - Trace Mean Squared Error,
-\item GTMSE - Geometric Trace Mean Squared Error,
-\item MSEh - optimisation using only h-steps ahead error,
-\item MSCE - Mean Squared Cumulative Error.
+\item "likelihood" maximizes the likelihood of the \code{distribution}.
+\item "MSE" is the mean squared error.
+\item "MAE" is the mean absolute error.
+\item "HAM" is the half absolute moment.
+\item "LASSO" and "RIDGE" shrink the parameters of the model.
+\item "TMSE" (trace mean squared error), "GTMSE" (geometric trace mean squared error),
+"MSEh" (error h steps ahead) and "MSCE" (mean squared cumulative error) use several
+steps ahead. The default values omit them because they need the horizon:
+combine \code{set_engine("adam", h = 12)} with \code{loss(values = c("MSE", "TMSE"))}.
 }
-\item \code{non_seasonal_ar}: The order of the non-seasonal auto-regressive (AR) terms.
-\item \code{non_seasonal_differences}: The order of integration for non-seasonal differencing.
-\item \code{non_seasonal_ma}: The order of the non-seasonal moving average (MA) terms.
-\item \code{seasonal_ar}: The order of the seasonal auto-regressive (SAR) terms.
-\item \code{seasonal_differences}: The order of integration for seasonal differencing.
-\item \code{seasonal_ma}: The order of the seasonal moving average (SMA) terms.
-\item \code{use_constant}: Logical, determining, whether the constant is needed in the model or not.
-\item \code{regressors_treatment}: The variable defines what to do with the provided explanatory variables.
-\item \code{outliers_treatment}: Defines what to do with outliers.
-\item \code{outliers_ci}: The confidence level used to detect outliers when \code{outliers_treatment}
+\item \code{use_constant}: Whether to include a constant.
+\item \code{regressors_treatment}: How to use the regressors.
+\item \code{outliers_treatment}: How to treat outliers.
+\item \code{outliers_ci}: The confidence level for detecting outliers when \code{outliers_treatment}
 is "use" or "select". The default range is 0.9 to 0.999.
-\item \code{probability_model}: The type of model used in probability estimation.
-\item \code{distribution}: What density function to assume for the error term.
-\item \code{information_criteria}: The information criterion to use in the model selection / combination procedure.
-\item \code{select_order}: If TRUE, then the function will select the most appropriate order.
+\item \code{probability_model}: The model for the probability of occurrence.
+\item \code{distribution}: The density function of the error term.
+\item \code{information_criteria}: The information criterion for selecting or combining models.
+\item \code{select_order}: Whether to select the ARIMA orders.
 }
+
+For the ARIMA orders, use \code{\link[=non_seasonal_ar]{non_seasonal_ar()}}, \code{\link[=non_seasonal_differences]{non_seasonal_differences()}},
+\code{\link[=non_seasonal_ma]{non_seasonal_ma()}}, \code{\link[=seasonal_ar]{seasonal_ar()}}, \code{\link[=seasonal_differences]{seasonal_differences()}} and \code{\link[=seasonal_ma]{seasonal_ma()}}.
 }
 \examples{
+ets_model()
+
 use_constant()
 
 regressors_treatment()
@@ -132,6 +109,5 @@ regressors_treatment()
 distribution()
 
 outliers_ci()
-
 
 }

@@ -20,27 +20,23 @@ character vector.
 \item \code{\link[rlang:nse-defuse]{enquo}()} and
 \code{\link[rlang:nse-defuse]{enquos}()} delay the execution of one or
 several function arguments. \code{enquo()} returns a single quoted
-expression, which is like a blueprint for the delayed computation.
+expression, a blueprint for the delayed computation.
 \code{enquos()} returns a list of such quoted expressions.
-\item \code{\link[rlang:nse-defuse]{expr}()} quotes a new expression \emph{locally}. It
-is mostly useful to build new expressions around arguments
+\item \code{\link[rlang:nse-defuse]{expr}()} quotes a new expression \emph{locally}. Use
+it to build new expressions around arguments
 captured with \code{\link[=enquo]{enquo()}} or \code{\link[=enquos]{enquos()}}:
 \code{expr(mean(!!enquo(arg), na.rm = TRUE))}.
 \item \code{\link[rlang]{as_name}()} transforms a quoted variable name
-into a string. Supplying something else than a quoted variable
-name is an error.
+into a string. Any other input is an error.
 
-That's unlike \code{\link[rlang]{as_label}()} which also returns
-a single string but supports any kind of R object as input,
-including quoted function calls and vectors. Its purpose is to
-summarise that object into a single label. That label is often
-suitable as a default name.
+\code{\link[rlang]{as_label}()} also returns a single string, a label
+you can use as a default name. It accepts any R object,
+including quoted function calls and vectors.
 
-If you don't know what a quoted expression contains (for instance
-expressions captured with \code{enquo()} could be a variable
-name, a call to a function, or an unquoted constant), then use
-\code{as_label()}. If you know you have quoted a simple variable
-name, or would like to enforce this, use \code{as_name()}.
+Use \code{as_label()} when you don't know what a quoted expression
+contains: an expression captured with \code{enquo()} could be a variable
+name, a function call or an unquoted constant. Use \code{as_name()} when
+it must be a variable name.
 }
 
 To learn more about tidy eval and how to use these tools, visit the

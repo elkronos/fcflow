@@ -2,24 +2,25 @@
 % Please edit documentation in R/yardstick-metric-sets.R
 \name{maape_vec}
 \alias{maape_vec}
-\title{Mean Arctangent Absolute Percentage Error}
+\title{Mean arctangent absolute percentage error of two vectors}
 \usage{
 maape_vec(truth, estimate, na_rm = TRUE, case_weights = NULL, ...)
 }
 \arguments{
-\item{truth}{Numeric vector of ground-truth values.}
+\item{truth}{Numeric vector of true values.}
 
 \item{estimate}{Numeric vector of predicted values.}
 
-\item{na_rm}{Logical, whether to remove missing values before computation.}
+\item{na_rm}{\code{TRUE} (default) removes missing values. With \code{FALSE}, a missing value
+makes the result \code{NA}.}
 
-\item{case_weights}{Optional numeric vector of non-negative case weights (not used by \code{maape_vec}).}
+\item{case_weights}{Not used in the calculation.}
 
-\item{...}{Additional arguments (not used).}
+\item{...}{Not used.}
 }
 \value{
-A numeric value representing the Mean Arctangent Absolute Percentage Error.
+A number between 0 and 157.1. See \code{\link[=maape]{maape()}}.
 }
 \description{
-Wrapper around \code{TSrepr::maape()} with yardstick-compatible interface.
+The vector version of \code{\link[=maape]{maape()}}. It needs the TSrepr package.
 }

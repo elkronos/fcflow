@@ -2,20 +2,24 @@
 % Please edit documentation in R/helpers-fc_table.R
 \name{add_fc_model}
 \alias{add_fc_model}
-\title{Add a Model into a Model Table}
+\title{Add a model to a Model Table}
 \usage{
 add_fc_model(object, model, location = "bottom")
 }
 \arguments{
-\item{object}{Multiple Model Tables (class \code{fc_tbl})}
+\item{object}{A Model Table (class \code{fc_tbl}).}
 
-\item{model}{A model of class \code{model_fit} or a fitted \code{workflow} object}
+\item{model}{A fitted parsnip model (\code{model_fit}) or \code{workflow}.}
 
 \item{location}{Where to add the model. Either "top" or "bottom". Default: "bottom".
 Any other value is an error.}
 }
+\value{
+A Model Table with the columns \code{.model_id}, \code{.model} and \code{.model_desc}.
+}
 \description{
-Add a Model into a Model Table
+Adds a fitted model as a new row, using \code{\link[=combine_fc_tables]{combine_fc_tables()}}. This numbers the models again
+and removes any calibration data, so run \code{\link[=fc_calibrate]{fc_calibrate()}} afterwards.
 }
 \examples{
 \donttest{
@@ -33,11 +37,11 @@ m750_models \%>\%
 }
 \seealso{
 \itemize{
-\item \code{\link[=combine_fc_tables]{combine_fc_tables()}}: Combine 2 or more Model Tables together
-\item \code{\link[=add_fc_model]{add_fc_model()}}: Adds a new row with a new model to a Model Table
-\item \code{\link[=drop_fc_model]{drop_fc_model()}}: Drop one or more models from a Model Table
-\item \code{\link[=update_model_description]{update_model_description()}}: Updates a description for a model inside a Model Table
-\item \code{\link[=update_fc_model]{update_fc_model()}}: Updates a model inside a Model Table
-\item \code{\link[=pluck_fc_model]{pluck_fc_model()}}: Extracts a model from a Model Table
+\item \code{\link[=combine_fc_tables]{combine_fc_tables()}}: Combine Model Tables
+\item \code{\link[=add_fc_model]{add_fc_model()}}: Add a model to a Model Table
+\item \code{\link[=drop_fc_model]{drop_fc_model()}}: Drop models from a Model Table
+\item \code{\link[=update_model_description]{update_model_description()}}: Change the description of a model
+\item \code{\link[=update_fc_model]{update_fc_model()}}: Replace a model
+\item \code{\link[=pluck_fc_model]{pluck_fc_model()}}: Extract a model
 }
 }

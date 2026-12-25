@@ -50,15 +50,13 @@ further partition on a leaf node of the tree}
 \item{subsample}{Subsampling proportion of rows. By default, all of the
 training data are used.}
 
-\item{validation}{A positive number. If on \verb{[0, 1)} the value, \code{validation}
-is a random proportion of data in \code{x} and \code{y} that are used for performance
-assessment and potential early stopping. If 1 or greater, it is the \emph{number}
-of training set samples use for these purposes.}
+\item{validation}{The proportion of rows, in \verb{[0, 1)}, to hold out at random
+for performance assessment and early stopping.}
 
-\item{early_stop}{An integer or \code{NULL}. If not \code{NULL}, it is the number of
-training iterations without improvement before stopping. If \code{validation} is
-used, performance is base on the validation set; otherwise the training set
-is used.}
+\item{early_stop}{\code{NULL} or a whole number of at least 2: training stops after
+this many iterations without improvement. Performance comes from the validation
+set if \code{validation} is above 0, otherwise from the training set. A value of
+\code{nrounds} or more becomes \code{nrounds - 1}, with a warning.}
 
 \item{counts}{A logical. If \code{FALSE}, \code{colsample_bynode} and
 \code{colsample_bytree} are both assumed to be \emph{proportions} of the proportion of
@@ -71,8 +69,8 @@ should be considered the "event".}
 \item{...}{Other options to pass to \code{xgb.train()} or xgboost's method for \code{predict()}.}
 }
 \description{
-Rows where \code{y} is \code{NA}, \code{NaN} or infinite are left out of training. The
-boosted models pass the residuals of the first model as \code{y}, and those are
-missing where the outcome has gaps; xgboost does not accept missing labels.
+Leaves out rows where \code{y} is \code{NA}, \code{NaN} or infinite, because xgboost does not
+accept missing labels. The boosted models pass the residuals of the first model as
+\code{y}, and those are missing where the outcome has gaps.
 }
 \keyword{internal}

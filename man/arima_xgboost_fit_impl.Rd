@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-arima_boost.R
 \name{arima_xgboost_fit_impl}
 \alias{arima_xgboost_fit_impl}
-\title{Bridge ARIMA-XGBoost Modeling function}
+\title{Fit an ARIMA model with XGBoost errors}
 \usage{
 arima_xgboost_fit_impl(
   x,
@@ -36,22 +36,23 @@ arima_xgboost_fit_impl(
 )
 }
 \arguments{
-\item{x}{A dataframe of xreg (exogenous regressors)}
+\item{x}{A data frame of predictors: a date or date-time column and any regressors,
+which go to XGBoost}
 
 \item{y}{A numeric vector of values to fit}
 
-\item{period}{A seasonal frequency. Uses "auto" by default. A character phrase
-of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.}
+\item{period}{The seasonal period: \code{"auto"}, a number of rows, or a
+time-based phrase such as \code{"2 weeks"}.}
 
 \item{p}{The order of the non-seasonal auto-regressive (AR) terms.}
 
-\item{d}{The order of integration for non-seasonal differencing.}
+\item{d}{The order of non-seasonal differencing.}
 
 \item{q}{The order of the non-seasonal moving average (MA) terms.}
 
 \item{P}{The order of the seasonal auto-regressive (SAR) terms.}
 
-\item{D}{The order of integration for seasonal differencing.}
+\item{D}{The order of seasonal differencing.}
 
 \item{Q}{The order of the seasonal moving average (SMA) terms.}
 
@@ -60,7 +61,7 @@ is \code{TRUE} for undifferenced series, \code{FALSE} for differenced ones
 (where a mean would not affect the fit nor predictions).}
 
 \item{include.drift}{Should the ARIMA model include a linear drift term?
-(i.e., a linear regression with ARIMA errors is fitted.)  The default is
+(i.e., a linear regression with ARIMA errors is fitted.) The default is
 \code{FALSE}.}
 
 \item{include.constant}{If \code{TRUE}, then \code{include.mean} is set to
@@ -70,19 +71,21 @@ difference taken, no constant is included regardless of the value of this
 argument. This is deliberate as otherwise quadratic and higher order
 polynomial trends would be induced.}
 
-\item{lambda}{Box-Cox transformation parameter. If \code{lambda="auto"},
+\item{lambda}{Box-Cox transformation parameter. If \code{lambda = "auto"},
 then a transformation is automatically selected using \code{BoxCox.lambda}.
 The transformation is ignored if NULL. Otherwise,
 data transformed before model is estimated.}
 
 \item{biasadj}{Use adjusted back-transformed mean for Box-Cox
-transformations. If transformed data is used to produce forecasts and fitted values,
-a regular back transformation will result in median forecasts. If biasadj is TRUE,
-an adjustment will be made to produce mean forecasts and fitted values.}
+transformations. If transformed data is used to produce forecasts and fitted
+values, a regular back transformation will result in median forecasts. If
+biasadj is \code{TRUE}, an adjustment will be made to produce mean forecasts
+and fitted values.}
 
-\item{method}{Fitting method: maximum likelihood or minimize conditional
-sum-of-squares. The default (unless there are missing values) is to use
-conditional-sum-of-squares to find starting values, then maximum likelihood.}
+\item{method}{fitting method: maximum likelihood or minimize
+    conditional sum-of-squares.  The default (unless there are missing
+    values) is to use conditional-sum-of-squares to find starting
+    values, then maximum likelihood.  Can be abbreviated.}
 
 \item{model}{Output from a previous call to \code{Arima}. If model is
 passed, this same model is fitted to \code{y} without re-estimating any
@@ -91,39 +94,39 @@ parameters.}
 \item{arima_args}{A named list of other arguments for \code{forecast::Arima()}.
 They take precedence over the arguments above of the same name.}
 
-\item{max_depth}{An integer for the maximum depth of the tree.}
+\item{max_depth}{The maximum depth of each tree.}
 
-\item{nrounds}{An integer for the number of boosting iterations.}
+\item{nrounds}{The number of boosting iterations.}
 
-\item{eta}{A numeric value between zero and one to control the learning rate.}
+\item{eta}{The learning rate, between 0 and 1.}
 
-\item{colsample_bytree}{Subsampling proportion of columns.}
+\item{colsample_bytree}{The number of columns sampled for each tree, or a
+proportion with \code{counts = FALSE}. \code{NULL} uses all columns.}
 
 \item{colsample_bynode}{Subsampling proportion of columns for each node
 within each tree. See the \code{counts} argument below. The default uses all
 columns.}
 
-\item{min_child_weight}{A numeric value for the minimum sum of instance
-weights needed in a child to continue to split.}
+\item{min_child_weight}{The minimum sum of instance weights a child node
+needs for a split.}
 
-\item{gamma}{A number for the minimum loss reduction required to make a
-further partition on a leaf node of the tree}
+\item{gamma}{The minimum loss reduction needed to split a leaf node.}
 
-\item{subsample}{Subsampling proportion of rows.}
+\item{subsample}{The proportion of rows sampled for each iteration.}
 
-\item{validation}{A positive number. If on \verb{[0, 1)} the value, \code{validation}
-is a random proportion of data in \code{x} and \code{y} that are used for performance
-assessment and potential early stopping. If 1 or greater, it is the \emph{number}
-of training set samples use for these purposes.}
+\item{validation}{The proportion of rows, at least 0 and below 1, held out at
+random to assess performance for early stopping.}
 
-\item{early_stop}{An integer or \code{NULL}. If not \code{NULL}, it is the number of
-training iterations without improvement before stopping. If \code{validation} is
-used, performance is base on the validation set; otherwise the training set
-is used.}
+\item{early_stop}{\code{NULL}, or the number of iterations without improvement
+before training stops (at least 2). Performance comes from the validation
+set, or from the training set when \code{validation} is 0.}
 
-\item{...}{Additional arguments passed to \code{xgboost::xgb.train}}
+\item{...}{Additional arguments passed to \code{xgboost::xgb.train()}}
+}
+\value{
+An object of class \code{arima_xgboost_fit_impl}, made with \code{\link[=new_fc_bridge]{new_fc_bridge()}}.
 }
 \description{
-Bridge ARIMA-XGBoost Modeling function
+Fit an ARIMA model with XGBoost errors
 }
 \keyword{internal}

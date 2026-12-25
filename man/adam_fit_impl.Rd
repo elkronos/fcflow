@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-adam.R
 \name{adam_fit_impl}
 \alias{adam_fit_impl}
-\title{Low-Level ADAM function for translating fcflow to forecast}
+\title{Low-level ADAM fit function}
 \usage{
 adam_fit_impl(
   x,
@@ -31,50 +31,49 @@ adam_fit_impl(
 )
 }
 \arguments{
-\item{x}{A data.frame of predictors}
+\item{x}{A data frame of predictors, including a date or date-time column.}
 
-\item{y}{A vector with outcome}
+\item{y}{A numeric vector of values to fit.}
 
-\item{period}{A seasonal frequency. Uses "auto" by default. A character phrase
-of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.}
+\item{period}{The seasonal period: \code{"auto"}, a number of rows, or a
+time-based phrase such as \code{"2 weeks"}.}
 
-\item{p}{The order of the non-seasonal auto-regressive (AR) terms. Often denoted "p" in pdq-notation.}
+\item{p}{The order of the non-seasonal auto-regressive (AR) terms ("p").}
 
-\item{d}{The order of integration for non-seasonal differencing. Often denoted "d" in pdq-notation.}
+\item{d}{The order of non-seasonal differencing ("d").}
 
-\item{q}{The order of the non-seasonal moving average (MA) terms. Often denoted "q" in pdq-notation.}
+\item{q}{The order of the non-seasonal moving average (MA) terms ("q").}
 
-\item{P}{The order of the seasonal auto-regressive (SAR) terms. Often denoted "P" in PDQ-notation.}
+\item{P}{The order of the seasonal auto-regressive (SAR) terms ("P").}
 
-\item{D}{The order of integration for seasonal differencing. Often denoted "D" in PDQ-notation.}
+\item{D}{The order of seasonal differencing ("D").}
 
-\item{Q}{The order of the seasonal moving average (SMA) terms. Often denoted "Q" in PDQ-notation.}
+\item{Q}{The order of the seasonal moving average (SMA) terms ("Q").}
 
 \item{model}{The type of ETS model.}
 
-\item{constant}{Logical, determining, whether the constant is needed in the model or not.}
+\item{constant}{\code{TRUE} to include a constant.}
 
-\item{regressors}{The variable defines what to do with the provided explanatory variables.}
+\item{regressors}{How to use the regressors: "use", "select" or "adapt".}
 
-\item{outliers}{Defines what to do with outliers.}
+\item{outliers}{How to treat outliers: "ignore", "use" or "select".}
 
-\item{level}{What confidence level to use for detection of outliers.}
+\item{level}{The confidence level for detecting outliers.}
 
-\item{occurrence}{The type of model used in probability estimation.}
+\item{occurrence}{The model for the probability of occurrence.}
 
-\item{distribution}{what density function to assume for the error term.}
+\item{distribution}{The density function of the error term.}
 
-\item{loss}{The type of Loss Function used in optimization.}
+\item{loss}{The loss function to optimize.}
 
-\item{ic}{The information criterion to use in the model selection / combination procedure.}
+\item{ic}{The information criterion for selecting or combining models.}
 
-\item{select_order}{If TRUE, then the function will select the most appropriate order using a
-mechanism similar to auto.msarima(), but implemented in auto.adam(). The orders are then the maximums
-to check, and orders that are not set use the maximums of \code{auto.adam()}.}
+\item{select_order}{\code{TRUE} to select the ARIMA orders. The orders are then maximums,
+and orders that you do not set use the maximums of \code{smooth::auto.adam()}.}
 
-\item{...}{Additional arguments passed to \code{smooth::adam}}
+\item{...}{Additional arguments passed to \code{smooth::adam()}.}
 }
 \description{
-Low-Level ADAM function for translating fcflow to forecast
+Low-level ADAM fit function
 }
 \keyword{internal}

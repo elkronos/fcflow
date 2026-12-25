@@ -2,7 +2,7 @@
 % Please edit documentation in R/nested-fc_select_best.R
 \name{fc_nested_select_best}
 \alias{fc_nested_select_best}
-\title{Select the Best Models from Nested Model Table}
+\title{Select the best model for each time series}
 \usage{
 fc_nested_select_best(
   object,
@@ -12,9 +12,12 @@ fc_nested_select_best(
 )
 }
 \arguments{
-\item{object}{A Nested Model Table}
+\item{object}{A Nested Model Table from \code{\link[=fc_nested_fit]{fc_nested_fit()}}. A table you already
+selected from can lack the best model for the new metric, which is an error.}
 
-\item{metric}{A metric to minimize or maximize. By default available metrics are:
+\item{metric}{The metric to compare the models by: a metric column of
+\code{\link[=extract_nested_test_accuracy]{extract_nested_test_accuracy()}}. With the default metric set of
+\code{\link[=fc_nested_fit]{fc_nested_fit()}} you can use:
 \itemize{
 \item "rmse" (default)
 \item "mae"
@@ -24,21 +27,22 @@ fc_nested_select_best(
 \item "rsq"
 }}
 
-\item{minimize}{Whether to minimize or maximize. Default: \code{NULL}, which takes the
-direction from the metric set logged by \code{\link[=fc_nested_fit]{fc_nested_fit()}}: \code{"rsq"} is maximized and
-the error metrics are minimized. For a metric whose best value is zero, the value closest
-to zero is selected. A \code{TRUE} or \code{FALSE} that contradicts the metric's direction is used
-with a warning.}
+\item{minimize}{\code{NULL} (default) takes the direction from the metric set logged by
+\code{\link[=fc_nested_fit]{fc_nested_fit()}}: it maximizes \code{"rsq"} and minimizes the error metrics. For a
+metric whose best value is zero, it selects the value closest to zero. Set
+\code{TRUE} to select the smallest value or \code{FALSE} to select the largest. A setting that
+contradicts the metric's direction gives a warning.}
 
-\item{filter_test_forecasts}{Whether or not to update the test forecast log to
-filter only the best forecasts. Default: TRUE.}
+\item{filter_test_forecasts}{\code{TRUE} (default) keeps only the forecasts of the best
+models in the test forecast log, and in the future forecast log if there is one. See
+\code{\link[=extract_nested_test_forecast]{extract_nested_test_forecast()}}.}
+}
+\value{
+The Nested Model Table with one model per time series. When models tie, it
+keeps the one with the lowest \code{.model_id}. A time series without a value for \code{metric}
+gets no model, and you get a warning.
 }
 \description{
-Finds the best models for each time series group in a Nested Model Table using
-a \code{metric} that the user specifies.
-\itemize{
-\item Logs the best results, which can be accessed with \code{\link[=extract_nested_best_model_report]{extract_nested_best_model_report()}}
-\item If \code{filter_test_forecasts = TRUE}, updates the test forecast log, which can be accessed
-\code{\link[=extract_nested_test_forecast]{extract_nested_test_forecast()}}
-}
+Keeps the model with the best test accuracy for each time series in a Nested Model
+Table. Get the selection with \code{\link[=extract_nested_best_model_report]{extract_nested_best_model_report()}}.
 }

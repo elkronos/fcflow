@@ -2,23 +2,30 @@
 % Please edit documentation in R/nested-fc_refit.R
 \name{fc_nested_refit}
 \alias{fc_nested_refit}
-\title{Refits a Nested Model Table}
+\title{Refit a Nested Model Table}
 \usage{
 fc_nested_refit(object, control = control_nested_refit())
 }
 \arguments{
-\item{object}{A Nested Model Table}
+\item{object}{A Nested Model Table from \code{\link[=fc_nested_fit]{fc_nested_fit()}}. Use
+\code{\link[=fc_nested_select_best]{fc_nested_select_best()}} first to refit only the best model of each time series.}
 
-\item{control}{Used to control verbosity and parallel processing. See \code{\link[=control_nested_refit]{control_nested_refit()}}.}
+\item{control}{Settings for printing and parallel processing. See
+\code{\link[=control_nested_refit]{control_nested_refit()}}.}
+}
+\value{
+A Nested Model Table with the refitted models. Its error and warning reports
+cover the refit and replace those of the fit. A time series without
+\code{.future_data} gets refitted models and an error in the report, but no forecast.
 }
 \description{
-Refits a Nested Model Table to actual data using the following process:
+Refits the models of each time series to all of its actual data and forecasts
+its future data. \code{fc_nested_refit()} does the following for each time series:
 \enumerate{
-\item Models are iteratively refit to .actual_data.
-\item Any model that returns an error while refitting or forecasting the future data
-is logged with the stage that failed.
-Errors can be retrieved with \code{\link[=extract_nested_error_report]{extract_nested_error_report()}}
-\item Forecast is predicted on future_data and is logged.
-Forecast can be retrieved with \code{\link[=extract_nested_future_forecast]{extract_nested_future_forecast()}}
+\item Refits each model to \code{.actual_data}.
+\item Forecasts \code{.future_data} and logs the forecast. Get it with
+\code{\link[=extract_nested_future_forecast]{extract_nested_future_forecast()}}.
+\item Logs each model that fails, with the stage that failed. Get the errors with
+\code{\link[=extract_nested_error_report]{extract_nested_error_report()}}.
 }
 }

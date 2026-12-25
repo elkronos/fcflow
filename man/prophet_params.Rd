@@ -13,7 +13,7 @@
 \alias{prior_scale_changepoints}
 \alias{prior_scale_seasonality}
 \alias{prior_scale_holidays}
-\title{Tuning Parameters for Prophet Models}
+\title{Tuning parameters for PROPHET models}
 \usage{
 growth(values = c("linear", "logistic"))
 
@@ -38,7 +38,7 @@ prior_scale_seasonality(range = c(-3, 2), trans = transform_log10())
 prior_scale_holidays(range = c(-3, 2), trans = transform_log10())
 }
 \arguments{
-\item{values}{A character string of possible values.}
+\item{values}{A vector of possible values.}
 
 \item{range}{A two-element vector holding the \emph{defaults} for the smallest and
 largest possible values, respectively. If a transformation is specified,
@@ -49,42 +49,32 @@ these values should be in the \emph{transformed units}.}
 the default is used which matches the units used in \code{range}. If no
 transformation, \code{NULL}.}
 }
+\value{
+A \code{dials} parameter.
+}
 \description{
-Tuning Parameters for Prophet Models
+These functions create \code{dials} parameters for tuning \code{\link[=prophet_reg]{prophet_reg()}} and
+\code{\link[=prophet_boost]{prophet_boost()}}.
 }
 \details{
-The main parameters for Prophet models are:
 \itemize{
-\item \code{growth}: The form of the trend. \code{growth()} tunes over "linear" and
-"logistic". \code{\link[=prophet_reg]{prophet_reg()}} and \code{\link[=prophet_boost]{prophet_boost()}} also accept "flat" for a
-constant trend, which needs prophet 1.0 or later; to tune it, add it to the
-values: \code{growth(values = c("linear", "logistic", "flat"))}.
-\item \code{logistic_cap}, \code{logistic_floor}: The saturating maximum and minimum of a
-"logistic" growth trend. They are on the scale of the outcome, so their
-range is unknown. Set it before tuning, for example with
-\code{update(params, logistic_cap = logistic_cap(c(100, 200)))}.
-\item \code{changepoint_num}: The maximum number of trend changepoints allowed when modeling the trend
-\item \code{changepoint_range}: The range affects how close the changepoints can go to the end of the time series.
-The larger the value, the more flexible the trend.
-\item Yearly, Weekly, and Daily Seasonality:
-\itemize{
-\item \emph{Yearly}: \code{seasonality_yearly} - Useful when seasonal patterns appear year-over-year
-\item \emph{Weekly}: \code{seasonality_weekly} - Useful when seasonal patterns appear week-over-week (e.g. daily data)
-\item \emph{Daily}: \code{seasonality_daily} - Useful when seasonal patterns appear day-over-day (e.g. hourly data)
-}
-\item \code{season}:
-\itemize{
-\item The form of the seasonal term: "additive" or "multiplicative".
-\item See \code{\link[=season]{season()}}.
-}
-\item "Prior Scale": Controls flexibility of
-\itemize{
-\item \emph{Changepoints:} \code{prior_scale_changepoints}
-\item \emph{Seasonality:} \code{prior_scale_seasonality}
-\item \emph{Holidays:} \code{prior_scale_holidays}
-\item The \code{transform_log10()} converts priors to a scale from 0.001 to 100,
-which effectively weights lower values more heavily than larger values.
-}
+\item \code{growth}: The trend. The default values are "linear" and "logistic". To also tune over
+a constant trend, which needs prophet 1.0 or later, use
+\code{growth(values = c("linear", "logistic", "flat"))}.
+\item \code{logistic_cap}, \code{logistic_floor}: The upper and lower bounds of logistic growth, on
+the scale of the outcome. Their range is unknown, so set it before tuning,
+for example with \code{update(params, logistic_cap = logistic_cap(c(100, 200)))}.
+\item \code{changepoint_num}: The number of potential changepoints in the trend.
+\item \code{changepoint_range}: The proportion of the series, counted from its start, that can hold
+changepoints. Larger values make the trend more flexible.
+\item \code{seasonality_yearly}, \code{seasonality_weekly}, \code{seasonality_daily}: Whether to model
+yearly, weekly (for example in daily data) and daily (for example in hourly data)
+seasonality.
+\item \code{season}: The form of the seasonality, "additive" or "multiplicative". See \code{\link[=season]{season()}}.
+\item \code{prior_scale_changepoints}, \code{prior_scale_seasonality}, \code{prior_scale_holidays}: The
+flexibility of the changepoints, seasonality and holidays. \code{transform_log10()}
+puts the range on a log scale: the default covers 0.001 to 100 and samples
+small values more often.
 }
 }
 \examples{

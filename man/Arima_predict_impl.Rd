@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-arima_reg.R
 \name{Arima_predict_impl}
 \alias{Arima_predict_impl}
-\title{Bridge prediction function for ARIMA models}
+\title{Predict from an ARIMA model}
 \usage{
 Arima_predict_impl(object, new_data, ...)
 }
@@ -11,9 +11,12 @@ Arima_predict_impl(object, new_data, ...)
 
 \item{new_data}{A rectangular data object, such as a data frame.}
 
-\item{...}{Additional arguments passed to \code{forecast::Arima()}}
+\item{...}{Additional arguments passed to \code{forecast::forecast()}}
+}
+\value{
+A numeric vector with one prediction per row of \code{new_data}.
 }
 \description{
-Bridge prediction function for ARIMA models
+Predict from an ARIMA model
 }
 \keyword{internal}

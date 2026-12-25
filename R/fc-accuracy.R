@@ -1,37 +1,29 @@
 # FCFLOW ACCURACY ----
 
-#' Calculate Accuracy Metrics
+#' Calculate accuracy metrics
 #'
-#' This is a wrapper for `yardstick` that simplifies time series regression accuracy metric
-#' calculations from a fitted `workflow` (trained workflow) or `model_fit` (trained parsnip model).
+#' Calculates forecast accuracy metrics for each model of a Model Table, using the yardstick
+#' package.
 #'
-#' @param object A Model Table
-#' @param new_data A `tibble` to predict and calculate residuals on, or resamples
-#'  (see [fc_calibrate()]).
-#'  If provided, overrides any calibration data.
-#' @param metric_set A `yardstick::metric_set()` that is used to summarize one or more
-#'  forecast accuracy (regression) metrics.
-#' @param acc_by_id Should a global or local model accuracy be produced? (Default: FALSE)
-#'
-#'  - When `FALSE`, a global model accuracy is provided.
-#'
-#'  - If `TRUE`, a local accuracy is provided group-wise for each time series ID.
-#'    To enable local accuracy, an `id` must be provided during `fc_calibrate()`.
-#'
-#'  For panel data, `acc_by_id = TRUE` is needed for a meaningful MASE (see Details).
-#'
+#' @param object A Model Table. Calibrate it with [fc_calibrate()] first, or give `new_data`.
+#' @param new_data A tibble to calibrate the models on, or resamples
+#'  (see [fc_calibrate()]). Replaces any calibration data in the table.
+#' @param metric_set A [yardstick::metric_set()] of forecast accuracy (regression) metrics.
+#' @param acc_by_id Whether to calculate the accuracy per time series. Default: `FALSE`.
+#'  `TRUE` needs a table calibrated with `fc_calibrate(id = ...)`, and is the way to get a
+#'  meaningful MASE for panel data (see Details).
 #' @param quiet Hide errors (`TRUE`, the default), or display them as they occur?
-#'  Also passed to [fc_calibrate()] when `new_data` is provided.
-#' @param ... Passed to [fc_calibrate()] when `new_data` is provided: only
-#'  `id`, the series identifier column. Other arguments are ignored with a
-#'  warning, and so is `id` without `new_data`.
+#'  Also passed to [fc_calibrate()] if you give `new_data`.
+#' @param ... Passed to [fc_calibrate()] if you give `new_data`: only
+#'  `id`, the series identifier column. `fc_accuracy()` ignores other arguments, and `id`
+#'  without `new_data`, with a warning.
 #'
-#'
-#' @return A tibble with accuracy estimates.
+#' @return A tibble with the columns `.model_id`, `.model_desc` and `.type`, and one column per
+#'  metric. With `acc_by_id = TRUE`, it also has the id column.
 #'
 #' @details
 #'
-#' The following accuracy metrics are included by default via [default_forecast_accuracy_metric_set()]:
+#' [default_forecast_accuracy_metric_set()] gives these metrics:
 #'
 #' - MAE - Mean absolute error, `mae()`
 #' - MAPE - Mean absolute percentage error, `mape()`
@@ -42,36 +34,33 @@
 #'
 #' __MASE__
 #'
-#' The default `mase()` is scaled by the mean absolute lag-1 change of the
-#' actual values in the calibration data, not by the in-sample seasonal naive
-#' error of the training data. See [default_forecast_accuracy_metric_set()]
-#' for how to get seasonal or training-data scaling with [yardstick::metric_tweak()].
+#' The default `mase()` divides by the mean absolute lag-1 change of the actual values in the
+#' calibration data. The usual definition divides by the mean absolute error of the naive
+#' forecast on the training data, or of the seasonal naive forecast for seasonal data. See
+#' [default_forecast_accuracy_metric_set()] for seasonal or training-data scaling with
+#' [yardstick::metric_tweak()].
 #'
-#' When the calibration data holds several time series (an `id` column or
-#' repeated timestamps) and they are pooled (`acc_by_id = FALSE`, no `id`
-#' was given to [fc_calibrate()], or the `id` has repeated timestamps
-#' because it does not identify single series), these lag-1 changes run from one series
-#' into the next, so pooled MASE depends on the row order and the series levels.
-#' `fc_accuracy()` then warns when the metric set contains MASE. The other
-#' default metrics do not depend on the row order. With `acc_by_id = TRUE` and an
-#' `id` that holds several series, the warning is shown on every call. In the
-#' other cases, which a global model on panel data meets on every call, it is
-#' shown once per R session. A call wrapped in `suppressWarnings()` uses up that
-#' one showing. Set `options(rlib_warning_verbosity = "verbose")` to see it on
-#' every call.
+#' If you pool several time series, these changes run from one series into the next, so MASE
+#' depends on the row order and the series levels. The other default metrics do not. You pool
+#' series with `acc_by_id = FALSE`, without an `id` in [fc_calibrate()], or with an `id` that
+#' holds several series (repeated timestamps).
+#'
+#' `fc_accuracy()` warns about pooled MASE: on every call if an `id` holds several series with
+#' `acc_by_id = TRUE`, and once per R session otherwise. A call wrapped in
+#' `suppressWarnings()` uses up that one warning. Set
+#' `options(rlib_warning_verbosity = "verbose")` to see it on every call.
 #'
 #' __Resamples__
 #'
-#' For a table calibrated on resamples (see [fc_calibrate()]), each metric is computed for
-#' every resample, and `fc_accuracy()` returns the mean. A metric that cannot be
-#' computed for one of them, such as `rsq()` of a flat forecast, is `NA`.
+#' For a table calibrated on resamples (see [fc_calibrate()]), `fc_accuracy()` computes each
+#' metric for every resample and returns the mean. If it cannot compute a metric for one of
+#' them, such as `rsq()` of a flat forecast, the mean is `NA`.
 #'
 #' __Failed Models__
 #'
-#' A model whose metrics cannot be calculated, for example because it failed
-#' calibration, gets `NA` metrics. A warning names each such model with the
-#' error message. So does a model replaced with [update_fc_model()]
-#' after calibration, until [fc_calibrate()] is run again.
+#' A model that failed calibration gets `NA` metrics, with a warning that names it and the
+#' error. So does a model you replaced with [update_fc_model()], until you run [fc_calibrate()]
+#' again.
 #'
 #' @examples
 #' library(parsnip)
@@ -88,21 +77,21 @@
 #' # Split Data 80/20
 #' splits <- initial_time_split(m750, prop = 0.8)
 #'
-#' # --- MODELS ---
+#' # Models
 #'
-#' # Model 1: auto_arima ----
+#' # Model 1: auto_arima
 #' model_fit_arima <- arima_reg() %>%
 #'     set_engine(engine = "auto_arima") %>%
 #'     fit(value ~ date, data = training(splits))
 #'
 #'
-#' # ---- MODEL TABLE ----
+#' # Model table
 #'
 #' models_tbl <- fc_table(
 #'     model_fit_arima
 #' )
 #'
-#' # ---- ACCURACY ----
+#' # Accuracy
 #'
 #' models_tbl %>%
 #'     fc_calibrate(new_data = testing(splits)) %>%

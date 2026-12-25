@@ -2,18 +2,17 @@
 
 # NESTED SELECT BEST ----
 
-#' Select the Best Models from Nested Model Table
+#' Select the best model for each time series
 #'
 #' @description
-#' Finds the best models for each time series group in a Nested Model Table using
-#' a `metric` that the user specifies.
+#' Keeps the model with the best test accuracy for each time series in a Nested Model
+#' Table. Get the selection with [extract_nested_best_model_report()].
 #'
-#' - Logs the best results, which can be accessed with [extract_nested_best_model_report()]
-#' - If `filter_test_forecasts = TRUE`, updates the test forecast log, which can be accessed
-#'   [extract_nested_test_forecast()]
-#'
-#' @param object A Nested Model Table
-#' @param metric A metric to minimize or maximize. By default available metrics are:
+#' @param object A Nested Model Table from [fc_nested_fit()]. A table you already
+#'  selected from can lack the best model for the new metric, which is an error.
+#' @param metric The metric to compare the models by: a metric column of
+#'  [extract_nested_test_accuracy()]. With the default metric set of
+#'  [fc_nested_fit()] you can use:
 #'
 #' - "rmse" (default)
 #' - "mae"
@@ -22,14 +21,18 @@
 #' - "smape"
 #' - "rsq"
 #'
-#' @param minimize Whether to minimize or maximize. Default: `NULL`, which takes the
-#'  direction from the metric set logged by [fc_nested_fit()]: `"rsq"` is maximized and
-#'  the error metrics are minimized. For a metric whose best value is zero, the value closest
-#'  to zero is selected. A `TRUE` or `FALSE` that contradicts the metric's direction is used
-#'  with a warning.
-#' @param filter_test_forecasts Whether or not to update the test forecast log to
-#'  filter only the best forecasts. Default: TRUE.
+#' @param minimize `NULL` (default) takes the direction from the metric set logged by
+#'  [fc_nested_fit()]: it maximizes `"rsq"` and minimizes the error metrics. For a
+#'  metric whose best value is zero, it selects the value closest to zero. Set
+#'  `TRUE` to select the smallest value or `FALSE` to select the largest. A setting that
+#'  contradicts the metric's direction gives a warning.
+#' @param filter_test_forecasts `TRUE` (default) keeps only the forecasts of the best
+#'  models in the test forecast log, and in the future forecast log if there is one. See
+#'  [extract_nested_test_forecast()].
 #'
+#' @return The Nested Model Table with one model per time series. When models tie, it
+#'  keeps the one with the lowest `.model_id`. A time series without a value for `metric`
+#'  gets no model, and you get a warning.
 #'
 #' @export
 fc_nested_select_best <- function(object, metric = "rmse", minimize = NULL,

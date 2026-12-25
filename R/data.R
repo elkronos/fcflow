@@ -1,15 +1,16 @@
 
 # M750 ----
 
-#' The 750th Monthly Time Series used in the M4 Competition
+#' Series M750 from the M4 competition
 #'
+#' Series 750 of the monthly data in the M4 forecasting competition.
 #'
 #' @format
-#' A `tibble` with 306 rows and 3 variables:
+#' A tibble with 306 rows and 3 columns:
 #'
-#'  - `id` Factor. Unique series identifier
-#'  - `date` Date. Timestamp information. Monthly format.
-#'  - `value` Numeric. Value at the corresponding timestamp.
+#'  - `id` Factor. Series identifier, `"M750"` in every row.
+#'  - `date` Date. First day of the month, from January 1990.
+#'  - `value` Numeric. Value for that month.
 #'
 #' @examples
 #' m750
@@ -22,14 +23,16 @@
 
 # M750 SPLITS ----
 
-#' The results of train/test splitting the M750 Data
+#' Train/test split of the M750 data
 #'
+#' A split of [m750] that holds out the last 2 years for testing.
 #'
 #' @format
-#' An `rsplit` object split into approximately 23.5-years of training data
-#' and 2-years of testing data
+#' An `rsplit` object with 282 training rows (23.5 years) and 24 testing rows
+#' (2 years).
 #'
 #' @details
+#' This code creates the split:
 #'
 #' ``` {r eval = FALSE}
 #' library(timetk)
@@ -47,14 +50,16 @@
 
 # M750 TSCV RESAMPLES ----
 
-#' The Time Series Cross Validation Resamples the M750 Data (Training Set)
+#' Cross-validation resamples of the M750 training data
 #'
+#' Time series cross-validation resamples of `training(m750_splits)`.
 #'
 #' @format
-#' An `time_series_cv` object with 6 slices of Time Series Cross Validation
-#' resamples made on the `training(m750_splits)`
+#' A `time_series_cv` object with 6 slices. Each slice tests on 24 months. The first
+#' slice trains on 258 months, and each later slice ends 24 months earlier.
 #'
 #' @details
+#' This code creates the resamples:
 #'
 #' ``` {r eval = FALSE}
 #' library(timetk)
@@ -72,24 +77,23 @@
 #'
 #' m750_training_resamples
 #'
-#'
-#'
 "m750_training_resamples"
 
 
 # M750 MODELS ----
 
-#' Two (2) Models trained on the M750 Data (Training Set)
+#' Two models trained on the M750 data
 #'
+#' A Model Table with an ARIMA model and an elastic net, both fitted to
+#' `training(m750_splits)`.
 #'
 #' @format
-#' A Model Table (class `fc_tbl`) with 2 rows and 3 variables:
+#' A Model Table (class `fc_tbl`) with 2 rows and 3 columns:
 #'
 #'  - `.model_id` Integer. The model ids, 1 and 2.
-#'  - `.model` List. Workflows fitted to `training(m750_splits)`: an ARIMA
-#'    model (`arima_reg()`, engine "auto_arima") on the date, and an elastic
-#'    net (`linear_reg()`, engine "glmnet") on time series signature and
-#'    Fourier features of the date.
+#'  - `.model` List. Fitted workflows: an ARIMA model (`arima_reg()`, engine
+#'    "auto_arima") on the date, and an elastic net (`linear_reg()`, engine
+#'    "glmnet") on time series signature and Fourier features of the date.
 #'  - `.model_desc` Character. `"ARIMA(0,1,1)(0,1,1)[12]"` and `"GLMNET"`.
 #'
 #' @details
@@ -103,7 +107,7 @@
 #' )
 #' ```
 #'
-#' Predicting with the GLMNET model needs the glmnet package.
+#' To predict with the GLMNET model, install the glmnet package.
 #'
 #' @examples
 #' m750_models

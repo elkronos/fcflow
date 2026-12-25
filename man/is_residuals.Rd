@@ -2,14 +2,17 @@
 % Please edit documentation in R/utils-is_fc.R
 \name{is_residuals}
 \alias{is_residuals}
-\title{Test if a table contains residuals.}
+\title{Test if a table contains residuals}
 \usage{
 is_residuals(object)
 }
 \arguments{
-\item{object}{An object to detect if it provides from fcflow::fc_residuals().}
+\item{object}{The object to test, such as a result of \code{\link[=fc_residuals]{fc_residuals()}}.}
+}
+\value{
+\code{TRUE} if the object has a \code{.residuals} column, otherwise \code{FALSE}.
 }
 \description{
-This function returns \code{TRUE} for objects that contains the column name '.residuals'.
+Test if a table contains residuals
 }
 \keyword{internal}

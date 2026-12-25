@@ -7,10 +7,13 @@
 is_calibrated(object)
 }
 \arguments{
-\item{object}{An object to detect if is a Calibrated Model Table}
+\item{object}{The object to test.}
+}
+\value{
+\code{TRUE} if the object has the columns \code{.type} and \code{.calibration_data},
+otherwise \code{FALSE}.
 }
 \description{
-This function returns \code{TRUE} for objects that contains columns
-".type" and ".calibration_data"
+Test if a Model Table has been calibrated
 }
 \keyword{internal}

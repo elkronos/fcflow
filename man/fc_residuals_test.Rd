@@ -2,94 +2,77 @@
 % Please edit documentation in R/fc-residuals-tests.R
 \name{fc_residuals_test}
 \alias{fc_residuals_test}
-\title{Apply Statistical Tests to Residuals}
+\title{Test residuals for normality and autocorrelation}
 \usage{
 fc_residuals_test(object, new_data = NULL, lag = 1, fitdf = 0, ...)
 }
 \arguments{
-\item{object}{A \code{tibble} extracted from fcflow::fc_residuals().}
+\item{object}{A tibble from \code{\link[=fc_residuals]{fc_residuals()}}, or a Model Table with \code{new_data}.}
 
-\item{new_data}{A \code{tibble} to predict and calculate residuals on.
-If provided, overrides any calibration data.}
+\item{new_data}{A tibble to calibrate a Model Table on. Replaces any calibration data in
+the table. If \code{object} holds residuals, \code{fc_residuals_test()} ignores \code{new_data} with a
+message.}
 
-\item{lag}{The statistic will be based on lag autocorrelation coefficients. Default: 1
-(Applies to Box-Pierce, Ljung-Box, and Durbin-Watson Tests)}
+\item{lag}{The lag of the Box-Pierce, Ljung-Box and Durbin-Watson tests, a whole number of
+1 or more. It must be larger than \code{fitdf}. Default: 1}
 
-\item{fitdf}{Number of degrees of freedom to be subtracted. Default: 0
-(Applies Box-Pierce and Ljung-Box Tests)}
+\item{fitdf}{The degrees of freedom to subtract in the Box-Pierce and Ljung-Box tests.
+Default: 0}
 
-\item{...}{Passed to \code{\link[=fc_calibrate]{fc_calibrate()}} when \code{object} is a Model Table
-and \code{new_data} is provided: only \code{id} and \code{quiet}. Other arguments are
-ignored with a warning, and so are \code{id} and \code{quiet} when nothing is
-calibrated.}
+\item{...}{Passed to \code{\link[=fc_calibrate]{fc_calibrate()}} if \code{object} is a Model Table
+and you give \code{new_data}: only \code{id} and \code{quiet}. \code{fc_residuals_test()} ignores other
+arguments, and \code{id} and \code{quiet} when it does not calibrate, with a warning.}
 }
 \value{
-A tibble with one row per model, or per model and id when the residuals
-have an id column. \code{shapiro_wilk}, \code{box_pierce} and \code{ljung_box} are p-values;
-\code{durbin_watson} is the Durbin-Watson statistic.
+A tibble with one row per model, or per model and id if the residuals
+have an id column. \code{shapiro_wilk}, \code{box_pierce} and \code{ljung_box} are p-values.
+\code{durbin_watson} is the Durbin-Watson statistic. A test is \code{NA} when a model has too few
+residuals for it.
 }
 \description{
-This is a convenience function to calculate some statistical tests on the residuals models. Currently, the
-following statistics are calculated: the shapiro.test to check the normality of the residuals, the box-pierce
-and ljung-box tests and the durbin watson test to check the autocorrelation of the residuals. The
-Shapiro-Wilk, Box-Pierce and Ljung-Box columns are p-values. The Durbin-Watson column is the test
-statistic, not a p-value.
+Applies the Shapiro-Wilk test of normality and three tests of autocorrelation (Box-Pierce,
+Ljung-Box and Durbin-Watson) to the residuals of each model.
 }
 \details{
 \strong{Shapiro-Wilk Test}
 
-The Shapiro-Wilk tests the Normality of the residuals.
-The Null Hypothesis is that the residuals are normally distributed.
-A low P-Value below a given significance level indicates the values are NOT Normally Distributed.
+The null hypothesis is that the residuals are normally distributed. A p-value below your
+significance level, such as 0.05, is evidence against normality. The test accepts 3 to 5000
+residuals. Other numbers give \code{NA} with a message.
 
-If the \strong{p-value > 0.05 (good)}, this implies that the distribution
-of the data are not significantly different from normal distribution.
-In other words, we can assume the normality.
+\strong{Box-Pierce and Ljung-Box Tests}
 
-\strong{Box-Pierce and Ljung-Box Tests Tests}
-
-The Ljung-Box and Box-Pierce tests are methods that test for the absense
-of autocorrelation in residuals. A low p-value below a given significance level
-indicates the values are autocorrelated.
-
-If the \strong{p-value > 0.05 (good)}, this implies that the residuals
-of the data are are independent.
-In other words, we can assume the residuals are not autocorrelated.
-
-For more information about the parameters associated with the Box Pierce and Ljung Box tests check
-?Box.Test
+The null hypothesis is that the residuals are not autocorrelated. A p-value below your
+significance level is evidence of autocorrelation. See \code{\link[stats:box.test]{stats::Box.test()}} for the
+parameters.
 
 \strong{Durbin-Watson Test}
 
-The Durbin-Watson test is a method that tests for the absense of autocorrelation in residuals.
-The Durbin Watson test reports a test statistic, with a value from 0 to 4, where:
+The column holds the test statistic, from 0 to 4:
 \itemize{
-\item \strong{2 is no autocorrelation (good)}
-\item From 0 to <2 is positive autocorrelation (common in time series data)
-\item From >2 to 4 is negative autocorrelation (less common in time series data)
+\item About 2: no autocorrelation
+\item Below 2: positive autocorrelation (common in time series data)
+\item Above 2: negative autocorrelation (less common in time series data)
 }
 
-The residuals are centered at their mean first, so a constant forecast bias
+\code{fc_residuals_test()} centers the residuals at their mean first, so a constant forecast bias
 does not lower the statistic.
 
 \strong{Several Time Series}
 
-When the residuals have an id column (from \code{fc_calibrate(id = ...)}),
-each series is tested on its own and the result has one row per model and id.
-The id column is the one that \code{\link[=fc_residuals]{fc_residuals()}} records, so columns
-added to the residuals afterwards do not split the series. For residuals
-built another way, or when the recorded id column was renamed or removed,
-character or factor columns that vary within a model are taken as ids.
-A numeric id, such as a store number, is found only under its recorded name.
-When it was renamed, the warning about pooled series names the missing column.
-The record is an attribute of the residuals. \code{dplyr::group_by()} and ungrouped
-dplyr verbs keep it, but verbs on grouped residuals, such as \code{mutate()},
-\code{filter()} or \code{arrange()}, and \code{ungroup()} drop it. A numeric id is then not
-found, and its series are pooled.
-Within each model and series the residuals are put in \code{.index} order.
-Repeated timestamps within a model, or within a model and id, show that the
-residuals come from several series. They are then tested as one sequence in
-their row order, so that each series stays in one piece, and a warning says so.
+If you calibrated with \code{fc_calibrate(id = ...)}, \code{fc_residuals_test()} tests each series on
+its own, in date order. It finds the id column by the name that \code{\link[=fc_residuals]{fc_residuals()}} records in
+an attribute, so columns you add afterwards do not split the series.
+
+Without that record, or after you rename or remove the id column, it takes character or
+factor columns that vary within a model as ids. It cannot find a numeric id, such as a store
+number, and pools its series. \code{ungroup()} and verbs on grouped residuals, such as \code{mutate()},
+\code{filter()} or \code{arrange()}, drop the record. \code{dplyr::group_by()} and ungrouped dplyr verbs
+keep it.
+
+Repeated timestamps within a model, or within a model and id, show that the residuals come
+from several series. \code{fc_residuals_test()} then tests them as one sequence in their row order,
+with a warning.
 }
 \examples{
 library(dplyr)
@@ -103,21 +86,21 @@ m750 <- m4_monthly \%>\% filter(id == "M750")
 # Split Data 90/10
 splits <- initial_time_split(m750, prop = 0.9)
 
-# --- MODELS ---
+# Models
 
-# Model 1: auto_arima ----
+# Model 1: auto_arima
 model_fit_arima <- arima_reg() \%>\%
     set_engine(engine = "auto_arima") \%>\%
     fit(value ~ date, data = training(splits))
 
 
-# ---- MODEL TABLE ----
+# Model table
 
 models_tbl <- fc_table(
     model_fit_arima
 )
 
-# ---- RESIDUALS ----
+# Residuals
 
 # In-Sample
 models_tbl \%>\%
@@ -134,5 +117,5 @@ models_tbl \%>\%
 
 }
 \seealso{
-\code{\link[stats:shapiro.test]{stats::shapiro.test()}}, \code{\link[stats:Box.test]{stats::Box.test()}}
+\code{\link[stats:shapiro.test]{stats::shapiro.test()}}, \code{\link[stats:box.test]{stats::Box.test()}}
 }

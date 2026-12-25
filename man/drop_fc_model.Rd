@@ -2,17 +2,21 @@
 % Please edit documentation in R/helpers-fc_table.R
 \name{drop_fc_model}
 \alias{drop_fc_model}
-\title{Drop a Model from a Model Table}
+\title{Drop models from a Model Table}
 \usage{
 drop_fc_model(object, .model_id)
 }
 \arguments{
-\item{object}{A Model Table (class \code{fc_tbl})}
+\item{object}{A Model Table (class \code{fc_tbl}).}
 
-\item{.model_id}{A numeric value matching the .model_id that you want to drop}
+\item{.model_id}{One or more numbers matching the \code{.model_id} of the models to drop.
+\code{drop_fc_model()} ignores an ID that is not in the table.}
+}
+\value{
+The Model Table without the dropped models.
 }
 \description{
-Drop a Model from a Model Table
+Removes one or more models by ID. The other models keep their IDs and calibration data.
 }
 \examples{
 \donttest{
@@ -23,11 +27,11 @@ m750_models \%>\%
 }
 \seealso{
 \itemize{
-\item \code{\link[=combine_fc_tables]{combine_fc_tables()}}: Combine 2 or more Model Tables together
-\item \code{\link[=add_fc_model]{add_fc_model()}}: Adds a new row with a new model to a Model Table
-\item \code{\link[=drop_fc_model]{drop_fc_model()}}: Drop one or more models from a Model Table
-\item \code{\link[=update_model_description]{update_model_description()}}: Updates a description for a model inside a Model Table
-\item \code{\link[=update_fc_model]{update_fc_model()}}: Updates a model inside a Model Table
-\item \code{\link[=pluck_fc_model]{pluck_fc_model()}}: Extracts a model from a Model Table
+\item \code{\link[=combine_fc_tables]{combine_fc_tables()}}: Combine Model Tables
+\item \code{\link[=add_fc_model]{add_fc_model()}}: Add a model to a Model Table
+\item \code{\link[=drop_fc_model]{drop_fc_model()}}: Drop models from a Model Table
+\item \code{\link[=update_model_description]{update_model_description()}}: Change the description of a model
+\item \code{\link[=update_fc_model]{update_fc_model()}}: Replace a model
+\item \code{\link[=pluck_fc_model]{pluck_fc_model()}}: Extract a model
 }
 }

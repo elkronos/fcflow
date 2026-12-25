@@ -1,27 +1,28 @@
-#' Tuning Parameters for ARIMA Models
+#' Tuning parameters for ARIMA models
 #'
+#' Use these parameters to tune the arguments of [arima_reg()] and
+#' [arima_boost()]. With an auto ARIMA engine, the values are upper limits for the
+#' orders.
 #'
 #' @inheritParams dials::Laplace
 #'
 #' @details
-#' The main parameters for ARIMA models are:
 #'
-#'  - `non_seasonal_ar`: The order of the non-seasonal auto-regressive (AR) terms.
-#'  - `non_seasonal_differences`: The order of integration for non-seasonal differencing.
-#'  - `non_seasonal_ma`: The order of the non-seasonal moving average (MA) terms.
-#'  - `seasonal_ar`: The order of the seasonal auto-regressive (SAR) terms.
-#'  - `seasonal_differences`: The order of integration for seasonal differencing.
-#'  - `seasonal_ma`: The order of the seasonal moving average (SMA) terms.
+#' - `non_seasonal_ar()`: The order of the non-seasonal auto-regressive (AR) terms.
+#' - `non_seasonal_differences()`: The order of non-seasonal differencing.
+#' - `non_seasonal_ma()`: The order of the non-seasonal moving average (MA) terms.
+#' - `seasonal_ar()`: The order of the seasonal auto-regressive (SAR) terms.
+#' - `seasonal_differences()`: The order of seasonal differencing.
+#' - `seasonal_ma()`: The order of the seasonal moving average (SMA) terms.
+#'
+#' @return A dials parameter object.
 #'
 #' @examples
-#' ets_model()
-#'
 #' non_seasonal_ar()
 #'
 #' non_seasonal_differences()
 #'
 #' non_seasonal_ma()
-#'
 #'
 #' @name arima_params
 

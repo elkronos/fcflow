@@ -1,20 +1,26 @@
 
 # NESTED REFIT ----
 
-#' Refits a Nested Model Table
+#' Refit a Nested Model Table
 #'
 #' @description
-#' Refits a Nested Model Table to actual data using the following process:
+#' Refits the models of each time series to all of its actual data and forecasts
+#' its future data. `fc_nested_refit()` does the following for each time series:
 #'
-#' 1. Models are iteratively refit to .actual_data.
-#' 2. Any model that returns an error while refitting or forecasting the future data
-#'  is logged with the stage that failed.
-#'  Errors can be retrieved with [extract_nested_error_report()]
-#' 3. Forecast is predicted on future_data and is logged.
-#'  Forecast can be retrieved with [extract_nested_future_forecast()]
+#' 1. Refits each model to `.actual_data`.
+#' 2. Forecasts `.future_data` and logs the forecast. Get it with
+#'    [extract_nested_future_forecast()].
+#' 3. Logs each model that fails, with the stage that failed. Get the errors with
+#'    [extract_nested_error_report()].
 #'
-#' @param object A Nested Model Table
-#' @param control Used to control verbosity and parallel processing. See [control_nested_refit()].
+#' @param object A Nested Model Table from [fc_nested_fit()]. Use
+#'  [fc_nested_select_best()] first to refit only the best model of each time series.
+#' @param control Settings for printing and parallel processing. See
+#'  [control_nested_refit()].
+#'
+#' @return A Nested Model Table with the refitted models. Its error and warning reports
+#'  cover the refit and replace those of the fit. A time series without
+#'  `.future_data` gets refitted models and an error in the report, but no forecast.
 #'
 #' @export
 fc_nested_refit <- function(object, control = control_nested_refit()) {

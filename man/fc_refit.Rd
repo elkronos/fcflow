@@ -2,78 +2,60 @@
 % Please edit documentation in R/fc-refit.R
 \name{fc_refit}
 \alias{fc_refit}
-\title{Refit one or more trained models to new data}
+\title{Refit trained models on new data}
 \usage{
 fc_refit(object, data, ..., control = control_refit())
 }
 \arguments{
 \item{object}{A Model Table}
 
-\item{data}{A \code{tibble} that contains data to retrain the model(s) using.}
+\item{data}{A tibble with the data to retrain the models on.}
 
 \item{...}{Additional arguments passed on to the refit method of each
 model. Workflows and fitted parsnip models ignore them. A model class
 with its own \code{fc_model_refit()} method can use them.}
 
-\item{control}{Used to control verbosity and parallel processing.
-See \code{\link[=control_refit]{control_refit()}}.}
+\item{control}{Verbosity and parallel processing. See \code{\link[=control_refit]{control_refit()}}.}
 }
 \value{
-A Model Table containing one or more re-trained models.
+A Model Table with the retrained models. A model that fails to refit is \code{NULL} in the
+\code{.model} column, and \code{fc_refit()} shows its error message.
 }
 \description{
-This is a wrapper for \code{fit()} that takes a
-Model Table and retrains each model on \emph{new data} re-using the parameters
-and preprocessing steps used during the training process.
+Retrains each model of a Model Table on new data, with the parameters and preprocessing
+steps it was trained with. Refit on all your data before you forecast the future.
 }
 \details{
-Refitting is an important step prior to forecasting time series models.
-The \code{fc_refit()} function makes it easy to recycle models,
-retraining on new data.
-
-\strong{Recycling Parameters}
-
-Parameters are recycled during retraining using the following criteria:
+\strong{Parameters}
 \itemize{
-\item \strong{Automated models} (e.g. "auto arima") will have parameters recalculated.
-\item \strong{Non-automated models} (e.g. "arima") will have parameters preserved.
-\item All preprocessing steps will be reused on the data
+\item \strong{Automated models} (e.g. "auto_arima") select their parameters again.
+\item \strong{Non-automated models} (e.g. "arima") keep the parameters you set.
+\item Workflows apply their preprocessing steps to the new data.
 }
+
+\code{fc_refit()} cannot refit models trained with \code{fit_xy()}. It refits parsnip models without
+their case weights, with a warning. To keep case weights, use a workflow with
+\code{\link[workflows:add_case_weights]{workflows::add_case_weights()}}.
 
 \strong{Model Descriptions}
 
 A description you chose stays after the refit: a name given in
-\code{fc_table(my_arima = model_fit)} or a description set with
-\code{\link[=update_model_description]{update_model_description()}}. A description that \code{fc_table()} made from the
-model becomes "UPDATE: " followed by the new description when the refit
-changes it, for example when an automated model picks other orders.
-The model tables of a nested fit describe a model without a name by its
-shortened description, such as "ETSMAA" for "ETS(M,A,A)". The refit
-replaces it with the shortened new description, as \code{\link[=fc_nested_refit]{fc_nested_refit()}}
-does.
-
-\strong{Refit}
-
-The \code{fc_refit()} function is used to retrain models trained with \code{fit()}.
-
-\strong{Refit XY}
-
-The XY format is not supported at this time.
+\code{fc_table(my_arima = model_fit)} or set with \code{\link[=update_model_description]{update_model_description()}}. A description that
+\code{fc_table()} made from the model becomes "UPDATE: " and the new description when the refit
+changes it, for example when an automated model picks other orders. The refit
+updates the short descriptions of a nested fit, such as "ETSMAA" for "ETS(M,A,A)", without
+the "UPDATE: " prefix.
 
 \strong{Calibration After Refitting}
 
-Refitting replaces the models but keeps the calibration data, so
-\code{\link[=fc_accuracy]{fc_accuracy()}}, \code{\link[=fc_residuals]{fc_residuals()}} and the intervals from
-\code{\link[=fc_forecast]{fc_forecast()}} still come from the models as they were before the refit.
+\code{fc_refit()} keeps the calibration data, so \code{\link[=fc_accuracy]{fc_accuracy()}}, \code{\link[=fc_residuals]{fc_residuals()}} and the
+intervals from \code{\link[=fc_forecast]{fc_forecast()}} still describe the models before the refit.
 \code{fc_accuracy()} and \code{fc_residuals()} show a note about this once per session.
 
-The refit table records the first and last date of \code{data}, overall and for each value
-of its character, factor and whole-number columns (such as a series id). When the
-table is calibrated again, \code{\link[=fc_calibrate]{fc_calibrate()}} warns if \code{new_data} has rows in that range:
-the refit models were trained on those rows, so the residuals are in-sample,
-accuracy looks better than it is and intervals are too narrow. For panel data, a row
-counts only when its date is within the dates of its own series in \code{data}.
-Calibrate on data that the refit did not use.
+To evaluate the refit models, calibrate them on data that the refit did not use.
+\code{\link[=fc_calibrate]{fc_calibrate()}} warns if a test set has rows within the dates of \code{data} (of the same series,
+for panel data): the residuals are then in-sample, accuracy looks better than it is and
+intervals are too narrow.
 }
 \examples{
 library(dplyr)
@@ -88,29 +70,27 @@ m750 <- m4_monthly \%>\% filter(id == "M750")
 # Split Data 90/10
 splits <- initial_time_split(m750, prop = 0.9)
 
-# --- MODELS ---
+# Models
 
 model_fit_arima <- arima_reg() \%>\%
     set_engine(engine = "auto_arima") \%>\%
     fit(value ~ date, data = training(splits))
 
 
-# ---- MODEL TABLE ----
+# Model table
 
 models_tbl <- fc_table(
     model_fit_arima
 )
 
-# ---- CALIBRATE ----
-# - Calibrate on training data set
-
+# Calibrate
+# - Calibrate on the test set
 calibration_tbl <- models_tbl \%>\%
     fc_calibrate(new_data = testing(splits))
 
 
-# ---- REFIT ----
-# - Refit on full data set
-
+# Refit
+# - Refit on the full data set
 refit_tbl <- calibration_tbl \%>\%
     fc_refit(m750)
 

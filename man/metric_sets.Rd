@@ -4,64 +4,62 @@
 \alias{metric_sets}
 \alias{default_forecast_accuracy_metric_set}
 \alias{extended_forecast_accuracy_metric_set}
-\title{Forecast Accuracy Metrics Sets}
+\title{Forecast accuracy metric sets}
 \usage{
 default_forecast_accuracy_metric_set(...)
 
 extended_forecast_accuracy_metric_set(...)
 }
 \arguments{
-\item{...}{Add additional \code{yardstick} metrics}
+\item{...}{More \code{yardstick} metrics to add to the set.}
+}
+\value{
+A \code{yardstick} metric set, which is a function of a data frame and its truth and
+estimate columns.
 }
 \description{
-This is a wrapper for \code{metric_set()} with several common forecast / regression
-accuracy metrics included. These are the default time series accuracy
-metrics used with \code{\link[=fc_accuracy]{fc_accuracy()}}.
+Create a \code{\link[yardstick:metric_set]{yardstick::metric_set()}} with common forecast accuracy metrics.
+\code{\link[=fc_accuracy]{fc_accuracy()}} and \code{\link[=fc_nested_fit]{fc_nested_fit()}} use \code{default_forecast_accuracy_metric_set()}
+unless you pass another set.
 }
-\section{Default Forecast Accuracy Metric Set}{
-The primary purpose is to use the default accuracy metrics to calculate the following
-forecast accuracy metrics using \code{\link[=fc_accuracy]{fc_accuracy()}}:
+\section{Default metric set}{
 \itemize{
-\item MAE - Mean absolute error, \code{mae()}
-\item MAPE - Mean absolute percentage error, \code{mape()}
-\item MASE - Mean absolute scaled error, \code{mase()}
-\item SMAPE - Symmetric mean absolute percentage error, \code{smape()}
-\item RMSE - Root mean squared error, \code{rmse()}
-\item RSQ - R-squared, \code{rsq()}
+\item MAE - Mean absolute error, \code{\link[yardstick:mae]{yardstick::mae()}}
+\item MAPE - Mean absolute percentage error, \code{\link[yardstick:mape]{yardstick::mape()}}
+\item MASE - Mean absolute scaled error, \code{\link[yardstick:mase]{yardstick::mase()}}
+\item SMAPE - Symmetric mean absolute percentage error, \code{\link[yardstick:smape]{yardstick::smape()}}
+\item RMSE - Root mean squared error, \code{\link[yardstick:rmse]{yardstick::rmse()}}
+\item RSQ - R-squared, \code{\link[yardstick:rsq]{yardstick::rsq()}}
+}
 }
 
-Adding additional metrics is possible via \code{...}.
+\section{Extended metric set}{
+\code{extended_forecast_accuracy_metric_set()} adds:
+\itemize{
+\item MAAPE - Mean arctangent absolute percentage error, \code{\link[=maape]{maape()}}. Use it for intermittent
+data, where MAPE returns \code{Inf}. It needs the TSrepr package.
+}
 }
 
-\section{How MASE Is Scaled}{
-\code{mase()} is \code{\link[yardstick:mase]{yardstick::mase()}} with its defaults, \code{m = 1} and no \code{mae_train}.
+\section{How MASE is scaled}{
+Both sets use \code{\link[yardstick:mase]{yardstick::mase()}} with its defaults, \code{m = 1} and no \code{mae_train}.
 It divides the mean absolute error by the mean absolute lag-1 change of the
-actual values in the data it is given. In \code{\link[=fc_accuracy]{fc_accuracy()}} that is the
+actual values in the data it gets. In \code{\link[=fc_accuracy]{fc_accuracy()}} these are the
 calibration (test) data, so the scale is a non-seasonal naive forecast inside
-the test window. This is not the definition of Hyndman and Koehler (2006),
-which scales by the in-sample (seasonal) naive error of the training data.
-The values rank models calibrated on the same data, but they cannot be
-compared with MASE values computed elsewhere. MASE needs more than \code{m}
-observations, so it fails for a single test observation.
+the test window. Hyndman and Koehler (2006) scale by the naive error of the
+training data instead. You can rank models calibrated on the same data by these
+values, but do not compare them with MASE values computed elsewhere.
+MASE needs more than \code{m} observations, so it fails for a single test observation.
 \itemize{
-\item Seasonal scaling: add a tweaked metric such as
+\item To scale by a season, add a tweaked metric such as
 \code{metric_tweak("mase12", mase, m = 12)} for monthly data.
-\item Training-data scaling: compute the mean absolute (seasonal) naive error of
+\item To scale by the training data, compute the mean absolute (seasonal) naive error of
 one series' training data and pass it as
 \code{metric_tweak("mase_train", mase, mae_train = value)}.
 }
 
-When the calibration data holds several time series and they are pooled,
-the lag-1 changes run from one series into the next. Use
-\code{fc_accuracy(acc_by_id = TRUE)} to get one MASE per series.
-}
-
-\section{Extended Forecast Accuracy Metric Set}{
-Extends the default metric set by adding:
-\itemize{
-\item MAAPE - Mean Arctangent Absolute Percentage Error, \code{\link[=maape]{maape()}}.
-MAAPE is designed for intermittent data where MAPE returns \code{Inf}.
-}
+If the calibration data pool several time series, the lag-1 changes run from one
+series into the next. Use \code{fc_accuracy(acc_by_id = TRUE)} to get one MASE per series.
 }
 
 \examples{
@@ -75,32 +73,28 @@ fake_data <- tibble(
   yhat = c(1 + 1:12, 2*1:12 - 1)
 )
 
-# ---- HOW IT WORKS ----
-
-# Default Forecast Accuracy Metric Specification
+# Create the default metric set
 default_forecast_accuracy_metric_set()
 
-# Create a metric summarizer function from the metric set
+# A metric set is a function
 calc_default_metrics <- default_forecast_accuracy_metric_set()
 
-# Apply the metric summarizer to new data
+# Apply it to data
 calc_default_metrics(fake_data, y, yhat)
 
-# ---- ADD MORE PARAMETERS ----
-
-# Can create a version of mase() with seasonality = 12 (monthly)
+# Make a version of mase() with seasonality = 12 (monthly)
 mase12 <- metric_tweak(.name = "mase12", .fn = mase, m = 12)
 
 # Add it to the default metric set
 my_metric_set <- default_forecast_accuracy_metric_set(mase12)
 my_metric_set
 
-# Apply the newly created metric set
+# Apply the new metric set
 my_metric_set(fake_data, y, yhat)
 
 }
 \seealso{
 \itemize{
-\item \code{\link[yardstick:metric_tweak]{yardstick::metric_tweak()}} - For modifying \code{yardstick} metrics
+\item \code{\link[yardstick:metric_tweak]{yardstick::metric_tweak()}} changes the arguments of a metric.
 }
 }

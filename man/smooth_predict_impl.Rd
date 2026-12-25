@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-exp_smoothing.R
 \name{smooth_predict_impl}
 \alias{smooth_predict_impl}
-\title{Bridge prediction function for Exponential Smoothing models}
+\title{Predict from a smooth::es() model}
 \usage{
 smooth_predict_impl(object, new_data, ...)
 }
@@ -11,9 +11,12 @@ smooth_predict_impl(object, new_data, ...)
 
 \item{new_data}{A rectangular data object, such as a data frame.}
 
-\item{...}{Additional arguments passed to \code{smooth::es()}}
+\item{...}{Additional arguments passed to \code{greybox::forecast()}}
+}
+\value{
+A numeric vector with one prediction per row of \code{new_data}.
 }
 \description{
-Bridge prediction function for Exponential Smoothing models
+Predict from a smooth::es() model
 }
 \keyword{internal}

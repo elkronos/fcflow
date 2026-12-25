@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-nnetar_reg.R
 \name{nnetar_fit_impl}
 \alias{nnetar_fit_impl}
-\title{Low-Level NNETAR function for translating fcflow to forecast}
+\title{Low-level NNETAR fit function}
 \usage{
 nnetar_fit_impl(
   x,
@@ -18,12 +18,12 @@ nnetar_fit_impl(
 )
 }
 \arguments{
-\item{x}{A dataframe of xreg (exogenous regressors)}
+\item{x}{A data frame of predictors, including a date or date-time column.}
 
-\item{y}{A numeric vector of values to fit}
+\item{y}{A numeric vector of values to fit.}
 
-\item{period}{A seasonal frequency. Uses "auto" by default. A character phrase
-of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.}
+\item{period}{The seasonal period: \code{"auto"}, a number of rows, or a
+time-based phrase such as \code{"2 weeks"}.}
 
 \item{p}{Embedding dimension for non-seasonal time series. Number of
 non-seasonal lags used as inputs. For non-seasonal time series, the default
@@ -41,13 +41,13 @@ number of input nodes (including external regressors, if given) plus 1.}
 \item{repeats}{Number of networks to fit with different random starting
 weights. These are then averaged when producing forecasts.}
 
-\item{decay}{Parameter for weight decay. Default 0.}
+\item{decay}{The weight decay. The default is 0.}
 
-\item{maxit}{Maximum number of iterations. Default 100.}
+\item{maxit}{The maximum number of iterations. The default is 100.}
 
-\item{...}{Additional arguments passed to \code{forecast::nnetar}}
+\item{...}{Additional arguments passed to \code{forecast::nnetar()}.}
 }
 \description{
-Low-Level NNETAR function for translating fcflow to forecast
+Low-level NNETAR fit function
 }
 \keyword{internal}

@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-arima_reg.R
 \name{Arima_fit_impl}
 \alias{Arima_fit_impl}
-\title{Low-Level ARIMA function for translating fcflow to forecast}
+\title{Fit an ARIMA model with forecast::Arima()}
 \usage{
 Arima_fit_impl(
   x,
@@ -18,28 +18,31 @@ Arima_fit_impl(
 )
 }
 \arguments{
-\item{x}{A dataframe of xreg (exogenous regressors)}
+\item{x}{A data frame of predictors: a date or date-time column and any regressors}
 
 \item{y}{A numeric vector of values to fit}
 
-\item{period}{A seasonal frequency. Uses "auto" by default. A character phrase
-of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.}
+\item{period}{The seasonal period: \code{"auto"}, a number of rows, or a
+time-based phrase such as \code{"2 weeks"}.}
 
-\item{p}{The order of the non-seasonal auto-regressive (AR) terms. Often denoted "p" in pdq-notation.}
+\item{p}{The order of the non-seasonal auto-regressive (AR) terms.}
 
-\item{d}{The order of integration for non-seasonal differencing. Often denoted "d" in pdq-notation.}
+\item{d}{The order of non-seasonal differencing.}
 
-\item{q}{The order of the non-seasonal moving average (MA) terms. Often denoted "q" in pdq-notation.}
+\item{q}{The order of the non-seasonal moving average (MA) terms.}
 
-\item{P}{The order of the seasonal auto-regressive (SAR) terms. Often denoted "P" in PDQ-notation.}
+\item{P}{The order of the seasonal auto-regressive (SAR) terms.}
 
-\item{D}{The order of integration for seasonal differencing. Often denoted "D" in PDQ-notation.}
+\item{D}{The order of seasonal differencing.}
 
-\item{Q}{The order of the seasonal moving average (SMA) terms. Often denoted "Q" in PDQ-notation.}
+\item{Q}{The order of the seasonal moving average (SMA) terms.}
 
-\item{...}{Additional arguments passed to \code{forecast::Arima}}
+\item{...}{Additional arguments passed to \code{forecast::Arima()}}
+}
+\value{
+An object of class \code{Arima_fit_impl}, made with \code{\link[=new_fc_bridge]{new_fc_bridge()}}.
 }
 \description{
-Low-Level ARIMA function for translating fcflow to forecast
+Fit an ARIMA model with forecast::Arima()
 }
 \keyword{internal}

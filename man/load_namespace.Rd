@@ -2,19 +2,21 @@
 % Please edit documentation in R/utils-control-par.R
 \name{load_namespace}
 \alias{load_namespace}
-\title{These are not intended for use by the general public.}
+\title{Load the packages that parallel workers need}
 \usage{
 load_namespace(x, full_load)
 }
 \arguments{
-\item{x}{A vector}
+\item{x}{A character vector of package names. The function stops when it cannot
+load one of them.}
 
-\item{full_load}{A vector}
+\item{full_load}{A character vector of the packages in \code{x} to attach to the session.
+The function ignores errors for these.}
 }
 \value{
-Control information
+\code{TRUE}, invisibly.
 }
 \description{
-These are not intended for use by the general public.
+An internal helper of the control functions.
 }
 \keyword{internal}

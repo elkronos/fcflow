@@ -5,62 +5,67 @@
 .fc_parallel$cluster <- NULL
 .fc_parallel$created <- FALSE
 
-#' Start parallel clusters / plans
+#' Start and stop parallel processing
 #'
-#' @param ... Parameters passed to underlying functions (See Details Section)
-#' @param .method The method to create the parallel backend. Supports:
+#' `parallel_start()` starts workers that fcflow uses when you set
+#' `allow_par = TRUE` in a [control function][control_fc]. They stay open until you
+#' call `parallel_stop()`, which also returns to sequential processing.
 #'
-#'  - "future"   - Uses the `future` package; foreach bridged via `doFuture` when it is installed
-#'  - "parallel" - Uses the `parallel` + `doParallel` packages
-#'  - "spark"    - Uses the `sparklyr` package
-#' @param .export_vars Environment variables that can be sent to the workers (not needed for "future")
-#' @param .packages Packages that can be sent to the workers (auto-handled by "future")
+#' @param ... The number of workers, or other arguments for the function that starts the
+#'  backend. See Details.
+#' @param .method The backend to start:
+#'
+#'  - `"parallel"` (default) uses the `parallel` and `doParallel` packages.
+#'  - `"spark"` uses the `sparklyr` package.
+#'  - `"future"` uses the `future` package, and `doFuture` when it is installed.
+#' @param .export_vars Names of variables to copy to the workers. Used by
+#'  `"parallel"` only. `"future"` finds the variables it needs.
+#' @param .packages Names of packages to load on the workers. Used by
+#'  `"parallel"` only. `"future"` loads the packages it needs.
+#'
+#' @return `TRUE`, invisibly.
 #'
 #' @details
-#' ## future (`.method = "future"`)
-#' Sets a `future::multisession` plan (portable across OSes) and, when the `doFuture`
-#' package is installed, registers a foreach backend via `doFuture::registerDoFuture()`.
-#' This avoids the `tune` foreach/future warning. Requires the `future` package.
-#' - Pass the first unnamed `...` argument as worker count (numeric) or omit to
-#'   default to `parallelly::availableCores(logical = FALSE)` or 2 if unknown.
-#' - A worker count above `parallelly::availableCores()` is reduced to that number with a warning.
-#'
-#' Without `doFuture`, the plan is set with a warning. Packages that use `future` directly,
-#' such as `tune` 2.0 and later, use the plan, but fcflow's own foreach loops do not:
-#' calls with `allow_par = TRUE` and `cores > 1` start a PSOCK cluster with `doParallel`
-#' and stop it when the call ends, and other calls run sequentially (see [control_fc]).
-#'
 #' ## parallel (`.method = "parallel"`)
-#' 1) `parallel::makeCluster(...)`
-#' 2) Set `.libPaths()` on workers.
-#' 3) If `future` is installed, `future::plan(future::cluster, workers = cl, persistent = TRUE)`,
-#'   so that `tune` 2.0 and later, which uses `future` instead of `foreach`, also runs on the
-#'   cluster.
-#' 4) Optional `clusterExport` of `.export_vars` and loading of `.packages`. The `.export_vars`
-#'   are also attached on each worker's search path, so futures that clear the workers' global
-#'   environment do not remove them.
-#' 5) `doParallel::registerDoParallel(cl)`
+#' Passes `...` to `parallel::makeCluster()` and then:
+#' 1. Sets your `.libPaths()` on the workers.
+#' 2. If `future` is installed, sets a `future::cluster` plan on the same workers. `tune`
+#'    2.0 and later uses `future` instead of `foreach`, so it runs on this cluster too.
+#' 3. Exports `.export_vars` and loads `.packages`. It also attaches the variables
+#'    to each worker's search path, where they stay available when a future clears the
+#'    worker's global environment.
+#' 4. Registers the cluster with `doParallel::registerDoParallel()`.
 #'
-#' If a step fails, the cluster is stopped, foreach returns to sequential processing and
-#' the previous future plan is restored.
+#' If a step fails, `parallel_start()` stops the cluster, returns foreach to sequential
+#' processing, restores the previous future plan and gives an error.
+#'
+#' ## future (`.method = "future"`)
+#' Sets a `future::multisession` plan and registers it for foreach with
+#' `doFuture::registerDoFuture()`. It works on all operating systems. Pass the number of
+#' workers as the first argument. The default is the number of physical cores, or 2 if
+#' that is unknown. If you ask for more workers than `parallelly::availableCores()`, you
+#' get that number and a warning.
+#'
+#' Without `doFuture`, you get the plan and a warning. `tune` 2.0 and later uses the
+#' plan, but fcflow's own loops do not: calls with `allow_par = TRUE` and `cores > 1`
+#' start a `doParallel` cluster for the call, and other calls run sequentially.
 #'
 #' ## spark (`.method = "spark"`)
-#' Requires `sparklyr::spark_connect()`; registers foreach via `sparklyr::registerDoSpark(...)`.
-#' `.export_vars` and `.packages` are ignored with a warning: install packages on the
-#' Spark workers instead.
+#' Connect with `sparklyr::spark_connect()` first and pass the connection in `...`, which goes
+#' to `sparklyr::registerDoSpark()`. `.export_vars` and `.packages` are ignored with
+#' a warning: install the packages on the Spark workers instead.
 #'
 #' @examples
 #'
-#' # Starts 2 clusters
+#' # Start 2 workers
 #' parallel_start(2)
 #'
-#' # Returns to sequential processing
+#' # Return to sequential processing
 #' parallel_stop()
 #'
 #'
 #'
 #' @name parallel_start
-#'
 
 
 #' @export
@@ -563,82 +568,81 @@ local_task_seed_loop <- function(frame = parent.frame()) {
 # CONTROL REFIT ----
 
 
-#' Control aspects of the training process
+#' Control printing and parallel processing
 #'
-#' @description These functions are matched to the associated
-#' training functions:
+#' @description Each function creates the `control` argument of one fcflow function:
 #'
-#' - `control_refit()`: Used with [fc_refit()]
-#' - `control_fit_workflowset()`: Used with [fc_fit_workflowset()]
-#' - `control_nested_fit()`: Used with [fc_nested_fit()]
-#' - `control_nested_refit()`: Used with [fc_nested_refit()]
-#' - `control_nested_forecast()`: Used with [fc_nested_forecast()]
+#' - `control_refit()`: for [fc_refit()]
+#' - `control_fit_workflowset()`: for [fc_fit_workflowset()]
+#' - `control_nested_fit()`: for [fc_nested_fit()]
+#' - `control_nested_refit()`: for [fc_nested_refit()]
+#' - `control_nested_forecast()`: for [fc_nested_forecast()]
 #'
-#' @param allow_par Logical to allow parallel computation. Default: `FALSE` (single threaded).
-#' @param cores Number of cores for computation. If -1, uses all available physical cores.
-#'  A number above `parallelly::availableCores()` is reduced to that number with a warning.
-#'  Default: `1`.
-#' @param packages An optional character string of additional R package names that should be loaded
-#'  on the parallel workers. The packages must be installed; they are not attached to your session.
+#' @param allow_par Set to `TRUE` to allow parallel processing. Default: `FALSE`.
+#' @param cores The number of cores to use with `allow_par = TRUE`. Default: `1`. Use
+#'  `-1` for all physical cores. A number above `parallelly::availableCores()` is
+#'  reduced to that number with a warning. If a parallel backend is registered when
+#'  you call the control function, its number of workers replaces `cores`, with a
+#'  warning if you asked for another number above 1.
+#' @param packages Names of additional packages to load on the parallel workers. You
+#'  must have them installed; your own session does not attach them. The workers
+#'  load these packages without being asked:
 #'
-#'  - Packages attached in your session are loaded by default, except R's base and default packages
+#'  - The packages attached in your session.
 #'
-#'  - Key Packages are loaded by default: `fcflow`, `parsnip`, `workflows`, `dplyr`, `lubridate`, `timetk`, `rsample`, `recipes` and `yardstick`.
+#'  - `fcflow`, `parsnip`, `workflows`, `dplyr`, `lubridate`, `timetk`, `rsample`, `recipes` and `yardstick`.
 #'
-#' @param verbose Logical to control printing.
+#' @param verbose Set to `TRUE` to print progress and timing. Default: `FALSE`.
 #'
 #' @return
-#' A List with the control settings.
+#' A list with the control settings.
 #'
 #' @details
 #'
 #' __Parallel backend__
 #'
-#' With `allow_par = TRUE` and `cores > 1`, the training functions use the foreach backend
-#' that is registered, for example with [parallel_start()]. If none with more than one worker
-#' is registered but a `future` plan with more than one worker is set, for example with
-#' `future::plan(future::multisession)`, and `doFuture` is installed, foreach is bridged to
-#' that plan for the call. The plan and its workers are kept, and its number of workers is
-#' used instead of `cores`. Otherwise they start a backend for the call: a
-#' `future::multisession` plan bridged with `doFuture` when `future` and `doFuture` are
-#' installed, otherwise a PSOCK cluster with `doParallel`. When the call ends, also on error,
-#' workers started for the call are stopped and the previous foreach backend and future plan
-#' are restored. Backends started with [parallel_start()] stay open until [parallel_stop()].
+#' With `allow_par = TRUE`, fcflow looks for workers in this order:
 #'
-#' Each call that starts its own backend pays the worker start-up cost, which includes
-#' loading the packages on every worker and can take several seconds. Repeated short calls,
-#' such as nested forecasts, can then be slower in parallel than sequentially. For repeated
-#' calls, start the workers once with [parallel_start()] and close them with
-#' [parallel_stop()] when done.
+#' 1. The registered foreach backend, for example from [parallel_start()], if it has
+#'    more than one worker.
+#' 2. With `cores > 1`, a `future` plan with more than one worker that you set yourself, for
+#'    example with `future::plan(future::multisession)`. This needs `doFuture`.
+#'    fcflow uses the plan's number of workers instead of `cores`.
+#' 3. With `cores > 1`, workers it starts for the call: a `future::multisession` plan when
+#'    `future` and `doFuture` are installed, otherwise a `doParallel` cluster.
+#'
+#' fcflow stops the workers it started when the call ends, also on error, and restores the
+#' previous foreach backend and future plan. Workers you started yourself stay open.
+#'
+#' Starting workers can take several seconds, so short calls, such as nested forecasts,
+#' can run slower in parallel. If you make many calls, start the workers once with
+#' [parallel_start()] and close them with [parallel_stop()].
 #'
 #' __Reproducibility__
 #'
-#' Each model (or each id in the nested functions) runs with its own seed. The seeds are
-#' drawn from the session's random number generator before the loop starts, so after
-#' `set.seed()` sequential and parallel runs return the same results. Because each task sets
-#' its own seed, the loops set the option `doFuture.rng.onMisuse` to `"ignore"` while they
-#' run, so `doFuture` does not warn when a model package, such as `xgboost`, changes the
-#' random number state between tasks.
+#' Call `set.seed()` first to get the same results from sequential and parallel runs. Each
+#' model (or each id in the nested functions) runs with its own seed, drawn from
+#' your session's random number generator before the loop starts. Because of these seeds, the
+#' loops turn off the random number check of `doFuture` (option `doFuture.rng.onMisuse`)
+#' while they run.
 #'
 #' @seealso
-#' - Setting Up Parallel Processing: [parallel_start()], [parallel_stop())]
-#' - Training Functions: [fc_refit()], [fc_fit_workflowset()], [fc_nested_fit()], [fc_nested_refit()]
+#' - Parallel processing: [parallel_start()], [parallel_stop()]
+#' - Functions that take a `control` argument: [fc_refit()], [fc_fit_workflowset()],
+#'   [fc_nested_fit()], [fc_nested_refit()], [fc_nested_forecast()]
 #'
 #' @examples
 #'
-#' # No parallel processing by default
+#' # The default: no parallel processing
 #' control_refit()
 #'
-#' # Allow parallel processing and use all cores
+#' # Allow parallel processing on all physical cores
 #' control_refit(allow_par = TRUE, cores = -1)
 #'
-#' # Set verbosity to show additional training information
+#' # Print progress and timing
 #' control_refit(verbose = TRUE)
 #'
-#' # Add additional packages used during modeling in parallel processing
-#' # - This is useful if your namespace does not load all needed packages
-#' #   to run models.
-#' # - An example is if I use `temporal_hierarchy()`, which depends on the `thief` package
+#' # Load another package on the workers. temporal_hierarchy() needs thief.
 #' if (requireNamespace("thief", quietly = TRUE)) {
 #'     control_refit(allow_par = TRUE, packages = "thief")
 #' }
@@ -921,13 +925,16 @@ check_class_integer <- function(x){
 }
 
 
-#' These are not intended for use by the general public.
+#' Load the packages that parallel workers need
 #'
-#' @param x A vector
-#' @param full_load A vector
+#' An internal helper of the control functions.
 #'
-#' @return
-#' Control information
+#' @param x A character vector of package names. The function stops when it cannot
+#'  load one of them.
+#' @param full_load A character vector of the packages in `x` to attach to the session.
+#'  The function ignores errors for these.
+#'
+#' @return `TRUE`, invisibly.
 #'
 #' @keywords internal
 #' @export

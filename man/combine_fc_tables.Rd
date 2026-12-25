@@ -2,36 +2,26 @@
 % Please edit documentation in R/helpers-fc_table.R
 \name{combine_fc_tables}
 \alias{combine_fc_tables}
-\title{Combine multiple Model Tables into a single Model Table}
+\title{Combine Model Tables}
 \usage{
 combine_fc_tables(...)
 }
 \arguments{
-\item{...}{Multiple Model Tables (class \code{fc_tbl})}
+\item{...}{Model Tables (class \code{fc_tbl}).}
+}
+\value{
+A Model Table with the columns \code{.model_id}, \code{.model} and \code{.model_desc}.
 }
 \description{
-Combine multiple Model Tables into a single Model Table
+Combines several Model Tables into one and numbers the models again, so that each model has
+its own \code{.model_id}.
 }
 \details{
-This function combines multiple Model Tables.
-\itemize{
-\item The \code{.model_id} will automatically be renumbered to ensure
-each model has a unique ID.
-\item Only the \code{.model_id}, \code{.model}, and \code{.model_desc} columns will be returned.
-}
+\code{combine_fc_tables()} removes the \code{.type} and \code{.calibration_data} columns of calibrated
+tables, with a message. Run \code{\link[=fc_calibrate]{fc_calibrate()}} on the combined table to calibrate it again.
 
-\strong{Re-Training Models on the Same Datasets}
-
-One issue can arise if your models are trained on different datasets.
-If your models have been trained on different datasets, you can run
-\code{\link[=fc_refit]{fc_refit()}} to train all models on the same data.
-
-\strong{Re-Calibrating Models}
-
-If your data has been calibrated using \code{\link[=fc_calibrate]{fc_calibrate()}},
-the \code{.test} and \code{.calibration_data} columns will be removed.
-To re-calibrate, simply run \code{\link[=fc_calibrate]{fc_calibrate()}} on the newly
-combined Model Table.
+If you trained the models on different datasets, run \code{\link[=fc_refit]{fc_refit()}} to train them all on the
+same data.
 }
 \examples{
 library(parsnip)
@@ -63,11 +53,11 @@ combine_fc_tables(model_tbl_1, model_tbl_2)
 }
 \seealso{
 \itemize{
-\item \code{\link[=combine_fc_tables]{combine_fc_tables()}}: Combine 2 or more Model Tables together
-\item \code{\link[=add_fc_model]{add_fc_model()}}: Adds a new row with a new model to a Model Table
-\item \code{\link[=drop_fc_model]{drop_fc_model()}}: Drop one or more models from a Model Table
-\item \code{\link[=update_model_description]{update_model_description()}}: Updates a description for a model inside a Model Table
-\item \code{\link[=update_fc_model]{update_fc_model()}}: Updates a model inside a Model Table
-\item \code{\link[=pluck_fc_model]{pluck_fc_model()}}: Extracts a model from a Model Table
+\item \code{\link[=combine_fc_tables]{combine_fc_tables()}}: Combine Model Tables
+\item \code{\link[=add_fc_model]{add_fc_model()}}: Add a model to a Model Table
+\item \code{\link[=drop_fc_model]{drop_fc_model()}}: Drop models from a Model Table
+\item \code{\link[=update_model_description]{update_model_description()}}: Change the description of a model
+\item \code{\link[=update_fc_model]{update_fc_model()}}: Replace a model
+\item \code{\link[=pluck_fc_model]{pluck_fc_model()}}: Extract a model
 }
 }

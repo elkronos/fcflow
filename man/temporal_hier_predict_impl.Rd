@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-temporal_hierarchy.R
 \name{temporal_hier_predict_impl}
 \alias{temporal_hier_predict_impl}
-\title{Bridge prediction function for TEMPORAL HIERARCHICAL models}
+\title{Bridge prediction function for temporal hierarchy models}
 \usage{
 temporal_hier_predict_impl(object, new_data, ...)
 }
@@ -11,9 +11,9 @@ temporal_hier_predict_impl(object, new_data, ...)
 
 \item{new_data}{A rectangular data object, such as a data frame.}
 
-\item{...}{Additional arguments passed to \code{stats::predict()}}
+\item{...}{Not used.}
 }
 \description{
-Bridge prediction function for TEMPORAL HIERARCHICAL models
+Bridge prediction function for temporal hierarchy models
 }
 \keyword{internal}

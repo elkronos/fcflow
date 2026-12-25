@@ -2,7 +2,7 @@
 % Please edit documentation in R/dev-xregs.R
 \name{create_xreg_recipe}
 \alias{create_xreg_recipe}
-\title{Developer Tools for preparing XREGS (Regressors)}
+\title{Create a recipe for external regressors}
 \usage{
 create_xreg_recipe(
   data,
@@ -13,38 +13,44 @@ create_xreg_recipe(
 )
 }
 \arguments{
-\item{data}{A data frame}
+\item{data}{A data frame of predictors.}
 
-\item{prepare}{Whether or not to run \code{recipes::prep()} on the final recipe.
-Default is to prepare. User can set this to FALSE to return an un prepared recipe.}
+\item{prepare}{\code{TRUE} (default) runs \code{recipes::prep()} on the recipe. Set to
+\code{FALSE} to get the unprepared recipe.}
 
-\item{clean_names}{Uses \code{janitor::clean_names()} to process the names and improve robustness
-to failure during dummy (one-hot) encoding step.}
+\item{clean_names}{\code{TRUE} (default) cleans the column names with
+\code{janitor::make_clean_names()}. Spaces and special characters can otherwise make
+the dummy encoding fail.}
 
-\item{dummy_encode}{Should \code{factors} (categorical data) be}
+\item{dummy_encode}{\code{TRUE} (default) converts factor and character columns to
+dummy variables.}
 
-\item{one_hot}{If \code{dummy_encode = TRUE}, should the encoding return
-one column for each feature or one less column than each feature. Default is \code{FALSE}.}
+\item{one_hot}{With \code{dummy_encode = TRUE}, \code{TRUE} makes one column per level and
+\code{FALSE} (default) makes one column fewer than there are levels.}
 }
 \value{
-A \code{recipe} in either prepared or un-prepared format. A prepared
-recipe that leaves no regressors (for example when every column has zero
-variance) returns \code{NULL} with a message. The message is shown at most
-once every 8 hours in a session.
+A \code{recipe}, prepared or not, or \code{NULL} when there are no regressors to
+use:
+\itemize{
+\item \code{data} has a date column and nothing else.
+\item A prepared recipe leaves no columns, for example because every column is
+constant. A message says so, at most once every 8 hours in a session.
+\item The recipe fails. A warning gives the reason.
+}
 }
 \description{
-These functions are designed to assist developers in extending the \code{fcflow}
-package. \code{create_xregs_recipe()} makes it simple to automate conversion
-of raw un-encoded features to machine-learning ready features.
+Builds a recipe that turns raw predictors into numeric columns a model can use as
+external regressors (xregs). Use it in the fit function of a new model.
 }
 \details{
-The default recipe contains steps to:
+The recipe has these steps:
 \enumerate{
-\item Remove date features
-\item Clean the column names removing spaces and bad characters
-\item Convert ordered factors to regular factors
-\item Convert factors to dummy variables
-\item Remove any variables that have zero variance
+\item Clean the column names.
+\item Remove constant columns.
+\item Convert ordered factors to unordered factors.
+\item Convert factor and character columns to dummy variables.
+\item Remove date columns.
+\item Remove columns that are constant after the earlier steps.
 }
 }
 \examples{
@@ -62,10 +68,10 @@ predictors
 # Create default recipe
 xreg_recipe_spec <- create_xreg_recipe(predictors, prepare = TRUE)
 
-# Extracts the preprocessed training data from the recipe (used in your fit function)
+# Get the processed training data (for your fit function)
 juice_xreg_recipe(xreg_recipe_spec)
 
-# Applies the prepared recipe to new data (used in your predict function)
+# Apply the prepared recipe to new data (for your predict function)
 bake_xreg_recipe(xreg_recipe_spec, new_data = predictors)
 
 }

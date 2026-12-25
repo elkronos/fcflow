@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-seasonal_reg.R
 \name{stlm_arima_fit_impl}
 \alias{stlm_arima_fit_impl}
-\title{Low-Level stlm function for translating fcflow to forecast}
+\title{Fit an STL decomposition with an ARIMA model}
 \usage{
 stlm_arima_fit_impl(
   x,
@@ -14,23 +14,28 @@ stlm_arima_fit_impl(
 )
 }
 \arguments{
-\item{x}{A dataframe of xreg (exogenous regressors)}
+\item{x}{A data frame of predictors: a date or date-time column and any regressors}
 
 \item{y}{A numeric vector of values to fit}
 
-\item{period_1}{(required) First seasonal frequency. Uses "auto" by default. A character phrase
-of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
-It must resolve to a period greater than 1.}
+\item{period_1}{(required) The first seasonal period: \code{"auto"}, a number of rows, or a
+time-based phrase such as \code{"2 weeks"}. It must
+resolve to a period greater than 1.}
 
-\item{period_2}{(optional) Second seasonal frequency. Not used by default (\code{NULL}). A character phrase
-of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.}
+\item{period_2}{(optional) The second seasonal period: \code{"auto"}, a number of rows, or a
+time-based phrase such as \code{"2 weeks"}.
+\code{NULL} (the default) leaves it out.}
 
-\item{period_3}{(optional) Third seasonal frequency. Not used by default (\code{NULL}). A character phrase
-of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.}
+\item{period_3}{(optional) The third seasonal period: \code{"auto"}, a number of rows, or a
+time-based phrase such as \code{"2 weeks"}.
+\code{NULL} (the default) leaves it out.}
 
 \item{...}{Additional arguments passed to \code{forecast::stlm()}}
 }
+\value{
+An object of class \code{stlm_arima_fit_impl}, made with \code{\link[=new_fc_bridge]{new_fc_bridge()}}.
+}
 \description{
-Low-Level stlm function for translating fcflow to forecast
+Fit an STL decomposition with an ARIMA model
 }
 \keyword{internal}

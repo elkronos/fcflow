@@ -2,7 +2,7 @@
 % Please edit documentation in R/fc-forecast.R
 \name{fc_model_forecast}
 \alias{fc_model_forecast}
-\title{fcflow Forecast Helpers}
+\title{fcflow forecast helpers}
 \usage{
 fc_model_forecast(
   object,
@@ -19,41 +19,37 @@ fc_model_forecast(
 \arguments{
 \item{object}{A Model Table. Each model needs its own \code{.model_id}.}
 
-\item{calibration_data}{Data that has been calibrated from a testing set}
+\item{calibration_data}{The calibration data of the model, from \code{.calibration_data}.}
 
-\item{new_data}{A \code{tibble} containing future information to forecast.
-If \code{NULL}, forecasts the calibration data.}
+\item{new_data}{A tibble with the future rows to forecast. If \code{NULL} (and without \code{h}),
+\code{fc_forecast()} forecasts the calibration data.}
 
-\item{h}{The forecast horizon (can be used instead of \code{new_data} for
-time series with no exogenous regressors).
-Extends the calibration data \code{h} periods into the future.
-Cannot be combined with \code{new_data}.}
+\item{h}{The forecast horizon, such as \code{12} or \code{"1 year"}. Extends the calibration data
+\code{h} periods into the future. Use it for a single series without external regressors.
+You cannot combine it with \code{new_data}.}
 
-\item{actual_data}{Reference data that is combined with the output tibble and given a \code{.key = "actual"}}
+\item{actual_data}{Observed data to add to the output, with \code{.key = "actual"}.}
 
-\item{bind_actual}{Logical. Whether or not to skip rowwise binding of `actual_data``}
+\item{bind_actual}{Logical. Whether to add the rows of \code{actual_data} to the result.}
 
-\item{keep_data}{Whether or not to keep the \code{new_data} and \code{actual_data} as extra columns in the results.
-This can be useful if there is an important feature in the \code{new_data} and \code{actual_data} needed
-when forecasting. A column with the name of a forecast column (\code{.model_id}, \code{.model_desc},
-\code{.key}, \code{.index}, \code{.value}, \code{.conf_lo} or \code{.conf_hi}) is kept with the prefix \code{data}, for
-example \code{data.value}, with a warning.
-Default: \code{FALSE}.}
+\item{keep_data}{Whether to add the columns of \code{new_data} and \code{actual_data} to the output.
+Default: \code{FALSE}. A column with the name of a forecast column (\code{.model_id},
+\code{.model_desc}, \code{.key}, \code{.index}, \code{.value}, \code{.conf_lo} or \code{.conf_hi}) gets the prefix
+\code{data}, for example \code{data.value}, with a warning.}
 
-\item{arrange_index}{Whether or not to sort the index in rowwise chronological order (oldest to newest) or to
-keep the original order of the data.
-Default: \code{FALSE}.}
+\item{arrange_index}{Whether to sort the rows of each model by \code{.key} and \code{.index}, oldest
+first. \code{FALSE} (the default) keeps the order of the data.}
 
-\item{...}{Arguments passed to \code{\link[timetk:future_frame]{timetk::future_frame()}} when \code{h} is used:
+\item{...}{Arguments passed to \code{\link[timetk:future_frame]{timetk::future_frame()}} when you use \code{h}:
 \code{.inspect_weekdays}, \code{.inspect_months}, \code{.skip_values} and
 \code{.insert_values}. \code{fc_forecast()} ignores any other argument, and any
-argument when \code{h} is not used, with a warning.}
+argument when you do not use \code{h}, with a warning.}
 }
 \value{
-A tibble with forecast features
+A tibble with the columns \code{.key}, \code{.index} and \code{.value}.
 }
 \description{
-Used for low-level forecasting of fcflow, parnsip and workflow models.
-These functions are not intended for user use.
+Forecast a single parsnip model or workflow. \code{\link[=fc_forecast]{fc_forecast()}} calls these low-level
+functions for each model. They are not intended for direct use.
 }
 \keyword{internal}

@@ -3,19 +3,19 @@
 \name{.prepare_transform}
 \alias{.prepare_transform}
 \alias{.prepare_panel_transform}
-\title{Prepare Recursive Transformations}
+\title{Prepare recursive transformations}
 \usage{
 .prepare_transform(.transform)
 
 .prepare_panel_transform(.transform)
 }
 \arguments{
-\item{.transform}{A transformation function}
+\item{.transform}{A transformation function. \code{.prepare_transform()} also accepts a recipe.}
 }
 \value{
-A function that applies a recursive transformation
+A function that applies the transformation and keeps the rows to predict.
 }
 \description{
-Prepare Recursive Transformations
+Wraps the \code{transform} of \code{\link[=recursive]{recursive()}} so that it returns only the rows to predict.
 }
 \keyword{internal}

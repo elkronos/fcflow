@@ -1,47 +1,33 @@
-#' General Interface for Multiple Seasonality Regression Models (TBATS, STLM)
+#' Multiple seasonality regression models (TBATS, STLM)
 #'
-#' `seasonal_reg()` is a way to generate a _specification_ of an
-#'  Seasonal Decomposition model
-#'  before fitting and allows the model to be created using
-#'  different packages. Currently the only package is `forecast`.
+#' `seasonal_reg()` specifies a model for a series with up to three seasonal
+#' periods: TBATS, or a seasonal decomposition (STL) with an ETS or ARIMA model of
+#' the seasonally adjusted series. The engines come from the `forecast` package.
 #'
-#' @param mode A single character string for the type of model.
-#'  The only possible value for this model is "regression".
-#' @param seasonal_period_1 (required) The primary seasonal frequency.
-#'  Uses `"auto"` by default.
-#'  A character phrase of "auto" or time-based phrase of "2 weeks"
-#'  can be used if a date or date-time variable is provided.
+#' @param mode The model mode. The only value is "regression".
+#' @param seasonal_period_1 (required) The seasonal period: `"auto"` (the default), a number of
+#'  rows such as `12`, or a time-based phrase such as `"1 year"`.
+#'  See Fit Details below.
 #'  It must resolve to a period greater than 1.
-#'  See Fit Details below.
-#' @param seasonal_period_2 (optional) A second seasonal frequency.
-#'  Is `NULL` by default.
-#'  A character phrase of "auto" or time-based phrase of "2 weeks"
-#'  can be used if a date or date-time variable is provided.
-#'  See Fit Details below.
-#' @param seasonal_period_3 (optional) A third seasonal frequency.
-#'  Is `NULL` by default.
-#'  A character phrase of "auto" or time-based phrase of "2 weeks"
-#'  can be used if a date or date-time variable is provided.
-#'  See Fit Details below.
-#'
+#' @param seasonal_period_2 (optional) A second seasonal period, in the same forms.
+#'  `NULL` (the default) leaves it out, and so does a period that resolves to 1.
+#' @param seasonal_period_3 (optional) A third seasonal period, in the same forms.
+#'  `NULL` (the default) leaves it out, and so does a period that resolves to 1.
 #'
 #' @details
-#' The data given to the function are not saved and are only used
-#'  to determine the _mode_ of the model. For `seasonal_reg()`, the
-#'  mode will always be "regression".
+#' Choose an engine with `set_engine()`. Without it, the engine is "tbats":
 #'
-#' The model can be created using the `fit()` function using the
-#'  following _engines_:
+#' - "tbats": [forecast::tbats()]
+#' - "stlm_ets": [forecast::stlm()] with `method = "ets"`
+#' - "stlm_arima": [forecast::stlm()] with `method = "arima"`
 #'
-#'  - "tbats" - Connects to `forecast::tbats()`
-#'  - "stlm_ets" - Connects to `forecast::stlm()`, `method = "ets"`
-#'  - "stlm_arima" - Connects to `forecast::stlm()`, `method = "arima"`
+#' To change the arguments of an existing specification, use `update()`.
 #'
+#' @return A parsnip model specification of class `seasonal_reg`.
 #'
 #' @section Engine Details:
 #'
-#' The standardized parameter names in `fcflow` can be mapped to their original
-#' names in each engine:
+#' The arguments of `seasonal_reg()` map to these engine arguments:
 #'
 #' ```{r echo = FALSE}
 #' # parsnip::convert_args("seasonal_reg")
@@ -51,92 +37,69 @@
 #' ) %>% knitr::kable()
 #' ```
 #'
-#' Other options can be set using `set_engine()`.
+#' Set other engine arguments in `set_engine()`.
 #'
-#' The engines use `forecast::stlm()`.
+#' __tbats__
 #'
-#' Function Parameters:
+#' `forecast::tbats()` selects the model. The engine sets `use.parallel = FALSE`,
+#' which you can change in `set_engine()`. TBATS fits the longest stretch without
+#' missing outcomes, so the fit stops unless that stretch ends at the last
+#' training row. Impute the outcome first, for example with
+#' [timetk::ts_impute_vec()].
+#'
+#' ```{r echo = FALSE}
+#' str(forecast::tbats)
+#' ```
+#'
+#' __stlm_ets and stlm_arima__
+#'
+#' By default, `forecast::stlm()` selects the ETS or ARIMA model.
+#'
 #' ```{r echo = FALSE}
 #' str(forecast::stlm)
 #' ```
 #'
-#' __tbats__
-#'
-#'  - __Method:__ Uses `method = "tbats"`, which by default is auto-TBATS.
-#'  - __Xregs:__ Univariate. Cannot accept Exogenous Regressors (xregs). Xregs are ignored.
-#'
-#' __stlm_ets__
-#'
-#'  - __Method:__ Uses `method = "stlm_ets"`, which by default is auto-ETS.
-#'  - __Xregs:__ Univariate. Cannot accept Exogenous Regressors (xregs). Xregs are ignored.
-#'
-#'
-#' __stlm_arima__
-#'
-#'  - __Method:__ Uses `method = "stlm_arima"`, which by default is auto-ARIMA.
-#'  - __Xregs:__ Multivariate. Can accept Exogenous Regressors (xregs).
-#'
-#'
-#'
 #' @section Fit Details:
 #'
-#' __Date and Date-Time Variable__
+#' __Dates__
 #'
-#' It's a requirement to have a date or date-time variable as a predictor.
-#' The `fit()` interface accepts date and date-time features and handles them internally.
+#' Include a date or date-time column as a predictor, for example
+#' `fit(y ~ date)`. The engine sorts the rows by date and takes them as
+#' consecutive periods of one series. It warns when dates repeat or when the
+#' series skips periods.
+#' `fit()` with a formula drops the rows with a missing outcome.
 #'
-#' - `fit(y ~ date)`
+#' __Seasonal periods__
 #'
-#' _Seasonal Period Specification_
+#' Set each period to one of:
 #'
-#' The period can be yearly seasonal (e.g. For monthly time stamps, `seasonal_period = 12`, `seasonal_period = "12 months"`, or `seasonal_period = "yearly"`).
-#' `seasonal_period_1` must resolve to a period greater than 1. The fit stops
-#' when it is `1` or `"none"`, or when `"auto"` or a time-based phrase resolves to 1.
-#' `"auto"` resolves to 1 when the series has fewer than three seasonal cycles.
-#' There are 3 ways to specify:
+#' - `"auto"`: the usual season of the time scale, such as 12 for monthly
+#'    and 7 for daily data. A series with fewer than three such cycles gets the
+#'    next shorter period (3 for monthly data), or 1 when that is too long as well.
+#' - A number of rows, such as `12` for a yearly season in monthly data.
+#' - A time-based phrase, such as `"1 year"` or `"12 months"`, which gives 12 for
+#'    monthly data. `"daily"`, `"weekly"` and `"yearly"` also work.
 #'
-#' 1. `seasonal_period = "auto"`: A seasonal period is selected based on the periodicity of the data (e.g. 12 if monthly)
-#' 2. `seasonal_period = 12`: A numeric frequency. For example, 12 is common for monthly data
-#' 3. `seasonal_period = "1 year"`: A time-based phrase. For example, "1 year" would convert to 12 for monthly data.
+#' The fit stops when `seasonal_period_1` is `1` or `"none"`, or when `"auto"` or
+#' a time-based phrase resolves to 1.
 #'
+#' __Regressors (xregs)__
 #'
-#' __Univariate (No xregs, Exogenous Regressors):__
+#' The `stlm_arima` engine accepts regressors. Add them as predictors next to the
+#' date. The `tbats` and `stlm_ets` engines ignore them with a message.
 #'
-#' For univariate analysis, you must include a date or date-time feature. Simply use:
+#' - Numeric and logical columns enter as they are. The engine converts
+#'    factors, ordered factors and character columns to dummy variables.
+#' - It leaves out date and date-time columns, and columns that are constant
+#'    in the training data.
+#' - The data you predict on must have the same regressor columns.
 #'
-#'  - Formula Interface (recommended): `fit(y ~ date)` will ignore xreg's.
-#'  - XY Interface: `fit_xy(x = data[,"date"], y = data$y)` will ignore xreg's.
+#' For example, both of these calls use `month.lbl` as a regressor:
 #'
-#' __Multivariate (xregs, Exogenous Regressors)__
+#' - `fit(y ~ date + month.lbl, data = data)`
+#' - `fit_xy(data[, c("date", "month.lbl")], y = data$y)`
 #'
-#'  - The `tbats` engine _cannot_ accept Xregs.
-#'  - The `stlm_ets` engine _cannot_ accept Xregs.
-#'  - The `stlm_arima` engine _can_ accept Xregs
-#'
-#'  The `xreg` parameter is populated using the `fit()` or `fit_xy()` function:
-#'
-#'  - Only `factor`, `ordered factor`, and `numeric` data will be used as xregs.
-#'  - Date and Date-time variables are not used as xregs
-#'  - `character` data should be converted to factor.
-#'
-#'  _Xreg Example:_ Suppose you have 3 features:
-#'
-#'  1. `y` (target)
-#'  2. `date` (time stamp),
-#'  3. `month.lbl` (labeled month as a ordered factor).
-#'
-#'  The `month.lbl` is an exogenous regressor that can be passed to the `seasonal_reg()` using
-#'  `fit()`:
-#'
-#'  - `fit(y ~ date + month.lbl)` will pass `month.lbl` on as an exogenous regressor.
-#'  - `fit_xy(data[,c("date", "month.lbl")], y = data$y)` will pass x, where x is a data frame containing `month.lbl`
-#'   and the `date` feature. Only `month.lbl` will be used as an exogenous regressor.
-#'
-#'  Note that date or date-time class values are excluded from `xreg`.
-#'
-#'
-#'
-#' @seealso `fit.model_spec()`, `set_engine()`
+#' @seealso [parsnip::fit.model_spec()], [parsnip::set_engine()]
 #'
 #' @examples
 #' library(dplyr)
@@ -147,28 +110,27 @@
 #' # Data
 #' taylor_30_min
 #'
-#' # Split Data 80/20
+#' # Split the data 80/20
 #' splits <- initial_time_split(taylor_30_min, prop = 0.8)
 #'
-#' # ---- STLM ETS ----
+#' # Seasonal decomposition and ETS
 #'
-#' # Model Spec
+#' # Model specification
 #' model_spec <- seasonal_reg() %>%
 #'     set_engine("stlm_ets")
 #'
-#' # Fit Spec
+#' # Fit
 #' model_fit <- model_spec %>%
 #'     fit(log(value) ~ date, data = training(splits))
 #' model_fit
 #'
+#' # Seasonal decomposition and ARIMA
 #'
-#' # ---- STLM ARIMA ----
-#'
-#' # Model Spec
+#' # Model specification
 #' model_spec <- seasonal_reg() %>%
 #'     set_engine("stlm_arima")
 #'
-#' # Fit Spec
+#' # Fit
 #' model_fit <- model_spec %>%
 #'     fit(log(value) ~ date, data = training(splits))
 #' model_fit
@@ -189,7 +151,7 @@ seasonal_reg <- function(mode = "regression",
         eng_args = NULL,
         mode     = mode,
         method   = NULL,
-        engine   = NULL
+        engine   = "tbats"
     )
 
 }
@@ -286,7 +248,7 @@ parse_seasonal_period_1 <- function(index_tbl, period_1) {
         if (identical(tolower(as.character(period_1)), "auto")) {
             msg <- c(
                 msg,
-                "i" = "\"auto\" resolves to 1 when the series has fewer than three seasonal cycles. Set the period with a number or a time-based phrase."
+                "i" = "\"auto\" resolves to 1 when the series is too short for three cycles of any usual period. Set the period with a number or a time-based phrase."
             )
         }
         cli::cli_abort(msg)
@@ -332,19 +294,23 @@ pad_front <- function(x, n) {
 
 # FIT - TBATS -----
 
-#' Low-Level tbats function for translating fcflow to forecast
+#' Fit a TBATS model with forecast::tbats()
 #'
-#' @param x A dataframe of xreg (exogenous regressors)
+#' @param x A data frame of predictors: a date or date-time column. The model ignores other columns.
 #' @param y A numeric vector of values to fit
-#' @param period_1 (required) First seasonal frequency. Uses "auto" by default. A character phrase
-#'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
-#'  It must resolve to a period greater than 1.
-#' @param period_2 (optional) Second seasonal frequency. Not used by default (`NULL`). A character phrase
-#'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
-#' @param period_3 (optional) Third seasonal frequency. Not used by default (`NULL`). A character phrase
-#'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
-#' @param use.parallel `TRUE/FALSE` indicates whether or not to use parallel processing.
+#' @param period_1 (required) The first seasonal period: `"auto"`, a number of rows, or a
+#'  time-based phrase such as `"2 weeks"`. It must
+#'  resolve to a period greater than 1.
+#' @param period_2 (optional) The second seasonal period: `"auto"`, a number of rows, or a
+#'  time-based phrase such as `"2 weeks"`.
+#'  `NULL` (the default) leaves it out.
+#' @param period_3 (optional) The third seasonal period: `"auto"`, a number of rows, or a
+#'  time-based phrase such as `"2 weeks"`.
+#'  `NULL` (the default) leaves it out.
+#' @param use.parallel Whether to use parallel processing.
 #' @param ... Additional arguments passed to `forecast::tbats()`
+#'
+#' @return An object of class `tbats_fit_impl`, made with [new_fc_bridge()].
 #'
 #' @keywords internal
 #' @export
@@ -433,10 +399,12 @@ predict.tbats_fit_impl <- function(object, new_data, ...) {
     tbats_predict_impl(object, new_data, ...)
 }
 
-#' Bridge prediction function for ARIMA models
+#' Predict from a TBATS model
 #'
 #' @inheritParams parsnip::predict.model_fit
 #' @param ... Additional arguments passed to `forecast::forecast()`
+#'
+#' @return A numeric vector with one prediction per row of `new_data`.
 #'
 #' @keywords internal
 #' @export
@@ -466,18 +434,22 @@ tbats_predict_impl <- function(object, new_data, ...) {
 
 # FIT - STLM ETS -----
 
-#' Low-Level stlm function for translating fcflow to forecast
+#' Fit an STL decomposition with an ETS model
 #'
-#' @param x A dataframe of xreg (exogenous regressors)
+#' @param x A data frame of predictors: a date or date-time column. The model ignores other columns.
 #' @param y A numeric vector of values to fit
-#' @param period_1 (required) First seasonal frequency. Uses "auto" by default. A character phrase
-#'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
-#'  It must resolve to a period greater than 1.
-#' @param period_2 (optional) Second seasonal frequency. Not used by default (`NULL`). A character phrase
-#'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
-#' @param period_3 (optional) Third seasonal frequency. Not used by default (`NULL`). A character phrase
-#'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
+#' @param period_1 (required) The first seasonal period: `"auto"`, a number of rows, or a
+#'  time-based phrase such as `"2 weeks"`. It must
+#'  resolve to a period greater than 1.
+#' @param period_2 (optional) The second seasonal period: `"auto"`, a number of rows, or a
+#'  time-based phrase such as `"2 weeks"`.
+#'  `NULL` (the default) leaves it out.
+#' @param period_3 (optional) The third seasonal period: `"auto"`, a number of rows, or a
+#'  time-based phrase such as `"2 weeks"`.
+#'  `NULL` (the default) leaves it out.
 #' @param ... Additional arguments passed to `forecast::stlm()`
+#'
+#' @return An object of class `stlm_ets_fit_impl`, made with [new_fc_bridge()].
 #'
 #' @keywords internal
 #' @export
@@ -577,10 +549,12 @@ predict.stlm_ets_fit_impl <- function(object, new_data, ...) {
     stlm_ets_predict_impl(object, new_data, ...)
 }
 
-#' Bridge prediction function for ARIMA models
+#' Predict from an STL decomposition with an ETS model
 #'
 #' @inheritParams parsnip::predict.model_fit
 #' @param ... Additional arguments passed to `forecast::forecast()`
+#'
+#' @return A numeric vector with one prediction per row of `new_data`.
 #'
 #' @keywords internal
 #' @export
@@ -610,18 +584,22 @@ stlm_ets_predict_impl <- function(object, new_data, ...) {
 
 # FIT - STLM ARIMA -----
 
-#' Low-Level stlm function for translating fcflow to forecast
+#' Fit an STL decomposition with an ARIMA model
 #'
-#' @param x A dataframe of xreg (exogenous regressors)
+#' @param x A data frame of predictors: a date or date-time column and any regressors
 #' @param y A numeric vector of values to fit
-#' @param period_1 (required) First seasonal frequency. Uses "auto" by default. A character phrase
-#'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
-#'  It must resolve to a period greater than 1.
-#' @param period_2 (optional) Second seasonal frequency. Not used by default (`NULL`). A character phrase
-#'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
-#' @param period_3 (optional) Third seasonal frequency. Not used by default (`NULL`). A character phrase
-#'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
+#' @param period_1 (required) The first seasonal period: `"auto"`, a number of rows, or a
+#'  time-based phrase such as `"2 weeks"`. It must
+#'  resolve to a period greater than 1.
+#' @param period_2 (optional) The second seasonal period: `"auto"`, a number of rows, or a
+#'  time-based phrase such as `"2 weeks"`.
+#'  `NULL` (the default) leaves it out.
+#' @param period_3 (optional) The third seasonal period: `"auto"`, a number of rows, or a
+#'  time-based phrase such as `"2 weeks"`.
+#'  `NULL` (the default) leaves it out.
 #' @param ... Additional arguments passed to `forecast::stlm()`
+#'
+#' @return An object of class `stlm_arima_fit_impl`, made with [new_fc_bridge()].
 #'
 #' @keywords internal
 #' @export
@@ -727,10 +705,12 @@ predict.stlm_arima_fit_impl <- function(object, new_data, ...) {
     stlm_arima_predict_impl(object, new_data, ...)
 }
 
-#' Bridge prediction function for ARIMA models
+#' Predict from an STL decomposition with an ARIMA model
 #'
 #' @inheritParams parsnip::predict.model_fit
 #' @param ... Additional arguments passed to `forecast::forecast()`
+#'
+#' @return A numeric vector with one prediction per row of `new_data`.
 #'
 #' @keywords internal
 #' @export

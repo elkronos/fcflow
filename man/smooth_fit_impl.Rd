@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-exp_smoothing.R
 \name{smooth_fit_impl}
 \alias{smooth_fit_impl}
-\title{Low-Level Exponential Smoothing function for translating fcflow to forecast}
+\title{Fit an exponential smoothing model with smooth::es()}
 \usage{
 smooth_fit_impl(
   x,
@@ -19,31 +19,36 @@ smooth_fit_impl(
 )
 }
 \arguments{
-\item{x}{A dataframe of xreg (exogenous regressors)}
+\item{x}{A data frame of predictors: a date or date-time column and any regressors}
 
 \item{y}{A numeric vector of values to fit}
 
-\item{period}{A seasonal frequency. Uses "auto" by default. A character phrase
-of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.}
+\item{period}{The seasonal period: \code{"auto"}, a number of rows, or a
+time-based phrase such as \code{"2 weeks"}.}
 
 \item{error}{The form of the error term: "auto", "additive", or "multiplicative".
-If the error is multiplicative, the data must be non-negative.}
+A multiplicative error needs data above zero.}
 
-\item{trend}{The form of the trend term: "auto", "additive", "multiplicative" or "none".}
+\item{trend}{The form of the trend term: "auto", "additive", "multiplicative" or "none".
+The \code{smooth_es} engine also takes "additive_damped" and "multiplicative_damped".}
 
 \item{season}{The form of the seasonal term: "auto", "additive", "multiplicative" or "none".}
 
-\item{damping}{Apply damping to a trend: "auto", "damped", or "none".}
+\item{damping}{For the \code{ets} engine, whether to damp the trend: "auto", "damped", or "none".
+For the \code{smooth_es} engine, a number: the damping parameter "phi".}
 
-\item{alpha}{Value of alpha. If NULL, it is estimated.}
+\item{alpha}{Value of alpha. If \code{NULL}, it is estimated.}
 
-\item{beta}{Value of beta. If NULL, it is estimated.}
+\item{beta}{Value of beta. If \code{NULL}, it is estimated.}
 
-\item{gamma}{Value of gamma. If NULL, it is estimated.}
+\item{gamma}{Value of gamma. If \code{NULL}, it is estimated.}
 
-\item{...}{Additional arguments passed to \code{smooth::es}}
+\item{...}{Additional arguments passed to \code{smooth::es()}}
+}
+\value{
+An object of class \code{smooth_fit_impl}, made with \code{\link[=new_fc_bridge]{new_fc_bridge()}}.
 }
 \description{
-Low-Level Exponential Smoothing function for translating fcflow to forecast
+Fit an exponential smoothing model with smooth::es()
 }
 \keyword{internal}

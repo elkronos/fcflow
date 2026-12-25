@@ -2,58 +2,43 @@
 % Please edit documentation in R/fc-fit-workflowset.R
 \name{create_model_grid}
 \alias{create_model_grid}
-\title{Helper to make \code{parsnip} model specs from a \code{dials} parameter grid}
+\title{Create model specs from a parameter grid}
 \usage{
 create_model_grid(grid, f_model_spec, engine_name, ..., engine_params = list())
 }
 \arguments{
-\item{grid}{A tibble that forms a grid of parameters to adjust}
+\item{grid}{A tibble with one column per parameter and one row per combination.}
 
 \item{f_model_spec}{A \code{parsnip} model specification function. It can be
 a function name (quoted or unquoted), a namespaced function such as
-\code{parsnip::boost_tree}, or a function object, including one defined locally.}
+\code{parsnip::boost_tree}, or a function object, including one you define yourself.}
 
-\item{engine_name}{A name of an engine to use. Gets passed to \code{parsnip::set_engine()}.}
+\item{engine_name}{The name of the engine, passed to \code{parsnip::set_engine()}.}
 
-\item{...}{Static parameters that get passed to the f_model_spec}
+\item{...}{Arguments for \code{f_model_spec} that are the same for every model.}
 
-\item{engine_params}{A \code{list} of additional parameters that can be passed to the
-engine via \code{parsnip::set_engine(...)}.}
+\item{engine_params}{A \code{list} of arguments for the engine, passed to
+\code{parsnip::set_engine()}. They are the same for every model.}
 }
 \value{
-Tibble with a new colum named \code{.models}
+The \code{grid} with a new list column \code{.models} that holds the model specifications.
+Use this column as the \code{models} of a workflow set.
 }
 \description{
-Helper to make \code{parsnip} model specs from a \code{dials} parameter grid
-}
-\details{
-This is a helper function that combines \code{dials} grids with
-\code{parsnip} model specifications. The intent is to make it easier
-to generate \code{workflowset} objects for forecast evaluations
-with \code{fc_fit_workflowset()}.
-
-The process follows:
-\enumerate{
-\item Generate a grid (hyperparemeter combination)
-\item Use \code{create_model_grid()} to apply the parameter combinations to
-a parsnip model spec and engine.
-}
-
-The output contains ".model" column that can be used as a list
-of models inside the \code{workflow_set()} function.
+Makes one \code{parsnip} model specification for each row of a \code{dials} grid.
 }
 \examples{
 
 library(dials)
 library(parsnip)
 
-# Parameters that get optimized
+# Parameters to vary
 grid_tbl <- grid_regular(
     learn_rate(),
     levels = 3
 )
 
-# Generate model specs
+# Create the model specs
 grid_tbl \%>\%
     create_model_grid(
         f_model_spec = boost_tree,
@@ -69,8 +54,8 @@ grid_tbl \%>\%
 }
 \seealso{
 \itemize{
-\item \code{\link[dials:grid_regular]{dials::grid_regular()}}: For making parameter grids.
-\item \code{\link[workflowsets:workflow_set]{workflowsets::workflow_set()}}: For creating a \code{workflowset} from the \code{.models} list stored in the ".models" column.
-\item \code{\link[=fc_fit_workflowset]{fc_fit_workflowset()}}: For fitting a \code{workflowset} to forecast data.
+\item \code{\link[dials:grid_regular]{dials::grid_regular()}} makes parameter grids.
+\item \code{\link[workflowsets:workflow_set]{workflowsets::workflow_set()}} creates a workflow set from the \code{.models} column.
+\item \code{\link[=fc_fit_workflowset]{fc_fit_workflowset()}} fits the workflow set.
 }
 }

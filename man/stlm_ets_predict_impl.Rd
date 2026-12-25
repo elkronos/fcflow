@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-seasonal_reg.R
 \name{stlm_ets_predict_impl}
 \alias{stlm_ets_predict_impl}
-\title{Bridge prediction function for ARIMA models}
+\title{Predict from an STL decomposition with an ETS model}
 \usage{
 stlm_ets_predict_impl(object, new_data, ...)
 }
@@ -13,7 +13,10 @@ stlm_ets_predict_impl(object, new_data, ...)
 
 \item{...}{Additional arguments passed to \code{forecast::forecast()}}
 }
+\value{
+A numeric vector with one prediction per row of \code{new_data}.
+}
 \description{
-Bridge prediction function for ARIMA models
+Predict from an STL decomposition with an ETS model
 }
 \keyword{internal}

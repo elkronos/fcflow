@@ -4,34 +4,36 @@
 \alias{recipe_helpers}
 \alias{juice_xreg_recipe}
 \alias{bake_xreg_recipe}
-\title{Developer Tools for processing XREGS (Regressors)}
+\title{Process external regressors with a recipe}
 \usage{
 juice_xreg_recipe(recipe, format = c("tbl", "matrix"))
 
 bake_xreg_recipe(recipe, new_data, format = c("tbl", "matrix"))
 }
 \arguments{
-\item{recipe}{A prepared recipe}
+\item{recipe}{A prepared recipe, or \code{NULL}.}
 
 \item{format}{One of:
 \itemize{
-\item \code{tbl}: Returns a tibble (data.frame)
-\item \code{matrix}: Returns a matrix
+\item \code{"tbl"} (default): Returns a tibble.
+\item \code{"matrix"}: Returns a matrix. Logical data become numeric, and a column named
+\code{drift} becomes \code{xreg_drift}, because the forecast package reserves that name.
 }}
 
-\item{new_data}{Data to be processed by a recipe}
+\item{new_data}{A data frame to process with the recipe.}
 }
 \value{
-Data in either the \code{tbl} (data.frame) or \code{matrix} formats. When the
-recipe leaves no columns, \code{juice_xreg_recipe()} returns \code{NULL} with a
-message (shown at most once every 8 hours in a session), and
-\code{bake_xreg_recipe()} returns data with no columns.
+A tibble or a matrix, or \code{NULL} when \code{recipe} is \code{NULL}.
+
+When the recipe leaves no columns, \code{juice_xreg_recipe()} returns \code{NULL} with a
+message (at most once every 8 hours in a session), and \code{bake_xreg_recipe()}
+returns data with no columns. When the recipe fails, \code{juice_xreg_recipe()}
+returns \code{NULL} with a warning, and \code{bake_xreg_recipe()} stops.
 }
 \description{
-Wrappers for using \code{recipes::bake()} to process new data or, with
-\code{juice_xreg_recipe()}, the training data (\code{new_data = NULL}),
-returning data in either \verb{data frame} or \code{matrix} format (Common formats needed
-for machine learning algorithms).
+\code{juice_xreg_recipe()} returns the processed training data, for your fit function.
+\code{bake_xreg_recipe()} processes new data, for your predict function. Both
+take a recipe from \code{\link[=create_xreg_recipe]{create_xreg_recipe()}}.
 }
 \examples{
 library(dplyr)
@@ -48,11 +50,10 @@ predictors
 # Create default recipe
 xreg_recipe_spec <- create_xreg_recipe(predictors, prepare = TRUE)
 
-# Extracts the preprocessed training data from the recipe (used in your fit function)
+# Get the processed training data (for your fit function)
 juice_xreg_recipe(xreg_recipe_spec)
 
-# Applies the prepared recipe to new data (used in your predict function)
+# Apply the prepared recipe to new data (for your predict function)
 bake_xreg_recipe(xreg_recipe_spec, new_data = predictors)
-
 
 }

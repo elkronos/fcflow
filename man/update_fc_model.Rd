@@ -2,30 +2,32 @@
 % Please edit documentation in R/helpers-fc_table.R
 \name{update_fc_model}
 \alias{update_fc_model}
-\title{Update the model by model id in a Model Table}
+\title{Replace a model in a Model Table}
 \usage{
 update_fc_model(object, .model_id, .new_model)
 }
 \arguments{
-\item{object}{A Model Table}
+\item{object}{A Model Table.}
 
-\item{.model_id}{A single number matching the \code{.model_id} of the model to update.
-An id that is not in the table is an error.}
+\item{.model_id}{A single number matching the \code{.model_id} of the model to replace.
+An ID that is not in the table is an error.}
 
-\item{.new_model}{A fitted workflow, model_fit, or fc_ensemble object}
+\item{.new_model}{A fitted \code{workflow}, \code{model_fit} or \code{fc_ensemble} object.}
+}
+\value{
+The updated Model Table.
 }
 \description{
-Update the model by model id in a Model Table
+Replaces the model with the given ID, and its description, with a new fitted model.
 }
 \details{
-If the Model Table is calibrated, the calibration of the replaced model
-belongs to the old model. Its \code{.type} is set to \code{NA}, the \code{.prediction} and
-\code{.residuals} columns of its \code{.calibration_data} are set to \code{NA}, and a message
-asks you to run \code{\link[=fc_calibrate]{fc_calibrate()}} again. The time index and actual values
-of the calibration data are kept, so \code{\link[=fc_forecast]{fc_forecast()}} still forecasts
-the model over the calibration window or with \code{h}. Until you calibrate again,
-\code{\link[=fc_accuracy]{fc_accuracy()}} returns \code{NA} for that model with a warning, and
-\code{\link[=fc_forecast]{fc_forecast()}} has no residuals to build its intervals from, so they are \code{NA}.
+In a calibrated Model Table, the stored predictions belong to the old model. For the
+replaced model, \code{update_fc_model()} sets \code{.type} and the \code{.prediction} and \code{.residuals}
+columns of \code{.calibration_data} to \code{NA}, and a message asks you to run \code{\link[=fc_calibrate]{fc_calibrate()}} again.
+
+Until you do, \code{\link[=fc_accuracy]{fc_accuracy()}} returns \code{NA} for that model with a warning. \code{\link[=fc_forecast]{fc_forecast()}}
+still forecasts it over the calibration window or with \code{h}, because the dates and actual
+values stay, but its intervals are \code{NA}.
 }
 \examples{
 \donttest{
@@ -43,11 +45,11 @@ m750_models \%>\%
 }
 \seealso{
 \itemize{
-\item \code{\link[=combine_fc_tables]{combine_fc_tables()}}: Combine 2 or more Model Tables together
-\item \code{\link[=add_fc_model]{add_fc_model()}}: Adds a new row with a new model to a Model Table
-\item \code{\link[=drop_fc_model]{drop_fc_model()}}: Drop one or more models from a Model Table
-\item \code{\link[=update_model_description]{update_model_description()}}: Updates a description for a model inside a Model Table
-\item \code{\link[=update_fc_model]{update_fc_model()}}: Updates a model inside a Model Table
-\item \code{\link[=pluck_fc_model]{pluck_fc_model()}}: Extracts a model from a Model Table
+\item \code{\link[=combine_fc_tables]{combine_fc_tables()}}: Combine Model Tables
+\item \code{\link[=add_fc_model]{add_fc_model()}}: Add a model to a Model Table
+\item \code{\link[=drop_fc_model]{drop_fc_model()}}: Drop models from a Model Table
+\item \code{\link[=update_model_description]{update_model_description()}}: Change the description of a model
+\item \code{\link[=update_fc_model]{update_fc_model()}}: Replace a model
+\item \code{\link[=pluck_fc_model]{pluck_fc_model()}}: Extract a model
 }
 }

@@ -2,34 +2,34 @@
 % Please edit documentation in R/fc-residuals.R
 \name{fc_residuals}
 \alias{fc_residuals}
-\title{Extract Residuals Information}
+\title{Extract residuals}
 \usage{
 fc_residuals(object, new_data = NULL, quiet = TRUE, ...)
 }
 \arguments{
-\item{object}{A Model Table}
+\item{object}{A Model Table. Calibrate it with \code{\link[=fc_calibrate]{fc_calibrate()}} first, or give \code{new_data}.}
 
-\item{new_data}{A \code{tibble} to predict and calculate residuals on, or resamples
-(see \code{\link[=fc_calibrate]{fc_calibrate()}}).
-If provided, overrides any calibration data.}
+\item{new_data}{A tibble to calibrate the models on, or resamples
+(see \code{\link[=fc_calibrate]{fc_calibrate()}}). Replaces any calibration data in the table.}
 
 \item{quiet}{Hide errors (\code{TRUE}, the default), or display them as they occur?
-Passed to \code{\link[=fc_calibrate]{fc_calibrate()}} when \code{new_data} is provided.}
+Passed to \code{\link[=fc_calibrate]{fc_calibrate()}} if you give \code{new_data}.}
 
-\item{...}{Passed to \code{\link[=fc_calibrate]{fc_calibrate()}} when \code{new_data} is provided: only
-\code{id}, the series identifier column. Other arguments are ignored with a
-warning, and so is \code{id} without \code{new_data}.}
+\item{...}{Passed to \code{\link[=fc_calibrate]{fc_calibrate()}} if you give \code{new_data}: only
+\code{id}, the series identifier column. \code{fc_residuals()} ignores other arguments, and \code{id}
+without \code{new_data}, with a warning.}
 }
 \value{
-A tibble with residuals. When the table was calibrated with \code{id}, the
-tibble has the id column, and its name is stored in the attribute
-\code{fc_id_cols}. \code{\link[=fc_residuals_test]{fc_residuals_test()}} and
-\code{\link[=plot_fc_residuals]{plot_fc_residuals()}} use it to find the series. A table calibrated on
-resamples also gives the columns \code{.resample} and \code{.horizon}, and each resample
-counts as a series.
+A tibble with the columns \code{.model_id}, \code{.model_desc}, \code{.type}, \code{.index}, \code{.actual},
+\code{.prediction} and \code{.residuals} (actual minus prediction).
+
+If you calibrated with \code{id}, the tibble also has the id column. The attribute \code{fc_id_cols}
+stores its name, which \code{\link[=fc_residuals_test]{fc_residuals_test()}} and \code{\link[=plot_fc_residuals]{plot_fc_residuals()}} use to find the
+series. A table calibrated on resamples also gives the columns \code{.resample} and \code{.horizon},
+and each resample counts as a series.
 }
 \description{
-This is a convenience function to unnest model residuals
+Returns the calibration data of all models in one tibble, with one row per model and date.
 }
 \examples{
 library(dplyr)
@@ -44,21 +44,21 @@ m750 <- m4_monthly \%>\% filter(id == "M750")
 # Split Data 90/10
 splits <- initial_time_split(m750, prop = 0.9)
 
-# --- MODELS ---
+# Models
 
-# Model 1: auto_arima ----
+# Model 1: auto_arima
 model_fit_arima <- arima_reg() \%>\%
     set_engine(engine = "auto_arima") \%>\%
     fit(value ~ date, data = training(splits))
 
 
-# ---- MODEL TABLE ----
+# Model table
 
 models_tbl <- fc_table(
     model_fit_arima
 )
 
-# ---- RESIDUALS ----
+# Residuals
 
 # In-Sample
 models_tbl \%>\%

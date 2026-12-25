@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-naive_reg.R
 \name{snaive_predict_impl}
 \alias{snaive_predict_impl}
-\title{Bridge prediction function for SNAIVE Models}
+\title{Bridge prediction function for SNAIVE models}
 \usage{
 snaive_predict_impl(object, new_data)
 }
@@ -12,6 +12,6 @@ snaive_predict_impl(object, new_data)
 \item{new_data}{A rectangular data object, such as a data frame.}
 }
 \description{
-Bridge prediction function for SNAIVE Models
+Bridge prediction function for SNAIVE models
 }
 \keyword{internal}

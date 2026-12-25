@@ -2,133 +2,105 @@
 % Please edit documentation in R/fc-recursive.R
 \name{recursive}
 \alias{recursive}
-\title{Create a Recursive Time Series Model from a Parsnip or Workflow Regression Model}
+\title{Make a regression model recursive}
 \usage{
 recursive(object, transform, train_tail, id = NULL, chunk_size = 1, ...)
 }
 \arguments{
-\item{object}{An object of \code{model_fit} or a fitted \code{workflow} class}
+\item{object}{A fitted parsnip model (\code{model_fit}) or \code{workflow}. Fit a parsnip model with a
+formula: \code{recursive()} does not accept models from \code{fit_xy()}.}
 
-\item{transform}{A transformation performed on \code{new_data} after
-each step of recursive algorithm.
+\item{transform}{A function with one argument, \code{data}, that returns the data with the lags
+and other features (see Examples). \code{predict()} runs it after each step.
 \itemize{
-\item \strong{Transformation Function:} Must have one argument \code{data} (see examples).
-It may only look back. A feature that uses later rows, such as a centered
-rolling mean, differs between training and forecasting, because later rows are
-not known yet.
+\item It may only look back. A feature that uses later rows, such as a centered rolling mean,
+differs between training and forecasting, because later rows are not known yet.
+\item It must keep the rows to predict. Use steps such as \code{drop_na()} on the training data only.
+\item For a single series, it can also be a recipe.
 }}
 
-\item{train_tail}{A tibble with tail of training data set. It must cover the longest
-lag or window of \code{transform}. With fewer rows, a rolling mean with \code{.partial = TRUE}
-or \code{na.rm = TRUE} is computed from too few values without a message.
-In most cases it'll be required to create some variables
-based on dependent variable.}
+\item{train_tail}{A tibble with the last rows of the training data. It must cover the
+longest lag or window of \code{transform}. With fewer rows, a rolling mean with
+\code{.partial = TRUE} or \code{na.rm = TRUE} uses too few values without a message.}
 
-\item{id}{(Optional) An identifier that can be provided to perform a panel forecast.
-A single quoted column name (e.g. \code{id = "id"}).}
+\item{id}{The name of the column that identifies each time series, as a string (e.g.
+\code{id = "id"}). Needed for panel data only.}
 
-\item{chunk_size}{The size of the smallest lag used in \code{transform}. If the
-smallest lag necessary is n, the forecasts can be computed in chunks of n,
-which can dramatically improve performance. Defaults to 1. Must be a whole
-number; other values stop with an error.
+\item{chunk_size}{The number of rows to predict in each step, a whole number. Default: 1. If
+the smallest lag in \code{transform} is n, set \code{chunk_size = n} to predict in fewer, faster steps.
 
-\code{chunk_size} must not be larger than the smallest lag. The rows of a chunk
-are predicted together, so a lag that points to an earlier row of the same
-chunk has no value yet and is \code{NA}. Models that propagate missing values
-return \code{NA} for those predictions, and for later ones that depend on them,
-with a warning. Models that accept missing predictors (for example
-xgboost) return predictions from the missing lags without a warning. The
-outcome values in \code{new_data} are never used after the first chunk. The
-first chunk is predicted from the lags already in \code{new_data}, so with a
-larger \code{chunk_size} its later rows use lags of actual values when
-calibrating on test data, which a real forecast does not have.}
+\code{chunk_size} must not be larger than the smallest lag, because a lag that points to an
+earlier row of the same chunk is \code{NA}. Models that propagate missing values then return \code{NA}
+for those rows, and for later rows that depend on them, with a warning. Models that accept
+missing predictors (for example xgboost) return predictions without a warning.}
 
-\item{...}{Not currently used.}
+\item{...}{Not used.}
 }
 \value{
-An object with added \code{recursive} class
+The model with the added class \code{recursive}, or \code{recursive_panel} if you give an
+\code{id}.
 }
 \description{
-Create a Recursive Time Series Model from a Parsnip or Workflow Regression Model
+Lets a fitted model that uses lags of the outcome forecast further ahead than its smallest
+lag. You do not need it when the smallest lag is at least as long as the forecast horizon.
 }
 \details{
-\strong{What is a Recursive Model?}
-
-A \emph{recursive model} uses predictions to generate
-new values for independent features. These features are typically
-lags used in autoregressive models. It's important to understand that
-a recursive model is only needed when the \strong{Lag Size < Forecast Horizon.}
-
-\strong{Why is Recursive needed for Autoregressive Models with Lag Size < Forecast Horizon?}
-
-When the lag length is less than the forecast horizon,
-a problem exists were missing values (\code{NA}) are
-generated in the future data. A solution that \code{recursive()} implements
-is to iteratively fill these missing values in with values generated
-from predictions.
-
-\strong{Recursive Process}
-
-When producing forecast, the following steps are performed:
+\strong{How the Forecast Works}
 \enumerate{
-\item Computing forecast for first row of new data.
-The first row cannot contain NA in any required column.
-\item Filling i-th place of the dependent variable column with
-already computed forecast.
-\item Computing missing features for next step, based on
-already calculated prediction. These features are computed
-with on a tibble object made from binded \code{train_tail} (i.e. tail of
-training data set) and \code{new_data} (which is an argument of predict function).
-\item Jumping into point 2., and repeating rest of steps till the for-loop is ended.
+\item \code{predict()} predicts the first chunk of \code{new_data} from the lags already in \code{new_data}.
+These rows cannot have \code{NA} in a column that the model needs.
+\item It writes the predictions into the outcome column.
+\item It applies \code{transform} to \code{train_tail} followed by \code{new_data}, which gives the features of
+the next chunk.
+\item It predicts that chunk and repeats from step 2 until all rows have a prediction.
 }
 
-Because each step uses the point prediction of the previous step,
-\code{predict()} returns numeric point predictions only (\code{type = NULL} or
-\code{type = "numeric"}) and errors for other types such as \code{"pred_int"}. Use
-\code{\link[=fc_calibrate]{fc_calibrate()}} to get prediction intervals.
+After the first chunk, \code{predict()} ignores the outcome values in \code{new_data}. If you calibrate
+on test data with a larger \code{chunk_size}, the later rows of the first chunk use lags of
+actual values, which a real forecast does not have.
 
-\strong{Recursion for Panel Data}
+\code{predict()} returns numeric point predictions only (\code{type = NULL} or \code{type = "numeric"}) and
+stops with an error for other types such as \code{"pred_int"}. Use \code{\link[=fc_calibrate]{fc_calibrate()}} to get
+confidence intervals.
 
-Panel data is time series data with multiple groups identified by an ID column.
-The \code{recursive()} function can be used for Panel Data with the following modifications:
-\enumerate{
-\item Supply an \code{id} column as a quoted column name
-\item Replace \code{\link[=tail]{tail()}} with \code{\link[=panel_tail]{panel_tail()}} to use tails for each time series group.
-\item Every \code{id} in \code{new_data} needs its last rows in \code{train_tail}. \code{predict()}
-errors when no \code{id} of \code{new_data} has rows there and an \code{id} has more than
-\code{chunk_size} rows in \code{new_data}. For an \code{id} without rows, the lags after
-its first chunk are \code{NA}, so its predictions there are usually \code{NA}, with a
-warning.
-}
+Transform the outcome in the data before you compute the lags. A transformation in the model
+formula or recipe, such as \code{log(value) ~ .}, mixes two scales in the lags, with a warning.
+
+\strong{Panel Data}
+
+For several time series, set \code{id} to the name of the ID column, compute the lags by group in
+\code{transform}, and create \code{train_tail} with \code{\link[=panel_tail]{panel_tail()}} instead of \code{\link[=tail]{tail()}}.
+
+\code{train_tail} needs the last rows of every \code{id} in \code{new_data}. For an \code{id} without rows, the
+predictions after its first chunk are usually \code{NA}, with a warning. \code{predict()} stops with
+an error when \code{train_tail} has no rows for any \code{id} and an \code{id} has more than \code{chunk_size}
+rows in \code{new_data}.
 
 \strong{Data Order}
 
-Lags are computed from \code{train_tail} followed by \code{new_data} in row order.
-Both must be sorted by date (within each \code{id} for panel data), and
-\code{new_data} must start one time step after the last date in \code{train_tail}.
-\code{predict()}, \code{\link[=fc_calibrate]{fc_calibrate()}} and \code{\link[=fc_forecast]{fc_forecast()}} warn when
-\code{train_tail} or \code{new_data} is out of date order, or when \code{new_data} starts
-on or before the last \code{train_tail} date. They do not detect missing dates
-between \code{train_tail} and \code{new_data}, because series that skip weekends,
-holidays or nights have regular jumps between dates.
+Sort \code{train_tail} and \code{new_data} by date (within each \code{id} for panel data), and start
+\code{new_data} one time step after the last date in \code{train_tail}. \code{predict()} computes the lags
+in row order.
 
-\code{\link[=fc_refit]{fc_refit()}} replaces \code{train_tail} with the last rows of the refit
-data in date order. It keeps the number of rows of the old \code{train_tail};
-for panel data it keeps, for every \code{id}, as many rows as the longest old
-tail. After a refit, \code{train_tail} ends where the refit data ends, so
-calibrating on data from inside the refit period gives lags from the wrong
-dates and triggers the warning.
+\code{predict()}, \code{\link[=fc_calibrate]{fc_calibrate()}} and \code{\link[=fc_forecast]{fc_forecast()}} warn when the dates are out of order, or
+when \code{new_data} starts on or before the last \code{train_tail} date. They do not detect missing
+dates between the two, because series that skip weekends or holidays have regular jumps.
+
+\code{\link[=fc_refit]{fc_refit()}} replaces \code{train_tail} with the same number of last rows of the refit data, in
+date order. For panel data, every \code{id} gets as many rows as the longest old tail. If you then
+calibrate on data from inside the refit period, the lags come from the wrong dates and you
+get the warning above.
 }
 \examples{
 
 \donttest{
-# Libraries & Setup ----
+# Libraries & Setup
 library(parsnip)
 library(dplyr)
 library(tidyr)
 library(timetk)
 
-# ---- SINGLE TIME SERIES (NON-PANEL) -----
+# Single time series (non-panel)
 
 m750
 
@@ -142,8 +114,8 @@ m750_extended <- m750 \%>\%
     ) \%>\%
     ungroup()
 
-# TRANSFORM FUNCTION ----
-# - Function runs recursively that updates the forecasted dataset
+# Transform function
+# - Runs after each step to update the features
 lag_roll_transformer <- function(data){
     data \%>\%
         # Lags
@@ -201,7 +173,7 @@ fc_table(
         .conf_interval_show = FALSE
     )
 
-# MULTIPLE TIME SERIES (PANEL DATA) -----
+# Multiple time series (panel data)
 
 m4_monthly
 
@@ -215,8 +187,8 @@ m4_extended <- m4_monthly \%>\%
     ) \%>\%
     ungroup()
 
-# TRANSFORM FUNCTION ----
-# - NOTE - We create lags by group
+# Transform function
+# - Computes the lags by group
 lag_transformer_grouped <- function(data){
     data \%>\%
         group_by(id) \%>\%
@@ -263,6 +235,6 @@ fc_table(
 }
 \seealso{
 \itemize{
-\item \code{\link[=panel_tail]{panel_tail()}} - Used to generate tails for multiple time series groups.
+\item \code{\link[=panel_tail]{panel_tail()}} - Gets the last rows of each time series.
 }
 }

@@ -1,41 +1,32 @@
-#' Interactive Residuals Visualization
+#' Plot residuals
 #'
-#' This is a wrapper for examining residuals using:
-#' - Time Plot: `timetk::plot_time_series()`
-#' - ACF Plot: `timetk::plot_acf_diagnostics()`
-#' - Seasonality Plot: `timetk::plot_seasonal_diagnostics()`
-#'
+#' Plots the result of [fc_residuals()] over time ([timetk::plot_time_series()]), as
+#' autocorrelations ([timetk::plot_acf_diagnostics()]) or by season
+#' ([timetk::plot_seasonal_diagnostics()]).
 #'
 #' @inheritParams timetk::plot_time_series
-#' @param .data A `tibble` that is the output of [fc_residuals()]
+#' @param .data A tibble from [fc_residuals()].
 #' @param .type One of "timeplot", "acf", or "seasonality". The default is "timeplot".
-#'  When the residuals have an id column (from `fc_calibrate(id = ...)`), the
-#'  "acf" and "seasonality" plots have one panel per model and id (see `.by_id`).
-#'  The "acf" plot warns when repeated timestamps within a model, or within a model
-#'  and id, show that several series are pooled, and then uses their residuals in
-#'  row order. A panel with a single residual is left out of the "acf" plot, and
-#'  a panel with a single timestamp is left out of the "seasonality" plot, with a
-#'  warning. For example, a series with one row in the calibration data has no
-#'  panel. A model that failed calibration has no residuals, so both plots
-#'  leave it out and warn that it failed.
-#' @param .legend_show Logical. Whether or not to show the legend.
-#'  Can save space with long model descriptions.
-#' @param .legend_max_width Numeric. The width of truncation to apply to the legend text.
-#' @param .by_id Logical. Used by the "acf" and "seasonality" plots when the
-#'  residuals have an id column. `TRUE` (the default) draws one panel per model
-#'  and id. Many series make a plot that is slow to draw and hard to read:
-#'  2 models and 100 series give 200 sets of panels, one per model and id, which
-#'  take several seconds to draw. `FALSE` draws one panel per model. Its series
-#'  are pooled as for residuals without an id, in row order when timestamps
-#'  repeat, and no warning is given. The "timeplot" does not use `.by_id`, and
+#'
+#'  If you calibrated with `fc_calibrate(id = ...)`, the "acf" and "seasonality" plots have one
+#'  panel per model and id (see `.by_id`). Both leave out panels with too little data, with a
+#'  warning: a single residual for "acf", a single timestamp for "seasonality". They also leave
+#'  out models that failed calibration, with a warning.
+#'
+#'  The "acf" plot warns when repeated timestamps show that a panel pools several series. It
+#'  then uses their residuals in row order.
+#' @param .legend_show Logical. Whether to show the legend.
+#'  Hide it to save space with long model descriptions.
+#' @param .legend_max_width Numeric. The maximum number of characters of a model label.
+#' @param .by_id Logical. Whether the "acf" and "seasonality" plots draw one panel per model and
+#'  id (`TRUE`, the default) or one per model (`FALSE`). Many series make a plot that is slow to
+#'  draw and hard to read: 2 models and 100 series give 200 sets of panels, which take several
+#'  seconds. `FALSE` pools the series of each model, in row order when timestamps repeat, without
+#'  the warning about pooled series. The "timeplot" does not use `.by_id`, and
 #'  [fc_residuals_test()] always tests each series.
-#' @param ... Additional arguments passed to:
-#' - Time Plot: `timetk::plot_time_series()`
-#' - ACF Plot: `timetk::plot_acf_diagnostics()`
-#' - Seasonality Plot: `timetk::plot_seasonal_diagnostics()`
+#' @param ... Additional arguments passed to the timetk function of the plot type.
 #'
-#' @return A static `ggplot2` plot or an interactive `plotly` plot containing residuals vs time
-#'
+#' @return A `plotly` plot, or a `ggplot2` plot with `.interactive = FALSE`.
 #'
 #' @examples
 #' library(dplyr)
@@ -49,21 +40,21 @@
 #' # Split Data 90/10
 #' splits <- initial_time_split(m750, prop = 0.9)
 #'
-#' # --- MODELS ---
+#' # Models
 #'
-#' # Model 1: auto_arima ----
+#' # Model 1: auto_arima
 #' model_fit_arima <- arima_reg() %>%
 #'     set_engine(engine = "auto_arima") %>%
 #'     fit(value ~ date, data = training(splits))
 #'
 #'
-#' # ---- MODEL TABLE ----
+#' # Model table
 #'
 #' models_tbl <- fc_table(
 #'     model_fit_arima
 #' )
 #'
-#' # ---- RESIDUALS ----
+#' # Residuals
 #'
 #' residuals_tbl <- models_tbl %>%
 #'     fc_calibrate(new_data = testing(splits)) %>%

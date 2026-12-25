@@ -1,126 +1,102 @@
 
 
-#' General Interface for NAIVE Forecast Models
+#' General interface for NAIVE forecast models
 #'
-#' `naive_reg()` is a way to generate a _specification_ of an NAIVE or SNAIVE model
-#'  before fitting and allows the model to be created using
-#'  different packages.
+#' `naive_reg()` creates a _specification_ of a NAIVE or seasonal NAIVE (SNAIVE) model.
 #'
-#' @param mode A single character string for the type of model.
-#'  The only possible value for this model is "regression".
-#' @param id An optional quoted column name (e.g. "id") for
-#'  identifying multiple time series (i.e. panel data). It names a column,
-#'  so it cannot be tuned.
-#' @param seasonal_period SNAIVE only. A seasonal frequency. Uses "auto" by default.
-#'  A character phrase of "auto" or time-based phrase of "2 weeks"
-#'  can be used if a date or date-time variable is provided.
+#' @param mode The model mode. The only value is "regression".
+#' @param id The name of the column that identifies each series in panel data, as
+#'  a string (for example "id"). You cannot tune it.
+#' @param seasonal_period SNAIVE only. The seasonal period: `"auto"` (the default), a number of
+#'  rows such as `12`, or a time-based phrase such as `"1 year"`.
 #'  See Fit Details below.
 #'
+#' @return A parsnip model specification of class `naive_reg`.
 #'
 #' @details
+#' Choose an engine with `set_engine()`. Without it, the engine is "naive":
 #'
-#' The data given to the function are not saved and are only used
-#'  to determine the _mode_ of the model. For `naive_reg()`, the
-#'  mode will always be "regression".
-#'
-#' The model can be created using the `fit()` function using the
-#'  following _engines_:
-#'
-#'  - "naive" (default) - Performs a NAIVE forecast
-#'  - "snaive" - Performs a Seasonal NAIVE forecast
-#'
+#'  - "naive": NAIVE forecast
+#'  - "snaive": Seasonal NAIVE forecast
 #'
 #' @section Engine Details:
 #'
-#' __naive (default engine)__
+#' __naive__
 #'
-#' - The engine uses [naive_fit_impl()]
-#' - The NAIVE implementation uses the last observation and forecasts this value forward.
-#'   When a series ends with missing values, it uses the last non-missing
-#'   value and warns.
-#' - The `id` can be used to distinguish multiple time series contained in
-#'   the data
-#' - The `seasonal_period` is not used but provided for consistency with the SNAIVE
-#'   implementation
+#' The engine uses [naive_fit_impl()]. It repeats the last observation of each series.
 #'
-#'  __snaive__
+#' - For a series that ends with missing values, it uses the last non-missing value.
+#'   `fit_xy()` and a workflow with a recipe also warn. The formula interface of
+#'   `fit()` drops those rows first, so you get no warning.
+#' - It ignores `seasonal_period`.
 #'
-#' - The engine uses [snaive_fit_impl()]
-#' - The SNAIVE implementation uses the last seasonal series in the data
-#'   and forecasts this sequence of observations forward
-#' - The `id` can be used to distinguish multiple time series contained in
-#'   the data
-#' - The `seasonal_period` is used to determine how far back to define the repeated
-#'   series. This can be a numeric value (e.g. 28) or a period (e.g. "1 month")
-#' - Seasonal positions come from the dates, so rows missing from the data do
-#'   not shift the season, and each forecast is placed by its own date. Each
-#'   position uses the most recent non-missing value at that position, with a
-#'   warning when it comes from before the last season. Positions with no value
-#'   at all (for example in a series shorter than one season) forecast `NA`,
-#'   with a warning. The in-sample fitted values, which calibration uses for
-#'   dates inside the training data, are placed the same way: each is the
-#'   value one season earlier, or `NA` when that row is missing.
-#' - Seasonal positions follow the order of the dates instead for a series
-#'   that is regular in rows but not in calendar time: more than 10% of its
-#'   spacings are not whole multiples of the median spacing (semi-monthly or
-#'   dekadal data), or gaps recur in every season, as weekends do in
-#'   business-day data, nights in intraday data and Sundays in a 6-day week.
-#'   Gaps count as recurring when `seasonal_period` consecutive dates span
-#'   more than 1.25 times `seasonal_period` median spacings, or, in a series
-#'   with at least three seasons, when dates `seasonal_period` rows apart are
-#'   the same number of spacings apart more often than the date
-#'   `seasonal_period` spacings before a date is present. Each series of a
-#'   panel is checked on its own. The earliest
-#'   `new_data` date of such a series takes the position after its last
-#'   training date. A row missing from its last season shifts the season, so
-#'   keep such rows (a holiday, for example) with a missing value: the
-#'   formula interface of `fit()` drops them, while `fit_xy()` and a workflow
-#'   with a recipe keep them.
+#' __snaive__
+#'
+#' The engine uses [snaive_fit_impl()]. It repeats the last season of each series,
+#' with `seasonal_period` observations per season.
+#'
+#' - Seasonal positions come from the dates, so rows missing from the data do not
+#'   shift the season.
+#' - Each position uses its most recent non-missing value, with a warning if that
+#'   value comes from before the last season. The formula interface of `fit()` drops rows
+#'   with a missing outcome, so there the last season ends at the last non-missing value.
+#'   A position with no value, for example in a
+#'   series shorter than one season, forecasts `NA` with a warning.
+#' - Each in-sample fitted value is the value one season earlier, or `NA` if that row is
+#'   missing. Calibration uses these values for dates inside the training data.
+#'
+#' Some series are regular in rows but not in calendar time. Their seasonal positions
+#' follow the order of the dates instead. The engine checks each series of
+#' a panel on its own, and uses row order if:
+#'
+#' - more than 10% of the spacings are not whole multiples of the median spacing,
+#'   as in semi-monthly or dekadal data, or
+#' - gaps recur in every season, as weekends do in business-day data, nights in intraday
+#'   data and Sundays in a 6-day week. `seasonal_period` rows then span more than 1.25
+#'   times `seasonal_period` median spacings. Smaller recurring gaps need at least three
+#'   seasons of data to be detected.
+#'
+#' The earliest `new_data` date of such a series takes the position after its last
+#' training date. A row missing from its last season shifts the season, so keep that row
+#' (a holiday, for example) with a missing value. The formula interface of `fit()` drops
+#' such rows; `fit_xy()` and a workflow with a recipe keep them.
 #'
 #' @section Fit Details:
 #'
-#' __Date and Date-Time Variable__
+#' __Dates__
 #'
-#' It's a requirement to have a date or date-time variable as a predictor.
-#' The `fit()` interface accepts date and date-time features and handles them internally.
-#'
-#' - `fit(y ~ date)`
+#' Include a date or date-time column as a predictor, for example
+#' `fit(y ~ date)`.
 #'
 #
-#' __ID features (Multiple Time Series, Panel Data)__
+#' __Panel data__
 #'
-#'  The `id` parameter is populated using the `fit()` or `fit_xy()` function:
+#' Set `id` to the column that identifies each series, and include that column as
+#' a predictor:
 #'
-#'  _ID Example:_ Suppose you have 3 features:
+#'  - `naive_reg(id = "series_id")` names the column.
+#'  - `fit(y ~ date + series_id)` supplies it.
 #'
-#'  1. `y` (target)
-#'  2. `date` (time stamp),
-#'  3. `series_id` (a unique identifer that identifies each time series in your data).
+#' __Seasonal period (snaive)__
 #'
-#'  The `series_id` can be passed to the `naive_reg()` using
-#'  `fit()`:
+#' Set `seasonal_period` to one of:
 #'
-#'  - `naive_reg(id = "series_id")` specifes that the `series_id` column should be used
-#'    to identify each time series.
-#'  - `fit(y ~ date + series_id)` will pass `series_id` on to the underlying
-#'    naive or snaive functions.
+#' - `"auto"`: the usual season of the time scale, such as 12 for monthly
+#'   and 7 for daily data. A series with fewer than three such cycles gets the
+#'   next shorter period (3 for monthly data), or 1 when that is too long as well.
+#' - A number of rows, such as `12` for a yearly season in monthly data.
+#' - A time-based phrase, such as `"1 year"` or `"12 months"`, which gives 12 for
+#'   monthly data. `"daily"`, `"weekly"` and `"yearly"` also work.
+#' - `1` or `"none"`: no seasonality.
 #'
-#' __Seasonal Period Specification (snaive)__
+#' A season is a whole number of observations, so fcflow rounds the period.
 #'
-#' The period can be non-seasonal (`seasonal_period = 1 or "none"`) or
-#' yearly seasonal (e.g. For monthly time stamps, `seasonal_period = 12`, `seasonal_period = "12 months"`, or `seasonal_period = "yearly"`).
-#' There are 3 ways to specify:
+#' __Regressors__
 #'
-#' 1. `seasonal_period = "auto"`: A seasonal period is selected based on the periodicity of the data (e.g. 12 if monthly)
-#' 2. `seasonal_period = 12`: A numeric frequency. For example, 12 is common for monthly data
-#' 3. `seasonal_period = "1 year"`: A time-based phrase. For example, "1 year" would convert to 12 for monthly data.
+#' These models are univariate. They ignore predictors other than the date and
+#' `id` columns.
 #'
-#' __External Regressors (Xregs)__
-#'
-#' These models are univariate. No xregs are used in the modeling process.
-#'
-#'
-#' @seealso `fit.model_spec()`, `set_engine()`
+#' @seealso [parsnip::fit.model_spec()], [parsnip::set_engine()]
 #'
 #' @examples
 #' library(dplyr)
@@ -132,31 +108,30 @@
 #' m750 <- m4_monthly %>% filter(id == "M750")
 #' m750
 #'
-#' # Split Data 80/20
+#' # Split data 80/20
 #' splits <- initial_time_split(m750, prop = 0.8)
 #'
-#' # ---- NAIVE ----
+#' # NAIVE
 #'
-#' # Model Spec
+#' # Model spec
 #' model_spec <- naive_reg() %>%
 #'     set_engine("naive")
 #'
-#' # Fit Spec
+#' # Fit
 #' model_fit <- model_spec %>%
 #'     fit(log(value) ~ date, data = training(splits))
 #' model_fit
 #'
+#' # Seasonal naive
 #'
-#' # ---- SEASONAL NAIVE ----
-#'
-#' # Model Spec
+#' # Model spec
 #' model_spec <- naive_reg(
 #'         id = "id",
 #'         seasonal_period = 12
 #'     ) %>%
 #'     set_engine("snaive")
 #'
-#' # Fit Spec
+#' # Fit
 #' model_fit <- model_spec %>%
 #'     fit(log(value) ~ date + id, data = training(splits))
 #' model_fit
@@ -178,7 +153,7 @@ naive_reg <- function(mode = "regression",
         eng_args = NULL,
         mode     = mode,
         method   = NULL,
-        engine   = NULL
+        engine   = "naive"
     )
 
 }
@@ -254,13 +229,13 @@ translate.naive_reg <- function(x, engine = x$engine, ...) {
 
 # NAIVE ----
 
-#' Low-Level NAIVE Forecast
+#' Low-level NAIVE fit function
 #'
-#' @param x A dataframe of xreg (exogenous regressors)
-#' @param y A numeric vector of values to fit
-#' @param id An optional ID feature to identify different time series. Should be a quoted name.
-#' @param seasonal_period Not used for NAIVE forecast but here for consistency with SNAIVE
-#' @param ... Not currently used
+#' @param x A data frame of predictors, including a date or date-time column.
+#' @param y A numeric vector of values to fit.
+#' @param id The name of the column that identifies each series, as a string, or `NULL`.
+#' @param seasonal_period Not used. Present for consistency with SNAIVE.
+#' @param ... Not used.
 #'
 #' @keywords internal
 #' @export
@@ -371,7 +346,7 @@ print.naive_fit_impl <- function(x, ...) {
     invisible(x)
 }
 
-#' Bridge prediction function for NAIVE Models
+#' Bridge prediction function for NAIVE models
 #'
 #' @inheritParams parsnip::predict.model_fit
 #'
@@ -410,13 +385,14 @@ predict.naive_fit_impl <- function(object, new_data, ...) {
 
 # SNAIVE ----
 
-#' Low-Level SNAIVE Forecast
+#' Low-level SNAIVE fit function
 #'
-#' @param x A dataframe of xreg (exogenous regressors)
-#' @param y A numeric vector of values to fit
-#' @param id An optional ID feature to identify different time series. Should be a quoted name.
-#' @param seasonal_period The seasonal period to forecast into the future
-#' @param ... Not currently used
+#' @param x A data frame of predictors, including a date or date-time column.
+#' @param y A numeric vector of values to fit.
+#' @param id The name of the column that identifies each series, as a string, or `NULL`.
+#' @param seasonal_period The seasonal period: `"auto"`, a number of rows, or a
+#'  time-based phrase such as `"2 weeks"`.
+#' @param ... Not used.
 #'
 #' @keywords internal
 #' @export
@@ -539,7 +515,7 @@ print.snaive_fit_impl <- function(x, ...) {
     invisible(x)
 }
 
-#' Bridge prediction function for SNAIVE Models
+#' Bridge prediction function for SNAIVE models
 #'
 #' @inheritParams parsnip::predict.model_fit
 #'

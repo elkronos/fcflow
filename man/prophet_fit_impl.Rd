@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-prophet_reg.R
 \name{prophet_fit_impl}
 \alias{prophet_fit_impl}
-\title{Low-Level PROPHET function for translating fcflow to PROPHET}
+\title{Low-level PROPHET fit function}
 \usage{
 prophet_fit_impl(
   x,
@@ -27,9 +27,9 @@ prophet_fit_impl(
 )
 }
 \arguments{
-\item{x}{A dataframe of xreg (exogenous regressors)}
+\item{x}{A data frame of predictors, including a date or date-time column.}
 
-\item{y}{A numeric vector of values to fit}
+\item{y}{A numeric vector of values to fit.}
 
 \item{growth}{String 'linear', 'logistic', or 'flat' to specify a linear,
 logistic or flat trend.}
@@ -66,29 +66,27 @@ individual seasonalities using add_seasonality.}
 \item{holidays.prior.scale}{Parameter modulating the strength of the holiday
 components model, unless overridden in the holidays input.}
 
-\item{regressors.prior.scale}{Float scale for the normal prior.
-Default is 10,000.
-Gets passed to \code{prophet::add_regressor(prior.scale)}}
+\item{regressors.prior.scale}{The scale of the normal prior for regressors. The
+default is 10,000. Passed to \code{prophet::add_regressor(prior.scale)}.}
 
-\item{regressors.standardize}{Bool, specify whether this regressor will be
-standardized prior to fitting.
-Can be 'auto' (standardize if not binary), True, or False.
-Gets passed to \code{prophet::add_regressor(standardize)}.}
+\item{regressors.standardize}{Whether to standardize regressors before fitting:
+"auto" (default, standardizes those that are not binary), \code{TRUE} or \code{FALSE}. Passed
+to \code{prophet::add_regressor(standardize)}.}
 
-\item{regressors.mode}{Optional, 'additive' or 'multiplicative'.
-Defaults to \code{seasonality.mode}.}
+\item{regressors.mode}{"additive" or "multiplicative". \code{NULL} (default) uses
+\code{seasonality.mode}.}
 
-\item{logistic_cap}{When growth is logistic, the upper-bound for "saturation".}
+\item{logistic_cap}{The upper bound of logistic growth, on the scale of the outcome.}
 
-\item{logistic_floor}{When growth is logistic, the lower-bound for "saturation".}
+\item{logistic_floor}{The lower bound of logistic growth, on the scale of the outcome.}
 
 \item{holidays}{A data frame with the columns \code{holiday} (character) and \code{ds} (date), and
 optionally \code{lower_window} and \code{upper_window}. See \code{prophet::prophet()}.}
 
-\item{...}{Additional arguments passed to \code{prophet::prophet}. Arguments that
-\code{prophet::prophet()} does not take are passed to Stan through \code{prophet::fit.prophet()}.}
+\item{...}{Additional arguments passed to \code{prophet::prophet()}. Those that it does not
+take go to Stan through \code{prophet::fit.prophet()}.}
 }
 \description{
-Low-Level PROPHET function for translating fcflow to PROPHET
+Low-level PROPHET fit function
 }
 \keyword{internal}

@@ -2,7 +2,7 @@
 % Please edit documentation in R/fc-forecast-plot.R
 \name{plot_fc_forecast}
 \alias{plot_fc_forecast}
-\title{Interactive Forecast Visualization}
+\title{Plot a forecast}
 \usage{
 plot_fc_forecast(
   .data,
@@ -27,21 +27,23 @@ plot_fc_forecast(
 )
 }
 \arguments{
-\item{.data}{A \code{tibble} that is the output of \code{\link[=fc_forecast]{fc_forecast()}}}
+\item{.data}{A tibble from \code{\link[=fc_forecast]{fc_forecast()}}. Group it with \code{dplyr::group_by()} to get
+one panel per group.}
 
-\item{.conf_interval_show}{Logical. Whether or not to include the confidence interval as a ribbon.}
+\item{.conf_interval_show}{Logical. Whether to show the confidence interval as a ribbon.
+If \code{.data} has no intervals, the plot leaves them out with a warning.}
 
-\item{.conf_interval_fill}{Fill color for the confidence interval}
+\item{.conf_interval_fill}{Fill color for the confidence interval.}
 
-\item{.conf_interval_alpha}{Fill opacity for the confidence interval. Range (0, 1).}
+\item{.conf_interval_alpha}{Fill opacity for the confidence interval, from 0 to 1.}
 
 \item{.smooth}{Logical - Whether or not to include a trendline smoother.
 Uses See \code{\link[timetk:smooth_vec]{smooth_vec()}} to apply a LOESS smoother.}
 
-\item{.legend_show}{Logical. Whether or not to show the legend.
-Can save space with long model descriptions.}
+\item{.legend_show}{Logical. Whether to show the legend.
+Hide it to save space with long model descriptions.}
 
-\item{.legend_max_width}{Numeric. The width of truncation to apply to the legend text.}
+\item{.legend_max_width}{Numeric. The maximum number of characters of a legend label.}
 
 \item{.facet_ncol}{Number of facet columns.}
 
@@ -77,11 +79,12 @@ The only parameters that cannot be passed are:
 \item{...}{Additional arguments passed to \code{\link[timetk:plot_time_series]{timetk::plot_time_series()}}.}
 }
 \value{
-A static \code{ggplot2} plot or an interactive \code{plotly} plot containing a forecast
+A \code{plotly} plot, or a \code{ggplot2} plot with \code{.interactive = FALSE}. With
+\code{.trelliscope = TRUE}, a trelliscope display, which needs the trelliscopejs package.
 }
 \description{
-This is a wrapper for \code{timetk::plot_time_series()} that generates an interactive (\code{plotly}) or static
-(\code{ggplot2}) plot with the forecasted data.
+Plots the result of \code{\link[=fc_forecast]{fc_forecast()}} with \code{\link[timetk:plot_time_series]{timetk::plot_time_series()}}, as an interactive
+(\code{plotly}) or static (\code{ggplot2}) plot.
 }
 \examples{
 library(dplyr)
@@ -96,21 +99,21 @@ m750 <- m4_monthly \%>\% filter(id == "M750")
 # Split Data 90/10
 splits <- initial_time_split(m750, prop = 0.9)
 
-# --- MODELS ---
+# Models
 
-# Model 1: auto_arima ----
+# Model 1: auto_arima
 model_fit_arima <- arima_reg() \%>\%
     set_engine(engine = "auto_arima") \%>\%
     fit(value ~ date, data = training(splits))
 
 
-# ---- MODEL TABLE ----
+# Model table
 
 models_tbl <- fc_table(
     model_fit_arima
 )
 
-# ---- FORECAST ----
+# Forecast
 
 models_tbl \%>\%
     fc_calibrate(new_data = testing(splits)) \%>\%

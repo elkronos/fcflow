@@ -1,88 +1,49 @@
 # PROPHET REG ----
 
-#' General Interface for PROPHET Time Series Models
+#' General interface for PROPHET time series models
 #'
-#' `prophet_reg()` is a way to generate a _specification_ of a PROPHET model
-#'  before fitting and allows the model to be created using
-#'  different packages. Currently the only package is `prophet`.
+#' `prophet_reg()` creates a _specification_ of a PROPHET model. Its engine
+#'  requires the `prophet` package.
 #'
-#' @param mode A single character string for the type of model.
-#'  The only possible value for this model is "regression".
-#' @param growth String 'linear', 'logistic' or 'flat' to specify a linear,
-#'  logistic or flat (constant) trend. 'flat' needs prophet 1.0 or later.
-#' @param changepoint_num Number of potential changepoints to include for modeling trend.
-#' @param changepoint_range Adjusts the flexibility of the trend component by limiting to a percentage of data
-#'  before the end of the time series. 0.80 means that a changepoint cannot exist after the first 80% of the data.
-#' @param seasonality_yearly One of "auto", TRUE or FALSE. Toggles on/off a seasonal component that
-#'  models year-over-year seasonality.
-#' @param seasonality_weekly One of "auto", TRUE or FALSE. Toggles on/off a seasonal component that
-#'  models week-over-week seasonality.
-#' @param seasonality_daily One of "auto", TRUE or FALSE. Toggles on/off a seasonal componet that
-#'  models day-over-day seasonality.
-#' @param season 'additive' (default) or 'multiplicative'.
-#' @param prior_scale_changepoints Parameter modulating the flexibility of the
-#'  automatic changepoint selection. Large values will allow many changepoints,
-#'  small values will allow few changepoints.
-#' @param prior_scale_seasonality Parameter modulating the strength of the
-#'  seasonality model. Larger values allow the model to fit larger seasonal
-#'  fluctuations, smaller values dampen the seasonality.
-#' @param prior_scale_holidays Parameter modulating the strength of the holiday components model,
-#'  unless overridden in the holidays input.
-#' @param logistic_cap When growth is logistic, the upper-bound for "saturation".
-#' @param logistic_floor When growth is logistic, the lower-bound for "saturation".
+#' @param mode The model mode. The only value is "regression".
+#' @param growth The trend: "linear" (default), "logistic" or "flat" (constant).
+#'  "flat" needs prophet 1.0 or later.
+#' @param changepoint_num The number of potential changepoints in the trend.
+#' @param changepoint_range The proportion of the series, counted from its start, that can
+#'  hold changepoints. With 0.80, the last 20% of the data has none.
+#' @param seasonality_yearly "auto", `TRUE` or `FALSE`: whether to model yearly seasonality.
+#' @param seasonality_weekly "auto", `TRUE` or `FALSE`: whether to model weekly seasonality.
+#' @param seasonality_daily "auto", `TRUE` or `FALSE`: whether to model daily seasonality.
+#' @param season The form of the seasonality: "additive" (default) or "multiplicative".
+#' @param prior_scale_changepoints The flexibility of the trend. Larger values allow
+#'  more changepoints, smaller values fewer.
+#' @param prior_scale_seasonality The strength of the seasonality. Larger
+#'  values allow larger seasonal fluctuations, smaller values dampen them.
+#' @param prior_scale_holidays The strength of the holiday effects, unless the
+#'  `holidays` data frame overrides it.
+#' @param logistic_cap The upper bound of logistic growth, on the scale of the outcome.
+#' @param logistic_floor The lower bound of logistic growth, on the scale of the outcome.
 #'
+#' @return A parsnip model specification of class `prophet_reg`.
 #'
 #' @details
-#' The data given to the function are not saved and are only used
-#'  to determine the _mode_ of the model. For `prophet_reg()`, the
-#'  mode will always be "regression".
+#' Choose an engine with `set_engine()`. Without it, the engine is "prophet":
 #'
-#' The model can be created using the `fit()` function using the
-#'  following _engines_:
+#'  - "prophet": [prophet::prophet()]
 #'
-#'  - "prophet" (default) - Connects to [prophet::prophet()]
-#'
-#' __Main Arguments__
-#'
-#' The main arguments (tuning parameters) for the model are:
-#'
-#' - `growth`: String 'linear', 'logistic' or 'flat' to specify a linear, logistic or flat trend.
-#' - `changepoint_num`: Number of potential changepoints to include for modeling trend.
-#' - `changepoint_range`: Range changepoints that adjusts how close to the end
-#'    the last changepoint can be located.
-#' - `season`: 'additive' (default) or 'multiplicative'.
-#' - `prior_scale_changepoints`: Parameter modulating the flexibility of the
-#'   automatic changepoint selection. Large values will allow many changepoints,
-#'   small values will allow few changepoints.
-#' - `prior_scale_seasonality`: Parameter modulating the strength of the
-#'  seasonality model. Larger values allow the model to fit larger seasonal
-#'  fluctuations, smaller values dampen the seasonality.
-#' - `prior_scale_holidays`: Parameter modulating the strength of the holiday components model,
-#'  unless overridden in the holidays input.
-#' - `logistic_cap`: When growth is logistic, the upper-bound for "saturation".
-#' - `logistic_floor`: When growth is logistic, the lower-bound for "saturation".
-#'
-#' These arguments are converted to their specific names at the
-#'  time that the model is fit.
-#'
-#' Other options and argument can be
-#'  set using `set_engine()` (See Engine Details below).
-#'
-#' If parameters need to be modified, `update()` can be used
-#'  in lieu of recreating the object from scratch.
-#'
+#' To change the arguments of an existing specification, use `update()`.
 #'
 #' @section Engine Details:
 #'
-#' The standardized parameter names in `fcflow` can be mapped to their original
-#' names in each engine:
+#' The model arguments map to these engine arguments (engine defaults in
+#' parentheses):
 #'
 #' ```{r echo = FALSE}
 #' tibble::tribble(
 #'     ~ "fcflow", ~ "prophet",
 #'     "growth", "growth ('linear')",
 #'     "changepoint_num", "n.changepoints (25)",
-#'     "changepoint_range", "changepoints.range (0.8)",
+#'     "changepoint_range", "changepoint.range (0.8)",
 #'     "seasonality_yearly", "yearly.seasonality ('auto')",
 #'     "seasonality_weekly", "weekly.seasonality ('auto')",
 #'     "seasonality_daily", "daily.seasonality ('auto')",
@@ -95,91 +56,62 @@
 #' ) %>% knitr::kable()
 #' ```
 #'
-#' Other options can be set using `set_engine()`.
-#'
+#' Set other options with `set_engine()`.
 #'
 #' __prophet__
 #'
 #' The engine uses [prophet::prophet()].
 #'
-#' Function Parameters:
+#' Function parameters:
 #' ```{r echo = FALSE}
 #' str(prophet::prophet)
 #' ```
 #'
-#' Parameter Notes:
-#' - `df`: This is supplied via the parsnip / fcflow `fit()` interface
-#'  (so don't provide this manually). See Fit Details (below).
-#' - `holidays`: A data.frame of holidays can be supplied via `set_engine()`
-#' - Stan settings: `set_engine()` arguments that `prophet::prophet()` does not
-#'  take, such as `seed`, `iter`, `algorithm` or `chains`, are passed to Stan
-#'  through `prophet::fit.prophet()`.
-#' - `uncertainty.samples`: The default is set to 0 because the prophet
-#'  uncertainty intervals are not used as part of the fcflow workflow.
-#'  You can override this setting if you plan to use prophet's uncertainty tools.
+#' Parameter notes:
+#' - `df`: Comes from the outcome and predictors in `fit()`. Do not set it yourself.
+#' - `holidays`: Supply a data frame of holidays with `set_engine()`.
+#' - Stan settings: `set_engine()` arguments that `prophet::prophet()` does not take, such
+#'   as `seed`, `iter`, `algorithm` or `chains`, go to Stan through
+#'   `prophet::fit.prophet()`.
+#' - `uncertainty.samples`: 0 by default, because fcflow does not use prophet's
+#'   uncertainty intervals. Set it with `set_engine()` if you plan to use them.
 #'
 #' Regressors:
-#' - Regressors are provided via the `fit()` or `recipes` interface, which passes
-#'   regressors to `prophet::add_regressor()`
-#' - Parameters can be controlled in `set_engine()` via: `regressors.prior.scale`, `regressors.standardize`,
-#'   and `regressors.mode`
-#' - The regressor prior scale implementation default is `regressors.prior.scale = 1e4`, which deviates from
-#'   the `prophet` implementation (defaults to holidays.prior.scale)
+#' - fcflow passes each regressor to `prophet::add_regressor()`.
+#' - Control them in `set_engine()` with `regressors.prior.scale`,
+#'   `regressors.standardize` and `regressors.mode`.
+#' - `regressors.prior.scale` is 1e4 by default. prophet itself defaults to
+#'   `holidays.prior.scale`.
 #'
-#' Logistic Growth and Saturation Levels:
-#' - For `growth = "logistic"`, add a numeric value for `logistic_cap` and,
-#'   optionally, `logistic_floor`. prophet requires the cap. There is _no need_
-#'   to add additional columns for "cap" and "floor" to your data frame.
+#' Logistic growth:
+#' - `growth = "logistic"` requires a number for `logistic_cap`; `logistic_floor`
+#'   is optional. You do not need "cap" and "floor" columns in your data.
 #'
 #' Limitations:
-#' - `prophet::add_seasonality()` is not currently implemented. It's used to
-#'  specify non-standard seasonalities using fourier series. An alternative is to use
-#'  `step_fourier()` and supply custom seasonalities as Extra Regressors.
-#'
+#' - You cannot use `prophet::add_seasonality()`. For other seasonalities, add
+#'   Fourier terms as regressors, for example with `step_fourier()`.
 #'
 #' @section Fit Details:
 #'
-#' __Date and Date-Time Variable__
+#' __Dates__
 #'
-#' It's a requirement to have a date or date-time variable as a predictor.
-#' The `fit()` interface accepts date and date-time features and handles them internally.
+#' Include a date or date-time column as a predictor, for example
+#' `fit(y ~ date)`.
 #'
-#' - `fit(y ~ date)`
+#' __Regressors__
 #'
+#' Add regressors as predictors next to the date. Both of these calls use
+#' `month.lbl` as a regressor:
 #'
-#' __Univariate (No Extra Regressors):__
+#' - `fit(y ~ date + month.lbl, data = data)`
+#' - `fit_xy(data[, c("date", "month.lbl")], y = data$y)`
 #'
-#' For univariate analysis, you must include a date or date-time feature. Simply use:
+#' Numeric and logical columns enter as they are. The engine converts factor and
+#' character columns to dummy variables. It leaves out date columns, and columns that
+#' are constant in the training data. The data you predict on must have the
+#' same regressor columns.
 #'
-#'  - Formula Interface (recommended): `fit(y ~ date)` will ignore xreg's.
-#'  - XY Interface: `fit_xy(x = data[,"date"], y = data$y)` will ignore xreg's.
-#'
-#' __Multivariate (Extra Regressors)__
-#'
-#'  Extra Regressors parameter is populated using the `fit()` or `fit_xy()` function:
-#'
-#'  - Only `factor`, `ordered factor`, and `numeric` data will be used as xregs.
-#'  - Date and Date-time variables are not used as xregs
-#'  - `character` data should be converted to factor.
-#'
-#'  _Xreg Example:_ Suppose you have 3 features:
-#'
-#'  1. `y` (target)
-#'  2. `date` (time stamp),
-#'  3. `month.lbl` (labeled month as a ordered factor).
-#'
-#'  The `month.lbl` is an exogenous regressor that can be passed to the `arima_reg()` using
-#'  `fit()`:
-#'
-#'  - `fit(y ~ date + month.lbl)` will pass `month.lbl` on as an exogenous regressor.
-#'  - `fit_xy(data[,c("date", "month.lbl")], y = data$y)` will pass x, where x is a data frame containing `month.lbl`
-#'   and the `date` feature. Only `month.lbl` will be used as an exogenous regressor.
-#'
-#'  Note that date or date-time class values are excluded from `xreg`.
-#'
-#'
-#'
-#' @seealso `fit.model_spec()`, `set_engine()`
+#' @seealso [parsnip::fit.model_spec()], [parsnip::set_engine()]
 #'
 #' @examplesIf rlang::is_installed("prophet")
 #' library(dplyr)
@@ -191,20 +123,19 @@
 #' m750 <- m4_monthly %>% filter(id == "M750")
 #' m750
 #'
-#' # Split Data 80/20
+#' # Split data 80/20
 #' splits <- initial_time_split(m750, prop = 0.8)
 #'
-#' # ---- PROPHET ----
+#' # PROPHET
 #'
-#' # Model Spec
+#' # Model spec
 #' model_spec <- prophet_reg() %>%
 #'     set_engine("prophet")
 #'
-#' # Fit Spec
+#' # Fit
 #' model_fit <- model_spec %>%
 #'     fit(log(value) ~ date, data = training(splits))
 #' model_fit
-#'
 #'
 #' @export
 prophet_reg <- function(mode = "regression",
@@ -236,7 +167,7 @@ prophet_reg <- function(mode = "regression",
         eng_args = NULL,
         mode     = mode,
         method   = NULL,
-        engine   = NULL
+        engine   = "prophet"
     )
 
 }
@@ -326,25 +257,23 @@ translate.prophet_reg <- function(x, engine = x$engine, ...) {
 
 # FIT - prophet -----
 
-#' Low-Level PROPHET function for translating fcflow to PROPHET
+#' Low-level PROPHET fit function
 #'
 #' @inheritParams prophet::prophet
 #' @inheritParams prophet_reg
-#' @param x A dataframe of xreg (exogenous regressors)
-#' @param y A numeric vector of values to fit
-#' @param regressors.prior.scale Float scale for the normal prior.
-#'  Default is 10,000.
-#'  Gets passed to `prophet::add_regressor(prior.scale)`
-#' @param regressors.standardize Bool, specify whether this regressor will be
-#'  standardized prior to fitting.
-#'  Can be 'auto' (standardize if not binary), True, or False.
-#'  Gets passed to `prophet::add_regressor(standardize)`.
-#' @param regressors.mode Optional, 'additive' or 'multiplicative'.
-#'  Defaults to `seasonality.mode`.
+#' @param x A data frame of predictors, including a date or date-time column.
+#' @param y A numeric vector of values to fit.
+#' @param regressors.prior.scale The scale of the normal prior for regressors. The
+#'  default is 10,000. Passed to `prophet::add_regressor(prior.scale)`.
+#' @param regressors.standardize Whether to standardize regressors before fitting:
+#'  "auto" (default, standardizes those that are not binary), `TRUE` or `FALSE`. Passed
+#'  to `prophet::add_regressor(standardize)`.
+#' @param regressors.mode "additive" or "multiplicative". `NULL` (default) uses
+#'  `seasonality.mode`.
 #' @param holidays A data frame with the columns `holiday` (character) and `ds` (date), and
 #'  optionally `lower_window` and `upper_window`. See `prophet::prophet()`.
-#' @param ... Additional arguments passed to `prophet::prophet`. Arguments that
-#'  `prophet::prophet()` does not take are passed to Stan through `prophet::fit.prophet()`.
+#' @param ... Additional arguments passed to `prophet::prophet()`. Those that it does not
+#'  take go to Stan through `prophet::fit.prophet()`.
 #'
 #' @keywords internal
 #' @export
@@ -598,7 +527,7 @@ predict.prophet_fit_impl <- function(object, new_data, ...) {
 #' Bridge prediction function for PROPHET models
 #'
 #' @inheritParams parsnip::predict.model_fit
-#' @param ... Additional arguments passed to `prophet::predict()`
+#' @param ... Not used.
 #'
 #' @keywords internal
 #' @export

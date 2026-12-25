@@ -1,0 +1,117 @@
+---
+title: "Get started"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Get started}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+    collapse = TRUE, comment = "#>", message = FALSE, warning = FALSE,
+    fig.width = 7, fig.height = 4, fig.align = "center", out.width = "100%"
+)
+```
+
+You will fit three models to one monthly series, compare them on data they have not seen, and forecast the next year.
+
+## Install
+
+The GitHub repository is private. Create a GitHub token that can read it, store the token as `GITHUB_PAT` in `~/.Renviron`, and restart R.
+
+```{r, eval = FALSE}
+# install.packages("remotes")
+remotes::install_github("elkronos/fcflow")
+```
+
+Some models need a package that fcflow does not install for you. See [Choose a model](models.html) for the list.
+
+## Load the data
+
+`m750` ships with fcflow. It holds 306 monthly values.
+
+```{r}
+library(fcflow)
+library(parsnip)
+library(rsample)
+library(timetk)
+library(dplyr)
+
+m750
+```
+
+Keep the last 24 months for testing. Your models see the rows before them.
+
+```{r}
+splits <- time_series_split(m750, assess = 24, cumulative = TRUE)
+train  <- training(splits)
+test   <- testing(splits)
+```
+
+## Fit models
+
+You pick a model function, set its engine, and call `fit()`. Put the date column on the right side of the formula: fcflow reads the frequency of the series from it.
+
+```{r}
+fit_arima <- arima_reg() %>%
+    set_engine("auto_arima") %>%
+    fit(value ~ date, data = train)
+
+fit_ets <- exp_smoothing() %>%
+    set_engine("ets") %>%
+    fit(value ~ date, data = train)
+
+fit_lm <- linear_reg() %>%
+    set_engine("lm") %>%
+    fit(value ~ as.numeric(date) + factor(months(date)), data = train)
+```
+
+`linear_reg()` comes from parsnip. You can use parsnip regression models next to the time series models, and you can pass fitted workflows too.
+
+## Compare them
+
+Collect the fits in a model table. `fc_calibrate()` predicts the test rows with each model and stores the errors.
+
+```{r}
+calibrated <- fc_table(ARIMA = fit_arima, ETS = fit_ets, LM = fit_lm) %>%
+    fc_calibrate(new_data = test)
+
+calibrated
+```
+
+Read the accuracy from those errors.
+
+```{r}
+calibrated %>% fc_accuracy()
+```
+
+Plot the forecasts against the values you held back.
+
+```{r}
+calibrated %>%
+    fc_forecast(new_data = test, actual_data = m750) %>%
+    plot_fc_forecast(.interactive = FALSE)
+```
+
+## Forecast the future
+
+Refit the models on the full series, so that they learn from the last 24 months as well. Then ask for 12 months.
+
+```{r}
+future <- calibrated %>%
+    fc_refit(data = m750) %>%
+    fc_forecast(h = 12, actual_data = m750)
+
+future %>% filter(.key == "prediction")
+
+plot_fc_forecast(future, .interactive = FALSE)
+```
+
+fcflow computes the `.conf_lo` and `.conf_hi` columns from the test errors. Refitting does not change them. [Accuracy and intervals](accuracy-and-intervals.html) shows you two ways to make them more reliable.
+
+## Next steps
+
+- One series with lagged features: [Recursive forecasts](recursive.html)
+- Many series: [One model for many series](panel.html) or [One model per series](nested.html)
+- A warning you do not understand: [Warnings and errors](troubleshooting.html)

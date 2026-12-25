@@ -1,0 +1,118 @@
+---
+title: "One model for many series"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{One model for many series}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+    collapse = TRUE, comment = "#>", message = FALSE, warning = FALSE,
+    fig.width = 7, fig.height = 4, fig.align = "center", out.width = "100%"
+)
+```
+
+A global model learns from all your series at once. It suits many short series that behave alike, and it takes one fit instead of hundreds. If your series differ, look at [One model per series](nested.html).
+
+```{r}
+library(fcflow)
+library(parsnip)
+library(recipes)
+library(workflows)
+library(rsample)
+library(timetk)
+library(dplyr)
+
+sales <- walmart_sales_weekly %>%
+    select(id, date = Date, value = Weekly_Sales) %>%
+    mutate(id = droplevels(id))
+
+count(sales, id)
+```
+
+## Split by date
+
+The split puts the last 26 weeks of each series in the test set.
+
+```{r}
+splits <- time_series_split(sales, date_var = date, assess = "26 weeks", cumulative = TRUE)
+```
+
+## Fit one model
+
+The recipe turns the date into calendar features and the id into dummy columns. With the id as a feature, the model can learn a level for each series.
+
+```{r, eval = rlang::is_installed("xgboost")}
+rec <- recipe(value ~ ., data = training(splits)) %>%
+    step_timeseries_signature(date) %>%
+    step_rm(date) %>%
+    step_zv(all_predictors()) %>%
+    step_dummy(all_nominal_predictors(), one_hot = TRUE)
+
+set.seed(123)
+fit_xgb <- workflow() %>%
+    add_recipe(rec) %>%
+    add_model(boost_tree(mode = "regression") %>% set_engine("xgboost")) %>%
+    fit(training(splits))
+```
+
+Keep the raw id in your data after you scale or encode it in the recipe. fcflow needs it to tell the series apart.
+
+## Measure each series
+
+Name the id column in `fc_calibrate()`.
+
+```{r}
+calibrated <- fc_table(XGBoost = fit_xgb) %>%
+    fc_calibrate(testing(splits), id = "id")
+
+calibrated %>% fc_accuracy(acc_by_id = TRUE)
+```
+
+Without `acc_by_id = TRUE` you get one row for all series together. Large series dominate that row, and its `mase` is wrong: the scale of MASE then includes the jumps from one series to the next.
+
+## Forecast with intervals per series
+
+`conf_by_id = TRUE` computes the interval of a series from its own errors.
+
+```{r, fig.height = 7}
+calibrated %>%
+    fc_forecast(testing(splits), actual_data = sales, conf_by_id = TRUE) %>%
+    group_by(id) %>%
+    plot_fc_forecast(.facet_ncol = 2, .interactive = FALSE)
+```
+
+## Forecast the future
+
+`h` works for a single series. For a panel, build the future dates of each series with `future_frame()` and pass them as `new_data`.
+
+```{r, fig.height = 7}
+future <- sales %>%
+    group_by(id) %>%
+    future_frame(date, .length_out = 26) %>%
+    ungroup()
+
+calibrated %>%
+    fc_refit(sales) %>%
+    fc_forecast(future, actual_data = sales, conf_by_id = TRUE) %>%
+    group_by(id) %>%
+    plot_fc_forecast(.facet_ncol = 2, .interactive = FALSE)
+```
+
+## Add baselines per series
+
+`naive_reg()` and `window_reg()` take an `id` argument and keep a forecast for each series. Compare your global model with them.
+
+```{r}
+fit_last_year <- naive_reg(id = "id", seasonal_period = 52) %>%
+    set_engine("snaive") %>%
+    fit(value ~ date + id, data = training(splits))
+
+calibrated %>%
+    add_fc_model(fit_last_year) %>%
+    fc_calibrate(testing(splits), id = "id") %>%
+    fc_accuracy(acc_by_id = TRUE) %>%
+    select(.model_desc, id, mae)
+```

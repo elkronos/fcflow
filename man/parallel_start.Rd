@@ -3,7 +3,7 @@
 \name{parallel_start}
 \alias{parallel_start}
 \alias{parallel_stop}
-\title{Start parallel clusters / plans}
+\title{Start and stop parallel processing}
 \usage{
 parallel_start(
   ...,
@@ -15,70 +15,74 @@ parallel_start(
 parallel_stop()
 }
 \arguments{
-\item{...}{Parameters passed to underlying functions (See Details Section)}
+\item{...}{The number of workers, or other arguments for the function that starts the
+backend. See Details.}
 
-\item{.method}{The method to create the parallel backend. Supports:
+\item{.method}{The backend to start:
 \itemize{
-\item "future"   - Uses the \code{future} package; foreach bridged via \code{doFuture} when it is installed
-\item "parallel" - Uses the \code{parallel} + \code{doParallel} packages
-\item "spark"    - Uses the \code{sparklyr} package
+\item \code{"parallel"} (default) uses the \code{parallel} and \code{doParallel} packages.
+\item \code{"spark"} uses the \code{sparklyr} package.
+\item \code{"future"} uses the \code{future} package, and \code{doFuture} when it is installed.
 }}
 
-\item{.export_vars}{Environment variables that can be sent to the workers (not needed for "future")}
+\item{.export_vars}{Names of variables to copy to the workers. Used by
+\code{"parallel"} only. \code{"future"} finds the variables it needs.}
 
-\item{.packages}{Packages that can be sent to the workers (auto-handled by "future")}
+\item{.packages}{Names of packages to load on the workers. Used by
+\code{"parallel"} only. \code{"future"} loads the packages it needs.}
+}
+\value{
+\code{TRUE}, invisibly.
 }
 \description{
-Start parallel clusters / plans
+\code{parallel_start()} starts workers that fcflow uses when you set
+\code{allow_par = TRUE} in a \link[=control_fc]{control function}. They stay open until you
+call \code{parallel_stop()}, which also returns to sequential processing.
 }
 \details{
+\subsection{parallel (\code{.method = "parallel"})}{
+
+Passes \code{...} to \code{parallel::makeCluster()} and then:
+\enumerate{
+\item Sets your \code{.libPaths()} on the workers.
+\item If \code{future} is installed, sets a \code{future::cluster} plan on the same workers. \code{tune}
+2.0 and later uses \code{future} instead of \code{foreach}, so it runs on this cluster too.
+\item Exports \code{.export_vars} and loads \code{.packages}. It also attaches the variables
+to each worker's search path, where they stay available when a future clears the
+worker's global environment.
+\item Registers the cluster with \code{doParallel::registerDoParallel()}.
+}
+
+If a step fails, \code{parallel_start()} stops the cluster, returns foreach to sequential
+processing, restores the previous future plan and gives an error.
+}
+
 \subsection{future (\code{.method = "future"})}{
 
-Sets a \code{future::multisession} plan (portable across OSes) and, when the \code{doFuture}
-package is installed, registers a foreach backend via \code{doFuture::registerDoFuture()}.
-This avoids the \code{tune} foreach/future warning. Requires the \code{future} package.
-\itemize{
-\item Pass the first unnamed \code{...} argument as worker count (numeric) or omit to
-default to \code{parallelly::availableCores(logical = FALSE)} or 2 if unknown.
-\item A worker count above \code{parallelly::availableCores()} is reduced to that number with a warning.
-}
+Sets a \code{future::multisession} plan and registers it for foreach with
+\code{doFuture::registerDoFuture()}. It works on all operating systems. Pass the number of
+workers as the first argument. The default is the number of physical cores, or 2 if
+that is unknown. If you ask for more workers than \code{parallelly::availableCores()}, you
+get that number and a warning.
 
-Without \code{doFuture}, the plan is set with a warning. Packages that use \code{future} directly,
-such as \code{tune} 2.0 and later, use the plan, but fcflow's own foreach loops do not:
-calls with \code{allow_par = TRUE} and \code{cores > 1} start a PSOCK cluster with \code{doParallel}
-and stop it when the call ends, and other calls run sequentially (see \link{control_fc}).
-}
-
-\subsection{parallel (\code{.method = "parallel"})}{
-\enumerate{
-\item \code{parallel::makeCluster(...)}
-\item Set \code{.libPaths()} on workers.
-\item If \code{future} is installed, \code{future::plan(future::cluster, workers = cl, persistent = TRUE)},
-so that \code{tune} 2.0 and later, which uses \code{future} instead of \code{foreach}, also runs on the
-cluster.
-\item Optional \code{clusterExport} of \code{.export_vars} and loading of \code{.packages}. The \code{.export_vars}
-are also attached on each worker's search path, so futures that clear the workers' global
-environment do not remove them.
-\item \code{doParallel::registerDoParallel(cl)}
-}
-
-If a step fails, the cluster is stopped, foreach returns to sequential processing and
-the previous future plan is restored.
+Without \code{doFuture}, you get the plan and a warning. \code{tune} 2.0 and later uses the
+plan, but fcflow's own loops do not: calls with \code{allow_par = TRUE} and \code{cores > 1}
+start a \code{doParallel} cluster for the call, and other calls run sequentially.
 }
 
 \subsection{spark (\code{.method = "spark"})}{
 
-Requires \code{sparklyr::spark_connect()}; registers foreach via \code{sparklyr::registerDoSpark(...)}.
-\code{.export_vars} and \code{.packages} are ignored with a warning: install packages on the
-Spark workers instead.
+Connect with \code{sparklyr::spark_connect()} first and pass the connection in \code{...}, which goes
+to \code{sparklyr::registerDoSpark()}. \code{.export_vars} and \code{.packages} are ignored with
+a warning: install the packages on the Spark workers instead.
 }
 }
 \examples{
 
-# Starts 2 clusters
+# Start 2 workers
 parallel_start(2)
 
-# Returns to sequential processing
+# Return to sequential processing
 parallel_stop()
 
 

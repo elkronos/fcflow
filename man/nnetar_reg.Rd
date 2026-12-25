@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-nnetar_reg.R
 \name{nnetar_reg}
 \alias{nnetar_reg}
-\title{General Interface for NNETAR Regression Models}
+\title{General interface for NNETAR regression models}
 \usage{
 nnetar_reg(
   mode = "regression",
@@ -16,61 +16,46 @@ nnetar_reg(
 )
 }
 \arguments{
-\item{mode}{A single character string for the type of model.
-The only possible value for this model is "regression".}
+\item{mode}{The model mode. The only value is "regression".}
 
-\item{seasonal_period}{A seasonal frequency. Uses "auto" by default.
-A character phrase of "auto" or time-based phrase of "2 weeks"
-can be used if a date or date-time variable is provided.
+\item{seasonal_period}{The seasonal period: \code{"auto"} (the default), a number of
+rows such as \code{12}, or a time-based phrase such as \code{"1 year"}.
 See Fit Details below.}
 
-\item{non_seasonal_ar}{The order of the non-seasonal auto-regressive (AR) terms. Often denoted "p" in pdq-notation.}
+\item{non_seasonal_ar}{The order of the non-seasonal auto-regressive (AR) terms ("p").}
 
-\item{seasonal_ar}{The order of the seasonal auto-regressive (SAR) terms. Often denoted "P" in PDQ-notation.}
+\item{seasonal_ar}{The order of the seasonal auto-regressive (SAR) terms ("P").}
 
 \item{hidden_units}{An integer for the number of units in the hidden model.}
 
-\item{num_networks}{Number of networks to fit with different random starting weights.
-These are then averaged when producing forecasts.}
+\item{num_networks}{The number of networks to fit, each with different random
+starting weights. The forecast is their average.}
 
 \item{penalty}{A non-negative numeric value for the amount of weight
 decay.}
 
 \item{epochs}{An integer for the number of training iterations.}
 }
+\value{
+A parsnip model specification of class \code{nnetar_reg}.
+}
 \description{
-\code{nnetar_reg()} is a way to generate a \emph{specification} of an NNETAR model
-before fitting and allows the model to be created using
-different packages. Currently the only package is \code{forecast}.
+\code{nnetar_reg()} creates a \emph{specification} of an NNETAR model, a neural network with
+lagged values of the outcome as inputs. Its engine uses the \code{forecast} package.
 }
 \details{
-The data given to the function are not saved and are only used
-to determine the \emph{mode} of the model. For \code{nnetar_reg()}, the
-mode will always be "regression".
-
-The model can be created using the \code{fit()} function using the
-following \emph{engines}:
+Choose an engine with \code{set_engine()}. Without it, the engine is "nnetar":
 \itemize{
-\item "nnetar" (default) - Connects to \code{\link[forecast:nnetar]{forecast::nnetar()}}
+\item "nnetar": \code{\link[forecast:nnetar]{forecast::nnetar()}}
 }
 
-\strong{Main Arguments}
-
-The main arguments (tuning parameters) for the model are the parameters in
-\code{nnetar_reg()} function. These arguments are converted to their specific names at the
-time that the model is fit.
-
-Other options and argument can be
-set using \code{set_engine()} (See Engine Details below).
-
-If parameters need to be modified, \code{update()} can be used
-in lieu of recreating the object from scratch.
+To change the arguments of an existing specification, use \code{update()}.
 }
 \section{Engine Details}{
 
 
-The standardized parameter names in \code{fcflow} can be mapped to their original
-names in each engine:\tabular{ll}{
+The model arguments map to these engine arguments (fcflow defaults in
+parentheses):\tabular{ll}{
    fcflow \tab forecast::nnetar \cr
    seasonal_period \tab ts(frequency) \cr
    non_seasonal_ar \tab p (1) \cr
@@ -82,84 +67,66 @@ names in each engine:\tabular{ll}{
 }
 
 
-Other options can be set using \code{set_engine()}.
+Set other options with \code{set_engine()}.
 
 \strong{nnetar}
 
 The engine uses \code{\link[forecast:nnetar]{forecast::nnetar()}}.
 
-Function Parameters:
+Function parameters:
 
-\if{html}{\out{<div class="sourceCode">}}\preformatted{#> function (y, p, P = 1, size, repeats = 20, xreg = NULL, lambda = NULL, 
-#>     model = NULL, subset = NULL, scale.inputs = TRUE, x = y, ...)
+\if{html}{\out{<div class="sourceCode">}}\preformatted{#> function (y, p, P = 1, size = NULL, repeats = 20, xreg = NULL, lambda = NULL, 
+#>     model = NULL, subset = NULL, scale.inputs = TRUE, parallel = FALSE, 
+#>     num.cores = 2, x = y, ...)
 }\if{html}{\out{</div>}}
 
-Parameter Notes:
+Parameter notes:
 \itemize{
-\item \code{xreg} - This is supplied via the parsnip / fcflow \code{fit()} interface
-(so don't provide this manually). See Fit Details (below).
-\item \code{size} - Is set to 10 by default. This differs from the \code{forecast} implementation
-\item \code{p} and \code{P} - Are set to 1 by default.
-\item \code{maxit} and \code{decay} are \code{nnet::nnet} parameters that are exposed in the \code{nnetar_reg()} interface.
-These are key tuning parameters.
+\item \code{xreg}: Comes from the predictors in \code{fit()}. Do not set it yourself.
+\item \code{size}: 10 by default. \code{forecast::nnetar()} itself derives it from the number of inputs.
+\item \code{p} and \code{P}: 1 by default. \code{forecast::nnetar()} itself selects \code{p} from the data.
+\item \code{maxit} and \code{decay}: Parameters of \code{nnet::nnet()}, set with \code{epochs} and \code{penalty}.
 }
 }
 
 \section{Fit Details}{
 
 
-\strong{Date and Date-Time Variable}
+\strong{Dates}
 
-It's a requirement to have a date or date-time variable as a predictor.
-The \code{fit()} interface accepts date and date-time features and handles them internally.
+Include a date or date-time column as a predictor, for example
+\code{fit(y ~ date)}.
+
+The engine sorts the rows by date and takes them as consecutive periods of
+one series. It warns when dates repeat or when the series skips periods. For
+several series, fit one model per series, for example with \code{\link[=fc_nested_fit]{fc_nested_fit()}}.
+
+\strong{Seasonal period}
+
+Set \code{seasonal_period} to one of:
 \itemize{
-\item \code{fit(y ~ date)}
+\item \code{"auto"}: the usual season of the time scale, such as 12 for monthly
+and 7 for daily data. A series with fewer than three such cycles gets the
+next shorter period (3 for monthly data), or 1 when that is too long as well.
+\item A number of rows, such as \code{12} for a yearly season in monthly data.
+\item A time-based phrase, such as \code{"1 year"} or \code{"12 months"}, which gives 12 for
+monthly data. \code{"daily"}, \code{"weekly"} and \code{"yearly"} also work.
+\item \code{1} or \code{"none"}: no seasonality.
 }
 
-\emph{Seasonal Period Specification}
+\strong{Regressors}
 
-The period can be non-seasonal (\verb{seasonal_period = 1 or "none"}) or
-yearly seasonal (e.g. For monthly time stamps, \code{seasonal_period = 12}, \code{seasonal_period = "12 months"}, or \code{seasonal_period = "yearly"}).
-There are 3 ways to specify:
-\enumerate{
-\item \code{seasonal_period = "auto"}: A seasonal period is selected based on the periodicity of the data (e.g. 12 if monthly)
-\item \code{seasonal_period = 12}: A numeric frequency. For example, 12 is common for monthly data
-\item \code{seasonal_period = "1 year"}: A time-based phrase. For example, "1 year" would convert to 12 for monthly data.
-}
-
-\strong{Univariate (No xregs, Exogenous Regressors):}
-
-For univariate analysis, you must include a date or date-time feature. Simply use:
+Add regressors as predictors next to the date. Both of these calls use
+\code{month.lbl} as a regressor:
 \itemize{
-\item Formula Interface (recommended): \code{fit(y ~ date)} will ignore xreg's.
-\item XY Interface: \code{fit_xy(x = data[,"date"], y = data$y)} will ignore xreg's.
+\item \code{fit(y ~ date + month.lbl, data = data)}
+\item \code{fit_xy(data[, c("date", "month.lbl")], y = data$y)}
 }
 
-\strong{Multivariate (xregs, Exogenous Regressors)}
-
-The \code{xreg} parameter is populated using the \code{fit()} or \code{fit_xy()} function:
-\itemize{
-\item Only \code{factor}, \verb{ordered factor}, and \code{numeric} data will be used as xregs.
-\item Date and Date-time variables are not used as xregs
-\item \code{character} data should be converted to factor.
-}
-
-\emph{Xreg Example:} Suppose you have 3 features:
-\enumerate{
-\item \code{y} (target)
-\item \code{date} (time stamp),
-\item \code{month.lbl} (labeled month as a ordered factor).
-}
-
-The \code{month.lbl} is an exogenous regressor that can be passed to the \code{nnetar_reg()} using
-\code{fit()}:
-\itemize{
-\item \code{fit(y ~ date + month.lbl)} will pass \code{month.lbl} on as an exogenous regressor.
-\item \code{fit_xy(data[,c("date", "month.lbl")], y = data$y)} will pass x, where x is a data frame containing \code{month.lbl}
-and the \code{date} feature. Only \code{month.lbl} will be used as an exogenous regressor.
-}
-
-Note that date or date-time class values are excluded from \code{xreg}.
+Numeric and logical columns enter as they are. The engine converts factor and
+character columns to dummy variables. It leaves out date columns, and columns that
+are constant in the training data. The data you predict on must have the
+same regressor columns.
 }
 
 \examples{
@@ -172,24 +139,22 @@ library(timetk)
 m750 <- m4_monthly \%>\% filter(id == "M750")
 m750
 
-# Split Data 80/20
+# Split data 80/20
 splits <- initial_time_split(m750, prop = 0.8)
 
-# ---- NNETAR ----
+# NNETAR
 
-# Model Spec
+# Model spec
 model_spec <- nnetar_reg() \%>\%
     set_engine("nnetar")
 
-# Fit Spec
+# Fit
 set.seed(123)
 model_fit <- model_spec \%>\%
     fit(log(value) ~ date, data = training(splits))
 model_fit
 
-
-
 }
 \seealso{
-\code{fit.model_spec()}, \code{set_engine()}
+\code{\link[parsnip:fit]{parsnip::fit.model_spec()}}, \code{\link[parsnip:set_engine]{parsnip::set_engine()}}
 }

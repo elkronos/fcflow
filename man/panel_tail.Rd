@@ -2,22 +2,23 @@
 % Please edit documentation in R/fc-recursive.R
 \name{panel_tail}
 \alias{panel_tail}
-\title{Filter the last N rows (Tail) for multiple time series}
+\title{Get the last rows of each time series}
 \usage{
 panel_tail(data, id, n)
 }
 \arguments{
-\item{data}{A data frame}
+\item{data}{A data frame, sorted by date within each series.}
 
-\item{id}{An "id" feature indicating which column differentiates the time series panels}
+\item{id}{The column that identifies the time series, unquoted.}
 
-\item{n}{The number of rows to filter}
+\item{n}{The number of rows to keep per series.}
 }
 \value{
-A data frame
+An ungrouped data frame with the selected rows in their original order.
 }
 \description{
-Filter the last N rows (Tail) for multiple time series
+Returns the last \code{n} rows of each series in panel data. Use it to create the \code{train_tail}
+of a panel model in \code{\link[=recursive]{recursive()}}.
 }
 \examples{
 library(timetk)
@@ -29,6 +30,6 @@ m4_monthly \%>\%
 }
 \seealso{
 \itemize{
-\item \code{\link[=recursive]{recursive()}} - used to generate recursive autoregressive models
+\item \code{\link[=recursive]{recursive()}} - Makes an autoregressive model recursive.
 }
 }

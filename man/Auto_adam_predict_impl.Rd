@@ -11,7 +11,7 @@ Auto_adam_predict_impl(object, new_data, ...)
 
 \item{new_data}{A rectangular data object, such as a data frame.}
 
-\item{...}{Additional arguments passed to \code{smooth::auto.adam()}}
+\item{...}{Additional arguments passed to \code{greybox::forecast()}.}
 }
 \description{
 Bridge prediction function for AUTO ADAM models

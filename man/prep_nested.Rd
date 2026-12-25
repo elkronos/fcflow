@@ -5,7 +5,7 @@
 \alias{extend_timeseries}
 \alias{nest_timeseries}
 \alias{split_nested_timeseries}
-\title{Prepared Nested fcflow Data}
+\title{Prepare nested time series data}
 \usage{
 extend_timeseries(.data, .id_var, .date_var, .length_future, ...)
 
@@ -14,96 +14,89 @@ nest_timeseries(.data, .id_var, .length_future, .length_actual = NULL)
 split_nested_timeseries(.data, .length_test, .length_train = NULL, ...)
 }
 \arguments{
-\item{.data}{A data frame or tibble containing time series data. The data should have:
+\item{.data}{For \code{extend_timeseries()} and \code{nest_timeseries()}, a data frame with:
 \itemize{
-\item identifier (.id_var): Identifying one or more time series groups
-\item date variable (.date_var): A date or date time column
-\item target variable (.value): A column containing numeric values that is to be forecasted
+\item an id column (\code{.id_var}) that identifies the time series
+\item a date or date-time column
+\item a numeric column with the values to forecast
+}
+
+For \code{split_nested_timeseries()}, the result of \code{nest_timeseries()}.}
+
+\item{.id_var}{The id column.}
+
+\item{.date_var}{The date or date-time column.}
+
+\item{.length_future}{How far the future data reach:
+\itemize{
+\item \code{extend_timeseries()}: How far to extend each time series, as a number of rows
+or a time phrase such as \code{"1 year"}.
+\item \code{nest_timeseries()}: The number of rows at the end of each time series that go into
+\code{.future_data}.
 }}
 
-\item{.id_var}{An id column}
+\item{...}{For \code{extend_timeseries()}, more arguments for \code{\link[timetk:future_frame]{timetk::future_frame()}}.
+\code{split_nested_timeseries()} does not use them and warns about any you pass.}
 
-\item{.date_var}{A date or datetime column}
+\item{.length_actual}{Optional. Keeps only this number of the most recent rows in
+\code{.actual_data}. \code{NULL} (default) keeps all of them.}
 
-\item{.length_future}{Varies based on the function:
+\item{.length_test}{The number of rows in the test split.}
+
+\item{.length_train}{Optional. The number of rows in the training split. \code{NULL}
+(default) uses all rows before the test split.}
+}
+\value{
 \itemize{
-\item \code{extend_timeseries()}: Defines how far into the future to extend the
-time series by each time series group.
-\item \code{nest_timeseries()}: Defines which observations should be split into the \code{.future_data}.
-}}
-
-\item{...}{Additional arguments passed to the helper function. See details.}
-
-\item{.length_actual}{Can be used to slice the \code{.actual_data} to a most recent number of observations.}
-
-\item{.length_test}{Defines the length of the test split for evaluation.}
-
-\item{.length_train}{Defines the length of the training split for evaluation.}
+\item \code{extend_timeseries()}: \code{.data} with the future rows added. Columns other than the id
+and the date are \code{NA} in these rows.
+\item \code{nest_timeseries()}: A tibble with one row per series and the columns
+\code{.actual_data} and \code{.future_data}.
+\item \code{split_nested_timeseries()}: \code{.data} with the column \code{.splits} added.
+}
 }
 \description{
-A set of functions to simplify preparation of nested data for
-iterative (nested) forecasting with Nested Model Tables.
+Prepare your data for \code{\link[=fc_nested_fit]{fc_nested_fit()}} in three steps: extend each time series into
+the future, nest the data to one row per series, and split each series into
+training and testing rows.
 }
 \details{
-Preparation of nested time series follows a 3-Step Process:
-\subsection{Step 1: Extend the Time Series}{
+\subsection{Step 1: Extend the time series}{
 
-\code{extend_timeseries()}: A wrapper for \code{\link[timetk:future_frame]{timetk::future_frame()}} that extends a time series
-group-wise into the future.
+\code{extend_timeseries()} sorts the data by date and adds the future dates.
+}
+
+\subsection{Step 2: Nest the time series}{
+
+\code{nest_timeseries()} moves the last \code{.length_future} rows of each series into
+\code{.future_data} and the rows before them into \code{.actual_data}.
+
+It warns in two cases:
 \itemize{
-\item The group column is specified by \code{.id_var}.
-\item The date column is specified by \code{.date_var}.
-\item The length into the future is specified with \code{.length_future}.
-\item The \code{...} are additional parameters that can be passed to \code{\link[timetk:future_frame]{timetk::future_frame()}}
-}
+\item Rows of \code{.future_data} have no missing values. This happens when \code{.length_future} is
+larger than the extension and moves actual data into \code{.future_data}.
+\item An id has no rows left for \code{.actual_data}. The function drops this id.
 }
 
-\subsection{Step 2: Nest the Time Series}{
-
-\code{nest_timeseries()}: A helper for nesting your data into \code{.actual_data} and \code{.future_data}.
-\itemize{
-\item The group column is specified by \code{.id_var}
-\item The \code{.length_future} defines the length of the \code{.future_data}.
-\item The remaining data is converted to the \code{.actual_data}.
-\item The \code{.length_actual} can be used to slice the \code{.actual_data} to a most recent number of observations.
+The result stores the name of the id column in its \code{"id"} attribute.
+Data nested by hand or with upstream modeltime lack this attribute, and
+\code{\link[=split_nested_timeseries]{split_nested_timeseries()}} and \code{\link[=fc_nested_fit]{fc_nested_fit()}} take the first column as the id. They
+stop if that column has more than one row per series, is a list column or has a name
+that starts with a dot. If several columns identify a series, combine them into one
+before you nest.
 }
 
-The result is a "nested data frame". The name of the id column is stored in its
-\code{"id"} attribute. \code{\link[=split_nested_timeseries]{split_nested_timeseries()}} and \code{\link[=fc_nested_fit]{fc_nested_fit()}} find the
-id column by this name, so it does not need to be the first column. Nested data
-without the attribute, such as data nested by hand or with upstream modeltime,
-uses its first column as the id. That column must have one row per
-series, must not be a list column, and its name must not start with a dot;
-otherwise these functions abort. Combine a composite key into one id column
-before nesting by hand.
+\subsection{Step 3: Split the actual data}{
 
-It warns when rows of \code{.future_data} have no missing values, which happens when
-\code{.length_future} is larger than the extension and moves actual data into \code{.future_data},
-and when ids have no rows left for \code{.actual_data}. Those ids are dropped.
-}
+\code{split_nested_timeseries()} uses the last \code{.length_test} rows of \code{.actual_data} for
+testing. Set \code{.length_test} to \code{.length_future} to test over the horizon you forecast.
 
-\subsection{Step 3: Split the Actual Data into Train/Test Splits}{
+An id gets a \code{NULL} split and a warning when \code{.actual_data} has no more than
+\code{.length_test} rows, or when the training split has fewer than 2 rows.
+\code{\link[=fc_nested_fit]{fc_nested_fit()}} then logs an error for each model of that id.
 
-\code{split_nested_timeseries()}: Similar to \code{\link[timetk:time_series_split]{timetk::time_series_split()}}, it generates
-training/testing splits from the \code{.actual_data} column.
-\itemize{
-\item The \code{.length_test} is the primary argument that identifies the size of the
-testing sample. This is typically the same size as the \code{.future_data}.
-\item The \code{.length_train} is an optional size of the training data.
-\item Both are numbers of rows. The test split holds the last rows of \code{.actual_data}.
-\item The \code{...} (dots) are not used. A warning names the arguments passed in them.
-}
-
-An id whose \code{.actual_data} has no more than \code{.length_test} rows, or whose training split
-has fewer than 2 rows, gets a \code{NULL} split and a warning. \code{\link[=fc_nested_fit]{fc_nested_fit()}} logs
-an error for each model of that id.
-}
-
-\subsection{Helpers}{
-
-\code{\link[=extract_nested_train_split]{extract_nested_train_split()}} and \code{\link[=extract_nested_test_split]{extract_nested_test_split()}} are used to simplify extracting
-the training and testing data from the actual data. This can be helpful when making
-preprocessing recipes using the \code{recipes} package.
+To write a preprocessing recipe, get the rows of one series with
+\code{\link[=extract_nested_train_split]{extract_nested_train_split()}} or \code{\link[=extract_nested_test_split]{extract_nested_test_split()}}.
 }
 }
 \examples{
@@ -114,27 +107,27 @@ library(timetk)
 nested_data_tbl <- walmart_sales_weekly \%>\%
     select(id, date = Date, value = Weekly_Sales) \%>\%
 
-    # Step 1: Extends the time series by id
+    # Step 1: Extend each time series into the future
     extend_timeseries(
         .id_var     = id,
         .date_var   = date,
         .length_future = 52
     ) \%>\%
 
-    # Step 2: Nests the time series into .actual_data and .future_data
+    # Step 2: Nest into .actual_data and .future_data
     nest_timeseries(
         .id_var     = id,
         .length_future = 52
     ) \%>\%
 
-    # Step 3: Adds a column .splits that contains training/testing indices
+    # Step 3: Add the column .splits with the training and testing rows
     split_nested_timeseries(
         .length_test = 52
     )
 
 nested_data_tbl
 
-# Helpers: Getting the Train/Test Sets
+# Get the training data of the first series
 extract_nested_train_split(nested_data_tbl, .row_id = 1)
 
 }

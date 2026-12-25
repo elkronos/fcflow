@@ -1,71 +1,57 @@
 # FCFLOW CALIBRATE ----
 
-#' Preparation for forecasting
+#' Calibrate models on out-of-sample data
 #'
-#' Calibration sets the stage for accuracy and forecast confidence
-#' by computing predictions and residuals from out of sample data.
+#' Computes predictions and residuals on data that the models were not trained on.
+#' [fc_accuracy()] uses them for its metrics and [fc_forecast()] for its confidence intervals.
 #'
-#' @param object A fitted model object that is either:
-#' 1. A model table that has been created using [fc_table()]
-#' 2. A workflow that has been fit by `fit.workflow()` or
-#' 3. A parsnip model that has been fit using `fit.model_spec()`
+#' @param object One of:
+#' 1. A Model Table created with [fc_table()]
+#' 2. A fitted workflow
+#' 3. A fitted parsnip model
 #' @param new_data Either:
-#'  - A test data set `tibble` containing future information (timestamps and actual values).
+#'  - A test set: a tibble with dates and actual values.
 #'  - Resamples with several forecast origins, such as those of [timetk::time_series_cv()].
 #'    See Calibrating on Resamples.
-#' @param id A quoted column name containing an identifier column identifying time series that are grouped.
+#' @param id The name of the column that identifies each time series, as a string.
 #' @param quiet Hide errors (`TRUE`, the default), or display them as they occur?
-#' @param ... Not used. Arguments given here are ignored with a warning.
+#' @param ... Not used. `fc_calibrate()` ignores arguments given here, with a warning.
 #'  Interval settings such as `conf_interval` are arguments of [fc_forecast()].
-#' @param control Used with resamples only, for the verbosity and parallel processing of the
-#'  refits. See [control_refit()].
+#' @param control Verbosity and parallel processing of the refits. Used with resamples only.
+#'  See [control_refit()].
 #'
+#' @return A Model Table (`fc_tbl`) with two more columns:
 #'
-#' @return A Model Table (`fc_tbl`) with nested `.calibration_data` added
+#' - `.type`: "Test" for predictions on `new_data`, "Fitted" for the fitted values stored when
+#'   the model was trained, or `NA` for a model that failed.
+#' - `.calibration_data`: A tibble per model with the date column, `.actual`, `.prediction`
+#'   and `.residuals`, plus the `id` column if you give one.
 #'
 #' @details
 #'
-#' The results of calibration are used for:
-#' - __Forecast Confidence Interval Estimation__: The out of sample residual data is used to calculate the
-#'   confidence interval. Refer to [fc_forecast()].
-#' - __Accuracy Calculations:__ The out of sample actual and prediction values are used to calculate
-#'   performance metrics. Refer to [fc_accuracy()]
-#'
-#' The calibration steps include:
-#'
-#' 1. If not a Model Table, objects are converted to Model Tables internally
-#' 2. Two Columns are added:
-#'   - `.type`: Indicates the sample type. This is:
-#'      - "Test" if predicted, or
-#'      - "Fitted" if residuals were stored during modeling.
-#'   - `.calibration_data`:
-#'      - Contains a tibble with Timestamps, Actual Values, Predictions and Residuals
-#'        calculated from `new_data` (Test Data)
-#'      - If `id` is provided, will contain a 5th column that is the identifier variable.
+#' `fc_calibrate()` converts a workflow or parsnip model to a Model Table first. Models that fail
+#' to calibrate stay in the table, with a warning. If all models fail, it stops with an error.
 #'
 #' __Actual Values of Workflows__
 #'
 #' For a workflow, `.actual` is the outcome after the recipe is applied to `new_data`, so
 #' actuals and predictions are on the same scale (for example after `step_log()`).
+#'
 #' Recipe steps that clean the outcome, such as `step_ts_clean()`, imputation or smoothing,
 #' also clean the test actuals, which makes accuracy and intervals look better than they are.
-#' `fc_calibrate()` warns when such steps changed actual values of `new_data`, names
-#' the steps and counts the changed values. Steps that leave the test outcome as it is (for
-#' example imputation when only the training outcome has missing values) do not warn. When
-#' the actual values cannot be compared with `new_data`, the warning says that the steps
-#' can change them. Set `skip = TRUE` on these steps so that only the training data is
-#' processed.
-#' A recipe that reorders the rows (for example `step_arrange()`) returns the calibration
-#' data in its order, and each row keeps its own date and, with `id`, its own identifier.
-#' With `id`, calibration stops with an error when the rows returned by the recipe cannot
-#' be matched to the rows of `new_data` (see Keep Data in [fc_forecast()]).
+#' `fc_calibrate()` then warns, names the steps and counts the changed values. If it cannot
+#' compare the values with `new_data`, it warns that the steps can change them. Set
+#' `skip = TRUE` on these steps to clean only the training data.
+#'
+#' With `id`, a model fails when the recipe removes or reorders rows and `fc_calibrate()` cannot
+#' match them to `new_data` (see Keep Data in [fc_forecast()]).
 #'
 #' __Calibrating on Resamples__
 #'
-#' One test set shows the errors of one forecast. With resamples as `new_data`, each model is
-#' refitted on the analysis rows of every resample, as [fc_refit()] does, and predicts
-#' its assessment rows. This is a backtest, or rolling-origin evaluation. It takes one fit per
-#' model and resample. The models in the table stay as they are.
+#' If you pass resamples as `new_data`, `fc_calibrate()` refits each model on the analysis rows
+#' of every resample, as [fc_refit()] does, and predicts its assessment rows. This backtest
+#' (rolling-origin evaluation) takes one fit per model and resample. The models in the table
+#' stay as they are.
 #'
 #' - `.calibration_data` holds the rows of all resamples, with the columns `.resample` (the
 #'   resample) and `.horizon` (the number of dates ahead, counted within the assessment
@@ -79,19 +65,16 @@
 #' The assessment dates of a resample must come after its analysis dates. A model that fails for
 #' some resamples keeps the others, with a warning.
 #'
-#' Several resamples make intervals more reliable. They do not always pick another or a better
-#' model than one test set does. The errors of resamples that overlap are related, so
-#' many overlapping resamples add less information than their number suggests.
+#' Several resamples make intervals more reliable. They do not always lead you to a better
+#' model than one test set does. Overlapping resamples add less information than their number
+#' suggests, because their errors are related.
 #'
 #' __Calibrating After a Refit__
 #'
-#' A table returned by [fc_refit()] records the first and last date of the refit data.
-#' `fc_calibrate()` warns when `new_data` has dates in that range, because the refit
-#' models were trained on those rows and the residuals are in-sample. For panel data, each
-#' row is compared with the dates of its own series (each value of the character, factor
-#' and whole-number columns of the refit data), so new rows of a series that ended early
-#' do not count.
-#'
+#' `fc_calibrate()` warns when a test set has dates within the data passed to [fc_refit()]: the
+#' refit models were trained on those rows, so the residuals are in-sample. For panel data, it
+#' compares each row with the dates of its own series (each value of the character, factor and
+#' whole-number columns of the refit data).
 #'
 #' @examples
 #' library(dplyr)
@@ -106,33 +89,33 @@
 #' # Split Data 80/20
 #' splits <- initial_time_split(m750, prop = 0.8)
 #'
-#' # --- MODELS ---
+#' # Models
 #'
-#' # Model 1: auto_arima ----
+#' # Model 1: auto_arima
 #' model_fit_arima <- arima_reg() %>%
 #'     set_engine(engine = "auto_arima") %>%
 #'     fit(value ~ date, data = training(splits))
 #'
 #'
-#' # ---- MODEL TABLE ----
+#' # Model table
 #'
 #' models_tbl <- fc_table(
 #'     model_fit_arima
 #' )
 #'
-#' # ---- CALIBRATE ----
+#' # Calibrate
 #'
 #' calibration_tbl <- models_tbl %>%
 #'     fc_calibrate(
 #'         new_data = testing(splits)
 #'     )
 #'
-#' # ---- ACCURACY ----
+#' # Accuracy
 #'
 #' calibration_tbl %>%
 #'     fc_accuracy()
 #'
-#' # ---- FORECAST ----
+#' # Forecast
 #'
 #' calibration_tbl %>%
 #'     fc_forecast(
@@ -140,7 +123,7 @@
 #'         actual_data = m750
 #'     )
 #'
-#' # ---- SEVERAL FORECAST ORIGINS ----
+#' # Several forecast origins
 #'
 #' \donttest{
 #' resamples <- time_series_cv(

@@ -4,28 +4,36 @@
 \alias{parse_index}
 \alias{parse_index_from_data}
 \alias{parse_period_from_index}
-\title{Developer Tools for parsing date and date-time information}
+\title{Find the date column and seasonal period of a data frame}
 \usage{
 parse_index_from_data(data)
 
 parse_period_from_index(data, period)
 }
 \arguments{
-\item{data}{A data frame}
+\item{data}{A data frame with a date or date-time column.}
 
-\item{period}{A period to calculate from the time index. Numeric values are returned as-is.
-"auto" guesses a numeric value from the index. A time-based phrase (e.g. "7 days") calculates
-the number of timestamps that typically occur within the time-based phrase.}
+\item{period}{The period to calculate. One of:
+\itemize{
+\item A number, returned as is.
+\item \code{"auto"}, which picks a period from the time scale of the dates.
+\item A time phrase, such as \code{"7 days"}, which gives the number of rows that a
+window of this length usually holds. \code{"daily"}, \code{"weekly"} and \code{"yearly"}
+stand for \code{"1 day"}, \code{"1 week"} and \code{"1 year"}.
+\item \code{"none"}, which gives 1 (no seasonal period).
+}}
 }
 \value{
 \itemize{
-\item parse_index_from_data(): Returns a tibble containing the date or date-time column.
-\item parse_period_from_index(): Returns the numeric period from a tibble containing the index.
+\item \code{parse_index_from_data()}: A tibble with the first date or date-time column.
+It stops when \code{data} has none.
+\item \code{parse_period_from_index()}: The period as a number.
 }
 }
 \description{
-These functions are designed to assist developers in extending the \code{fcflow}
-package.
+Use these functions when you write the fit function of a new model.
+\code{parse_index_from_data()} finds the date column, and
+\code{parse_period_from_index()} turns a period such as "1 year" into a number of rows.
 }
 \examples{
 library(dplyr)

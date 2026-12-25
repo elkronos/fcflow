@@ -3,18 +3,20 @@
 \docType{data}
 \name{m750_training_resamples}
 \alias{m750_training_resamples}
-\title{The Time Series Cross Validation Resamples the M750 Data (Training Set)}
+\title{Cross-validation resamples of the M750 training data}
 \format{
-An \code{time_series_cv} object with 6 slices of Time Series Cross Validation
-resamples made on the \code{training(m750_splits)}
+A \code{time_series_cv} object with 6 slices. Each slice tests on 24 months. The first
+slice trains on 258 months, and each later slice ends 24 months earlier.
 }
 \usage{
 m750_training_resamples
 }
 \description{
-The Time Series Cross Validation Resamples the M750 Data (Training Set)
+Time series cross-validation resamples of \code{training(m750_splits)}.
 }
 \details{
+This code creates the resamples:
+
 \if{html}{\out{<div class="sourceCode r">}}\preformatted{library(timetk)
 m750_training_resamples <- time_series_cv(
     data        = training(m750_splits),
@@ -29,8 +31,6 @@ m750_training_resamples <- time_series_cv(
 library(rsample)
 
 m750_training_resamples
-
-
 
 }
 \keyword{datasets}

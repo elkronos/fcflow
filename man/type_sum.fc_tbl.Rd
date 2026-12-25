@@ -2,18 +2,17 @@
 % Please edit documentation in R/tibble-type_sum.R
 \name{type_sum.fc_tbl}
 \alias{type_sum.fc_tbl}
-\title{Succinct summary of Model Tables}
+\title{Type label of a Model Table in a tibble}
 \usage{
 \method{type_sum}{fc_tbl}(x)
 }
 \arguments{
-\item{x}{A \code{fc_tbl} object to summarise.}
+\item{x}{A \code{fc_tbl} object.}
 }
 \value{
-A character value.
+The string \code{"fc_tbl"}.
 }
 \description{
-\code{type_sum} controls how objects are shown when inside tibble
-columns.
+Sets the label that tibble shows for a list column of Model Tables.
 }
 \keyword{internal}

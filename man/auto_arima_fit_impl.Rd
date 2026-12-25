@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-arima_reg.R
 \name{auto_arima_fit_impl}
 \alias{auto_arima_fit_impl}
-\title{Low-Level ARIMA function for translating fcflow to forecast}
+\title{Fit an ARIMA model with forecast::auto.arima()}
 \usage{
 auto_arima_fit_impl(
   x,
@@ -18,28 +18,31 @@ auto_arima_fit_impl(
 )
 }
 \arguments{
-\item{x}{A dataframe of xreg (exogenous regressors)}
+\item{x}{A data frame of predictors: a date or date-time column and any regressors}
 
 \item{y}{A numeric vector of values to fit}
 
-\item{period}{A seasonal frequency. Uses "auto" by default. A character phrase
-of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.}
+\item{period}{The seasonal period: \code{"auto"}, a number of rows, or a
+time-based phrase such as \code{"2 weeks"}.}
 
 \item{max.p}{The maximum order of the non-seasonal auto-regressive (AR) terms.}
 
-\item{max.d}{The maximum order of integration for non-seasonal differencing.}
+\item{max.d}{The maximum order of non-seasonal differencing.}
 
 \item{max.q}{The maximum order of the non-seasonal moving average (MA) terms.}
 
 \item{max.P}{The maximum order of the seasonal auto-regressive (SAR) terms.}
 
-\item{max.D}{The maximum order of integration for seasonal differencing.}
+\item{max.D}{The maximum order of seasonal differencing.}
 
 \item{max.Q}{The maximum order of the seasonal moving average (SMA) terms.}
 
-\item{...}{Additional arguments passed to \code{forecast::auto.arima}}
+\item{...}{Additional arguments passed to \code{forecast::auto.arima()}}
+}
+\value{
+An object of class \code{auto_arima_fit_impl}, made with \code{\link[=new_fc_bridge]{new_fc_bridge()}}.
 }
 \description{
-Low-Level ARIMA function for translating fcflow to forecast
+Fit an ARIMA model with forecast::auto.arima()
 }
 \keyword{internal}

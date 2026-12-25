@@ -1,94 +1,46 @@
 # ARIMA BOOST ----
 
-#' General Interface for "Boosted" ARIMA Regression Models
+#' Boosted ARIMA regression models
 #'
-#' `arima_boost()` is a way to generate a _specification_ of a time series model
-#'  that uses boosting to improve modeling errors (residuals) on Exogenous Regressors.
-#'  It works with both "automated" ARIMA (`auto.arima`) and standard ARIMA (`arima`).
-#'  The main algorithms are:
-#'  - Auto ARIMA + XGBoost Errors (engine = `auto_arima_xgboost`, default)
-#'  - ARIMA + XGBoost Errors (engine = `arima_xgboost`)
-#'
+#' `arima_boost()` specifies a model in two stages: an ARIMA model of the series,
+#' then an XGBoost model that uses your regressors to predict the errors of the
+#' ARIMA model. The forecast is the sum of both. You need the `xgboost` package.
 #'
 #' @inheritParams parsnip::boost_tree
-#' @param mode A single character string for the type of model.
-#'  The only possible value for this model is "regression".
+#' @param mode The model mode. The only value is "regression".
 #' @param sample_size A number between 0 and 1 for the proportion of rows
-#'  sampled for each boosting iteration (xgboost `subsample`). When tuned, the
-#'  candidates come from `dials::sample_prop()` with a range of 0.5 to 1.
-#' @param seasonal_period A seasonal frequency. Uses "auto" by default.
-#'  A character phrase of "auto" or time-based phrase of "2 weeks"
-#'  can be used if a date or date-time variable is provided.
+#'  sampled for each boosting iteration (xgboost `subsample`). When you tune it,
+#'  the candidates come from `dials::sample_prop()` with a range of 0.5 to 1.
+#' @param seasonal_period The seasonal period: `"auto"` (the default), a number of
+#'  rows such as `12`, or a time-based phrase such as `"1 year"`.
 #'  See Fit Details below.
-#' @param non_seasonal_ar The order of the non-seasonal auto-regressive (AR) terms. Often denoted "p" in pdq-notation.
-#' @param non_seasonal_differences The order of integration for non-seasonal differencing. Often denoted "d" in pdq-notation.
-#' @param non_seasonal_ma The order of the non-seasonal moving average (MA) terms. Often denoted "q" in pdq-notation.
-#' @param seasonal_ar The order of the seasonal auto-regressive (SAR) terms. Often denoted "P" in PDQ-notation.
-#' @param seasonal_differences The order of integration for seasonal differencing. Often denoted "D" in PDQ-notation.
-#' @param seasonal_ma The order of the seasonal moving average (SMA) terms. Often denoted "Q" in PDQ-notation.
+#' @param non_seasonal_ar The order of the non-seasonal auto-regressive (AR) terms ("p").
+#' @param non_seasonal_differences The order of non-seasonal differencing ("d").
+#' @param non_seasonal_ma The order of the non-seasonal moving average (MA) terms ("q").
+#' @param seasonal_ar The order of the seasonal auto-regressive (SAR) terms ("P").
+#' @param seasonal_differences The order of seasonal differencing ("D").
+#' @param seasonal_ma The order of the seasonal moving average (SMA) terms ("Q").
 #' @param stop_iter The number of iterations without improvement before
-#'   stopping  (`xgboost` only).
-#'
+#'   stopping, at least 2 (`xgboost` only).
 #'
 #' @details
-#' The data given to the function are not saved and are only used
-#'  to determine the _mode_ of the model. For `arima_boost()`, the
-#'  mode will always be "regression".
+#' Choose an engine with `set_engine()`. Without it, the engine is "auto_arima_xgboost":
 #'
-#' The model can be created using the `fit()` function using the
-#'  following _engines_:
+#' - "auto_arima_xgboost": [forecast::auto.arima()] selects the ARIMA orders,
+#'   then [xgboost::xgb.train()] fits the errors
+#' - "arima_xgboost": [forecast::Arima()] fits the orders you give, then
+#'   [xgboost::xgb.train()] fits the errors
 #'
-#'  - "auto_arima_xgboost" (default) - Connects to [forecast::auto.arima()] and
-#'   [xgboost::xgb.train]
-#'  - "arima_xgboost" - Connects to [forecast::Arima()] and
-#'   [xgboost::xgb.train]
+#' To change the arguments of an existing specification, use `update()`.
 #'
-#' __Main Arguments__
-#'
-#' The main arguments (tuning parameters) for the __ARIMA model__ are:
-#'
-#'  - `seasonal_period`: The periodic nature of the seasonality. Uses "auto" by default.
-#'  - `non_seasonal_ar`: The order of the non-seasonal auto-regressive (AR) terms.
-#'  - `non_seasonal_differences`: The order of integration for non-seasonal differencing.
-#'  - `non_seasonal_ma`: The order of the non-seasonal moving average (MA) terms.
-#'  - `seasonal_ar`: The order of the seasonal auto-regressive (SAR) terms.
-#'  - `seasonal_differences`: The order of integration for seasonal differencing.
-#'  - `seasonal_ma`: The order of the seasonal moving average (SMA) terms.
-#'
-#' The main arguments (tuning parameters) for the model __XGBoost model__ are:
-#'
-#'  - `mtry`: The number of predictors that will be
-#'   randomly sampled at each split when creating the tree models.
-#'  - `trees`: The number of trees contained in the ensemble.
-#'  - `min_n`: The minimum number of data points in a node
-#'   that are required for the node to be split further.
-#'  - `tree_depth`: The maximum depth of the tree (i.e. number of
-#'  splits).
-#'  - `learn_rate`: The rate at which the boosting algorithm adapts
-#'   from iteration-to-iteration.
-#'  - `loss_reduction`: The reduction in the loss function required
-#'   to split further.
-#'  - `sample_size`: The proportion of rows exposed to the fitting routine.
-#'  - `stop_iter`: The number of iterations without improvement before
-#'   stopping.
-#'
-#'
-#' These arguments are converted to their specific names at the
-#'  time that the model is fit.
-#'
-#' Other options and argument can be
-#'  set using `set_engine()` (See Engine Details below).
-#'
-#' If parameters need to be modified, `update()` can be used
-#'  in lieu of recreating the object from scratch.
-#'
+#' @return A parsnip model specification of class `arima_boost`.
 #'
 #' @section Engine Details:
 #'
-#' The standardized parameter names in `fcflow` can be mapped to their original
-#' names in each engine:
+#' The arguments of `arima_boost()` map to these engine arguments
+#' (engine defaults in parentheses):
 #'
-#' Model 1: ARIMA:
+#' Model 1, ARIMA:
 #'
 #' ```{r echo = FALSE}
 #' # parsnip::convert_args("arima_reg")
@@ -100,7 +52,7 @@
 #' ) %>% knitr::kable()
 #' ```
 #'
-#' Model 2: XGBoost:
+#' Model 2, XGBoost:
 #'
 #' ```{r echo = FALSE}
 #' # parsnip::convert_args("arima_boost")
@@ -109,16 +61,19 @@
 #'     "tree_depth", "max_depth (6)",
 #'     "trees", "nrounds (15)",
 #'     "learn_rate", "eta (0.3)",
-#'     "mtry", "colsample_bynode (1)",
+#'     "mtry", "colsample_bynode (all columns)",
 #'     "min_n", "min_child_weight (1)",
 #'     "loss_reduction", "gamma (0)",
 #'     "sample_size", "subsample (1)",
-#'     "stop_iter", "early_stop"
+#'     "stop_iter", "early_stopping_rounds (none)"
 #' ) %>% knitr::kable()
 #' ```
 #'
+#' `mtry` is a number of columns. To give a proportion, add `counts = FALSE` in
+#' `set_engine()`.
 #'
-#' Other options can be set using `set_engine()`.
+#' With the `auto_arima_xgboost` engine, the ARIMA orders you set are upper
+#' limits. `auto.arima()` selects the orders of the model within them.
 #'
 #' __Options for the ARIMA stage__
 #'
@@ -127,6 +82,7 @@
 #' passed to `forecast::auto.arima()` or `forecast::Arima()`, for example
 #' `set_engine("arima_xgboost", arima_args = list(method = "ML", optim.control = list(maxit = 500)))`.
 #' A value in `arima_args` takes precedence over an engine argument of the same name.
+#'
 #' `arima_args` cannot set the series (`y`, `x`), the regressors (`xreg`, which go to
 #' XGBoost) or the orders that the model specification sets (`order` and `seasonal`
 #' for `forecast::Arima()`, `max.p` to `max.Q` for `forecast::auto.arima()`).
@@ -135,82 +91,58 @@
 #' `forecast::Arima()`. The `arima` engine of [arima_reg()] uses `"ML"`; to match it, use
 #' `arima_args = list(method = "ML")`.
 #'
-#' __auto_arima_xgboost (default engine)__
+#' __Engine functions__
 #'
-#' Model 1: Auto ARIMA (`forecast::auto.arima`):
 #' ```{r echo = FALSE}
 #' str(forecast::auto.arima)
 #' ```
 #'
-#' Parameter Notes:
-#' - All values of nonseasonal pdq and seasonal PDQ are maximums.
-#'  The `auto.arima` will select a value using these as an upper limit.
-#' - `xreg` - This should not be used since XGBoost will be doing the regression
-#'
-#' Model 2: XGBoost (`xgboost::xgb.train`):
 #' ```{r echo = FALSE}
 #' str(xgboost::xgb.train)
 #' ```
 #'
-#' Parameter Notes:
-#' - XGBoost uses a `params = list()` to capture.
-#'  Parsnip / fcflow automatically sends any args provided as `...` inside of `set_engine()` to
-#'  the `params = list(...)`.
-#'
-#'
+#' fcflow puts the XGBoost parameters you give in `set_engine()` into the
+#' `params` list of `xgb.train()`.
 #'
 #' @section Fit Details:
 #'
-#' __Date and Date-Time Variable__
+#' __Dates__
 #'
-#' It's a requirement to have a date or date-time variable as a predictor.
-#' The `fit()` interface accepts date and date-time features and handles them internally.
+#' Include a date or date-time column as a predictor, for example
+#' `fit(y ~ date)`. The engine sorts the rows by date and takes them as
+#' consecutive periods of one series. It warns when dates repeat or when the
+#' series skips periods.
+#' `fit()` with a formula drops the rows with a missing outcome.
 #'
-#' - `fit(y ~ date)`
+#' __Seasonal period__
 #'
-#' _Seasonal Period Specification_
+#' Set `seasonal_period` to one of:
 #'
-#' The period can be non-seasonal (`seasonal_period = 1`) or seasonal (e.g. `seasonal_period = 12` or `seasonal_period = "12 months"`).
-#' There are 3 ways to specify:
+#' - `"auto"`: the usual season of the time scale, such as 12 for monthly
+#'    and 7 for daily data. A series with fewer than three such cycles gets the
+#'    next shorter period (3 for monthly data), or 1 when that is too long as well.
+#' - A number of rows, such as `12` for a yearly season in monthly data.
+#' - A time-based phrase, such as `"1 year"` or `"12 months"`, which gives 12 for
+#'    monthly data. `"daily"`, `"weekly"` and `"yearly"` also work.
+#' - `1` or `"none"`: no seasonality.
 #'
-#' 1. `seasonal_period = "auto"`: A period is selected based on the periodicity of the data (e.g. 12 if monthly)
-#' 2. `seasonal_period = 12`: A numeric frequency. For example, 12 is common for monthly data
-#' 3. `seasonal_period = "1 year"`: A time-based phrase. For example, "1 year" would convert to 12 for monthly data.
+#' __Regressors (xregs)__
 #'
+#' XGBoost uses the regressors; the ARIMA stage does not. Add them as predictors
+#' next to the date. Without regressors, the engine fits the ARIMA model alone.
 #'
-#' __Univariate (No xregs, Exogenous Regressors):__
+#' - Numeric and logical columns enter as they are. The engine converts
+#'    factors, ordered factors and character columns to dummy variables.
+#' - It leaves out date and date-time columns, and columns that are constant
+#'    in the training data.
+#' - The data you predict on must have the same regressor columns.
 #'
-#' For univariate analysis, you must include a date or date-time feature. Simply use:
+#' For example, both of these calls use `month.lbl` as a regressor:
 #'
-#'  - Formula Interface (recommended): `fit(y ~ date)` will ignore xreg's.
-#'  - XY Interface: `fit_xy(x = data[,"date"], y = data$y)` will ignore xreg's.
+#' - `fit(y ~ date + month.lbl, data = data)`
+#' - `fit_xy(data[, c("date", "month.lbl")], y = data$y)`
 #'
-#' __Multivariate (xregs, Exogenous Regressors)__
-#'
-#'  The `xreg` parameter is populated using the `fit()` or `fit_xy()` function:
-#'
-#'  - Only `factor`, `ordered factor`, and `numeric` data will be used as xregs.
-#'  - Date and Date-time variables are not used as xregs
-#'  - `character` data should be converted to factor.
-#'
-#'  _Xreg Example:_ Suppose you have 3 features:
-#'
-#'  1. `y` (target)
-#'  2. `date` (time stamp),
-#'  3. `month.lbl` (labeled month as a ordered factor).
-#'
-#'  The `month.lbl` is an exogenous regressor that can be passed to the `arima_boost()` using
-#'  `fit()`:
-#'
-#'  - `fit(y ~ date + month.lbl)` will pass `month.lbl` on as an exogenous regressor.
-#'  - `fit_xy(data[,c("date", "month.lbl")], y = data$y)` will pass x, where x is a data frame containing `month.lbl`
-#'   and the `date` feature. Only `month.lbl` will be used as an exogenous regressor.
-#'
-#'  Note that date or date-time class values are excluded from `xreg`.
-#'
-#'
-#'
-#' @seealso `fit.model_spec()`, `set_engine()`
+#' @seealso [parsnip::fit.model_spec()], [parsnip::set_engine()]
 #'
 #' @examplesIf rlang::is_installed("xgboost")
 #' \donttest{
@@ -223,15 +155,15 @@
 #' # Data
 #' m750 <- m4_monthly %>% filter(id == "M750")
 #'
-#' # Split Data 90/10
+#' # Split the data 90/10
 #' splits <- initial_time_split(m750, prop = 0.9)
 #'
-#' # MODEL SPEC ----
+#' # Model specification
 #'
-#' # Set engine and boosting parameters
+#' # Set the ARIMA orders, boosting parameters and engine
 #' model_spec <- arima_boost(
 #'
-#'     # ARIMA args
+#'     # ARIMA arguments
 #'     seasonal_period = 12,
 #'     non_seasonal_ar = 0,
 #'     non_seasonal_differences = 1,
@@ -240,21 +172,20 @@
 #'     seasonal_differences = 1,
 #'     seasonal_ma     = 1,
 #'
-#'     # XGBoost Args
+#'     # XGBoost arguments
 #'     tree_depth = 6,
 #'     learn_rate = 0.1
 #' ) %>%
 #'     set_engine(engine = "arima_xgboost")
 #'
-#' # FIT ----
+#' # Fit
 #'
-#' # Boosting - Happens by adding numeric date and month features
+#' # The numeric date and the month are the regressors for XGBoost
 #' model_fit_boosted <- model_spec %>%
 #'     fit(value ~ date + as.numeric(date) + month(date, label = TRUE),
 #'         data = training(splits))
 #' model_fit_boosted
 #' }
-#'
 #'
 #' @export
 arima_boost <- function(mode = "regression", seasonal_period = NULL,
@@ -294,7 +225,7 @@ arima_boost <- function(mode = "regression", seasonal_period = NULL,
         eng_args = NULL,
         mode     = mode,
         method   = NULL,
-        engine   = NULL
+        engine   = "auto_arima_xgboost"
     )
 
 }
@@ -394,42 +325,40 @@ translate.arima_boost <- function(x, engine = x$engine, ...) {
 
 # FIT BRIDGE - AUTO ARIMA ----
 
-#' Bridge ARIMA-XGBoost Modeling function
+#' Fit an auto ARIMA model with XGBoost errors
 #'
 #' @inheritParams forecast::auto.arima
 #' @inheritParams parsnip::xgb_train
-#' @param x A dataframe of xreg (exogenous regressors)
+#' @param x A data frame of predictors: a date or date-time column and any regressors,
+#'  which go to XGBoost
 #' @param y A numeric vector of values to fit
-#' @param period A seasonal frequency. Uses "auto" by default. A character phrase
-#'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
+#' @param period The seasonal period: `"auto"`, a number of rows, or a
+#'  time-based phrase such as `"2 weeks"`.
 #' @param max.p The maximum order of the non-seasonal auto-regressive (AR) terms.
-#' @param max.d The maximum order of integration for non-seasonal differencing.
+#' @param max.d The maximum order of non-seasonal differencing.
 #' @param max.q The maximum order of the non-seasonal moving average (MA) terms.
 #' @param max.P The maximum order of the seasonal auto-regressive (SAR) terms.
-#' @param max.D The maximum order of integration for seasonal differencing.
+#' @param max.D The maximum order of seasonal differencing.
 #' @param max.Q The maximum order of the seasonal moving average (SMA) terms.
-#' @param max_depth An integer for the maximum depth of the tree.
-#' @param nrounds An integer for the number of boosting iterations.
-#' @param eta A numeric value between zero and one to control the learning rate.
-#' @param colsample_bytree Subsampling proportion of columns.
-#' @param min_child_weight A numeric value for the minimum sum of instance
-#'  weights needed in a child to continue to split.
-#' @param gamma A number for the minimum loss reduction required to make a
-#'  further partition on a leaf node of the tree
-#' @param subsample Subsampling proportion of rows.
-#' @param validation A positive number. If on `[0, 1)` the value, `validation`
-#' is a random proportion of data in `x` and `y` that are used for performance
-#' assessment and potential early stopping. If 1 or greater, it is the _number_
-#' of training set samples use for these purposes.
-#' @param early_stop An integer or `NULL`. If not `NULL`, it is the number of
-#' training iterations without improvement before stopping. If `validation` is
-#' used, performance is base on the validation set; otherwise the training set
-#' is used.
+#' @param max_depth The maximum depth of each tree.
+#' @param nrounds The number of boosting iterations.
+#' @param eta The learning rate, between 0 and 1.
+#' @param colsample_bytree The number of columns sampled for each tree, or a
+#'  proportion with `counts = FALSE`. `NULL` uses all columns.
+#' @param min_child_weight The minimum sum of instance weights a child node
+#'  needs for a split.
+#' @param gamma The minimum loss reduction needed to split a leaf node.
+#' @param subsample The proportion of rows sampled for each iteration.
+#' @param validation The proportion of rows, at least 0 and below 1, held out at
+#'  random to assess performance for early stopping.
+#' @param early_stop `NULL`, or the number of iterations without improvement
+#'  before training stops (at least 2). Performance comes from the validation
+#'  set, or from the training set when `validation` is 0.
 #' @param arima_args A named list of other arguments for `forecast::auto.arima()`.
 #'  They take precedence over the arguments above of the same name.
-#' @param ... Other options to pass to `xgb.train`.
-#' @param ... Additional arguments passed to `xgboost::xgb.train`
+#' @param ... Additional arguments passed to `xgboost::xgb.train()`
 #'
+#' @return An object of class `auto_arima_xgboost_fit_impl`, made with [new_fc_bridge()].
 #'
 #' @keywords internal
 #' @export
@@ -694,40 +623,40 @@ print_xgboost_call <- function(model) {
 
 # FIT BRIDGE - STANDARD ARIMA ----
 
-#' Bridge ARIMA-XGBoost Modeling function
+#' Fit an ARIMA model with XGBoost errors
 #'
 #' @inheritParams forecast::Arima
 #' @inheritParams parsnip::xgb_train
-#' @param x A dataframe of xreg (exogenous regressors)
+#' @param x A data frame of predictors: a date or date-time column and any regressors,
+#'  which go to XGBoost
 #' @param y A numeric vector of values to fit
-#' @param period A seasonal frequency. Uses "auto" by default. A character phrase
-#'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
+#' @param period The seasonal period: `"auto"`, a number of rows, or a
+#'  time-based phrase such as `"2 weeks"`.
 #' @param p The order of the non-seasonal auto-regressive (AR) terms.
-#' @param d The order of integration for non-seasonal differencing.
+#' @param d The order of non-seasonal differencing.
 #' @param q The order of the non-seasonal moving average (MA) terms.
 #' @param P The order of the seasonal auto-regressive (SAR) terms.
-#' @param D The order of integration for seasonal differencing.
+#' @param D The order of seasonal differencing.
 #' @param Q The order of the seasonal moving average (SMA) terms.
-#' @param max_depth An integer for the maximum depth of the tree.
-#' @param nrounds An integer for the number of boosting iterations.
-#' @param eta A numeric value between zero and one to control the learning rate.
-#' @param colsample_bytree Subsampling proportion of columns.
-#' @param min_child_weight A numeric value for the minimum sum of instance
-#'  weights needed in a child to continue to split.
-#' @param gamma A number for the minimum loss reduction required to make a
-#'  further partition on a leaf node of the tree
-#' @param subsample Subsampling proportion of rows.
-#' @param validation A positive number. If on `[0, 1)` the value, `validation`
-#' is a random proportion of data in `x` and `y` that are used for performance
-#' assessment and potential early stopping. If 1 or greater, it is the _number_
-#' of training set samples use for these purposes.
-#' @param early_stop An integer or `NULL`. If not `NULL`, it is the number of
-#' training iterations without improvement before stopping. If `validation` is
-#' used, performance is base on the validation set; otherwise the training set
-#' is used.
+#' @param max_depth The maximum depth of each tree.
+#' @param nrounds The number of boosting iterations.
+#' @param eta The learning rate, between 0 and 1.
+#' @param colsample_bytree The number of columns sampled for each tree, or a
+#'  proportion with `counts = FALSE`. `NULL` uses all columns.
+#' @param min_child_weight The minimum sum of instance weights a child node
+#'  needs for a split.
+#' @param gamma The minimum loss reduction needed to split a leaf node.
+#' @param subsample The proportion of rows sampled for each iteration.
+#' @param validation The proportion of rows, at least 0 and below 1, held out at
+#'  random to assess performance for early stopping.
+#' @param early_stop `NULL`, or the number of iterations without improvement
+#'  before training stops (at least 2). Performance comes from the validation
+#'  set, or from the training set when `validation` is 0.
 #' @param arima_args A named list of other arguments for `forecast::Arima()`.
 #'  They take precedence over the arguments above of the same name.
-#' @param ... Additional arguments passed to `xgboost::xgb.train`
+#' @param ... Additional arguments passed to `xgboost::xgb.train()`
+#'
+#' @return An object of class `arima_xgboost_fit_impl`, made with [new_fc_bridge()].
 #'
 #' @keywords internal
 #' @export
@@ -923,10 +852,12 @@ predict.arima_xgboost_fit_impl <- function(object, new_data, ...) {
 
 
 
-#' Bridge prediction Function for ARIMA-XGBoost Models
+#' Predict from a boosted ARIMA model
 #'
 #' @inheritParams parsnip::predict.model_fit
-#' @param ... Additional arguments passed to `predict.xgb.Booster()`
+#' @param ... Additional arguments passed to the `predict()` method of the XGBoost model
+#'
+#' @return A numeric vector with one prediction per row of `new_data`.
 #'
 #' @keywords internal
 #' @export

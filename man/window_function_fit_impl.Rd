@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-window_reg.R
 \name{window_function_fit_impl}
 \alias{window_function_fit_impl}
-\title{Low-Level Window Forecast}
+\title{Low-level window fit function}
 \usage{
 window_function_fit_impl(
   x,
@@ -14,22 +14,22 @@ window_function_fit_impl(
 )
 }
 \arguments{
-\item{x}{A dataframe of xreg (exogenous regressors)}
+\item{x}{A data frame of predictors, including a date or date-time column.}
 
-\item{y}{A numeric vector of values to fit}
+\item{y}{A numeric vector of values to fit.}
 
-\item{id}{An optional ID feature to identify different time series. Should be a quoted name.}
+\item{id}{The name of the column that identifies each series, as a string, or \code{NULL}.}
 
-\item{window_size}{The period to apply the window function to. A single
-whole number of at least 1, \code{Inf} or \code{"all"} (the full data set), or a
-time-based phrase such as \code{"12 months"}.}
+\item{window_size}{The number of observations in the window: a single whole number of
+at least 1, \code{Inf} or \code{"all"} (the full data set), or a time-based phrase such as
+\code{"12 months"}.}
 
-\item{window_function}{A function to apply to the window. The default is \code{mean()}.}
+\item{window_function}{A function or formula to apply to the window. The default is \code{mean()}.}
 
-\item{...}{Additional arguments for the \code{window_function}. For example, it's
-common to pass \code{na.rm = TRUE} for the mean forecast.}
+\item{...}{Additional arguments for \code{window_function}, for example \code{na.rm = TRUE}
+for \code{mean()}.}
 }
 \description{
-Low-Level Window Forecast
+Low-level window fit function
 }
 \keyword{internal}

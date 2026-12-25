@@ -2,16 +2,17 @@
 % Please edit documentation in R/utils-parsnip-helpers.R
 \name{pull_parsnip_preprocessor}
 \alias{pull_parsnip_preprocessor}
-\title{Pulls the Formula from a Fitted Parsnip Model Object}
+\title{Get the formula of a fitted parsnip model}
 \usage{
 pull_parsnip_preprocessor(object)
 }
 \arguments{
-\item{object}{A fitted parsnip model \code{model_fit} object}
+\item{object}{A fitted parsnip model (class \code{model_fit}).}
 }
 \value{
-A formula using \code{stats::formula()}
+The formula the model was fitted with. The function stops when the fitted
+model does not store one. Use a workflow for such a model.
 }
 \description{
-Pulls the Formula from a Fitted Parsnip Model Object
+Get the formula of a fitted parsnip model
 }

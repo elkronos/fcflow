@@ -1,17 +1,19 @@
-#' Tuning Parameters for NNETAR Models
+#' Tuning parameters for NNETAR models
+#'
+#' `num_networks()` creates a `dials` parameter for tuning [nnetar_reg()]. The other
+#' arguments of the model use parameters from the functions under See Also.
 #'
 #' @inheritParams dials::epochs
 #'
+#' @return A `dials` parameter.
+#'
 #' @details
-#' The main parameters for NNETAR models are:
-#'
-#' - `non_seasonal_ar`: Number of non-seasonal auto-regressive (AR) lags. Often denoted "p" in pdq-notation.
-#' - `seasonal_ar`: Number of seasonal auto-regressive (SAR) lags. Often denoted "P" in PDQ-notation.
-#' - `hidden_units`: An integer for the number of units in the hidden model.
-#' - `num_networks`: Number of networks to fit with different random starting weights. These are then averaged when producing forecasts.
-#' - `penalty`: A non-negative numeric value for the amount of weight decay.
-#' - `epochs`: An integer for the number of training iterations.
-#'
+#' - `non_seasonal_ar`: The number of non-seasonal auto-regressive (AR) lags, "p" in pdq-notation.
+#' - `seasonal_ar`: The number of seasonal auto-regressive (SAR) lags, "P" in PDQ-notation.
+#' - `hidden_units`: The number of units in the hidden layer.
+#' - `num_networks`: The number of networks to fit, each with different random starting weights. The forecast is their average.
+#' - `penalty`: The weight decay, a non-negative number.
+#' - `epochs`: The number of training iterations.
 #'
 #' @seealso
 #' [non_seasonal_ar()], [seasonal_ar()], [dials::hidden_units()], [dials::penalty()], [dials::epochs()]

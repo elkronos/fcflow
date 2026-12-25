@@ -2,15 +2,18 @@
 % Please edit documentation in R/utils-is_fc.R
 \name{is_fc_model}
 \alias{is_fc_model}
-\title{Test if object contains a fitted fcflow model}
+\title{Test if an object contains a fitted fcflow model}
 \usage{
 is_fc_model(object)
 }
 \arguments{
-\item{object}{An object to detect if contains a fitted fcflow model}
+\item{object}{The object to test.}
+}
+\value{
+\code{TRUE} for a trained workflow or a fitted parsnip model that contains a model
+from fcflow, otherwise \code{FALSE}.
 }
 \description{
-This function returns \code{TRUE} for trained workflows and parsnip objects
-that contain fcflow models
+Test if an object contains a fitted fcflow model
 }
 \keyword{internal}

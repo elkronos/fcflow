@@ -1,16 +1,23 @@
-#' Developer Tools for parsing date and date-time information
+#' Find the date column and seasonal period of a data frame
 #'
-#' These functions are designed to assist developers in extending the `fcflow`
-#' package.
+#' Use these functions when you write the fit function of a new model.
+#' `parse_index_from_data()` finds the date column, and
+#' `parse_period_from_index()` turns a period such as "1 year" into a number of rows.
 #'
-#' @param data A data frame
-#' @param period A period to calculate from the time index. Numeric values are returned as-is.
-#'  "auto" guesses a numeric value from the index. A time-based phrase (e.g. "7 days") calculates
-#'  the number of timestamps that typically occur within the time-based phrase.
+#' @param data A data frame with a date or date-time column.
+#' @param period The period to calculate. One of:
+#'
+#'  - A number, returned as is.
+#'  - `"auto"`, which picks a period from the time scale of the dates.
+#'  - A time phrase, such as `"7 days"`, which gives the number of rows that a
+#'    window of this length usually holds. `"daily"`, `"weekly"` and `"yearly"`
+#'    stand for `"1 day"`, `"1 week"` and `"1 year"`.
+#'  - `"none"`, which gives 1 (no seasonal period).
 #'
 #' @return
-#' - parse_index_from_data(): Returns a tibble containing the date or date-time column.
-#' - parse_period_from_index(): Returns the numeric period from a tibble containing the index.
+#' - `parse_index_from_data()`: A tibble with the first date or date-time column.
+#'   It stops when `data` has none.
+#' - `parse_period_from_index()`: The period as a number.
 #'
 #' @examples
 #' library(dplyr)

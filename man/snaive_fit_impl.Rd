@@ -2,22 +2,23 @@
 % Please edit documentation in R/parsnip-naive_reg.R
 \name{snaive_fit_impl}
 \alias{snaive_fit_impl}
-\title{Low-Level SNAIVE Forecast}
+\title{Low-level SNAIVE fit function}
 \usage{
 snaive_fit_impl(x, y, id = NULL, seasonal_period = "auto", ...)
 }
 \arguments{
-\item{x}{A dataframe of xreg (exogenous regressors)}
+\item{x}{A data frame of predictors, including a date or date-time column.}
 
-\item{y}{A numeric vector of values to fit}
+\item{y}{A numeric vector of values to fit.}
 
-\item{id}{An optional ID feature to identify different time series. Should be a quoted name.}
+\item{id}{The name of the column that identifies each series, as a string, or \code{NULL}.}
 
-\item{seasonal_period}{The seasonal period to forecast into the future}
+\item{seasonal_period}{The seasonal period: \code{"auto"}, a number of rows, or a
+time-based phrase such as \code{"2 weeks"}.}
 
-\item{...}{Not currently used}
+\item{...}{Not used.}
 }
 \description{
-Low-Level SNAIVE Forecast
+Low-level SNAIVE fit function
 }
 \keyword{internal}

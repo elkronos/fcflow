@@ -3,37 +3,29 @@
 
 # COMBINING MODEL TABLES -----
 
-#' Combine multiple Model Tables into a single Model Table
+#' Combine Model Tables
 #'
-#' @param ... Multiple Model Tables (class `fc_tbl`)
+#' Combines several Model Tables into one and numbers the models again, so that each model has
+#' its own `.model_id`.
+#'
+#' @param ... Model Tables (class `fc_tbl`).
+#'
+#' @return A Model Table with the columns `.model_id`, `.model` and `.model_desc`.
 #'
 #' @details
-#' This function combines multiple Model Tables.
+#' `combine_fc_tables()` removes the `.type` and `.calibration_data` columns of calibrated
+#' tables, with a message. Run [fc_calibrate()] on the combined table to calibrate it again.
 #'
-#'  - The `.model_id` will automatically be renumbered to ensure
-#' each model has a unique ID.
-#'  - Only the `.model_id`, `.model`, and `.model_desc` columns will be returned.
-#'
-#' __Re-Training Models on the Same Datasets__
-#'
-#' One issue can arise if your models are trained on different datasets.
-#' If your models have been trained on different datasets, you can run
-#' [fc_refit()] to train all models on the same data.
-#'
-#' __Re-Calibrating Models__
-#'
-#' If your data has been calibrated using [fc_calibrate()],
-#' the `.test` and `.calibration_data` columns will be removed.
-#' To re-calibrate, simply run [fc_calibrate()] on the newly
-#' combined Model Table.
+#' If you trained the models on different datasets, run [fc_refit()] to train them all on the
+#' same data.
 #'
 #' @seealso
-#' - [combine_fc_tables()]: Combine 2 or more Model Tables together
-#' - [add_fc_model()]: Adds a new row with a new model to a Model Table
-#' - [drop_fc_model()]: Drop one or more models from a Model Table
-#' - [update_model_description()]: Updates a description for a model inside a Model Table
-#' - [update_fc_model()]: Updates a model inside a Model Table
-#' - [pluck_fc_model()]: Extracts a model from a Model Table
+#' - [combine_fc_tables()]: Combine Model Tables
+#' - [add_fc_model()]: Add a model to a Model Table
+#' - [drop_fc_model()]: Drop models from a Model Table
+#' - [update_model_description()]: Change the description of a model
+#' - [update_fc_model()]: Replace a model
+#' - [pluck_fc_model()]: Extract a model
 #'
 #' @examples
 #' library(parsnip)
@@ -109,20 +101,25 @@ combine_fc_tables <- function(...) {
 
 # ADD MODEL -----
 
-#' Add a Model into a Model Table
+#' Add a model to a Model Table
 #'
-#' @param object Multiple Model Tables (class `fc_tbl`)
-#' @param model A model of class `model_fit` or a fitted `workflow` object
+#' Adds a fitted model as a new row, using [combine_fc_tables()]. This numbers the models again
+#' and removes any calibration data, so run [fc_calibrate()] afterwards.
+#'
+#' @param object A Model Table (class `fc_tbl`).
+#' @param model A fitted parsnip model (`model_fit`) or `workflow`.
 #' @param location Where to add the model. Either "top" or "bottom". Default: "bottom".
 #'  Any other value is an error.
 #'
+#' @return A Model Table with the columns `.model_id`, `.model` and `.model_desc`.
+#'
 #' @seealso
-#' - [combine_fc_tables()]: Combine 2 or more Model Tables together
-#' - [add_fc_model()]: Adds a new row with a new model to a Model Table
-#' - [drop_fc_model()]: Drop one or more models from a Model Table
-#' - [update_model_description()]: Updates a description for a model inside a Model Table
-#' - [update_fc_model()]: Updates a model inside a Model Table
-#' - [pluck_fc_model()]: Extracts a model from a Model Table
+#' - [combine_fc_tables()]: Combine Model Tables
+#' - [add_fc_model()]: Add a model to a Model Table
+#' - [drop_fc_model()]: Drop models from a Model Table
+#' - [update_model_description()]: Change the description of a model
+#' - [update_fc_model()]: Replace a model
+#' - [pluck_fc_model()]: Extract a model
 #'
 #' @examples
 #' \donttest{
@@ -157,18 +154,23 @@ add_fc_model <- function(object, model, location = "bottom") {
 
 # DROP MODEL -----
 
-#' Drop a Model from a Model Table
+#' Drop models from a Model Table
 #'
-#' @param object A Model Table (class `fc_tbl`)
-#' @param .model_id A numeric value matching the .model_id that you want to drop
+#' Removes one or more models by ID. The other models keep their IDs and calibration data.
+#'
+#' @param object A Model Table (class `fc_tbl`).
+#' @param .model_id One or more numbers matching the `.model_id` of the models to drop.
+#'  `drop_fc_model()` ignores an ID that is not in the table.
+#'
+#' @return The Model Table without the dropped models.
 #'
 #' @seealso
-#' - [combine_fc_tables()]: Combine 2 or more Model Tables together
-#' - [add_fc_model()]: Adds a new row with a new model to a Model Table
-#' - [drop_fc_model()]: Drop one or more models from a Model Table
-#' - [update_model_description()]: Updates a description for a model inside a Model Table
-#' - [update_fc_model()]: Updates a model inside a Model Table
-#' - [pluck_fc_model()]: Extracts a model from a Model Table
+#' - [combine_fc_tables()]: Combine Model Tables
+#' - [add_fc_model()]: Add a model to a Model Table
+#' - [drop_fc_model()]: Drop models from a Model Table
+#' - [update_model_description()]: Change the description of a model
+#' - [update_fc_model()]: Replace a model
+#' - [pluck_fc_model()]: Extract a model
 #'
 #' @examples
 #' \donttest{
@@ -196,31 +198,33 @@ drop_fc_model <- function(object, .model_id) {
 
 # UPDATE MODEL ----
 
-#' Update the model by model id in a Model Table
+#' Replace a model in a Model Table
 #'
+#' Replaces the model with the given ID, and its description, with a new fitted model.
 #'
-#' @param object A Model Table
-#' @param .model_id A single number matching the `.model_id` of the model to update.
-#'  An id that is not in the table is an error.
-#' @param .new_model A fitted workflow, model_fit, or fc_ensemble object
+#' @param object A Model Table.
+#' @param .model_id A single number matching the `.model_id` of the model to replace.
+#'  An ID that is not in the table is an error.
+#' @param .new_model A fitted `workflow`, `model_fit` or `fc_ensemble` object.
+#'
+#' @return The updated Model Table.
 #'
 #' @details
-#' If the Model Table is calibrated, the calibration of the replaced model
-#' belongs to the old model. Its `.type` is set to `NA`, the `.prediction` and
-#' `.residuals` columns of its `.calibration_data` are set to `NA`, and a message
-#' asks you to run [fc_calibrate()] again. The time index and actual values
-#' of the calibration data are kept, so [fc_forecast()] still forecasts
-#' the model over the calibration window or with `h`. Until you calibrate again,
-#' [fc_accuracy()] returns `NA` for that model with a warning, and
-#' [fc_forecast()] has no residuals to build its intervals from, so they are `NA`.
+#' In a calibrated Model Table, the stored predictions belong to the old model. For the
+#' replaced model, `update_fc_model()` sets `.type` and the `.prediction` and `.residuals`
+#' columns of `.calibration_data` to `NA`, and a message asks you to run [fc_calibrate()] again.
+#'
+#' Until you do, [fc_accuracy()] returns `NA` for that model with a warning. [fc_forecast()]
+#' still forecasts it over the calibration window or with `h`, because the dates and actual
+#' values stay, but its intervals are `NA`.
 #'
 #' @seealso
-#' - [combine_fc_tables()]: Combine 2 or more Model Tables together
-#' - [add_fc_model()]: Adds a new row with a new model to a Model Table
-#' - [drop_fc_model()]: Drop one or more models from a Model Table
-#' - [update_model_description()]: Updates a description for a model inside a Model Table
-#' - [update_fc_model()]: Updates a model inside a Model Table
-#' - [pluck_fc_model()]: Extracts a model from a Model Table
+#' - [combine_fc_tables()]: Combine Model Tables
+#' - [add_fc_model()]: Add a model to a Model Table
+#' - [drop_fc_model()]: Drop models from a Model Table
+#' - [update_model_description()]: Change the description of a model
+#' - [update_fc_model()]: Replace a model
+#' - [pluck_fc_model()]: Extract a model
 #'
 #' @examples
 #' \donttest{
@@ -284,20 +288,25 @@ update_fc_model.fc_tbl <- function(object, .model_id, .new_model) {
 
 # UPDATE MODEL DESCRIPTION ----
 
-#' Update the model description by model id in a Model Table
+#' Change the description of a model
 #'
-#' @param object A Model Table
+#' Sets the description of the model with the given ID. [fc_refit()] keeps a description that
+#' you set.
+#'
+#' @param object A Model Table.
 #' @param .model_id A single number matching the `.model_id` of the model to update.
-#'  An id that is not in the table is an error.
-#' @param .new_model_desc Text describing the new model description
+#'  An ID that is not in the table is an error.
+#' @param .new_model_desc The new description, as a single string.
+#'
+#' @return The updated Model Table.
 #'
 #' @seealso
-#' - [combine_fc_tables()]: Combine 2 or more Model Tables together
-#' - [add_fc_model()]: Adds a new row with a new model to a Model Table
-#' - [drop_fc_model()]: Drop one or more models from a Model Table
-#' - [update_model_description()]: Updates a description for a model inside a Model Table
-#' - [update_fc_model()]: Updates a model inside a Model Table
-#' - [pluck_fc_model()]: Extracts a model from a Model Table
+#' - [combine_fc_tables()]: Combine Model Tables
+#' - [add_fc_model()]: Add a model to a Model Table
+#' - [drop_fc_model()]: Drop models from a Model Table
+#' - [update_model_description()]: Change the description of a model
+#' - [update_fc_model()]: Replace a model
+#' - [pluck_fc_model()]: Extract a model
 #'
 #' @examples
 #'
@@ -330,19 +339,23 @@ update_model_description.fc_tbl <- function(object, .model_id, .new_model_desc) 
 
 # PULL / PLUCK FCFLOW MODEL ----
 
-#' Extract model by model id in a Model Table
+#' Extract a model from a Model Table
 #'
-#' @param object A Model Table
+#' Returns the fitted model with the given ID.
+#'
+#' @param object A Model Table.
 #' @param .model_id A single number matching the `.model_id` of the model to extract.
-#'  An id that is not in the table is an error.
+#'  An ID that is not in the table is an error.
+#'
+#' @return The fitted parsnip model or workflow.
 #'
 #' @seealso
-#' - [combine_fc_tables()]: Combine 2 or more Model Tables together
-#' - [add_fc_model()]: Adds a new row with a new model to a Model Table
-#' - [drop_fc_model()]: Drop one or more models from a Model Table
-#' - [update_model_description()]: Updates a description for a model inside a Model Table
-#' - [update_fc_model()]: Updates a model inside a Model Table
-#' - [pluck_fc_model()]: Extracts a model from a Model Table
+#' - [combine_fc_tables()]: Combine Model Tables
+#' - [add_fc_model()]: Add a model to a Model Table
+#' - [drop_fc_model()]: Drop models from a Model Table
+#' - [update_model_description()]: Change the description of a model
+#' - [update_fc_model()]: Replace a model
+#' - [pluck_fc_model()]: Extract a model
 #'
 #' @examples
 #'

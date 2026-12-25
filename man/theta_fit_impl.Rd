@@ -2,23 +2,26 @@
 % Please edit documentation in R/parsnip-exp_smoothing.R
 \name{theta_fit_impl}
 \alias{theta_fit_impl}
-\title{Low-Level Exponential Smoothing function for translating fcflow to forecast}
+\title{Fit a Theta model with forecast::thetaf()}
 \usage{
 theta_fit_impl(x, y, period = "auto", ...)
 }
 \arguments{
-\item{x}{A dataframe of xreg (exogenous regressors)}
+\item{x}{A data frame of predictors: a date or date-time column. The model ignores other columns.}
 
 \item{y}{A numeric vector of values to fit}
 
-\item{period}{A seasonal frequency. Uses "auto" by default. A character phrase
-of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
-\code{thetaf()} removes the seasonality with a multiplicative decomposition when
-a seasonality test on the series is significant.}
+\item{period}{The seasonal period: \code{"auto"}, a number of rows, or a
+time-based phrase such as \code{"2 weeks"}.
+\code{thetaf()} removes the seasonality when a seasonality test on the series is
+significant.}
 
-\item{...}{Additional arguments passed to \code{forecast::thetaf}}
+\item{...}{Additional arguments passed to \code{forecast::thetaf()}}
+}
+\value{
+An object of class \code{theta_fit_impl}, made with \code{\link[=new_fc_bridge]{new_fc_bridge()}}.
 }
 \description{
-Low-Level Exponential Smoothing function for translating fcflow to forecast
+Fit a Theta model with forecast::thetaf()
 }
 \keyword{internal}

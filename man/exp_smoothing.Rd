@@ -2,7 +2,7 @@
 % Please edit documentation in R/parsnip-exp_smoothing.R
 \name{exp_smoothing}
 \alias{exp_smoothing}
-\title{General Interface for Exponential Smoothing State Space Models}
+\title{Exponential smoothing models}
 \usage{
 exp_smoothing(
   mode = "regression",
@@ -17,239 +17,169 @@ exp_smoothing(
 )
 }
 \arguments{
-\item{mode}{A single character string for the type of model.
-The only possible value for this model is "regression".}
+\item{mode}{The model mode. The only value is "regression".}
 
-\item{seasonal_period}{A seasonal frequency. Uses "auto" by default.
-A character phrase of "auto" or time-based phrase of "2 weeks"
-can be used if a date or date-time variable is provided.
+\item{seasonal_period}{The seasonal period: \code{"auto"} (the default), a number of
+rows such as \code{12}, or a time-based phrase such as \code{"1 year"}.
 See Fit Details below.}
 
 \item{error}{The form of the error term: "auto", "additive", or "multiplicative".
-If the error is multiplicative, the data must be non-negative.}
+A multiplicative error needs data above zero.}
 
-\item{trend}{The form of the trend term: "auto", "additive", "multiplicative" or "none".}
+\item{trend}{The form of the trend term: "auto", "additive", "multiplicative" or "none".
+The \code{smooth_es} engine also takes "additive_damped" and "multiplicative_damped".}
 
 \item{season}{The form of the seasonal term: "auto", "additive", "multiplicative" or "none".}
 
-\item{damping}{Apply damping to a trend: "auto", "damped", or "none".}
+\item{damping}{For the \code{ets} engine, whether to damp the trend: "auto", "damped", or "none".
+For the \code{smooth_es} engine, a number: the damping parameter "phi".}
 
-\item{smooth_level}{This is often called the "alpha" parameter used as the base level smoothing
-factor for exponential smoothing models.}
+\item{smooth_level}{The smoothing factor for the level, often called "alpha".}
 
-\item{smooth_trend}{This is often called the "beta" parameter used as the trend smoothing
-factor for exponential smoothing models.}
+\item{smooth_trend}{The smoothing factor for the trend, often called "beta".}
 
-\item{smooth_seasonal}{This is often called the "gamma" parameter used as the seasonal smoothing
-factor for exponential smoothing models.}
+\item{smooth_seasonal}{The smoothing factor for the seasonal component, often called "gamma".}
+}
+\value{
+A parsnip model specification of class \code{exp_smoothing}.
 }
 \description{
-\code{exp_smoothing()} is a way to generate a \emph{specification} of an Exponential Smoothing model
-before fitting and allows the model to be created using
-different packages. Currently the only package is \code{forecast}. Several algorithms are implemented:
-\itemize{
-\item ETS - Automated Exponential Smoothing
-\item CROSTON - Croston's forecast is a special case
-of Exponential Smoothing for intermittent demand
-\item Theta - A special case of Exponential Smoothing with Drift that
-performed well in the M3 Competition
-}
+\code{exp_smoothing()} specifies an exponential smoothing model: ETS, Croston's
+method for intermittent demand, or the Theta method. The engines come from the
+\code{forecast} and \code{smooth} packages.
 }
 \details{
-Models can be created using the following \emph{engines}:
+Choose an engine with \code{set_engine()}. Without it, the engine is "ets":
 \itemize{
-\item "ets" (default) - Connects to \code{\link[forecast:ets]{forecast::ets()}}
-\item "croston" - Connects to \code{\link[forecast:croston]{forecast::croston()}}
-\item "theta" - Connects to \code{\link[forecast:thetaf]{forecast::thetaf()}}
-\item "smooth_es" - Connects to \code{\link[smooth:es]{smooth::es()}}
+\item "ets": \code{\link[forecast:ets]{forecast::ets()}}
+\item "croston": \code{\link[forecast:forecast.croston_model]{forecast::croston()}}
+\item "theta": \code{\link[forecast:forecast.theta_model]{forecast::thetaf()}}
+\item "smooth_es": \code{\link[smooth:es]{smooth::es()}}, which needs the \code{smooth} package
 }
+
+To change the arguments of an existing specification, use \code{update()}.
 }
 \section{Engine Details}{
 
 
-The standardized parameter names in \code{fcflow} can be mapped to their original
-names in each engine:\tabular{lllll}{
+The arguments of \code{exp_smoothing()} map to these engine arguments
+(engine defaults in parentheses):\tabular{lllll}{
    fcflow \tab forecast::ets \tab forecast::croston() \tab forecast::thetaf() \tab smooth::es() \cr
    seasonal_period() \tab ts(frequency) \tab NA \tab ts(frequency) \tab ts(frequency) \cr
    error(), trend(), season() \tab model ('ZZZ') \tab NA \tab NA \tab model('ZZZ') \cr
    damping() \tab damped (NULL) \tab NA \tab NA \tab phi \cr
-   smooth_level() \tab alpha (NULL) \tab alpha (0.1) \tab NA \tab persistence(alpha) \cr
-   smooth_trend() \tab beta (NULL) \tab NA \tab NA \tab persistence(beta) \cr
-   smooth_seasonal() \tab gamma (NULL) \tab NA \tab NA \tab persistence(gamma) \cr
+   smooth_level() \tab alpha (NULL) \tab alpha (0.1) \tab NA \tab persistence(level) \cr
+   smooth_trend() \tab beta (NULL) \tab NA \tab NA \tab persistence(trend) \cr
+   smooth_seasonal() \tab gamma (NULL) \tab NA \tab NA \tab persistence(seasonal) \cr
 }
 
 
-Other options can be set using \code{set_engine()}.
+An engine ignores the arguments marked \code{NA}. Set other engine arguments in
+\code{set_engine()}.
 
-\strong{ets (default engine)}
+\strong{ets}
 
-The engine uses \code{\link[forecast:ets]{forecast::ets()}}.
-
-Function Parameters:
+By default, \code{forecast::ets()} selects the error, trend, season and damping on
+the training data and estimates the smoothing parameters.
+\itemize{
+\item \code{error}, \code{trend} and \code{season} form the \code{model} argument: "auto" is "Z",
+"additive" is "A", "multiplicative" is "M" and "none" is "N".
+\item \code{damping}: "auto" is \code{NULL}, "damped" is \code{TRUE} and "none" is \code{FALSE}.
+\item \code{set_engine()} does not take \code{model} or \code{damped}. Use the main arguments.
+}
 
 \if{html}{\out{<div class="sourceCode">}}\preformatted{#> function (y, model = "ZZZ", damped = NULL, alpha = NULL, beta = NULL, gamma = NULL, 
-#>     phi = NULL, additive.only = FALSE, lambda = NULL, biasadj = FALSE, 
-#>     lower = c(rep(1e-04, 3), 0.8), upper = c(rep(0.9999, 3), 0.98), opt.crit = c("lik", 
+#>     phi = NULL, additive.only = FALSE, lambda = NULL, biasadj = NULL, lower = c(rep(1e-04, 
+#>         3), 0.8), upper = c(rep(0.9999, 3), 0.98), opt.crit = c("lik", 
 #>         "amse", "mse", "sigma", "mae"), nmse = 3, bounds = c("both", "usual", 
 #>         "admissible"), ic = c("aicc", "aic", "bic"), restrict = TRUE, allow.multiplicative.trend = FALSE, 
-#>     use.initial.values = FALSE, na.action = c("na.contiguous", "na.interp", 
-#>         "na.fail"), ...)
+#>     use.initial.values = FALSE, ...)
 }\if{html}{\out{</div>}}
-
-The main arguments are \code{model} and \code{damped} are defined using:
-\itemize{
-\item \code{error()} = "auto", "additive", and "multiplicative" are converted to  "Z", "A", and "M"
-\item \code{trend()} = "auto", "additive", "multiplicative", and "none" are converted to "Z","A","M" and "N"
-\item \code{season()} = "auto", "additive", "multiplicative", and "none" are converted to "Z","A","M" and "N"
-\item \code{damping()} - "auto", "damped", "none" are converted to NULL, TRUE, FALSE
-\item \code{smooth_level()}, \code{smooth_trend()}, and \code{smooth_seasonal()} are
-automatically determined if not provided. They are mapped to "alpha", "beta" and "gamma", respectively.
-}
-
-By default, all arguments are set to "auto" to perform automated Exponential Smoothing using
-\emph{in-sample data} following the underlying \code{forecast::ets()} automation routine.
-
-Other options and argument can be set using \code{set_engine()}.
-
-Parameter Notes:
-\itemize{
-\item \code{xreg} - This model is not set up to use exogenous regressors. Only univariate
-models will be fit.
-}
 
 \strong{croston}
 
-The engine uses \code{\link[forecast:croston]{forecast::croston()}}.
+The data must not contain negative values. \code{smooth_level} sets \code{alpha}.
 
-Function Parameters:
-
-\if{html}{\out{<div class="sourceCode">}}\preformatted{#> function (y, h = 10, alpha = 0.1, x = y)
+\if{html}{\out{<div class="sourceCode">}}\preformatted{#> function (y, h = 10, alpha = 0.1, type = c("croston", "sba", "sbj"), x = y, 
+#>     opt_alpha = FALSE, opt_crit = c("mse", "mae"), init = c("naive", "mean"))
 }\if{html}{\out{</div>}}
-
-The main arguments are defined using:
-\itemize{
-\item \code{smooth_level()}: The "alpha" parameter
-}
-
-Parameter Notes:
-\itemize{
-\item \code{xreg} - This model is not set up to use exogenous regressors. Only univariate
-models will be fit.
-}
 
 \strong{theta}
 
-The engine uses \code{\link[forecast:thetaf]{forecast::thetaf()}}
-
-The main arguments are defined using:
-\itemize{
-\item \code{seasonal_period()}: The frequency of the series. \code{thetaf()} tests the
-series for seasonality at this frequency and, when the test is significant,
-removes it with a multiplicative decomposition before fitting.
-}
-
-Parameter Notes:
-\itemize{
-\item \code{xreg} - This model is not set up to use exogenous regressors. Only univariate
-models will be fit.
-}
+\code{thetaf()} tests the series for seasonality at \code{seasonal_period}. When the test
+is significant, it removes the seasonality before fitting, by default with a
+multiplicative decomposition.
 
 \strong{smooth_es}
 
-The engine uses \code{\link[smooth:es]{smooth::es()}}.
+By default, \code{smooth::es()} selects the error, trend and season on the training
+data and estimates the smoothing parameters.
+\itemize{
+\item \code{error}, \code{trend} and \code{season} form the \code{model} argument with the letters of the
+\code{ets} engine. "additive_damped" is "Ad" and "multiplicative_damped" is "Md".
+\item \code{damping} sets \code{phi}. Leave it out to estimate it for a damped trend.
+\item \code{smooth_level}, \code{smooth_trend} and \code{smooth_seasonal} form \code{persistence}.
+\code{smooth::es()} estimates those you leave out. They need a fixed model:
+while \code{error}, \code{trend} or \code{season} is "auto", the engine ignores them with a warning.
+\item The engine arguments \code{model}, \code{persistence} and \code{phi} replace the values
+built from the main arguments.
+\item The engine rounds the seasonal period to a whole number.
+}
 
-Function Parameters:
+Pass regressors as predictors in \code{fit()}. Do not set \code{xreg} in \code{set_engine()}.
 
 \if{html}{\out{<div class="sourceCode">}}\preformatted{#> function (y, model = "ZXZ", lags = c(frequency(y)), persistence = NULL, 
-#>     phi = NULL, initial = c("backcasting", "optimal", "two-stage", "complete"), 
-#>     initialSeason = NULL, ic = c("AICc", "AIC", "BIC", "BICc"), loss = c("likelihood", 
-#>         "MSE", "MAE", "HAM", "MSEh", "TMSE", "GTMSE", "MSCE"), h = 10, 
-#>     holdout = FALSE, bounds = c("usual", "admissible", "none"), silent = TRUE, 
-#>     xreg = NULL, regressors = c("use", "select"), initialX = NULL, ...)
+#>     phi = NULL, initial = c("backcasting", "optimal", "two-stage", "complete", 
+#>         "gradient"), initialSeason = NULL, ic = c("AICc", "AIC", "BIC", 
+#>         "BICc"), loss = c("likelihood", "MSE", "MAE", "HAM", "MSEh", "TMSE", 
+#>         "GTMSE", "MSCE", "GPL"), h = 0, holdout = FALSE, bounds = c("usual", 
+#>         "admissible", "none"), smoother = c("default", "ma", "lowess", 
+#>         "supsmu", "global"), silent = TRUE, xreg = NULL, regressors = c("use", 
+#>         "select"), initialX = NULL, ...)
 }\if{html}{\out{</div>}}
-
-The main arguments \code{model} and \code{phi} are defined using:
-\itemize{
-\item \code{error()} = "auto", "additive" and "multiplicative" are converted to "Z", "A" and "M"
-\item \code{trend()} = "auto", "additive", "multiplicative", "additive_damped", "multiplicative_damped" and "none" are converted to "Z", "A", "M", "Ad", "Md" and "N".
-\item \code{season()} = "auto", "additive", "multiplicative", and "none" are converted "Z", "A","M" and "N"
-\item \code{damping()} - Value of damping parameter. If NULL, then it is estimated.
-\item \code{smooth_level()}, \code{smooth_trend()}, and \code{smooth_seasonal()} are
-automatically determined if not provided. They are mapped to "persistence"("alpha", "beta" and "gamma", respectively).
-Each one is passed by name, so the ones not provided are estimated. They are only used with a
-fixed model: when any of \code{error()}, \code{trend()} or \code{season()} is "auto", \code{smooth::es()} selects
-the model and the smoothing parameters are ignored with a warning.
-}
-
-By default, all arguments are set to "auto" to perform automated Exponential Smoothing using
-\emph{in-sample data} following the underlying \code{smooth::es()} automation routine.
-
-Other options and argument can be set using \code{set_engine()}. Engine arguments
-\code{model}, \code{persistence} and \code{phi} replace the values built from the main arguments.
-
-Parameter Notes:
-\itemize{
-\item \code{xreg} - This is supplied via the parsnip / fcflow \code{fit()} interface
-(so don't provide this manually). See Fit Details (below).
-}
 }
 
 \section{Fit Details}{
 
 
-\strong{Date and Date-Time Variable}
+\strong{Dates}
 
-It's a requirement to have a date or date-time variable as a predictor.
-The \code{fit()} interface accepts date and date-time features and handles them internally.
+Include a date or date-time column as a predictor, for example
+\code{fit(y ~ date)}. The engine sorts the rows by date and takes them as
+consecutive periods of one series. It warns when dates repeat or when the
+series skips periods (the \code{croston} engine checks only for repeats).
+\code{fit()} with a formula drops the rows with a missing outcome.
+
+\strong{Seasonal period}
+
+Set \code{seasonal_period} to one of:
 \itemize{
-\item \code{fit(y ~ date)}
+\item \code{"auto"}: the usual season of the time scale, such as 12 for monthly
+and 7 for daily data. A series with fewer than three such cycles gets the
+next shorter period (3 for monthly data), or 1 when that is too long as well.
+\item A number of rows, such as \code{12} for a yearly season in monthly data.
+\item A time-based phrase, such as \code{"1 year"} or \code{"12 months"}, which gives 12 for
+monthly data. \code{"daily"}, \code{"weekly"} and \code{"yearly"} also work.
+\item \code{1} or \code{"none"}: no seasonality.
 }
 
-\emph{Seasonal Period Specification}
+\strong{Regressors (xregs)}
 
-The period can be non-seasonal (\code{seasonal_period = 1} or \code{"none"}) or seasonal (e.g. \code{seasonal_period = 12} or \code{seasonal_period = "12 months"}).
-There are 3 ways to specify:
-\enumerate{
-\item \code{seasonal_period = "auto"}: A period is selected based on the periodicity of the data (e.g. 12 if monthly)
-\item \code{seasonal_period = 12}: A numeric frequency. For example, 12 is common for monthly data
-\item \code{seasonal_period = "1 year"}: A time-based phrase. For example, "1 year" would convert to 12 for monthly data.
-}
-
-\strong{Univariate:}
-
-For univariate analysis, you must include a date or date-time feature. Simply use:
+The \code{smooth_es} engine accepts regressors. Add them as predictors next to the
+date. The \code{ets}, \code{croston} and \code{theta} engines ignore them without a message.
 \itemize{
-\item Formula Interface (recommended): \code{fit(y ~ date)} will ignore xreg's.
-\item XY Interface: \code{fit_xy(x = data[,"date"], y = data$y)} will ignore xreg's.
+\item Numeric and logical columns enter as they are. The engine converts
+factors, ordered factors and character columns to dummy variables.
+\item It leaves out date and date-time columns, and columns that are constant
+in the training data.
+\item The data you predict on must have the same regressor columns.
 }
 
-\strong{Multivariate (xregs, Exogenous Regressors)}
-
-Just for \code{smooth} engine.
-
-The \code{xreg} parameter is populated using the \code{fit()} or \code{fit_xy()} function:
+For example, both of these calls use \code{month.lbl} as a regressor:
 \itemize{
-\item Only \code{factor}, \verb{ordered factor}, and \code{numeric} data will be used as xregs.
-\item Date and Date-time variables are not used as xregs
-\item \code{character} data should be converted to factor.
+\item \code{fit(y ~ date + month.lbl, data = data)}
+\item \code{fit_xy(data[, c("date", "month.lbl")], y = data$y)}
 }
-
-\emph{Xreg Example:} Suppose you have 3 features:
-\enumerate{
-\item \code{y} (target)
-\item \code{date} (time stamp),
-\item \code{month.lbl} (labeled month as a ordered factor).
-}
-
-The \code{month.lbl} is an exogenous regressor that can be passed to the \code{arima_reg()} using
-\code{fit()}:
-\itemize{
-\item \code{fit(y ~ date + month.lbl)} will pass \code{month.lbl} on as an exogenous regressor.
-\item \code{fit_xy(data[,c("date", "month.lbl")], y = data$y)} will pass x, where x is a data frame containing \code{month.lbl}
-and the \code{date} feature. Only \code{month.lbl} will be used as an exogenous regressor.
-}
-
-Note that date or date-time class values are excluded from \code{xreg}.
 }
 
 \examples{
@@ -264,25 +194,24 @@ library(smooth)
 m750 <- m4_monthly \%>\% filter(id == "M750")
 m750
 
-# Split Data 80/20
+# Split the data 80/20
 splits <- initial_time_split(m750, prop = 0.8)
 
-# ---- AUTO ETS ----
+# Automatic ETS
 
-# Model Spec - The default parameters are all set
-# to "auto" if none are provided
+# Model specification. The engine selects the components you
+# leave out
 model_spec <- exp_smoothing() \%>\%
     set_engine("ets")
 
-# Fit Spec
+# Fit
 model_fit <- model_spec \%>\%
     fit(log(value) ~ date, data = training(splits))
 model_fit
 
+# ETS with fixed components
 
-# ---- STANDARD ETS ----
-
-# Model Spec
+# Model specification
 model_spec <- exp_smoothing(
         seasonal_period  = 12,
         error            = "multiplicative",
@@ -291,46 +220,40 @@ model_spec <- exp_smoothing(
     ) \%>\%
     set_engine("ets")
 
-# Fit Spec
+# Fit
 model_fit <- model_spec \%>\%
     fit(log(value) ~ date, data = training(splits))
 model_fit
 
-
-# ---- CROSTON ----
+# Croston
 \donttest{
-# Model Spec
+# Model specification
 model_spec <- exp_smoothing(
         smooth_level = 0.2
     ) \%>\%
     set_engine("croston")
 
-# Fit Spec
+# Fit
 model_fit <- model_spec \%>\%
     fit(log(value) ~ date, data = training(splits))
 model_fit
 }
 
-
-
-# ---- THETA ----
+# Theta
 \donttest{
-#' # Model Spec
+# Model specification
 model_spec <- exp_smoothing() \%>\%
     set_engine("theta")
 
-# Fit Spec
+# Fit
 model_fit <- model_spec \%>\%
     fit(log(value) ~ date, data = training(splits))
 model_fit
 }
 
-
-
-
-#' # ---- SMOOTH ----
+# ETS with the smooth package
 \donttest{
-#' # Model Spec
+# Model specification
 model_spec <- exp_smoothing(
                seasonal_period  = 12,
                error            = "multiplicative",
@@ -339,7 +262,7 @@ model_spec <- exp_smoothing(
          ) \%>\%
     set_engine("smooth_es")
 
-# Fit Spec
+# Fit
 model_fit <- model_spec \%>\%
     fit(value ~ date, data = training(splits))
 model_fit
@@ -347,5 +270,5 @@ model_fit
 \dontshow{\}) # examplesIf}
 }
 \seealso{
-\code{fit.model_spec()}, \code{set_engine()}
+\code{\link[parsnip:fit]{parsnip::fit.model_spec()}}, \code{\link[parsnip:set_engine]{parsnip::set_engine()}}
 }

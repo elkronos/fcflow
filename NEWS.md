@@ -1,5 +1,9 @@
 # fcflow (development version)
 
+Documentation:
+
+- Nine new articles replace the eight from modeltime, the README and the help pages are rewritten, and the site has a new layout. Start with `vignette("fcflow")`.
+
 Breaking changes:
 
 - fcflow starts from modeltime 1.3.5 by Business Science (MIT license). The package has a new name, and so do the functions, classes, columns, help topics and vignettes that were named after it. Names that did not include the package name, such as `control_refit()`, `parallel_start()`, `recursive()` and `update_model_description()`, keep theirs. The modeltime 1.3.5 section below also lists changes made in this repository before the rename; upstream 1.3.5 itself only fixed the `arima_boost()` example. The old and new names:
@@ -70,7 +74,7 @@ Speed and memory:
 
 Changes to defaults and results:
 
-- `arima_reg()` without `set_engine()` uses the `auto_arima` engine, as its help page says. It used to use `arima` and fit a mean-only ARIMA(0,0,0).
+- `arima_reg()` without `set_engine()` uses the `auto_arima` engine, as its help page says. It used to use `arima` and fit a mean-only ARIMA(0,0,0). All fcflow models now set their default engine themselves, because parsnip 1.7.0 stops with "argument is of length zero" for a model without one.
 - `exp_smoothing()` with the `theta` engine tests for seasonality and removes it at the series' period before fitting. On AirPassengers the 24-step MAE drops from 99.7 to 63.2. `seasonal_period = "none"` gives the old model.
 - The `auto_adam` engine selects ARIMA orders when none are set, where it used to fit zero orders. It fits one error distribution, as before, unless `adam_reg(distribution = )` names several. Orders the user sets stay fixed, and `use_constant` applies to them.
 - `naive_reg()`: NAIVE forecasts the last non-missing value of each series. SNAIVE places each forecast by its date within the season, takes each season position's latest non-missing value, and forecasts `NA` for a position with no training value. Business-day, intraday and other series whose calendar has recurring gaps are placed by row order. SNAIVE in-sample fitted values use the same positions.

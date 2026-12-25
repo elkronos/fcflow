@@ -2,7 +2,7 @@
 % Please edit documentation in R/fc-calibrate.R
 \name{fc_calibrate}
 \alias{fc_calibrate}
-\title{Preparation for forecasting}
+\title{Calibrate models on out-of-sample data}
 \usage{
 fc_calibrate(
   object,
@@ -14,88 +14,67 @@ fc_calibrate(
 )
 }
 \arguments{
-\item{object}{A fitted model object that is either:
+\item{object}{One of:
 \enumerate{
-\item A model table that has been created using \code{\link[=fc_table]{fc_table()}}
-\item A workflow that has been fit by \code{fit.workflow()} or
-\item A parsnip model that has been fit using \code{fit.model_spec()}
+\item A Model Table created with \code{\link[=fc_table]{fc_table()}}
+\item A fitted workflow
+\item A fitted parsnip model
 }}
 
 \item{new_data}{Either:
 \itemize{
-\item A test data set \code{tibble} containing future information (timestamps and actual values).
+\item A test set: a tibble with dates and actual values.
 \item Resamples with several forecast origins, such as those of \code{\link[timetk:time_series_cv]{timetk::time_series_cv()}}.
 See Calibrating on Resamples.
 }}
 
-\item{id}{A quoted column name containing an identifier column identifying time series that are grouped.}
+\item{id}{The name of the column that identifies each time series, as a string.}
 
 \item{quiet}{Hide errors (\code{TRUE}, the default), or display them as they occur?}
 
-\item{...}{Not used. Arguments given here are ignored with a warning.
+\item{...}{Not used. \code{fc_calibrate()} ignores arguments given here, with a warning.
 Interval settings such as \code{conf_interval} are arguments of \code{\link[=fc_forecast]{fc_forecast()}}.}
 
-\item{control}{Used with resamples only, for the verbosity and parallel processing of the
-refits. See \code{\link[=control_refit]{control_refit()}}.}
+\item{control}{Verbosity and parallel processing of the refits. Used with resamples only.
+See \code{\link[=control_refit]{control_refit()}}.}
 }
 \value{
-A Model Table (\code{fc_tbl}) with nested \code{.calibration_data} added
+A Model Table (\code{fc_tbl}) with two more columns:
+\itemize{
+\item \code{.type}: "Test" for predictions on \code{new_data}, "Fitted" for the fitted values stored when
+the model was trained, or \code{NA} for a model that failed.
+\item \code{.calibration_data}: A tibble per model with the date column, \code{.actual}, \code{.prediction}
+and \code{.residuals}, plus the \code{id} column if you give one.
+}
 }
 \description{
-Calibration sets the stage for accuracy and forecast confidence
-by computing predictions and residuals from out of sample data.
+Computes predictions and residuals on data that the models were not trained on.
+\code{\link[=fc_accuracy]{fc_accuracy()}} uses them for its metrics and \code{\link[=fc_forecast]{fc_forecast()}} for its confidence intervals.
 }
 \details{
-The results of calibration are used for:
-\itemize{
-\item \strong{Forecast Confidence Interval Estimation}: The out of sample residual data is used to calculate the
-confidence interval. Refer to \code{\link[=fc_forecast]{fc_forecast()}}.
-\item \strong{Accuracy Calculations:} The out of sample actual and prediction values are used to calculate
-performance metrics. Refer to \code{\link[=fc_accuracy]{fc_accuracy()}}
-}
-
-The calibration steps include:
-\enumerate{
-\item If not a Model Table, objects are converted to Model Tables internally
-\item Two Columns are added:
-}
-\itemize{
-\item \code{.type}: Indicates the sample type. This is:
-\itemize{
-\item "Test" if predicted, or
-\item "Fitted" if residuals were stored during modeling.
-}
-\item \code{.calibration_data}:
-\itemize{
-\item Contains a tibble with Timestamps, Actual Values, Predictions and Residuals
-calculated from \code{new_data} (Test Data)
-\item If \code{id} is provided, will contain a 5th column that is the identifier variable.
-}
-}
+\code{fc_calibrate()} converts a workflow or parsnip model to a Model Table first. Models that fail
+to calibrate stay in the table, with a warning. If all models fail, it stops with an error.
 
 \strong{Actual Values of Workflows}
 
 For a workflow, \code{.actual} is the outcome after the recipe is applied to \code{new_data}, so
 actuals and predictions are on the same scale (for example after \code{step_log()}).
+
 Recipe steps that clean the outcome, such as \code{step_ts_clean()}, imputation or smoothing,
 also clean the test actuals, which makes accuracy and intervals look better than they are.
-\code{fc_calibrate()} warns when such steps changed actual values of \code{new_data}, names
-the steps and counts the changed values. Steps that leave the test outcome as it is (for
-example imputation when only the training outcome has missing values) do not warn. When
-the actual values cannot be compared with \code{new_data}, the warning says that the steps
-can change them. Set \code{skip = TRUE} on these steps so that only the training data is
-processed.
-A recipe that reorders the rows (for example \code{step_arrange()}) returns the calibration
-data in its order, and each row keeps its own date and, with \code{id}, its own identifier.
-With \code{id}, calibration stops with an error when the rows returned by the recipe cannot
-be matched to the rows of \code{new_data} (see Keep Data in \code{\link[=fc_forecast]{fc_forecast()}}).
+\code{fc_calibrate()} then warns, names the steps and counts the changed values. If it cannot
+compare the values with \code{new_data}, it warns that the steps can change them. Set
+\code{skip = TRUE} on these steps to clean only the training data.
+
+With \code{id}, a model fails when the recipe removes or reorders rows and \code{fc_calibrate()} cannot
+match them to \code{new_data} (see Keep Data in \code{\link[=fc_forecast]{fc_forecast()}}).
 
 \strong{Calibrating on Resamples}
 
-One test set shows the errors of one forecast. With resamples as \code{new_data}, each model is
-refitted on the analysis rows of every resample, as \code{\link[=fc_refit]{fc_refit()}} does, and predicts
-its assessment rows. This is a backtest, or rolling-origin evaluation. It takes one fit per
-model and resample. The models in the table stay as they are.
+If you pass resamples as \code{new_data}, \code{fc_calibrate()} refits each model on the analysis rows
+of every resample, as \code{\link[=fc_refit]{fc_refit()}} does, and predicts its assessment rows. This backtest
+(rolling-origin evaluation) takes one fit per model and resample. The models in the table
+stay as they are.
 \itemize{
 \item \code{.calibration_data} holds the rows of all resamples, with the columns \code{.resample} (the
 resample) and \code{.horizon} (the number of dates ahead, counted within the assessment
@@ -110,18 +89,16 @@ Use an assessment window as long as the forecast you need, and about 5 resamples
 The assessment dates of a resample must come after its analysis dates. A model that fails for
 some resamples keeps the others, with a warning.
 
-Several resamples make intervals more reliable. They do not always pick another or a better
-model than one test set does. The errors of resamples that overlap are related, so
-many overlapping resamples add less information than their number suggests.
+Several resamples make intervals more reliable. They do not always lead you to a better
+model than one test set does. Overlapping resamples add less information than their number
+suggests, because their errors are related.
 
 \strong{Calibrating After a Refit}
 
-A table returned by \code{\link[=fc_refit]{fc_refit()}} records the first and last date of the refit data.
-\code{fc_calibrate()} warns when \code{new_data} has dates in that range, because the refit
-models were trained on those rows and the residuals are in-sample. For panel data, each
-row is compared with the dates of its own series (each value of the character, factor
-and whole-number columns of the refit data), so new rows of a series that ended early
-do not count.
+\code{fc_calibrate()} warns when a test set has dates within the data passed to \code{\link[=fc_refit]{fc_refit()}}: the
+refit models were trained on those rows, so the residuals are in-sample. For panel data, it
+compares each row with the dates of its own series (each value of the character, factor and
+whole-number columns of the refit data).
 }
 \examples{
 library(dplyr)
@@ -136,33 +113,33 @@ m750 <- m4_monthly \%>\% filter(id == "M750")
 # Split Data 80/20
 splits <- initial_time_split(m750, prop = 0.8)
 
-# --- MODELS ---
+# Models
 
-# Model 1: auto_arima ----
+# Model 1: auto_arima
 model_fit_arima <- arima_reg() \%>\%
     set_engine(engine = "auto_arima") \%>\%
     fit(value ~ date, data = training(splits))
 
 
-# ---- MODEL TABLE ----
+# Model table
 
 models_tbl <- fc_table(
     model_fit_arima
 )
 
-# ---- CALIBRATE ----
+# Calibrate
 
 calibration_tbl <- models_tbl \%>\%
     fc_calibrate(
         new_data = testing(splits)
     )
 
-# ---- ACCURACY ----
+# Accuracy
 
 calibration_tbl \%>\%
     fc_accuracy()
 
-# ---- FORECAST ----
+# Forecast
 
 calibration_tbl \%>\%
     fc_forecast(
@@ -170,7 +147,7 @@ calibration_tbl \%>\%
         actual_data = m750
     )
 
-# ---- SEVERAL FORECAST ORIGINS ----
+# Several forecast origins
 
 \donttest{
 resamples <- time_series_cv(

@@ -1,54 +1,47 @@
 # HIERARCHICAL REGRESSION ----
 
-#' General Interface for Temporal Hierarchical Forecasting (THIEF) Models
+#' General interface for temporal hierarchical forecasting (THIEF) models
 #'
 #' @description
-#' `temporal_hierarchy()` is a way to generate a _specification_ of an Temporal Hierarchical Forecasting model
-#'  before fitting and allows the model to be created using
-#'  different packages. Currently the only package is `thief`. Note this
-#'  function requires the `thief` package to be installed.
+#' `temporal_hierarchy()` creates a _specification_ of a temporal hierarchical
+#'  forecasting model, which forecasts the series at several levels of time aggregation
+#'  and combines the results. Its engine requires the `thief` package.
 #'
-#' @param mode A single character string for the type of model.
-#'  The only possible value for this model is "regression".
-#'
-#' @param seasonal_period A seasonal frequency. Uses "auto" by default.
-#'  A character phrase of "auto" or time-based phrase of "2 weeks"
-#'  can be used if a date or date-time variable is provided.
+#' @param mode The model mode. The only value is "regression".
+#' @param seasonal_period The seasonal period: `"auto"` (the default), a number of
+#'  rows such as `12`, or a time-based phrase such as `"1 year"`.
 #'  See Fit Details below.
+#' @param combination_method How to combine the forecasts of the levels:
 #'
-#' @param combination_method Combination method of temporal hierarchies, taking one of the following values:
+#'  * "struc" (default): Structural scaling: weights from the temporal hierarchy
+#'  * "mse": Variance scaling: weights from the in-sample MSE
+#'  * "ols": Unscaled OLS combination weights
+#'  * "bu": Bottom-up combination, which ignores all aggregate forecasts
+#'  * "shr": GLS with a shrinkage (to block diagonal) estimate of residuals
+#'  * "sam": GLS with the sample covariance matrix of residuals
 #'
-#'  * "struc" - Structural scaling: weights from temporal hierarchy
-#'  * "mse" - Variance scaling: weights from in-sample MSE
-#'  * "ols" - Unscaled OLS combination weights
-#'  * "bu" - Bottom-up combination – i.e., all aggregate forecasts are ignored.
-#'  * "shr" - GLS using a shrinkage (to block diagonal) estimate of residuals
-#'  * "sam" - GLS using sample covariance matrix of residuals
+#' @param use_model The model that forecasts each aggregation level:
 #'
-#' @param use_model Model used for forecasting each aggregation level:
+#'  * "ets" (default): exponential smoothing
+#'  * "arima": ARIMA
+#'  * "theta": theta
+#'  * "naive": random walk forecasts
+#'  * "snaive": seasonal naive forecasts, which repeat the last season
 #'
-#'  * "ets" - exponential smoothing
-#'  * "arima" - arima
-#'  * "theta" - theta
-#'  * "naive" - random walk forecasts
-#'  * "snaive" - seasonal naive forecasts, based on the last year of observed data
+#' @return A parsnip model specification of class `temporal_hierarchy`.
 #'
 #' @references
-#' \itemize{
-#'   \item{For forecasting with temporal hierarchies see: Athanasopoulos G., Hyndman R.J., Kourentzes N., Petropoulos F. (2017) Forecasting with Temporal Hierarchies. \emph{European Journal of Operational research}, \bold{262}(\bold{1}), 60-74.}
-#'   \item{For combination operators see: Kourentzes N., Barrow B.K., Crone S.F. (2014) Neural network ensemble operators for time series forecasting. \emph{Expert Systems with Applications}, \bold{41}(\bold{9}), 4235-4244.}
-#' }
+#' - For forecasting with temporal hierarchies see: Athanasopoulos G., Hyndman R.J., Kourentzes N., Petropoulos F. (2017) Forecasting with Temporal Hierarchies. *European Journal of Operational Research*, 262(1), 60-74.
+#' - For combination operators see: Kourentzes N., Barrow B.K., Crone S.F. (2014) Neural network ensemble operators for time series forecasting. *Expert Systems with Applications*, 41(9), 4235-4244.
 #'
 #' @details
+#' Choose an engine with `set_engine()`. Without it, the engine is "thief":
 #'
-#' Models can be created using the following _engines_:
-#'
-#'  - "thief" (default) - Connects to `thief::thief()`
+#'  - "thief": `thief::thief()`
 #'
 #' @section Engine Details:
 #'
-#' The standardized parameter names in `fcflow` can be mapped to their original
-#' names in each engine:
+#' The model arguments map to these engine arguments:
 #'
 #' ```{r echo = FALSE, eval = rlang::is_installed("thief")}
 #' # parsnip::convert_args("temporal_hierarchy")
@@ -58,45 +51,52 @@
 #'     "use_model", "usemodel") %>% knitr::kable()
 #' ```
 #'
-#' Other options can be set using `set_engine()`.
+#' Set other options with `set_engine()`.
 #'
-#' __thief (default engine)__
+#' __thief__
 #'
 #' The engine uses `thief::thief()`.
 #'
-#' Function Parameters:
+#' Function parameters:
 #' ```{r echo = FALSE, eval = rlang::is_installed("thief")}
 #' str(thief::thief)
 #' ```
-#' Other options and argument can be set using `set_engine()`.
 #'
-#' Parameter Notes:
-#' - `xreg` - This model is not set up to use exogenous regressors. Only univariate
-#'  models will be fit.
-#'
+#' The model needs a seasonal period above 1 and at least two seasons of data. With
+#' fewer than three, set `seasonal_period` to a number, because `"auto"` can choose 1. If
+#' `new_data` has more rows than two seasonal periods, `predict()` fits the model again
+#' to the training outcome for that horizon, unless you set a longer `h` in
+#' `set_engine()`.
 #'
 #' @section Fit Details:
 #'
-#' __Date and Date-Time Variable__
+#' __Dates__
 #'
-#' It's a requirement to have a date or date-time variable as a predictor.
-#' The `fit()` interface accepts date and date-time features and handles them internally.
+#' Include a date or date-time column as a predictor, for example
+#' `fit(y ~ date)`.
 #'
-#' - `fit(y ~ date)`
+#' The engine sorts the rows by date and takes them as consecutive periods of
+#' one series. It warns when dates repeat or when the series skips periods. For
+#' several series, fit one model per series, for example with [fc_nested_fit()].
 #'
-#' __Univariate:__
+#' __Seasonal period__
 #'
-#' For univariate analysis, you must include a date or date-time feature. Simply use:
+#' Set `seasonal_period` to one of:
 #'
-#'  - Formula Interface (recommended): `fit(y ~ date)` will ignore xreg's.
-#'  - XY Interface: `fit_xy(x = data[,"date"], y = data$y)` will ignore xreg's.
+#' - `"auto"`: the usual season of the time scale, such as 12 for monthly
+#'   and 7 for daily data. A series with fewer than three such cycles gets the
+#'   next shorter period (3 for monthly data), or 1 when that is too long as well.
+#' - A number of rows, such as `12` for a yearly season in monthly data.
+#' - A time-based phrase, such as `"1 year"` or `"12 months"`, which gives 12 for
+#'   monthly data. `"daily"`, `"weekly"` and `"yearly"` also work.
 #'
-#' __Multivariate (xregs, Exogenous Regressors)__
+#' The period must be greater than 1: `fit()` stops with `1` or `"none"`.
 #'
-#' This model is not set up for use with exogenous regressors.
+#' __Regressors__
 #'
+#' This model is univariate. It ignores predictors other than the date column.
 #'
-#' @seealso `fit.model_spec()`, `set_engine()`
+#' @seealso [parsnip::fit.model_spec()], [parsnip::set_engine()]
 #'
 #' @examplesIf rlang::is_installed("thief")
 #' library(dplyr)
@@ -109,23 +109,20 @@
 #' m750 <- m4_monthly %>% filter(id == "M750")
 #' m750
 #'
-#' # Split Data 80/20
+#' # Split data 80/20
 #' splits <- initial_time_split(m750, prop = 0.8)
 #'
-#' # ---- HIERARCHICAL ----
+#' # Temporal hierarchy
 #'
-#' # Model Spec - The default parameters are all set
-#' # to "auto" if none are provided
+#' # Model spec with the defaults: combination_method = "struc",
+#' # use_model = "ets"
 #' model_spec <- temporal_hierarchy() %>%
 #'     set_engine("thief")
 #'
-#' # Fit Spec
+#' # Fit
 #' model_fit <- model_spec %>%
 #'     fit(log(value) ~ date, data = training(splits))
 #' model_fit
-#'
-#'
-#'
 #'
 #' @export
 temporal_hierarchy <- function(mode = "regression", seasonal_period = NULL,
@@ -143,7 +140,7 @@ temporal_hierarchy <- function(mode = "regression", seasonal_period = NULL,
         eng_args = NULL,
         mode     = mode,
         method   = NULL,
-        engine   = NULL
+        engine   = "thief"
     )
 
 }
@@ -221,15 +218,15 @@ translate.temporal_hierarchy <- function(x, engine = x$engine, ...) {
 
 # temporal_hierarchy -----
 
-#' Low-Level Temporaral Hierarchical function for translating fcflow to forecast
+#' Low-level temporal hierarchy fit function
 #'
-#' @param x A dataframe of xreg (exogenous regressors)
-#' @param y A numeric vector of values to fit
-#' @param period A seasonal frequency. Uses "auto" by default. A character phrase
-#'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
-#' @param comb Combination method of temporal hierarchies
-#' @param usemodel Model used for forecasting each aggregation level
-#' @param ... Additional arguments passed to `forecast::ets`
+#' @param x A data frame of predictors, including a date or date-time column.
+#' @param y A numeric vector of values to fit.
+#' @param period The seasonal period: `"auto"`, a number of rows, or a
+#'  time-based phrase such as `"2 weeks"`.
+#' @param comb How to combine the forecasts of the levels.
+#' @param usemodel The model that forecasts each aggregation level.
+#' @param ... Additional arguments passed to `thief::thief()`.
 #'
 #' @keywords internal
 #' @export
@@ -351,10 +348,10 @@ predict.temporal_hier_fit_impl <- function(object, new_data, ...) {
     temporal_hier_predict_impl(object, new_data, ...)
 }
 
-#' Bridge prediction function for TEMPORAL HIERARCHICAL models
+#' Bridge prediction function for temporal hierarchy models
 #'
 #' @inheritParams parsnip::predict.model_fit
-#' @param ... Additional arguments passed to `stats::predict()`
+#' @param ... Not used.
 #'
 #' @keywords internal
 #' @export

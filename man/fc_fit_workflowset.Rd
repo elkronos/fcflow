@@ -2,33 +2,36 @@
 % Please edit documentation in R/fc-fit-workflowset.R
 \name{fc_fit_workflowset}
 \alias{fc_fit_workflowset}
-\title{Fit a \code{workflowset} object to one or multiple time series}
+\title{Fit the workflows of a workflow set}
 \usage{
 fc_fit_workflowset(object, data, ..., control = control_fit_workflowset())
 }
 \arguments{
-\item{object}{A workflow_set object, created with workflowsets::workflow_set().}
+\item{object}{A \code{workflow_set}, created with \code{workflowsets::workflow_set()}.}
 
-\item{data}{A \code{tibble} that contains data to fit the models.}
+\item{data}{A tibble with the data to fit the models to. It can hold several time
+series.}
 
-\item{...}{Not currently used.}
+\item{...}{Not used.}
 
-\item{control}{An object used to modify the fitting process. See \code{\link[=control_fit_workflowset]{control_fit_workflowset()}}.}
+\item{control}{Settings for printing and parallel processing. See
+\code{\link[=control_fit_workflowset]{control_fit_workflowset()}}.}
 }
 \value{
-A Model Table containing one or more fitted models.
+A Model Table with one row per workflow. \code{.model_desc} holds the workflow id in
+upper case. A workflow that fails to fit has \code{NULL} in \code{.model}, and a message
+gives the error.
 }
 \description{
-This is a wrapper for \code{fit()} that takes a
-\code{workflowset} object and fits each model on one or multiple
-time series either sequentially or in parallel.
+Fits each workflow in a \code{workflow_set} to your data, in sequence or in
+parallel, and collects the fitted models in a Model Table.
 }
 \details{
-Each workflow is fitted as it is in the set. A workflow with parameters marked with
-\code{tune()} cannot be fitted, so \code{fc_fit_workflowset()} stops and names them. Tune the
-set first (for example with \code{workflowsets::workflow_map()}), then fit a set of
-workflows that hold the chosen values (see \code{tune::finalize_workflow()} and
-\code{workflowsets::as_workflow_set()}).
+\code{fc_fit_workflowset()} does not tune. If a workflow has parameters marked with
+\code{tune()}, it stops and names them. Tune the set first, for example with
+\code{workflowsets::workflow_map()}. Then put the chosen values into the workflows
+with \code{tune::finalize_workflow()} and build a new set with
+\code{workflowsets::as_workflow_set()}.
 }
 \examples{
 \dontshow{if (rlang::is_installed("workflowsets")) withAutoprint(\{ # examplesIf}
@@ -41,7 +44,7 @@ library(timetk)
 
 data_set <- m4_monthly
 
-# SETUP WORKFLOWSETS
+# Workflow set: one recipe with two models
 
 rec1 <- recipe(value ~ date + id, data_set) \%>\%
     step_mutate(date_num = as.numeric(date)) \%>\%
@@ -61,9 +64,7 @@ wfsets <- workflowsets::workflow_set(
     cross   = TRUE
 )
 
-# FIT WORKFLOWSETS
-# - Returns a Model Table with fitted workflowsets
-
+# Fit the workflows. The result is a Model Table.
 wfsets \%>\% fc_fit_workflowset(data_set)
 \dontshow{\}) # examplesIf}
 }

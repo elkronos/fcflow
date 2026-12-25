@@ -2,33 +2,30 @@
 % Please edit documentation in R/yardstick-metric-sets.R
 \name{summarize_accuracy_metrics}
 \alias{summarize_accuracy_metrics}
-\title{Summarize Accuracy Metrics}
+\title{Summarize accuracy metrics in one row per group}
 \usage{
 summarize_accuracy_metrics(data, truth, estimate, metric_set)
 }
 \arguments{
-\item{data}{A \code{data.frame} containing the truth and estimate columns.}
+\item{data}{A data frame with the true and the predicted values. Group it with
+\code{dplyr::group_by()} to get one row per group.}
 
-\item{truth}{The column identifier for the true results (numeric).}
+\item{truth}{The column with the true values (numeric, unquoted).}
 
-\item{estimate}{The column identifier for the predicted results (numeric).}
+\item{estimate}{The column with the predicted values (numeric, unquoted).}
 
-\item{metric_set}{A \code{yardstick::metric_set} object specifying the metrics to compute.}
+\item{metric_set}{A \code{yardstick::metric_set()} with the metrics to compute.}
 }
 \value{
-An ungrouped tibble with one column per metric, named by the
-metric's \code{.metric} value and holding its \code{.estimate}. Grouped data give one
-row per group, with the group columns first; other data give one row. A
-metric name that occurs twice gets a suffix, such as \code{mae_1}. When the
-metric set fails, for example for \code{mase()} of a group with one row, the
-function stops with that error. \code{fc_accuracy(acc_by_id = TRUE)} instead
-computes such series one at a time and returns \code{NA}, with a warning, for
-the metrics that fail.
+An ungrouped tibble with one column per metric, after the group
+columns. A metric name that occurs twice gets a suffix, such as \code{mae_1}.
+
+If one metric fails, the function stops, for example for \code{mase()} of a
+group with one row. \code{fc_accuracy(acc_by_id = TRUE)} instead returns \code{NA}, with a
+warning, for each series and metric that fails.
 }
 \description{
-Summarizes yardstick metrics into one column per metric, one row per group.
-\code{fc_accuracy()} uses the same summary, but falls back to one series at a
-time when a metric fails (see Value).
+Computes the metrics of a yardstick metric set and returns one column per metric.
 }
 \examples{
 library(dplyr)

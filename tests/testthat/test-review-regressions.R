@@ -353,3 +353,29 @@ test_that("fc_nested_refit() returns visibly", {
         fc_nested_refit_sequential = function(object, control) object
     )
 })
+
+test_that("models fit without set_engine(), with the engine their help page names", {
+    engines <- c(
+        arima_reg = "auto_arima", arima_boost = "auto_arima_xgboost", exp_smoothing = "ets",
+        seasonal_reg = "tbats", nnetar_reg = "nnetar", naive_reg = "naive",
+        window_reg = "window_function", prophet_reg = "prophet",
+        prophet_boost = "prophet_xgboost", adam_reg = "adam", temporal_hierarchy = "thief"
+    )
+    for (model in names(engines)) {
+        spec <- getExportedValue("fcflow", model)()
+        expect_equal(spec$engine, engines[[model]], info = model)
+        # The same engine that translate() falls back to
+        spec$engine <- NULL
+        expect_equal(suppressMessages(parsnip::translate(spec))$engine, engines[[model]], info = model)
+    }
+    # set_engine() still replaces it
+    expect_equal(parsnip::set_engine(arima_reg(), "arima")$engine, "arima")
+
+    fit <- suppressMessages(parsnip::fit(naive_reg(), value ~ date, data = tail(m750, 40)))
+    expect_equal(predict(fit, tail(m750, 2))$.pred, rep(tail(m750$value, 1), 2))
+    wf <- workflows::add_recipe(
+        workflows::add_model(workflows::workflow(), naive_reg()),
+        recipes::recipe(value ~ date, m750)
+    )
+    expect_s3_class(suppressMessages(parsnip::fit(wf, tail(m750, 40))), "workflow")
+})

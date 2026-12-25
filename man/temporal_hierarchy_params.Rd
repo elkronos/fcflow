@@ -4,23 +4,25 @@
 \alias{temporal_hierarchy_params}
 \alias{combination_method}
 \alias{use_model}
-\title{Tuning Parameters for TEMPORAL HIERARCHICAL Models}
+\title{Tuning parameters for temporal hierarchy models}
 \usage{
 combination_method(values = c("struc", "mse", "ols", "bu", "shr", "sam"))
 
 use_model()
 }
 \arguments{
-\item{values}{A character string of possible values.}
+\item{values}{A vector of possible values.}
+}
+\value{
+A \code{dials} parameter.
 }
 \description{
-Tuning Parameters for TEMPORAL HIERARCHICAL Models
+These functions create \code{dials} parameters for tuning \code{\link[=temporal_hierarchy]{temporal_hierarchy()}}.
 }
 \details{
-The main parameters for Temporal Hierarchical models are:
 \itemize{
-\item \code{combination_method}: Combination method of temporal hierarchies.
-\item \code{use_model}: Model used for forecasting each aggregation level.
+\item \code{combination_method}: How to combine the forecasts of the levels.
+\item \code{use_model}: The model that forecasts each aggregation level. Its values are fixed.
 }
 }
 \examples{
