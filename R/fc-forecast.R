@@ -2262,6 +2262,14 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
 
     forge_used_rng <- !identical(get0(".Random.seed", envir = globalenv(), inherits = FALSE), seed_before)
 
+    # Without this the model would be missing from the forecast without a word
+    if (nrow(new_data_forged$predictors) == 0 && nrow(new_data) > 0) {
+        rlang::abort(c(
+            paste0("The recipe removed every row of `new_data` (", nrow(new_data), "), so there is nothing to predict."),
+            i = "A step such as `step_naomit()` or `step_filter()` with `skip = FALSE` also runs on new data. Impute missing values, or set `skip = TRUE`."
+        ), class = "fc_all_rows_removed", call = call)
+    }
+
     # Predictors computed from the placeholder outcome are not valid
     if (outcome_placeholder) {
         abort_if_predictors_use_outcome(new_data, mld$blueprint, new_data_forged$predictors, y_var)
