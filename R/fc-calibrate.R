@@ -954,8 +954,8 @@ calc_residuals_by_prediction <- function(object, test_data, idx_var_text, id) {
     key    <- forecast_tbl$.key
     n_act  <- sum(key == "actual")
     n_pred <- sum(key == "prediction")
-    if (n_act != n_pred) {
-        maps  <- attr(forecast_tbl, "fc_row_maps", exact = TRUE)
+    maps   <- attr(forecast_tbl, "fc_row_maps", exact = TRUE)
+    if (n_act != n_pred || !is.null(maps)) {
         pairs <- match(maps$prediction, maps$actual)
         if (is.null(maps) || n_act != length(maps$actual) || n_pred != length(maps$prediction) || anyNA(pairs)) {
             rlang::abort(c(

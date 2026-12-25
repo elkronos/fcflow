@@ -2181,9 +2181,9 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
     if (arrange_index) {
         ret <- ret %>%
             dplyr::arrange(.key, .index)
-    } else if (!is.null(actual_map) && !is.null(row_map) && length(actual_map) != length(row_map)) {
-        # The recipe dropped rows of new_data. fc_calibrate() pairs the actual
-        # and prediction rows with these maps.
+    } else if (!is.null(actual_map) && !is.null(row_map) && !identical(actual_map, row_map)) {
+        # The recipe dropped rows of new_data, or drew them in another order.
+        # fc_calibrate() pairs the actual and prediction rows with these maps.
         attr(ret, "fc_row_maps") <- list(actual = actual_map, prediction = row_map)
     }
 
@@ -2270,7 +2270,7 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
         idx <- model_index(object, new_data)
 
         if (is.null(row_map)) {
-            cli::cli_abort("Problem occurred combining processed data with timestamps. Most likely cause is rows being added, removed or reordered during preprocessing. Try imputing missing values to retain the full number of rows.", call = call)
+            abort_unmatched_rows(call)
         }
 
         # The predictors go next to the predictions, without those named
@@ -2290,6 +2290,8 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
     id <- object$fit$fit$spec$id
     df_id <- NULL
     if (!is.null(id)) {
+        # The ids that a recipe dummied are attached to the forged rows
+        if (is.null(row_map) && !id %in% names(new_data_forged$predictors)) abort_unmatched_rows(call)
         df_id = new_data %>% dplyr::select(dplyr::all_of(id))
         if (!is.null(row_map)) df_id <- df_id[row_map, , drop = FALSE]
     }
@@ -2373,6 +2375,10 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
 
 
 # FORECAST ROW HELPERS ----
+
+abort_unmatched_rows <- function(call) {
+    cli::cli_abort("Problem occurred combining processed data with timestamps. Most likely cause is rows being added, removed or reordered during preprocessing. Try imputing missing values to retain the full number of rows.", call = call)
+}
 
 # Forged predictors without the columns named like the prediction columns
 # (.pred, .pred_res) or the row key (.key). The actual and prediction rows of
@@ -2971,6 +2977,8 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
 # Positions in `new_data` of the rows a recipe returned, or NULL when they
 # cannot be told apart. Recipes can drop rows (step_naomit) or reorder them
 # (step_arrange), so forecasts cannot be matched to `new_data` by position.
+# Equal row counts prove nothing: the rows are matched by a date that is unique,
+# or by following them through the recipe.
 forged_row_map <- function(new_data, predictors, ts_col, blueprint) {
 
     n_new <- nrow(new_data)
@@ -2986,60 +2994,132 @@ forged_row_map <- function(new_data, predictors, ts_col, blueprint) {
     dates_agree <- function(map) {
         is.null(ts_new) || isTRUE(all(ts_new[map] == ts_out | (is.na(ts_new[map]) & is.na(ts_out))))
     }
+    unique_dates <- !is.null(ts_new) && !anyNA(ts_new) && !anyDuplicated(ts_new)
 
-    # When the recipe sorts, samples or slices the rows, pass the row numbers
-    # through it in the outcome column. This also matches panel rows whose
-    # dates repeat. If that fails (for example step_sample() draws other rows)
-    # and there is no date predictor to check the order against, continue
-    # only when these steps left the order unchanged.
-    has_order_step <- any(purrr::map_lgl(blueprint$recipe$steps, is_row_order_step))
-    if (has_order_step) {
-        tagged_map <- forge_row_numbers(new_data, predictors, blueprint)
-        if (!is.null(tagged_map) && dates_agree(tagged_map)) return(tagged_map)
-        if (is.null(ts_new) && !row_order_steps_keep_order(new_data, predictors, blueprint)) return(NULL)
+    # Same rows in the same order. This needs no second forge when each date is
+    # unique, or when no step can move rows.
+    can_move <- any(purrr::map_lgl(blueprint$recipe$steps, can_move_rows))
+    if (n_out == n_new && (unique_dates || !can_move) && dates_agree(seq_len(n_new))) {
+        return(seq_len(n_new))
     }
 
-    # Same rows in the same order
-    if (n_out == n_new && dates_agree(seq_len(n_new))) return(seq_len(n_new))
-
-    # Rows dropped for missing values (step_naomit): try the predictor columns,
-    # then the outcome as well, then every column
-    if (n_out < n_new) {
-        col_sets <- list(
-            names(blueprint$ptypes$predictors),
-            c(names(blueprint$ptypes$predictors), names(blueprint$ptypes$outcomes)),
-            names(new_data)
-        )
-        for (cols in col_sets) {
-            cols     <- intersect(cols, names(new_data))
-            complete <- which(stats::complete.cases(new_data[cols]))
-            if (length(complete) == n_out && dates_agree(complete)) return(complete)
-        }
-    }
-
-    # No rows were added, but the dates or the dropped rows do not match
-    # new_data: the recipe changed the dates (floor_date() in step_mutate()),
-    # sorted the rows (step_ts_pad()) or dropped them for another reason.
-    # Follow the rows through the recipe by their row numbers.
-    if (n_out <= n_new && !has_order_step) {
+    # Follow the rows through the recipe by their row numbers, in the outcome
+    # column or in a column of their own. The first can change which rows a
+    # recipe drops, so dropped rows need the second as well. A new order counts
+    # only when the outcome column shows it.
+    if (n_out == n_new) {
         tagged_map <- forge_row_numbers(new_data, predictors, blueprint)
         if (!is.null(tagged_map)) return(tagged_map)
     }
+    if (n_out <= n_new) {
+        rows <- forge_row_marks(new_data, predictors, blueprint)
+        if (!is.null(rows) && !is.unsorted(rows) && dates_agree(rows)) return(rows)
+    }
+    if (n_out < n_new) {
+        tagged_map <- forge_row_numbers(new_data, predictors, blueprint)
+        if (!is.null(tagged_map) && (is.null(rows) || identical(rows, tagged_map))) return(tagged_map)
+    }
 
-    # Rows dropped or reordered otherwise: match on dates when each is unique.
-    # Without a row order step no row can appear twice, so a date that matches
-    # two forged rows means the recipe changed the dates.
-    if (!is.null(ts_new) && !anyNA(ts_new) && !anyDuplicated(ts_new)) {
+    # Match on dates when each is unique. A date that matches two forged rows
+    # means that a row order step repeated the row, or that the recipe changed
+    # the dates.
+    if (unique_dates) {
         map <- match(ts_out, ts_new)
-        if (!anyNA(map) && (has_order_step || !anyDuplicated(map))) return(map)
+        if (!anyNA(map) && (!anyDuplicated(map) || only_order_steps_repeat(new_data, ts_col, blueprint))) return(map)
     }
 
     NULL
 }
 
-# Non-skipped recipe steps that can change the order of the rows of new data
+# Non-skipped recipe steps known to change the order of the rows of new data
 is_row_order_step <- function(step) {
-    inherits(step, c("step_arrange", "step_sample", "step_slice")) && !isTRUE(step$skip)
+    inherits(step, c("step_arrange", "step_sample", "step_slice", "step_ts_pad")) && !isTRUE(step$skip)
+}
+
+# TRUE unless a step is known to leave the rows of new data in order. The other
+# steps of recipes and timetk do, step_naomit() and step_filter() as well: they
+# only drop rows. A step of another package could sort.
+can_move_rows <- function(step) {
+    if (isTRUE(step$skip)) return(FALSE)
+    is_row_order_step(step) || !is_recipes_or_timetk_step(step)
+}
+
+is_recipes_or_timetk_step <- function(step) {
+    cls <- class(step)[1]
+    exists(cls, envir = asNamespace("recipes"), inherits = FALSE) ||
+        exists(cls, envir = asNamespace("timetk"), inherits = FALSE)
+}
+
+# Forge without the conditions, which the first forge raised already, and
+# without changing the random numbers that follow. NULL when it fails.
+forge_again <- function(new_data, blueprint) {
+    withr::with_preserve_seed(tryCatch(
+        suppressWarnings(suppressMessages(hardhat::forge(new_data, blueprint, outcomes = TRUE))),
+        error = function(e) NULL
+    ))
+}
+
+# TRUE when the recipe without its row order steps gives the unique dates of
+# `new_data`, so that only these steps can have repeated a date
+only_order_steps_repeat <- function(new_data, ts_col, blueprint) {
+    if (!any(purrr::map_lgl(blueprint$recipe$steps, is_row_order_step))) return(FALSE)
+    dates <- forge_again(new_data, without_row_order_steps(blueprint))$predictors[[ts_col]]
+    !is.null(dates) && !anyDuplicated(dates) && all(dates %in% new_data[[ts_col]])
+}
+
+# Positions in `new_data` of the forged rows, found by forging again with a
+# column that holds the row numbers. No step knows this column, so the outcome
+# and the predictors stay as they are. NULL when a step loses or changes the
+# column, or when rows are added or repeated. Random numbers can change the
+# predictors: a second run then has to give the same rows, which tells a
+# random predictor from randomly drawn rows.
+forge_row_marks <- function(new_data, predictors, blueprint) {
+
+    rec <- blueprint$recipe
+    if (!inherits(rec, "recipe")) return(NULL)
+
+    mark <- "..fc_row"
+    while (mark %in% c(names(new_data), rec$term_info$variable)) mark <- paste0(mark, ".")
+
+    # Text, which steps for numeric columns leave alone
+    new_data <- tibble::as_tibble(new_data)
+    new_data[[mark]] <- as.character(seq_len(nrow(new_data)))
+    for (y_var in setdiff(names(blueprint$ptypes$outcomes), names(new_data))) {
+        new_data[[y_var]] <- vctrs::vec_init(blueprint$ptypes$outcomes[[y_var]], nrow(new_data))
+    }
+
+    # List the column as an outcome of the trained recipe
+    y_var <- names(blueprint$ptypes$outcomes)[1]
+    for (nm in c("var_info", "term_info", "last_term_info")) {
+        info <- dplyr::ungroup(rec[[nm]])
+        info <- info[match(y_var, info$variable, nomatch = 1L), ]
+        info$variable <- mark
+        rec[[nm]] <- dplyr::bind_rows(rec[[nm]], info)
+    }
+    rec$term_info$role[rec$term_info$variable == mark] <- "outcome"
+    # step_select() keeps only the columns it lists
+    rec$steps <- purrr::map(rec$steps, function(step) {
+        if (inherits(step, "step_select")) step$terms <- c(step$terms, stats::setNames(mark, mark))
+        step
+    })
+    blueprint$recipe <- rec
+    blueprint$ptypes$outcomes[[mark]] <- character()
+
+    forge_rows <- function() {
+        forged <- forge_again(new_data, blueprint)
+        if (is.null(forged)) return(NULL)
+        rows <- match(as.character(forged$outcomes[[mark]]), new_data[[mark]])
+        if (length(rows) != nrow(predictors) || anyNA(rows) || anyDuplicated(rows)) return(NULL)
+        list(rows = rows, same = identical(forged$predictors, predictors))
+    }
+    withr::with_preserve_seed({
+        first <- forge_rows()
+        if (!is.null(first) && !first$same) {
+            stats::runif(1)
+            if (!identical(forge_rows()$rows, first$rows)) first <- NULL
+        }
+    })
+    first$rows
 }
 
 # Positions in `new_data` of the forged rows, found by forging again with the
@@ -3053,10 +3133,7 @@ forge_row_numbers <- function(new_data, predictors, blueprint) {
 
     tagged <- new_data
     tagged[[y_var]] <- seq_len(nrow(new_data))
-    forged <- tryCatch(
-        suppressWarnings(suppressMessages(hardhat::forge(tagged, blueprint, outcomes = TRUE))),
-        error = function(e) NULL
-    )
+    forged <- forge_again(tagged, blueprint)
     if (is.null(forged) || !identical(forged$predictors, predictors)) return(NULL)
 
     valid <- function(rows) {
@@ -3070,12 +3147,7 @@ forge_row_numbers <- function(new_data, predictors, blueprint) {
     # them again without the row order steps. When the values still rise or
     # fall with the row number, those rows are in the order of new_data, and
     # each forged value gives the position of its row.
-    plain <- tryCatch(
-        suppressWarnings(suppressMessages(
-            hardhat::forge(tagged, without_row_order_steps(blueprint), outcomes = TRUE)
-        )),
-        error = function(e) NULL
-    )
+    plain <- forge_again(tagged, without_row_order_steps(blueprint))
     if (is.null(plain) || nrow(plain$outcomes) != nrow(new_data)) return(NULL)
     plain_rows <- plain$outcomes[[1]]
     monotone <- is.numeric(plain_rows) && !anyNA(plain_rows) &&
@@ -3093,19 +3165,6 @@ without_row_order_steps <- function(blueprint) {
         step
     })
     blueprint
-}
-
-# TRUE when forging without the row order steps gives the same predictors,
-# so those steps did not change the order of the rows
-row_order_steps_keep_order <- function(new_data, predictors, blueprint) {
-
-    plain <- tryCatch(
-        suppressWarnings(suppressMessages(
-            hardhat::forge(new_data, without_row_order_steps(blueprint), outcomes = TRUE)$predictors
-        )),
-        error = function(e) NULL
-    )
-    identical(plain, predictors)
 }
 
 # `new_data` without the outcome gets a placeholder outcome so the recipe can
