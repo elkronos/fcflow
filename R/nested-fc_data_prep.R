@@ -55,6 +55,10 @@
 #' `nest_timeseries()` moves the last `.length_future` rows of each series into
 #' `.future_data` and the rows before them into `.actual_data`.
 #'
+#' Both hold the rows of each series in date order. Sort the data by date yourself if it
+#' has date columns that do not have the same order, or dates in another class than a date
+#' or date-time.
+#'
 #' It warns in two cases:
 #'
 #' - Rows of `.future_data` have no missing values. This happens when `.length_future` is
@@ -214,6 +218,9 @@ nest_timeseries <- function(.data, .id_var, .length_future, .length_actual = NUL
 
     id_var_expr    <- unquoted_name(rlang::enquo(.id_var))
 
+    # The last rows below are the most recent ones
+    .data <- sort_series_by_date(list(.data), list(series_number(dplyr::pull(.data, !! id_var_expr))))[[1]]
+
     # SPLIT FUTURE AND ACTUAL DATA
 
     .data <- .data %>%
@@ -326,6 +333,12 @@ split_nested_timeseries <- function(.data, .length_test, .length_train = NULL, .
     #     .length_train <- 5
     # }
 
+    # The splits hold row numbers, and take the test set from the last rows
+    actual <- seq_len(nrow(.data))
+    sorted <- sort_series_by_date(c(.data$.actual_data, .data[[".future_data"]]))
+    .data$.actual_data <- sorted[actual]
+    if (".future_data" %in% names(.data)) .data$.future_data <- sorted[-actual]
+
     ret <- suppressMessages({
         .data %>%
             dplyr::mutate(.splits = purrr::map2(.actual_data, !!rlang::ensym(id_text), .f = function(x, i) {
@@ -357,6 +370,75 @@ split_nested_timeseries <- function(.data, .length_test, .length_train = NULL, .
 
 
 # Helpers ----
+
+# Each table of the list `data` with the rows of its series in date order, in the places
+# of that series. `series` has the number of the series of each row.
+sort_series_by_date <- function(data, series = lapply(data, function(x) rep(1L, NROW(x)))) {
+    order <- purrr::map2(data, series, series_order)
+    for (note in unique(purrr::compact(purrr::map(order, "note")))) {
+        if (length(note$in_order) == 0) {
+            rlang::warn(c(
+                paste0("The rows are not in the order of any date column (", quoted_names(note$others), "), so they are not sorted."),
+                i = "The last rows of each series are used as the most recent ones. Sort the data by date first."
+            ), class = "fc_series_not_sorted")
+        } else {
+            rlang::inform(c(
+                paste0("The rows are in the order of ", quoted_names(note$in_order), ", but not of ", quoted_names(note$others), "."),
+                i = "The last rows of each series are used as the most recent ones. Sort the data first if that is wrong."
+            ), class = "fc_series_order")
+        }
+    }
+    for (i in which(lengths(purrr::map(order, "rows")) > 0)) {
+        data[[i]] <- dplyr::dplyr_row_slice(data[[i]], order[[i]]$rows)
+    }
+    data
+}
+
+quoted_names <- function(x) paste0("`", x, "`", collapse = ", ")
+
+# The `rows` of `data` in date order, or a `note` with the date columns when they
+# contradict each other. Neither for data in order. Series in order stay as they are. In
+# others, rows with the same date keep their order, and rows without a date come first.
+series_order <- function(data, series) {
+
+    if (!is.data.frame(data) || nrow(data) < 2) return(NULL)
+    date_cols <- timetk::tk_get_timeseries_variables(data)
+
+    place <- order(series)
+    # The series whose dates, in the order `place`, have a step of `is_step`
+    steps <- function(name, is_step, place) {
+        date  <- as.numeric(data[[name]])[place]
+        known <- !is.na(date)
+        found <- is_step(diff(date[known])) & diff(series[place][known]) == 0
+        unique(series[place][known][-1][found])
+    }
+    is_back <- function(x) x < 0
+    # A date that is the same in all rows of a series does not show the order
+    if (length(date_cols) > 1) {
+        varies    <- lengths(lapply(date_cols, steps, function(x) x != 0, place)) > 0
+        date_cols <- date_cols[varies]
+    }
+    back     <- lapply(date_cols, steps, is_back, place)
+    in_order <- lengths(back) == 0
+    if (all(in_order)) return(NULL)
+    # Another date, such as the one a row was loaded, need not be in order
+    if (any(in_order)) return(list(note = list(in_order = date_cols[in_order], others = date_cols[!in_order])))
+
+    for (i in seq_along(date_cols)) {
+        date <- as.numeric(data[[date_cols[i]]])
+        # Positions for the series that are in order, which they keep
+        stays       <- !series %in% back[[i]]
+        date[stays] <- seq_along(date)[stays]
+        sorted      <- order(series, !is.na(date), date)
+        # The others, such as the first day of the month of the date, must follow
+        if (all(lengths(lapply(date_cols[-i], steps, is_back, sorted)) == 0)) {
+            rows        <- seq_along(date)
+            rows[place] <- sorted
+            return(list(rows = rows))
+        }
+    }
+    list(note = list(in_order = character(), others = date_cols))
+}
 
 # A column name given as a string, as a symbol. group_by() would otherwise make
 # a new column that holds the string.

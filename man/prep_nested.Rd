@@ -75,6 +75,10 @@ most common time when only the last one has it.
 \code{nest_timeseries()} moves the last \code{.length_future} rows of each series into
 \code{.future_data} and the rows before them into \code{.actual_data}.
 
+Both hold the rows of each series in date order. Sort the data by date yourself if it
+has date columns that do not have the same order, or dates in another class than a date
+or date-time.
+
 It warns in two cases:
 \itemize{
 \item Rows of \code{.future_data} have no missing values. This happens when \code{.length_future} is
