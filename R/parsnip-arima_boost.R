@@ -223,7 +223,7 @@
 #' # Data
 #' m750 <- m4_monthly %>% filter(id == "M750")
 #'
-#' # Split Data 80/20
+#' # Split Data 90/10
 #' splits <- initial_time_split(m750, prop = 0.9)
 #'
 #' # MODEL SPEC ----
@@ -553,7 +553,8 @@ auto_arima_xgboost_fit_impl <- function(x, y, period = "auto",
     # With a Box-Cox lambda, fit_arima$residuals are on the transformed scale
     # while fitted values and forecasts are on the data scale. XGBoost must
     # learn data-scale errors, because its predictions are added to those.
-    arima_fitted    <- as.numeric(fit_arima$fitted)
+    # auto.arima() drops missing values at the start of the series.
+    arima_fitted    <- pad_front(fit_arima$fitted, length(outcome))
     arima_residuals <- as.numeric(outcome) - arima_fitted
 
     # xgboost

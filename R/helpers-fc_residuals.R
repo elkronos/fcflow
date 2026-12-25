@@ -7,8 +7,11 @@
 #'
 #' @param object A fitted `parsnip` / `fcflow` model or `workflow`
 #'
-#' @return A `tibble` containing the model timestamp, actual, fitted, and residuals data
-#'
+#' @return A `tibble` containing the model timestamp, actual, fitted, and residuals data.
+#'  `.residuals` holds the residuals of the engine. For some models these are not
+#'  `.actual - .fitted`: they are relative errors for ETS and ADAM models with a
+#'  multiplicative error, and on the transformed scale with a Box-Cox `lambda`.
+#'  [fc_calibrate()] and [fc_residuals()] always use actual minus prediction.
 #'
 #' @export
 pull_fc_residuals <- function(object) {

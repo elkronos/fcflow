@@ -22,10 +22,10 @@ stlm_arima_fit_impl(
 of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
 It must resolve to a period greater than 1.}
 
-\item{period_2}{(optional) First seasonal frequency. Uses "auto" by default. A character phrase
+\item{period_2}{(optional) Second seasonal frequency. Not used by default (\code{NULL}). A character phrase
 of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.}
 
-\item{period_3}{(optional) First seasonal frequency. Uses "auto" by default. A character phrase
+\item{period_3}{(optional) Third seasonal frequency. Not used by default (\code{NULL}). A character phrase
 of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.}
 
 \item{...}{Additional arguments passed to \code{forecast::stlm()}}

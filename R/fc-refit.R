@@ -81,7 +81,7 @@
 #' # Data
 #' m750 <- m4_monthly %>% filter(id == "M750")
 #'
-#' # Split Data 80/20
+#' # Split Data 90/10
 #' splits <- initial_time_split(m750, prop = 0.9)
 #'
 #' # --- MODELS ---
@@ -142,6 +142,7 @@ fc_refit.fc_tbl <- function(object, data, ..., control = control_refit()) {
     } else {
         ret <- fc_refit_sequential(object, data = new_data, control = control, ...)
     }
+    attr(ret, "refit_errors") <- NULL
 
     validate_models_are_not_null(ret, msg_main = "Some models failed during fitting: fc_refit()")
 
@@ -364,6 +365,8 @@ fc_refit_sequential <- function(object, data, ..., control) {
     #     message(stringr::str_glue(" Beginning Sequential Loop | {round(t-t1, 3)} seconds"))
     # }
 
+    errors <- list()
+
     # Defined outside the verb, so that columns of the model table never take
     # the place of its variables
     refit_one <- function(obj, id, seed) {
@@ -383,6 +386,7 @@ fc_refit_sequential <- function(object, data, ..., control) {
         res <- ret %>% purrr::pluck("result")
 
         if (!is.null(ret$error)) message(stringr::str_glue("Model {id} Error: {conditionMessage(ret$error)}"))
+        errors <<- c(errors, list(ret$error))
 
         if (control$verbose) {
             if (is.null(res)) {
@@ -399,6 +403,9 @@ fc_refit_sequential <- function(object, data, ..., control) {
     ret    <- dplyr::ungroup(data)
     models <- purrr::pmap(list(ret$.model, ret$.model_id, seeds), refit_one)
     ret    <- dplyr::mutate(ret, .model = .env$models)
+
+    # The error of each model (NULL without one), for fc_calibrate() on resamples
+    attr(ret, "refit_errors") <- errors
 
     # PRINT TOTAL TIME
     if (control$verbose) {
@@ -477,7 +484,7 @@ fc_refit_parallel <- function(object, data, ..., control) {
     # Recombine models with model table
     ret <- ret %>%
         dplyr::mutate(.model = .env$models)
-
+    attr(ret, "refit_errors") <- unname(error_messages)
 
     # Finish Parallel Backend. Close clusters if we set up internally.
     finish_parallel_processing(

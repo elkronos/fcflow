@@ -39,6 +39,8 @@ fc_nested_refit.fc_nested_tbl <- function(object, control = control_nested_refit
         )
     }
 
+    return(ret)
+
 }
 
 # *** PARALLEL *** ----

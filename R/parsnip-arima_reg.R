@@ -476,12 +476,13 @@ auto_arima_fit_impl <- function(x, y, period = "auto",
             model_1 = fit_arima
         ),
 
-        # Data - Date column (matches original), .actual, .fitted, and .residuals columns
+        # Data - Date column (matches original), .actual, .fitted, and .residuals columns.
+        # auto.arima() drops missing values at the start of the series.
         data = restore_row_order(tibble::tibble(
             !! idx_col  := idx,
-            .actual      =  as.numeric(fit_arima$x),
-            .fitted      =  as.numeric(fit_arima$fitted),
-            .residuals   =  as.numeric(fit_arima$residuals)
+            .actual      =  pad_front(fit_arima$x, length(y)),
+            .fitted      =  pad_front(fit_arima$fitted, length(y)),
+            .residuals   =  pad_front(fit_arima$residuals, length(y))
         ), row_order),
 
         # Preprocessing Recipe (prepped) - Used in predict method

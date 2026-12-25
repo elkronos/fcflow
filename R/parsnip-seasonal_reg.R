@@ -339,9 +339,9 @@ pad_front <- function(x, n) {
 #' @param period_1 (required) First seasonal frequency. Uses "auto" by default. A character phrase
 #'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
 #'  It must resolve to a period greater than 1.
-#' @param period_2 (optional) First seasonal frequency. Uses "auto" by default. A character phrase
+#' @param period_2 (optional) Second seasonal frequency. Not used by default (`NULL`). A character phrase
 #'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
-#' @param period_3 (optional) First seasonal frequency. Uses "auto" by default. A character phrase
+#' @param period_3 (optional) Third seasonal frequency. Not used by default (`NULL`). A character phrase
 #'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
 #' @param use.parallel `TRUE/FALSE` indicates whether or not to use parallel processing.
 #' @param ... Additional arguments passed to `forecast::tbats()`
@@ -473,9 +473,9 @@ tbats_predict_impl <- function(object, new_data, ...) {
 #' @param period_1 (required) First seasonal frequency. Uses "auto" by default. A character phrase
 #'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
 #'  It must resolve to a period greater than 1.
-#' @param period_2 (optional) First seasonal frequency. Uses "auto" by default. A character phrase
+#' @param period_2 (optional) Second seasonal frequency. Not used by default (`NULL`). A character phrase
 #'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
-#' @param period_3 (optional) First seasonal frequency. Uses "auto" by default. A character phrase
+#' @param period_3 (optional) Third seasonal frequency. Not used by default (`NULL`). A character phrase
 #'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
 #' @param ... Additional arguments passed to `forecast::stlm()`
 #'
@@ -617,9 +617,9 @@ stlm_ets_predict_impl <- function(object, new_data, ...) {
 #' @param period_1 (required) First seasonal frequency. Uses "auto" by default. A character phrase
 #'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
 #'  It must resolve to a period greater than 1.
-#' @param period_2 (optional) First seasonal frequency. Uses "auto" by default. A character phrase
+#' @param period_2 (optional) Second seasonal frequency. Not used by default (`NULL`). A character phrase
 #'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
-#' @param period_3 (optional) First seasonal frequency. Uses "auto" by default. A character phrase
+#' @param period_3 (optional) Third seasonal frequency. Not used by default (`NULL`). A character phrase
 #'  of "auto" or time-based phrase of "2 weeks" can be used if a date or date-time variable is provided.
 #' @param ... Additional arguments passed to `forecast::stlm()`
 #'

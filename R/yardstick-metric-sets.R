@@ -222,11 +222,11 @@ summarize_metrics <- function(data, truth_expr, estimate_expr, metric_set,
     ret
 }
 
-# The metrics of grouped data, one group at a time. A group whose metric set
-# fails gets one metric at a time, and a metric that fails is NA. Returns the
-# metrics in the shape of the metric set's output (group columns, .metric,
-# .estimator, .estimate), the errors (group, metric, message) and the number
-# of metrics computed.
+# The metrics of grouped data, one metric at a time. A metric that fails for the
+# grouped data is computed one group at a time, and is NA for the groups it
+# fails for. Returns the metrics in the shape of the metric set's output (group
+# columns, .metric, .estimator, .estimate), the errors (group, metric,
+# message) and the number of metrics computed.
 #
 # A failed metric's row takes the .metric that the same metric reports in
 # another group. That can differ from its name in the metric set: a metric
@@ -236,64 +236,48 @@ summarize_metrics <- function(data, truth_expr, estimate_expr, metric_set,
 metrics_by_group <- function(data, truth_expr, estimate_expr, metric_set) {
 
     keys       <- dplyr::group_keys(data)
-    parts      <- dplyr::group_split(data)
+    parts      <- NULL
     metric_fns <- attr(metric_set, "metrics")
-    fn_names   <- names(metric_fns)
-
-    # The .metric of each metric, from a group where it was computed
-    reported <- rep(NA_character_, length(metric_fns))
 
     errors <- list()
     n_ok   <- 0L
-    rows   <- vector("list", length(parts))
+    rows   <- vector("list", length(metric_fns))
 
-    for (i in seq_along(parts)) {
-        res <- tryCatch(
-            metric_set(parts[[i]], !!truth_expr, !!estimate_expr),
-            error = function(e) NULL
-        )
-        n_failed <- 0L
-        if (is.null(res)) {
-            res <- dplyr::bind_rows(lapply(seq_along(metric_fns), function(j) {
-                tryCatch(
-                    {
-                        res_j <- metric_fns[[j]](parts[[i]], truth = !!truth_expr, estimate = !!estimate_expr)
-                        if (nrow(res_j) == 1 && is.na(reported[j])) reported[j] <<- res_j$.metric
-                        res_j
-                    },
-                    error = function(e) {
-                        n_failed <<- n_failed + 1L
-                        errors[[length(errors) + 1]] <<- list(
-                            group   = keys[i, , drop = FALSE],
-                            metric  = fn_names[j],
-                            message = conditionMessage(e)
-                        )
-                        tibble::tibble(
-                            .metric = fn_names[j], .estimator = "standard", .estimate = NA_real_,
-                            .failed_metric = j
-                        )
-                    }
-                )
-            }))
-        } else if (nrow(res) == length(metric_fns)) {
-            # One row per metric, in the order of the metric set
-            fill <- is.na(reported)
-            reported[fill] <- res$.metric[fill]
+    for (j in seq_along(metric_fns)) {
+
+        compute <- function(x) metric_fns[[j]](x, truth = !!truth_expr, estimate = !!estimate_expr)
+
+        res <- tryCatch(compute(data), error = function(e) NULL)
+        # A metric that ignores the groups gives one row for all of them
+        if (!is.null(res) && all(names(keys) %in% names(res))) {
+            n_ok      <- n_ok + nrow(res)
+            rows[[j]] <- res
+            next
         }
-        n_ok <- n_ok + nrow(res) - n_failed
-        rows[[i]] <- dplyr::bind_cols(keys[rep(i, nrow(res)), , drop = FALSE], res)
+
+        if (is.null(parts)) parts <- dplyr::group_split(data)
+        results <- lapply(parts, function(part) tryCatch(compute(part), error = identity))
+        failed  <- purrr::map_lgl(results, inherits, "error")
+        n_ok    <- n_ok + sum(!failed)
+
+        reported <- if (all(failed)) names(metric_fns)[j] else results[[which(!failed)[1]]]$.metric[1]
+        errors   <- c(errors, lapply(which(failed), function(i) list(
+            group   = keys[i, , drop = FALSE],
+            row     = i,
+            metric  = names(metric_fns)[j],
+            message = conditionMessage(results[[i]])
+        )))
+        results[failed] <- list(tibble::tibble(.metric = reported, .estimator = "standard", .estimate = NA_real_))
+        rows[[j]] <- dplyr::bind_cols(
+            keys[rep(seq_along(results), purrr::map_int(results, nrow)), , drop = FALSE],
+            dplyr::bind_rows(results)
+        )
     }
 
-    metrics <- dplyr::bind_rows(rows)
-    if (".failed_metric" %in% names(metrics)) {
-        j    <- metrics$.failed_metric
-        name <- reported[j]
-        swap <- !is.na(j) & !is.na(name)
-        metrics$.metric[swap] <- name[swap]
-        metrics$.failed_metric <- NULL
-    }
+    # The errors of one group together, in the order of the groups
+    errors <- errors[order(purrr::map_int(errors, "row"))]
 
-    list(metrics = metrics, errors = errors, n_ok = n_ok)
+    list(metrics = dplyr::bind_rows(rows), errors = errors, n_ok = n_ok)
 }
 
 # One row per group with one column per metric, for the usual yardstick

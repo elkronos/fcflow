@@ -43,7 +43,7 @@
 #' - The `seasonal_period` is not used but provided for consistency with the SNAIVE
 #'   implementation
 #'
-#'  __snaive (default engine)__
+#'  __snaive__
 #'
 #' - The engine uses [snaive_fit_impl()]
 #' - The SNAIVE implementation uses the last seasonal series in the data

@@ -285,7 +285,7 @@ library(timetk)
 # Data
 m750 <- m4_monthly \%>\% filter(id == "M750")
 
-# Split Data 80/20
+# Split Data 90/10
 splits <- initial_time_split(m750, prop = 0.9)
 
 # MODEL SPEC ----

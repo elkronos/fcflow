@@ -169,7 +169,7 @@ We'll make 2 models for comparison purposes:
 
 ### Model 1 (Baseline): Straight-Line Forecast Model
 
-A straight-line forecast is just to illustrate the effect of no autoregressive features. Consider this a NAIVE modeling approach. The only feature that is used as a dependent variable is the "date" column. 
+A straight-line forecast is just to illustrate the effect of no autoregressive features. Consider this a NAIVE modeling approach. The only feature that is used as a predictor is the "date" column. 
 
 ```{r}
 model_fit_lm <- linear_reg() %>%

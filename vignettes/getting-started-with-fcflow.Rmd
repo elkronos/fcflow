@@ -87,7 +87,7 @@ m750 %>%
 Let's split the data into training and test sets using `initial_time_split()`
 
 ```{r}
-# Split Data 80/20
+# Split Data 90/10
 splits <- initial_time_split(m750, prop = 0.9)
 ```
 

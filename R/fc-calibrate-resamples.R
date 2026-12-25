@@ -39,7 +39,7 @@ calibration_id_cols <- function(cal) {
     setdiff(names(cal)[-1], extra)
 }
 
-# The rows of the latest origin, which `h` extends. Taken from the model whose
+# The dates that `h` extends: those of the latest origin. Taken from the model whose
 # calibration ends last, so that a model that failed for the latest origin is
 # forecast for the same dates as the others.
 latest_resample_window <- function(object) {
@@ -47,7 +47,22 @@ latest_resample_window <- function(object) {
     ends <- purrr::map_dbl(cals, function(cal) max(as.numeric(cal[[1]]), na.rm = TRUE))
     cal  <- cals[[which.max(ends)]]
     last <- cal$.resample[which.max(as.numeric(cal[[1]]))]
+
+    # Rows of the latest origin can have been removed since the calibration
+    origin <- attr(cal, "fc_origin_dates", exact = TRUE)
+    if (identical(origin$resample, last)) return(tibble::tibble(!!names(cal)[1] := origin$dates))
+
     cal[cal$.resample %in% last, setdiff(names(cal), resample_cols), drop = FALSE]
+}
+
+# The dates of the assessment rows of one origin as in the data: those of the
+# calibration rows went through the recipe, which can change them. A window of
+# one or two dates does not show the frequency of the series, which `h` needs to
+# extend it, so training dates fill it up to 10 dates.
+origin_dates <- function(split) {
+    train <- sort(unique(timetk::tk_index(rsample::analysis(split))))
+    test  <- sort(timetk::tk_index(rsample::assessment(split)))
+    c(utils::tail(train, max(0, 10 - length(unique(test)))), test)
 }
 
 # Position of each date among the sorted distinct dates of its group
@@ -90,8 +105,8 @@ check_resamples_are_ordered <- function(resamples, labels, call = rlang::caller_
 }
 
 # Runs `expr` and shows a message or warning only the first time it comes. Every
-# origin repeats those of the others.
-signal_once <- function(expr) {
+# origin repeats those of the others. `messages = FALSE` lets all messages through.
+signal_once <- function(expr, messages = TRUE) {
     seen   <- character()
     repeats <- function(cnd) {
         key    <- paste(class(cnd)[1], conditionMessage(cnd))
@@ -102,7 +117,7 @@ signal_once <- function(expr) {
     withCallingHandlers(
         expr,
         warning = function(w) if (repeats(w)) rlang::cnd_muffle(w),
-        message = function(m) if (repeats(m)) rlang::cnd_muffle(m)
+        message = function(m) if (messages && repeats(m)) rlang::cnd_muffle(m)
     )
 }
 
@@ -120,17 +135,41 @@ calibrate_on_resamples <- function(object, resamples, id = NULL, quiet = TRUE,
     data <- dplyr::ungroup(object) %>%
         dplyr::select(-dplyr::any_of(c(".type", ".calibration_data")))
 
-    origins <- signal_once({
+    # One set of workers for all origins. The refits use the ones that are running.
+    refit_control <- control
+    is_parallel   <- control$cores > 1 && control$allow_par
+    if (is_parallel) {
+        t1      <- Sys.time()
+        workers <- setup_parallel_processing(control, foreach::getDoParWorkers() > 1, t1)
+        on.exit(workers$teardown(), add = TRUE)
+        refit_control$shared_workers <- TRUE
+    }
+
+    origins <- signal_once(messages = !control$verbose, {
         warn_dropped_case_weights(data$.model, data$.model_id)
         purrr::map2(resamples$splits, labels, function(split, label) {
-            calibrate_one_origin(data, split, label, id = id, quiet = quiet, control = control)
+            if (control$verbose) cli::cli_alert_info("Resample {label}")
+            calibrate_one_origin(data, split, label, id = id, quiet = quiet, control = refit_control)
         })
     })
+    if (is_parallel) {
+        finish_parallel_processing(
+            control, workers$clusters_made, workers$cl, t1,
+            teardown = workers$teardown, internal = workers$internal
+        )
+    }
 
     # Stack the origins of each model
     cals <- purrr::map(seq_len(nrow(data)), function(i) {
         rows <- purrr::compact(purrr::map(origins, function(origin) origin$rows[[i]]))
-        if (length(rows) == 0) NA else dplyr::bind_rows(rows)
+        if (length(rows) == 0) return(NA)
+        cal  <- dplyr::bind_rows(rows)
+        last <- cal$.resample[which.max(as.numeric(cal[[1]]))]
+        attr(cal, "fc_origin_dates") <- list(
+            resample = last,
+            dates    = origin_dates(resamples$splits[[match(last, labels)]])
+        )
+        cal
     })
     ok <- purrr::map_lgl(cals, is.data.frame)
 
@@ -172,16 +211,20 @@ calibrate_one_origin <- function(data, split, label, id, quiet, control) {
     test  <- dplyr::ungroup(rsample::assessment(split))
 
     refit  <- if (control$cores > 1 && control$allow_par) fc_refit_parallel else fc_refit_sequential
-    models <- refit(data, data = train, control = control)$.model
+    refits <- refit(data, data = train, control = control)
+    models <- refits$.model
+    one_line <- function(error) gsub("\\s*\n\\s*", " ", cli::ansi_strip(conditionMessage(error)))
 
     safe_residuals <- purrr::safely(calc_residuals, otherwise = NULL, quiet = quiet)
-    results <- purrr::map(models, function(model) {
-        if (is.null(model)) return(list(error = "The refit failed. Its error is in the messages."))
+    results <- purrr::map2(models, attr(refits, "refit_errors"), function(model, refit_error) {
+        if (is.null(model)) {
+            reason <- if (is.null(refit_error)) "No model." else one_line(refit_error)
+            return(list(error = paste("The refit failed.", reason)))
+        }
         res <- safe_residuals(model, test_data = test, id = id)
         cal <- res$result$.calibration_data[[1]]
         if (!is.data.frame(cal)) {
-            text <- if (is.null(res$error)) "No predictions." else conditionMessage(res$error)
-            return(list(error = gsub("\\s*\n\\s*", " ", cli::ansi_strip(text))))
+            return(list(error = if (is.null(res$error)) "No predictions." else one_line(res$error)))
         }
         list(rows = cal)
     })
@@ -198,17 +241,24 @@ calibrate_one_origin <- function(data, split, label, id, quiet, control) {
     }
 
     # The horizon counts all assessment dates, also those of rows that a
-    # recipe removed
+    # recipe removed. When the recipe changed the dates (step_mutate(date =
+    # floor_date(date, "month"))), it counts the new ones, as
+    # horizon_interval_cols() does for a forecast.
     idx     <- timetk::tk_index(test)
     groups  <- if (is.null(id)) NULL else as.character(test[[id]])
     ref     <- date_rank(idx, groups)
     ref_key <- paste(as.numeric(idx), groups)
+    # Each key with how often it occurred so far: the calibration rows are
+    # assessment rows only if they repeat no date more often than those
+    numbered <- function(key) paste(key, stats::ave(seq_along(key), key, FUN = seq_along))
     rows <- purrr::map(results, function(r) {
         cal <- r$rows
         if (is.null(cal)) return(NULL)
-        key           <- paste(as.numeric(cal[[1]]), if (is.null(id)) NULL else as.character(cal[[id]]))
+        cal_groups    <- if (is.null(id)) NULL else as.character(cal[[id]])
+        key           <- paste(as.numeric(cal[[1]]), cal_groups)
+        same_dates    <- all(numbered(key) %in% numbered(ref_key))
         cal$.resample <- rep(label, nrow(cal))
-        cal$.horizon  <- ref[match(key, ref_key)]
+        cal$.horizon  <- if (same_dates) ref[match(key, ref_key)] else date_rank(cal[[1]], cal_groups)
         cal
     })
 

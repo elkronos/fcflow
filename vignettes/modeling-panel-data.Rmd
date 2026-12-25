@@ -215,6 +215,8 @@ calib_tbl %>%
     table_fc_accuracy(.interactive = FALSE)
 ```
 
+Do not read the global `mase` as a skill score. It divides the error by the mean change from one row to the next, and here that includes the jumps between series, so it is far too low. The local accuracy below has the MASE of each series.
+
 #### Local Accuracy
 
 By toggling `fc_accuracy(acc_by_id = TRUE)`, we can obtain the local model accuracy. This can be useful for identifying specifically which time series the model does well on (and which it does poorly on). We can then __apply model selection logic__ to select specific global models for specific IDs. 

@@ -270,6 +270,14 @@ recursive.model_fit <- function(object, transform, train_tail, id = NULL, chunk_
     transform <- if (!is.null(id)) .prepare_panel_transform(transform) else .prepare_transform(transform)
     check_recursive_id(id, train_tail)
 
+    # fit_xy() does not store the name of the outcome
+    if (length(dot_list$y_var %||% object$preproc$y_var) == 0) {
+        cli::cli_abort(c(
+            "{.fn recursive} cannot tell which column of {.arg train_tail} is the outcome of this model.",
+            i = "Fit the model with {.fn fit} and a formula, or in a workflow, instead of {.fn fit_xy}."
+        ), call = NULL)
+    }
+
     warn_recursive_outcome(outcome_transform_model_fit(object, train_tail))
 
     object$spec[["forecast"]]   <- .class_obj
@@ -439,7 +447,8 @@ predict_recursive_model_fit <- function(object, new_data, type = NULL, opts = li
     }
     pred_fun   <- parsnip::predict.model_fit
     .transform <- object$spec[["transform"]]
-    train_tail <- object$spec$train_tail
+    train_tail <- dplyr::ungroup(object$spec$train_tail)
+    new_data   <- dplyr::ungroup(new_data)
     chunk_size <- object$spec$chunk_size
 
     if (.check_order) {
@@ -505,12 +514,15 @@ predict_recursive_model_fit <- function(object, new_data, type = NULL, opts = li
              transform_from <- function(start) {
                  .transform(.temp_new_data[start:transform_window_end,], length(idx_sets[[i]]))
              }
-             .nth_slice <- transform_from(transform_window_start)
+             .nth_slice <- tryCatch(
+                 transform_from(transform_window_start),
+                 fc_recursive_rows_removed = function(e) NULL
+             )
 
              # The window holds as many earlier rows as train_tail. When
              # train_tail is shorter than the longest lag, a lag can point to
              # an earlier row that is known but outside the window.
-             if (transform_window_start > 1 && lacks_history(.nth_slice, lag_cols)) {
+             if (is.null(.nth_slice) || lacks_history(.nth_slice, lag_cols)) {
                  .nth_slice <- transform_from(1L)
              }
 
@@ -595,7 +607,7 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
     # Ids of new_data without rows in train_tail have no history for their lags.
     # The first chunk uses the lags already in new_data, so the tail is only
     # needed when an id has more rows than chunk_size.
-    ids_without_tail <- setdiff(as.character(unique_id_new_data), as.character(unique_id_train_tail))
+    ids_without_tail <- setdiff(refit_key_string(unique_id_new_data), refit_key_string(unique_id_train_tail))
     if (length(ids_without_tail) == length(unique_id_new_data) &&
         max(table(new_data[[id]], useNA = "ifany")) > chunk_size) {
         rlang::abort(c(
@@ -633,20 +645,22 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
     # Row lookup: position in new_data of the k-th row of each id. Predictions
     # are matched back by (id, rowid..) so they land on the right rows no
     # matter how new_data is ordered.
-    new_ids    <- as.character(new_data[[id]])
+    new_ids    <- refit_key_string(new_data[[id]])
     grp_rows   <- split(seq_len(nrow(new_data)), factor(new_ids, levels = unique(new_ids)))
     flat_rows  <- unlist(grp_rows, use.names = FALSE)
     grp_offset <- stats::setNames(c(0L, cumsum(lengths(grp_rows)))[seq_along(grp_rows)], names(grp_rows))
 
     row_lookup <- function(data) {
-        flat_rows[grp_offset[as.character(data[[id]])] + data$rowid..]
+        flat_rows[grp_offset[refit_key_string(data[[id]])] + data$rowid..]
     }
 
     pred_values <- function(new_data) {
         recursive_pred_column(pred_fun(object, new_data = new_data, type = type, opts = opts, ...))
     }
 
-    .preds <- numeric(nrow(new_data))
+    # A row that `transform` removes gets no prediction, and stays NA
+    .preds   <- rep(NA_real_, nrow(new_data))
+    n_missed <- 0L
 
     if (!y_var %in% names(new_data)) {
         new_data[[y_var]] <- NA_real_
@@ -718,12 +732,17 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
                            idx_sets[[i]], id)
             }
             .nth_slice <- transform_window(n_train_tail)
+            n_expected <- length(window_rows(0))
 
             # When every tail is shorter than the longest lag, a lag can point
             # to an earlier row that is known but outside the window
-            if (min(idx_sets[[i]]) > 1 && lacks_history(.nth_slice, lag_cols)) {
+            if (min(idx_sets[[i]]) > 1 &&
+                (nrow(.nth_slice) < n_expected || lacks_history(.nth_slice, lag_cols))) {
                 .nth_slice <- transform_window(Inf)
             }
+
+            n_missed <- n_missed + max(0L, n_expected - nrow(.nth_slice))
+            if (nrow(.nth_slice) == 0) next
 
             target_rows <- row_lookup(.nth_slice)
 
@@ -739,7 +758,15 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
         }
     }
 
-    warn_recursive_na(.preds[later_rows], chunk_size, ids_without_tail = ids_without_tail)
+    if (n_missed > 0) {
+        rlang::warn(c(
+            paste0("`transform` removed ", n_missed, " of the rows to predict. Their predictions are NA."),
+            "i" = recursive_dropped_rows_hint
+        ), class = "fc_recursive_rows_removed")
+    }
+    if (sum(is.na(.preds[later_rows])) > n_missed) {
+        warn_recursive_na(.preds[later_rows], chunk_size, ids_without_tail = ids_without_tail)
+    }
 
     return(tibble::tibble(.pred = .preds))
 
@@ -863,17 +890,13 @@ panel_tail <- function(data, id, n){
             temp_new_data <- temp_new_data %>%
                 dplyr::select(-!!.derived_features)
 
-            recipes::bake(.recipe, new_data = temp_new_data) %>%
-                dplyr::slice_tail(n = as.integer(chunk_size))
-                #dplyr::slice_tail(n = as.integer(new_data_size)) %>%
-                #.[slice_idx, ]
+            rows_to_predict(temp_new_data, chunk_size, function(data) {
+                recipes::bake(.recipe, new_data = data)
+            })
         }
     } else if (inherits(.transform, "function")){
         .transform_fun <- function(temp_new_data, chunk_size){
-            .transform(temp_new_data) %>%
-                dplyr::slice_tail(n = as.integer(chunk_size))
-                #dplyr::slice_tail(n = as.integer(new_data_size)) %>%
-                #.[slice_idx, ]
+            rows_to_predict(temp_new_data, chunk_size, .transform)
         }
     } else {
         abort_recursive_transform("a function or a recipe", .transform)
@@ -904,6 +927,52 @@ panel_tail <- function(data, id, n){
 
     .transform_fun
 }
+
+# The last `n` rows of `data` after `transform`. Stops when `transform` removed some
+# of them: the rows before would take their place.
+#
+# A transform that returns fewer rows may only have removed old ones. The dates
+# of the last rows tell. When they differ, `transform` runs again on numbered
+# rows. It can fail on the extra column, drop it or change it, so it runs only
+# then, and its errors do not count. Without dates and numbers in the result, removed
+# rows are not found.
+rows_to_predict <- function(data, n, transform) {
+
+    n   <- as.integer(n)
+    ret <- dplyr::ungroup(transform(data))
+    if (nrow(ret) >= nrow(data)) return(dplyr::slice_tail(ret, n = n))
+
+    idx_col  <- recursive_index_col(data)
+    has_date <- !is.null(idx_col) && idx_col %in% names(ret)
+    dates    <- if (has_date) as.numeric(ret[[idx_col]])
+    known    <- if (has_date) as.numeric(data[[idx_col]])
+    if (has_date && identical(utils::tail(dates, n), utils::tail(known, n))) {
+        return(dplyr::slice_tail(ret, n = n))
+    }
+
+    marks         <- as.character(seq_len(nrow(data)))
+    data$rowid..  <- marks
+    kept <- withr::with_preserve_seed(suppressMessages(suppressWarnings(
+        tryCatch(as.list(transform(data))[["rowid.."]], error = function(e) NULL)
+    )))
+    removed <- if (is.null(kept)) {
+        has_date && all(dates %in% known)
+    } else {
+        !all(utils::tail(marks, n) %in% kept)
+    }
+    if (removed) {
+        rlang::abort(c(
+            "`transform` removed rows that are to be predicted.",
+            "i" = recursive_dropped_rows_hint
+        ), class = "fc_recursive_rows_removed", call = NULL)
+    }
+    dplyr::slice_tail(ret, n = n)
+}
+
+recursive_dropped_rows_hint <- paste(
+    "Steps such as `drop_na()` belong in the preparation of the training data, not in `transform`:",
+    "the outcome of a row to predict is NA, and so is a lag that reaches back further than `train_tail`."
+)
 
 # ARGUMENT CHECKS ----
 
@@ -1255,6 +1324,7 @@ recursive_index_col <- function(data) {
 # these as the tail that recursive predictions continue from. Without a date
 # column the row order is kept.
 recursive_refit_tail <- function(data, n, id = NULL) {
+    data    <- dplyr::ungroup(data)
     idx_col <- recursive_index_col(data)
     if (!is.null(idx_col)) {
         data <- data[order(data[[idx_col]], method = "radix"), , drop = FALSE]
@@ -1296,8 +1366,8 @@ check_recursive_continuity <- function(train_tail, new_data, id = NULL) {
         tail_grp <- rep("1", length(tail_idx))
         new_grp  <- rep("1", length(new_idx))
     } else {
-        tail_grp <- as.character(train_tail[[id]])
-        new_grp  <- as.character(new_data[[id]])
+        tail_grp <- refit_key_string(train_tail[[id]])
+        new_grp  <- refit_key_string(new_data[[id]])
     }
 
     tail_split <- split(tail_idx, factor(tail_grp, levels = unique(tail_grp)))

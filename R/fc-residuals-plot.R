@@ -46,7 +46,7 @@
 #' # Data
 #' m750 <- m4_monthly %>% filter(id == "M750")
 #'
-#' # Split Data 80/20
+#' # Split Data 90/10
 #' splits <- initial_time_split(m750, prop = 0.9)
 #'
 #' # --- MODELS ---
@@ -126,6 +126,15 @@ plot_fc_residuals <- function(.data,
 
 
     if (.type == "timeplot") {
+        # One line per model would connect the errors of different forecasts
+        if (".resample" %in% names(data_prepared) && !".resample" %in% dplyr::group_vars(data_prepared) &&
+            resamples_overlap(data_prepared)) {
+            rlang::inform(c(
+                "The resamples overlap, and each line connects the residuals of all of them.",
+                i = "Use `dplyr::group_by(.resample)` before `plot_fc_residuals()` for one panel per resample."
+            ))
+        }
+
         g <- timetk::plot_time_series(
             .data          = data_prepared,
             .date_var      = .index,
@@ -315,4 +324,12 @@ residual_group_size <- function(data, key_cols, distinct_index = FALSE) {
         group_id
     }
     tabulate(counted, nbins = max(group_id))[group_id]
+}
+
+# TRUE when a date of one model and series is in several resamples
+resamples_overlap <- function(residuals) {
+    ids  <- intersect(residuals_id_cols(residuals), names(residuals))
+    cols <- c(".model_id", ".index", setdiff(ids, ".resample"))
+    rows <- dplyr::distinct(dplyr::ungroup(residuals)[c(cols, ".resample")])
+    anyDuplicated(rows[cols]) > 0
 }

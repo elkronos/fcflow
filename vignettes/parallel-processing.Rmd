@@ -308,6 +308,8 @@ model_parallel_tbl %>%
   table_fc_accuracy(.interactive = FALSE)
 ```
 
+The data hold several series, so `mase` is too low here: its scale includes the jumps between series. Calibrate with `id` and use `fc_accuracy(acc_by_id = TRUE)` for the MASE of each series.
+
 ## Forecast Assessment
 
 We can visualize the forecast. 

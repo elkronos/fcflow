@@ -10,7 +10,11 @@ pull_fc_residuals(object)
 \item{object}{A fitted \code{parsnip} / \code{fcflow} model or \code{workflow}}
 }
 \value{
-A \code{tibble} containing the model timestamp, actual, fitted, and residuals data
+A \code{tibble} containing the model timestamp, actual, fitted, and residuals data.
+\code{.residuals} holds the residuals of the engine. For some models these are not
+\code{.actual - .fitted}: they are relative errors for ETS and ADAM models with a
+multiplicative error, and on the transformed scale with a Box-Cox \code{lambda}.
+\code{\link[=fc_calibrate]{fc_calibrate()}} and \code{\link[=fc_residuals]{fc_residuals()}} always use actual minus prediction.
 }
 \description{
 If an fcflow model contains \code{data} with residuals information,

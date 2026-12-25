@@ -365,6 +365,11 @@ finish_parallel_processing <- function(control, clusters_made, cl, t1,
         foreach::registerDoSEQ()
     }
 
+    if (isTRUE(control$shared_workers)) {
+        # The calling function started the workers and reports on them
+        return(invisible(NULL))
+    }
+
     if (internal) {
         # We set up parallel processing internally and closed it above.
         if (control$verbose) {

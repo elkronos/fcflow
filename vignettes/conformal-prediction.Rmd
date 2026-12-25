@@ -84,7 +84,7 @@ walmart_sales_tbl %>%
 Let's split the data into training and test sets using `time_series_split()`
 
 ```{r}
-# Split Data 80/20
+# Keep the last year for testing
 splits <- time_series_split(
     walmart_sales_tbl,
     assess     = "1 year",

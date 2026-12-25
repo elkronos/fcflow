@@ -51,7 +51,7 @@ the data
 implementation
 }
 
-\strong{snaive (default engine)}
+\strong{snaive}
 \itemize{
 \item The engine uses \code{\link[=snaive_fit_impl]{snaive_fit_impl()}}
 \item The SNAIVE implementation uses the last seasonal series in the data
