@@ -343,6 +343,8 @@ horizon_interval_cols <- function(value, index, residuals, horizons, set, conf_i
 
 # Warns when few origins stand behind each horizon
 warn_few_resamples <- function(horizons, labels) {
+    # Models calibrated on one test set have no horizons and their own warning
+    horizons <- purrr::map(horizons, function(h) h[!is.na(h)])
     n   <- purrr::map_dbl(horizons, function(h) if (length(h) == 0) NA else stats::median(tabulate(h)))
     few <- !is.na(n) & n < 3
     if (any(few)) {

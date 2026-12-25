@@ -976,6 +976,7 @@ safe_conf_interval_map <- function(data, data_calibration, conf_interval, conf_m
         conf_interval    = conf_interval,
         conf_method      = conf_method
     )
+    warn_no_interval_data(used_calibration, conf_method)
 
     # A forecast without rows: the former nest() and unnest() version returned
     # no .value column here, so fc_forecast() stops when it moves the
@@ -1076,6 +1077,10 @@ safe_conf_interval_map_by_id <- function(data, data_calibration, conf_interval, 
         labels        = paste0("model ", used$.model_id, " (", used[[id_col]], ")"),
         conf_interval = conf_interval,
         conf_method   = conf_method
+    )
+
+    warn_no_interval_data(
+        data_calibration[data_calibration$.model_id %in% pred_groups$.model_id, ], conf_method
     )
 
     # The join gives the keys the common type of both sides, as the former
@@ -1227,6 +1232,34 @@ warn_conf_interval_counts <- function(n_total, n_finite, labels, conf_interval, 
         }
     }
 
+    invisible(NULL)
+}
+
+# Warn about calibrated models that cannot get intervals: those without calibration
+# rows, and with intervals by horizon those calibrated on one test set, in a table
+# where other models were calibrated on resamples. A failed calibration has its
+# own warning.
+warn_no_interval_data <- function(data_calibration, conf_method) {
+
+    cals      <- data_calibration$.calibration_data
+    n_rows    <- purrr::map_int(cals, function(cal) if (is.data.frame(cal)) nrow(cal) else NA_integer_)
+    empty     <- !is.na(n_rows) & n_rows == 0
+    one_set   <- conf_method == "normal_by_horizon" & !is.na(n_rows) & n_rows > 0 &
+        !purrr::map_lgl(cals, is_resampled_calibration)
+    model_ids <- function(which) paste("model", data_calibration$.model_id[which], collapse = ", ")
+
+    if (any(empty)) {
+        rlang::warn(c(
+            paste0("The calibration data has no rows, so intervals are NA for: ", model_ids(empty), "."),
+            i = "Give `fc_calibrate()` a test set with rows."
+        ), class = "fc_no_interval_data")
+    }
+    if (any(one_set)) {
+        rlang::warn(c(
+            paste0("`conf_method = \"normal_by_horizon\"` needs resamples, so intervals are NA for models calibrated on one test set: ", model_ids(one_set), "."),
+            i = "Calibrate all models on resamples, or use another `conf_method`."
+        ), class = "fc_no_interval_data")
+    }
     invisible(NULL)
 }
 
