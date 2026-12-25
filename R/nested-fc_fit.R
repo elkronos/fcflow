@@ -573,7 +573,8 @@ signal_nested_warnings <- function(warning_tbl) {
     what <- c(
         fc_forecast_dates          = "Forecasts are attached to the wrong dates, because dates are skipped, repeated or out of order.",
         fc_conformal_few_residuals = "Split conformal intervals cover less than requested, because there are too few test rows.",
-        fc_outcome_step_skipped    = "Predictions and actual values can be on different scales, because recipe steps with `skip = TRUE` transform the outcome."
+        fc_outcome_step_skipped    = "Predictions and actual values can be on different scales, because recipe steps with `skip = TRUE` transform the outcome.",
+        fc_outcome_scales          = "The models have the outcome on different scales, so their test metrics cannot be compared."
     )
     found <- intersect(names(what), warning_tbl$.class)
     if (length(found) > 0) {

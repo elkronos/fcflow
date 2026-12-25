@@ -30,6 +30,11 @@
 #'  models in the test forecast log, and in the future forecast log if there is one. See
 #'  [extract_nested_test_forecast()].
 #'
+#' @details
+#' The metrics are on the scale of each model. If only some models transform the outcome, for
+#' example with `step_log()`, they cannot be compared, and `fc_nested_select_best()` warns. See
+#' Models on Different Scales in [fc_accuracy()].
+#'
 #' @return The Nested Model Table with one model per time series. When models tie, it
 #'  keeps the one with the lowest `.model_id`. When `metric` is
 #'  infinite for all models of a time series, for example `"mape"` with a test value of 0,
@@ -196,6 +201,22 @@ fc_nested_select_best <- function(object, metric = "rmse", minimize = NULL,
         rlang::abort(c(
             "The best models are not in the model tables, for example because `fc_nested_select_best()` was already used on `object`.",
             i = "Select again from the result of `fc_nested_fit()`, which holds every model."
+        ))
+    }
+
+    # Models on different scales cannot be ranked. One warning for all series.
+    n_scales <- 0
+    first    <- NULL
+    for (tbl in object$.model_tables) {
+        if (!is.data.frame(tbl) || !all(c(".model", ".calibration_data") %in% names(tbl))) next
+        if (length(outcome_scale_pairs(tbl$.model, tbl$.calibration_data)) == 0) next
+        n_scales <- n_scales + 1
+        first    <- first %||% tbl
+    }
+    if (n_scales > 0) {
+        warn_outcome_scales(first$.model, first$.model_id, first$.calibration_data, result = paste0(
+            "The test metrics of these models are on different scales for ", n_scales, " of ", nrow(object),
+            " time series, so the selected model need not be the best one."
         ))
     }
 

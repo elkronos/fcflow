@@ -156,6 +156,12 @@
 #' horizon longer than the calibration window. To update them, calibrate the refit models on
 #' data that the refit did not use.
 #'
+#' __Models on Different Scales__
+#'
+#' The forecasts are on the scale each model was trained on, and the actual rows on that of the
+#' first model. If a calibrated table has models with different transformations of the outcome,
+#' such as the value and `step_log()`, `fc_forecast()` warns. It does not back-transform.
+#'
 #' __Keep Data__
 #'
 #' Use `keep_data = TRUE` when you need columns of `new_data` next to the forecasts, such as
@@ -551,6 +557,18 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
             model_ids = data$.model_id,
             data      = actual_data,
             result    = "The actual rows of the forecast are not on the scale of these predictions."
+        )
+    }
+
+    if (all(c(".type", ".calibration_data") %in% names(object))) {
+        replaced <- is_replaced_model(object)
+        warn_outcome_scales(
+            object$.model[!replaced], object$.model_id[!replaced], object$.calibration_data[!replaced],
+            result = paste0(
+                "The forecasts of these models are on different scales",
+                if (!is.null(actual_data)) paste0(", and the actual rows are on the scale of model ", data$.model_id[actual_model_row]),
+                "."
+            )
         )
     }
 

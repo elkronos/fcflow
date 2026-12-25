@@ -56,6 +56,15 @@
 #' metric for every resample and returns the mean. If it cannot compute a metric for one of
 #' them, such as `rsq()` of a flat forecast, the mean is `NA`.
 #'
+#' __Models on Different Scales__
+#'
+#' The metrics compare the predictions with the actual values on the scale of each model. If
+#' only some models transform the outcome, for example with `step_log()` or the formula
+#' `log(value) ~ date`, their metrics cannot be compared with those of the others: an error of
+#' 0.05 on the log scale is not better than one of 170 on the scale of the data. `fc_accuracy()`
+#' then warns. It does not back-transform. To compare such models, back-transform the actual values
+#' and predictions from [fc_residuals()] and use [summarize_accuracy_metrics()].
+#'
 #' __Failed Models__
 #'
 #' A model that failed calibration gets `NA` metrics, with a warning that names it and the
@@ -218,6 +227,13 @@ fc_accuracy.fc_tbl <- function(object, new_data = NULL,
     if (acc_by_id && length(id_cols) > 0) attr(ret, "fc_id_cols") <- id_cols
 
     warn_partial_predictions(data)
+
+    if (".model" %in% names(data)) {
+        warn_outcome_scales(
+            data$.model[!replaced], data$.model_id[!replaced], data$.calibration_data[!replaced],
+            result = "The metrics of these models are on different scales, so they do not show which model is better."
+        )
+    }
 
     # MASE Check: several series pooled ----
     warn_pooled_mase(data$.calibration_data, metrics, acc_by_id)

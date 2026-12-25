@@ -48,3 +48,8 @@ gets no model, and you get a warning.
 Keeps the model with the best test accuracy for each time series in a Nested Model
 Table. Get the selection with \code{\link[=extract_nested_best_model_report]{extract_nested_best_model_report()}}.
 }
+\details{
+The metrics are on the scale of each model. If only some models transform the outcome, for
+example with \code{step_log()}, they cannot be compared, and \code{fc_nested_select_best()} warns. See
+Models on Different Scales in \code{\link[=fc_accuracy]{fc_accuracy()}}.
+}

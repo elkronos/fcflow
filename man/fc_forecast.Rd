@@ -183,6 +183,12 @@ of the models before the refit. They can be too narrow for a trending series, or
 horizon longer than the calibration window. To update them, calibrate the refit models on
 data that the refit did not use.
 
+\strong{Models on Different Scales}
+
+The forecasts are on the scale each model was trained on, and the actual rows on that of the
+first model. If a calibrated table has models with different transformations of the outcome,
+such as the value and \code{step_log()}, \code{fc_forecast()} warns. It does not back-transform.
+
 \strong{Keep Data}
 
 Use \code{keep_data = TRUE} when you need columns of \code{new_data} next to the forecasts, such as

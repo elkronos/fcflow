@@ -75,6 +75,15 @@ For a table calibrated on resamples (see \code{\link[=fc_calibrate]{fc_calibrate
 metric for every resample and returns the mean. If it cannot compute a metric for one of
 them, such as \code{rsq()} of a flat forecast, the mean is \code{NA}.
 
+\strong{Models on Different Scales}
+
+The metrics compare the predictions with the actual values on the scale of each model. If
+only some models transform the outcome, for example with \code{step_log()} or the formula
+\code{log(value) ~ date}, their metrics cannot be compared with those of the others: an error of
+0.05 on the log scale is not better than one of 170 on the scale of the data. \code{fc_accuracy()}
+then warns. It does not back-transform. To compare such models, back-transform the actual values
+and predictions from \code{\link[=fc_residuals]{fc_residuals()}} and use \code{\link[=summarize_accuracy_metrics]{summarize_accuracy_metrics()}}.
+
 \strong{Failed Models}
 
 A model that failed calibration gets \code{NA} metrics, with a warning that names it and the

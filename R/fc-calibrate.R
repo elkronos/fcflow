@@ -43,6 +43,11 @@
 #' compare the values with `new_data`, it warns that the steps can change them. Set
 #' `skip = TRUE` on these steps to clean only the training data.
 #'
+#' Each model is calibrated on the scale it was trained on. In a table with a model of the
+#' value and one with `step_log()` or the formula `log(value) ~ date`, the errors of the two
+#' cannot be compared. [fc_accuracy()], [fc_forecast()] and [fc_nested_select_best()] warn about
+#' models with different actual values for the same rows. They do not back-transform.
+#'
 #' With `id`, a model fails when the recipe removes or reorders rows and `fc_calibrate()` cannot
 #' match them to `new_data` (see Keep Data in [fc_forecast()]).
 #'
@@ -735,6 +740,244 @@ warn_skipped_outcome_steps <- function(models, model_ids, data, result) {
         "i" = "Set `skip = FALSE` on these steps, or transform the outcome in the data before you fit the model."
     ), class = "fc_outcome_step_skipped")
     invisible(NULL)
+}
+
+# One warning for a table whose models have the outcome on different scales, such
+# as value and log(value). Each model is calibrated on the scale it was trained
+# on, so nothing is wrong with its own results, but they cannot be compared with
+# those of the others. `result` says what is affected.
+#
+# The models are those with other actual values for the same rows. Data that
+# differs (a table of models calibrated on several series, or a revised series),
+# cleaned values and dropped rows also give other values, so the recipes or
+# formulas have to transform the outcome in another way as well.
+warn_outcome_scales <- function(models, model_ids, calibration_data, result) {
+
+    pairs <- outcome_scale_pairs(models, calibration_data)
+    if (length(pairs) == 0) return(invisible(NULL))
+
+    rows   <- sort(unique(unlist(pairs)))
+    scales <- purrr::map_chr(models[rows], function(m) paste(names(outcome_transforms(m)), collapse = ", "))
+    scales[scales == ""] <- "the outcome as in the data"
+    lines  <- purrr::map_chr(unique(scales), function(x) {
+        ids <- model_ids[rows][scales == x]
+        paste0(if (length(ids) > 1) "Models " else "Model ", paste(ids, collapse = ", "), ": ", x)
+    })
+    if (length(lines) == 1) lines <- paste(lines, "with different settings")
+
+    rlang::warn(c(
+        "The models have different actual values for the same rows, because their recipes or formulas transform the outcome in different ways:",
+        stats::setNames(lines, rep("*", length(lines))),
+        "x" = result,
+        "i" = "Give all models the same transformation of the outcome, or compute the metrics from back-transformed predictions (see `fc_residuals()`)."
+    ), class = "fc_outcome_scales")
+    invisible(NULL)
+}
+
+# The pairs of models (positions in `models`) on different scales
+outcome_scale_pairs <- function(models, calibration_data) {
+
+    usable <- which(purrr::map_lgl(calibration_data, function(cal) {
+        is.data.frame(cal) && nrow(cal) > 0 && is.numeric(cal[[".actual"]])
+    }))
+    if (length(usable) < 2) return(list())
+
+    # Most models share their calibration rows and actual values. Only one
+    # model of each such set is compared with the others.
+    same_rows <- function(x, y) {
+        nms <- setdiff(names(x), c(".prediction", ".residuals"))
+        identical(nms, setdiff(names(y), c(".prediction", ".residuals"))) && identical(as.list(x)[nms], as.list(y)[nms])
+    }
+    sets <- list()
+    for (i in usable) {
+        k <- purrr::detect_index(sets, function(set) same_rows(calibration_data[[set[1]]], calibration_data[[i]]))
+        if (k == 0) sets[[length(sets) + 1]] <- i else sets[[k]] <- c(sets[[k]], i)
+    }
+    if (length(sets) < 2) return(list())
+
+    transforms <- vector("list", length(models))
+    transforms[usable] <- purrr::map(models[usable], function(m) unname(outcome_transforms(m)))
+    own_dates <- purrr::map_lgl(sets, function(set) {
+        all(purrr::map_lgl(set, function(i) recipe_changes_dates(models[[i]], names(calibration_data[[i]])[1])))
+    })
+
+    pairs <- list()
+    for (a in seq_along(sets)[-length(sets)]) {
+        for (b in seq(a + 1, length(sets))) {
+            if (!has_other_actuals(
+                calibration_data[[sets[[a]][1]]], calibration_data[[sets[[b]][1]]],
+                by_date = !own_dates[a] && !own_dates[b]
+            )) next
+            for (i in sets[[a]]) for (j in sets[[b]]) {
+                # It is not known for a workflow without its mold
+                if (is.null(transforms[[i]]) || is.null(transforms[[j]])) next
+                if (!identical(transforms[[i]], transforms[[j]])) pairs[[length(pairs) + 1]] <- c(i, j)
+            }
+        }
+    }
+    pairs
+}
+
+# TRUE when most of the rows that two calibrations share have different actual
+# values. Rows are shared when they have the same date, id and resample. Values
+# of repeated dates, such as those of a panel without `id`, are compared in the
+# order of their size, and only when none of them is missing. `by_date = FALSE`
+# compares all values of a series in this way: a recipe that changes the dates,
+# for example with floor_date(), gives the rows of a model other dates.
+has_other_actuals <- function(x, y, by_date = TRUE) {
+
+    key_cols <- intersect(c(calibration_id_cols(x), ".resample"), names(x))
+    if (!setequal(key_cols, intersect(c(calibration_id_cols(y), ".resample"), names(y)))) return(FALSE)
+
+    dates <- comparable_dates(x[[1]], y[[1]])
+    if (!by_date) dates <- list(rep(0, nrow(x)), rep(0, nrow(y)))
+    if (!same_date_type(dates[[1]], dates[[2]])) return(FALSE)
+
+    keys <- c(
+        list(date = as.numeric(unlist(lapply(dates, as.numeric)))),
+        lapply(rlang::set_names(key_cols), function(col) c(refit_key_string(x[[col]]), refit_key_string(y[[col]])))
+    )
+    rows <- tibble::tibble(
+        key    = vctrs::vec_group_id(tibble::new_tibble(keys)),
+        first  = rep(c(TRUE, FALSE), c(nrow(x), nrow(y))),
+        actual = as.numeric(c(x[[".actual"]], y[[".actual"]]))
+    )
+    rows  <- rows[!is.na(rows$actual), ]
+    rows  <- rows[order(rows$key, rows$actual), ]
+    n_key <- max(c(rows$key, 0L))
+    same_count <- tabulate(rows$key[rows$first], n_key) == tabulate(rows$key[!rows$first], n_key)
+    rows  <- rows[same_count[rows$key], ]
+
+    a <- rows$actual[rows$first]
+    b <- rows$actual[!rows$first]
+    # A zero stays zero on many scales, such as log1p(value)
+    known <- a != 0 | b != 0
+    any(known) && sum(outcome_values_differ(a[known], b[known])) > sum(known) / 2
+}
+
+# How a model transforms its outcome: a text per transformation with the values
+# it uses, named by its short form for messages. Empty when it does not. Steps
+# that clean the outcome or change the rows are left out. NULL when the mold was
+# removed from a workflow to save memory: it has the recipe or formula.
+outcome_transforms <- function(object) {
+
+    if (is.null(object)) return(character())
+
+    if (inherits(object, "workflow")) {
+        blueprint <- stored_blueprint(object)
+        if (is.null(blueprint)) return(NULL)
+        if (inherits(blueprint, "formula_blueprint")) return(formula_transform(blueprint$formula))
+        if (!inherits(blueprint$recipe, "recipe")) return(character())
+        y_var   <- names(blueprint$ptypes$outcomes)
+        if (length(y_var) != 1) return(character())
+        columns <- blueprint_columns(blueprint)
+        steps   <- purrr::discard(blueprint$recipe$steps, function(step) {
+            is_scale_keeping_step(step) || is_row_order_step(step)
+        })
+        found <- which(purrr::map_lgl(steps, sets_column, column = y_var, columns = columns))
+        text  <- purrr::map_chr(found, function(i) outcome_step_text(steps[seq_len(i)], y_var, names(columns)))
+        names(text) <- purrr::map_chr(steps[found], function(step) paste0(class(step)[1], "()"))
+        return(text)
+    }
+
+    if (length(object$preproc$y_var) == 0) return(character())
+    form <- find_formula(object$preproc)
+    if (is.null(form) || is.null(rlang::f_lhs(form))) form <- find_formula(object$fit)
+    formula_transform(form)
+}
+
+formula_transform <- function(form) {
+    lhs <- if (!is.null(form)) rlang::f_lhs(form)
+    if (!is.call(lhs)) return(character())
+    label <- paste(rlang::expr_deparse(lhs), collapse = " ")
+    stats::setNames(expression_text(lhs, rlang::f_env(form)), paste0("`", label, "`"))
+}
+
+# The columns that a recipe gets, without rows
+blueprint_columns <- function(blueprint) {
+    tibble::new_tibble(c(as.list(blueprint$ptypes$predictors), as.list(blueprint$ptypes$outcomes)), nrow = 0L)
+}
+
+# TRUE when a step can give the column `column` other values. A step_mutate()
+# input without a name, such as across(), is run on the columns without rows to
+# see which ones it sets. What cannot be told counts as TRUE.
+sets_column <- function(step, column, columns) {
+
+    if (inherits(step, "step_mutate")) {
+        named <- names(step$inputs) != ""
+        if (column %in% names(step$inputs)[named]) return(TRUE)
+        if (all(named)) return(FALSE)
+        set <- tryCatch(
+            suppressWarnings(suppressMessages(names(dplyr::mutate(columns, !!!step$inputs[!named], .keep = "none")))),
+            error = function(e) column
+        )
+        return(column %in% set)
+    }
+
+    terms <- tryCatch(suppressWarnings(recipes::tidy(step)$terms), error = function(e) NULL)
+    if (column %in% terms) return(TRUE)
+    # A step of another package can describe its columns in its own way
+    !is_recipes_or_timetk_step(step) && (is.null(terms) || !all(terms %in% names(columns)))
+}
+
+# What the last of `steps` does to the outcome, with its settings
+outcome_step_text <- function(steps, y_var, columns) {
+
+    step <- steps[[length(steps)]]
+    if (inherits(step, "step_mutate")) {
+        # An earlier step_mutate() can compute a value that this one uses
+        inputs <- unlist(lapply(purrr::keep(steps, inherits, "step_mutate"), function(x) as.list(x$inputs)))
+        text   <- purrr::map_chr(inputs, function(x) expression_text(rlang::quo_get_expr(x), rlang::quo_get_env(x), columns))
+        return(paste(c("step_mutate", names(inputs), text), collapse = " "))
+    }
+
+    # tidy() has the values estimated for the outcome, but not all arguments,
+    # such as the offset of step_log()
+    info <- tryCatch(as.data.frame(recipes::tidy(step)), error = function(e) NULL)
+    info <- if ("terms" %in% names(info)) as.list(info[info$terms %in% y_var, setdiff(names(info), "id"), drop = FALSE])
+    args <- purrr::keep(unclass(step), function(x) {
+        (is.numeric(x) || is.logical(x)) && length(x) == 1 && is.null(names(x))
+    })
+    args <- args[setdiff(names(args), c("role", "trained", "skip"))]
+    text <- purrr::map(c(info, args), function(x) if (is.numeric(x)) signif(x, 8) else as.character(x))
+    # The function of step_mutate_at()
+    fun  <- if (!is.null(step[["fn"]])) deparse(step[["fn"]], control = NULL)
+    paste(c(class(step)[1], unlist(text), fun), collapse = " ")
+}
+
+# The text of an expression, with a hash of the objects that it uses from the
+# code around it, such as `k` in value / k. Package functions under their own name
+# are left out.
+expression_text <- function(expr, env, columns = character()) {
+    used <- purrr::map(setdiff(all.names(expr), columns), function(nm) {
+        x <- tryCatch(get(nm, envir = env), error = function(e) NULL)
+        if (is.null(x)) return(NULL)
+        if (is.function(x)) {
+            pkg <- environment(x) %||% baseenv()
+            if (identical(pkg, baseenv()) || rlang::is_namespace(pkg)) {
+                if (identical(get0(nm, envir = pkg), x)) return(NULL)
+            }
+        }
+        if (is.function(x) || is.language(x)) x <- deparse(x, control = NULL)
+        rlang::hash(x)
+    })
+    paste(c(rlang::expr_deparse(expr), unlist(used)), collapse = " ")
+}
+
+# The blueprint of a fitted workflow, or NULL when its mold was removed
+stored_blueprint <- function(object) {
+    tryCatch(get_workflow_mold(object)$blueprint, error = function(e) NULL)
+}
+
+# TRUE when the recipe of a model can change the dates of its rows in place
+recipe_changes_dates <- function(object, date_name) {
+    if (!inherits(object, "workflow")) return(FALSE)
+    blueprint <- stored_blueprint(object)
+    if (!inherits(blueprint$recipe, "recipe")) return(FALSE)
+    columns <- blueprint_columns(blueprint)
+    any(purrr::map_lgl(blueprint$recipe$steps, function(step) {
+        can_estimate_outcome(step, date_name) && sets_column(step, date_name, columns)
+    }))
 }
 
 # Extras of an fcflow bridge inside a model_fit or a workflow
