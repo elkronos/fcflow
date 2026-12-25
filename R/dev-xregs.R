@@ -96,7 +96,8 @@ create_xreg_recipe.data.frame <- function(data, prepare = TRUE,
 #' @param recipe A prepared recipe, or `NULL`.
 #' @param new_data A data frame to process with the recipe.
 #' @param format One of:
-#'  - `"tbl"` (default): Returns a tibble.
+#'  - `"tbl"` (default): Returns a tibble. A matrix column, such as `poly(x, 2)` in a
+#'    formula, becomes one column per column of the matrix.
 #'  - `"matrix"`: Returns a matrix. Logical data become numeric, and a column named
 #'    `drift` or `intercept` becomes `xreg_drift` or `xreg_intercept`, because ARIMA
 #'    models reserve these names.
@@ -166,7 +167,7 @@ juice_xreg_recipe <- function(recipe, format = c("tbl", "matrix")) {
 
     if (!is.null(xreg_juiced)) {
         if (format == "tbl") {
-            xreg_juiced <- tibble::as_tibble(xreg_juiced)
+            xreg_juiced <- split_matrix_columns(tibble::as_tibble(xreg_juiced))
         }
         if (format == "matrix") {
             xreg_juiced <- xreg_as_matrix(xreg_juiced)
@@ -191,7 +192,7 @@ bake_xreg_recipe <- function(recipe, new_data, format = c("tbl", "matrix")) {
         xreg_baked <- xreg_recipe %>% recipes::bake(new_data)
 
         if (format == "tbl") {
-            xreg_baked <- tibble::as_tibble(xreg_baked)
+            xreg_baked <- split_matrix_columns(tibble::as_tibble(xreg_baked))
         }
         if (format == "matrix") {
             xreg_baked <- xreg_as_matrix(xreg_baked)
@@ -206,6 +207,23 @@ bake_xreg_recipe <- function(recipe, new_data, format = c("tbl", "matrix")) {
 
 
 # XREG HELPERS ----
+
+# A formula term such as poly(x, 2) is one matrix column in the model frame.
+# as.matrix() splits it into its columns, but a tibble keeps it, and engines that
+# read the regressors one by one fail. The new names are those of as.matrix().
+# A matrix with one column works as it is and keeps its name.
+split_matrix_columns <- function(data) {
+    is_wide <- vapply(data, NCOL, integer(1)) > 1
+    if (!any(is_wide)) return(data)
+    columns <- lapply(seq_along(data), function(i) {
+        if (!is_wide[i]) return(data[i])
+        tibble::as_tibble(as.matrix(data[i]), .name_repair = "minimal")
+    })
+    data <- dplyr::bind_cols(columns, .name_repair = "minimal")
+    # cbind(x, x) has two columns with the same name
+    names(data) <- make.unique(names(data), sep = "_")
+    data
+}
 
 # as.matrix() gives a logical matrix when every column is logical, which
 # forecast::Arima() and auto.arima() reject

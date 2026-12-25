@@ -460,7 +460,9 @@ adam_fit_impl <- function(x, y, period = "auto", p = 0, d = 0, q = 0, P = 0, D =
     # Combine Xregs and data
     args[["data"]] <- dplyr::bind_cols(
         tibble::tibble(..y = y),
-        xreg_tbl
+        xreg_tbl,
+        # The default repair cuts a name such as "x...1"
+        .name_repair = "minimal"
     ) %>%
         as.data.frame()
 
@@ -847,7 +849,9 @@ auto_adam_fit_impl <- function(
 
     args[["data"]] <- dplyr::bind_cols(
         tibble::tibble(..y = y),
-        xreg_tbl
+        xreg_tbl,
+        # The default repair cuts a name such as "x...1"
+        .name_repair = "minimal"
     ) %>%
         as.data.frame()
 
