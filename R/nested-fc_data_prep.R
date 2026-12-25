@@ -45,6 +45,8 @@
 #' ### Step 1: Extend the time series
 #'
 #' `extend_timeseries()` sorts the data by date and adds the future dates.
+#' They continue the step of the dates, also when some dates are missing. Dates without a
+#' regular step can continue with the median step, with a warning.
 #'
 #' ### Step 2: Nest the time series
 #'
@@ -163,22 +165,24 @@ extend_timeseries <- function(.data, .id_var, .date_var, .length_future, ...) {
 
     # Dates that timetk gets wrong (see repair_future_dates()). The new rows of a
     # series follow its own.
-    if (...length() == 0) {
-        dates <- ret[[date_text]]
-        known <- split(.data[[date_text]], series_number(.data[[id_text]]))
-        rows  <- split(seq_len(nrow(ret)), series_number(ret[[id_text]], .data[[id_text]]))
-        for (key in names(rows)) {
-            at  <- rows[[key]]
-            idx <- sort(known[[key]])
-            n   <- length(idx)
-            if (n == 0 || n >= length(at) || !isTRUE(all(dates[at[seq_len(n)]] == idx))) next
-            # Not the rows of the series whose date is missing
-            new <- at[-seq_len(length(known[[key]]))]
-            if (length(new) == 0) next
-            dates[new] <- exact_future_dates(idx, dates[new])
-        }
-        ret[[date_text]] <- dates
+    dates  <- ret[[date_text]]
+    known  <- split(.data[[date_text]], series_number(.data[[id_text]]))
+    rows   <- split(seq_len(nrow(ret)), series_number(ret[[id_text]], .data[[id_text]]))
+    status <- character()
+    for (key in names(rows)) {
+        at  <- rows[[key]]
+        idx <- sort(known[[key]])
+        n   <- length(idx)
+        if (n == 0 || n >= length(at) || !isTRUE(all(dates[at[seq_len(n)]] == idx))) next
+        # Not the rows of the series whose date is missing
+        new <- at[-seq_len(length(known[[key]]))]
+        if (length(new) == 0) next
+        fixed       <- series_future_dates(idx, dates[new], ...names())
+        dates[new]  <- fixed$dates
+        status[key] <- fixed$status
     }
+    report_future_dates(status, ids = unique(.data[[id_text]])[as.integer(names(status))])
+    ret[[date_text]] <- dates
     if (inherits(ret[[date_text]], "POSIXct") && anyNA(ret[[date_text]]) && !anyNA(.data[[date_text]])) warn_missing_future_dates()
     ret
 }

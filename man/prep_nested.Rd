@@ -64,6 +64,8 @@ training and testing rows.
 \subsection{Step 1: Extend the time series}{
 
 \code{extend_timeseries()} sorts the data by date and adds the future dates.
+They continue the step of the dates, also when some dates are missing. Dates without a
+regular step can continue with the median step, with a warning.
 }
 
 \subsection{Step 2: Nest the time series}{

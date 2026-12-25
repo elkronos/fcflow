@@ -1441,23 +1441,90 @@ fill_short_indexes <- function(models, calibration_data, actual_data) {
 # timetk::future_frame() guesses the step of the dates. For some series it gives
 # wrong dates without a warning: it continues dates every two months with every
 # three, repeats one date for steps of two weeks, and moves the ends of quarters by
-# a month. Dates with an exact step in days or months are counted here.
+# a month. Dates with an exact step, also when some of them are missing, are counted
+# here instead.
 #
 # It also counts in local clock time. When clocks go forward it
 # gives NA for the hour that does not exist, and when they go back it leaves out
-# the hour that occurs twice. A single series with a fixed step within the day
+# the hour that occurs twice. A series with a fixed step within the day
 # is counted in elapsed time instead.
 repair_future_dates <- function(data, value, ...) {
 
     name <- timetk::tk_get_timeseries_variables(data)[1]
     if (is.na(name) || !inherits(data[[name]], c("Date", "POSIXct")) || !name %in% names(value)) return(value)
 
-    if (...length() == 0 && !dplyr::is_grouped_df(data)) {
-        value[[name]] <- exact_future_dates(data[[name]], value[[name]])
+    groups <- dplyr::group_vars(data)
+    known  <- dplyr::ungroup(data)
+    series <- unique(known[groups])
+    rows   <- vctrs::vec_match(dplyr::ungroup(value)[groups], series)
+    known  <- split(known[[name]], vctrs::vec_match(known[groups], series))
+    dates  <- value[[name]]
+    status <- character()
+    for (key in names(known)) {
+        at          <- which(rows == as.integer(key))
+        fixed       <- series_future_dates(known[[key]], dates[at], ...names())
+        dates[at]   <- fixed$dates
+        status[key] <- fixed$status
     }
-    if (!inherits(data[[name]], "POSIXct")) return(value)
-    if (anyNA(value[[name]])) warn_missing_future_dates()
+    report_future_dates(status)
+    value[[name]] <- dates
+
+    if (inherits(dates, "POSIXct") && anyNA(dates)) warn_missing_future_dates()
     value
+}
+
+# The dates `future` that timetk gives for a series with the dates `idx`, corrected.
+# `dots` are the names of the other arguments that timetk got. The status is "median"
+# when the dates have no exact step and timetk's are not valid, so that they are
+# counted with the median step, and "invalid" when they cannot be corrected.
+series_future_dates <- function(idx, future, dots = NULL) {
+
+    idx <- sort(unique(idx))
+    out <- function(dates, status = "ok") list(dates = dates, status = status)
+    if (length(idx) < 2 || length(future) == 0) return(out(future))
+
+    # timetk uses the .inspect_* arguments for daily data only
+    typical <- stats::median(diff(as.numeric(idx))) / if (inherits(idx, "Date")) 1 else 86400
+    counted <- length(dots) == 0 ||
+        (typical != 1 && all(dots %in% c(".inspect_weekdays", ".inspect_months")))
+    if (counted) future <- exact_future_dates(idx, future)
+
+    # Future dates never repeat, and are later than those of the series
+    given <- future[!is.na(future)]
+    if (!anyDuplicated(given) && all(given > idx[length(idx)])) return(out(future))
+    if (!counted) return(out(future, "invalid"))
+
+    days <- list(unit = "day", step = max(1, round(typical)))
+    if (inherits(idx, "Date")) return(out(count_dates(c(days, last = idx[length(idx)]), length(future)), "median"))
+    if (has_one_clock_time(idx)) {
+        days$last <- clock_day(idx[length(idx)])
+        return(out(at_clock_time(count_dates(days, length(future)), idx, future), "median"))
+    }
+    future[] <- idx[length(idx)] + typical * 86400 * seq_along(future)
+    out(future, "median")
+}
+
+# `ids` are the names of the series, in the order of `status`
+report_future_dates <- function(status, ids = NULL) {
+    shown <- function(which) {
+        if (is.null(ids)) return(NULL)
+        ids <- ids[status == which]
+        c(i = paste0("Series: ", paste(utils::head(ids, 10), collapse = ", "), if (length(ids) > 10) ", ...", "."))
+    }
+    if (any(status == "invalid")) {
+        rlang::abort(c(
+            "The future dates repeat, or are not after the last date of the series.",
+            shown("invalid"),
+            i = "`timetk::future_frame()` cannot continue these dates with `.skip_values` or `.insert_values`. Create the future dates yourself."
+        ), class = "fc_future_dates_invalid")
+    }
+    if (any(status == "median")) {
+        rlang::warn(c(
+            "The dates of the series have no regular step, so the future dates are only approximate.",
+            shown("median"),
+            i = "They continue with the median step. Create the future dates yourself if they should be others."
+        ), class = "fc_future_dates_irregular")
+    }
 }
 
 # `future`, counted after the dates `idx` when these have one step
@@ -1467,40 +1534,88 @@ exact_future_dates <- function(idx, future) {
     future <- elapsed_future_dates(idx, future)
 
     # Midnights, or another time of the day, are counted as days
+    if (has_one_clock_time(idx)) {
+        days  <- clock_day(future)
+        exact <- regular_future_dates(clock_day(idx), days)
+        return(if (identical(exact, days)) future else at_clock_time(exact, idx, future))
+    }
+    step <- long_time_step(idx)
+    if (!is.null(step)) future[] <- count_times(step, length(future))
+    future
+}
+
+has_one_clock_time <- function(idx) {
     clock <- unique(format(idx, "%H:%M:%OS6"))
-    if (length(clock) != 1 || is.na(clock)) return(future)
-    tz     <- attr(idx, "tzone")[1] %||% ""
-    to_day <- function(x) as.Date(format(x, "%Y-%m-%d"))
-    days   <- to_day(future)
-    exact  <- regular_future_dates(to_day(idx), days)
-    if (identical(exact, days)) return(future)
-    out <- as.POSIXct(paste(exact, clock), tz = tz, format = "%Y-%m-%d %H:%M:%OS")
+    length(clock) == 1 && !is.na(clock)
+}
+
+clock_day <- function(idx) as.Date(format(idx, "%Y-%m-%d"))
+
+# `days` at the clock time of `idx`, with the time zone attribute of `future`
+at_clock_time <- function(days, idx, future) {
+    out <- as.POSIXct(
+        paste(days, format(idx[1], "%H:%M:%OS6")),
+        tz = attr(idx, "tzone")[1] %||% "", format = "%Y-%m-%d %H:%M:%OS"
+    )
     attr(out, "tzone") <- attr(future, "tzone")
     out
 }
 
+# The step of sorted dates from their differences, or NULL: all are the same, or
+# multiples of the smallest one because dates are missing. A single step is then the
+# most common difference, whatever share of the dates is missing.
+common_step <- function(differences) {
+    step  <- min(differences)
+    times <- differences / step
+    if (all(times == 1)) return(step)
+    if (length(times) < 3 || any(times != round(times))) return(NULL)
+    single <- sum(times == 1)
+    if (single >= 2 && single >= max(tabulate(times))) step
+}
+
 # The exact step of the dates `idx`, or NULL: a number of months between the same days
-# of the month (or its last ones), or the same number of days between four or more
-# dates
+# of the month (or its last ones), the same number of days between four or more
+# dates, or the same two or three days of every month. Dates can be missing. `typical`
+# is TRUE when it is also the median step, by which timetk goes.
 regular_step <- function(idx) {
 
     idx <- sort(unique(idx))
     n   <- length(idx)
     if (n < 2) return(NULL)
 
-    lt    <- as.POSIXlt(idx)
-    month <- lt$year * 12 + lt$mon
-    step  <- diff(month)
-    if (step[1] > 0 && all(step == step[1])) {
-        last <- days_in_month(month)
-        day  <- if (all(lt$mday == last)) 31 else max(lt$mday)
-        if (all(lt$mday == pmin(day, last))) {
-            return(list(unit = "month", step = step[1], day = day, last = month[n]))
-        }
+    # Days of the month, with 31 for the last one unless a day such as the 30th
+    # explains it
+    lt     <- as.POSIXlt(idx)
+    month  <- lt$year * 12 + lt$mon
+    last   <- days_in_month(month)
+    is_end <- lt$mday == last
+    days   <- sort(unique(lt$mday[!is_end]))
+    if (length(days) == 0 || any(lt$mday[is_end] != pmin(max(days), last[is_end]))) days <- c(days, 31)
+    k      <- length(days)
+
+    # Dates counted by month and day of the month
+    day_number <- ifelse(is_end, k, match(lt$mday, days))
+    number     <- month * k + day_number - 1
+    monthly    <- function(step) {
+        list(unit = "month", step = step, days = days, last = number[n], typical = stats::median(diff(number)) == step)
+    }
+    if (k == 1) {
+        step <- common_step(diff(number))
+        if (!is.null(step)) return(monthly(step))
     }
 
-    days <- as.numeric(diff(idx))
-    if (n >= 4 && all(days == days[1])) return(list(unit = "day", step = days[1], last = idx[n]))
+    # Days with gaps are often business days, which timetk continues
+    gaps <- as.numeric(diff(idx))
+    step <- if (n >= 4 || all(gaps == 1)) common_step(gaps)
+    if (!is.null(step) && (step > 1 || all(gaps == 1))) {
+        return(list(unit = "day", step = step, last = idx[n], typical = stats::median(gaps) == step))
+    }
+
+    # The day of a monthly series can move with the weekends, but then no month has two
+    # dates. A day that is missing in half of the months or more is an extra row.
+    count <- tabulate(day_number, k)
+    often <- count >= 2 & count > tabulate(number[1]:number[n] %% k + 1, k) / 2
+    if (k %in% 2:3 && anyDuplicated(month) && all(often) && identical(common_step(diff(number)), 1)) return(monthly(1))
     NULL
 }
 
@@ -1508,27 +1623,82 @@ regular_step <- function(idx) {
 month_start   <- function(month) as.Date(sprintf("%04d-%02d-01", 1900 + month %/% 12, month %% 12 + 1))
 days_in_month <- function(month) as.integer(month_start(month + 1) - month_start(month))
 
+# `n` dates after the last one, for a step of regular_step()
+count_dates <- function(step, n) {
+    number <- step$last + step$step * seq_len(n)
+    if (step$unit == "day") return(number)
+    k     <- length(step$days)
+    month <- number %/% k
+    month_start(month) + pmin(step$days[number %% k + 1], days_in_month(month)) - 1
+}
+
 # `future`, counted after the dates `idx` when these have an exact step
 regular_future_dates <- function(idx, future) {
     step <- regular_step(idx)
     if (is.null(step) || length(future) == 0) return(future)
-    if (step$unit == "day") return(step$last + step$step * seq_along(future))
-    month <- step$last + step$step * seq_along(future)
-    month_start(month) + pmin(step$day, days_in_month(month)) - 1
+    count_dates(step, length(future))
+}
+
+# The exact step in seconds of date-times at several times of the day, or NULL. timetk
+# continues them by days when their median step is a day or longer, such as 36 hours.
+# The step is in clock time, or else in elapsed time.
+long_time_step <- function(idx) {
+    idx <- sort(unique(idx))
+    if (length(idx) < 2 || stats::median(diff(as.numeric(idx))) < 86400) return(NULL)
+    for (clock in c(TRUE, FALSE)) {
+        times <- as.numeric(if (clock) lubridate::force_tz(idx, "UTC") else idx)
+        if (anyNA(times)) next
+        gaps  <- round(diff(times), 3)
+        if (min(gaps) <= 0) next
+        step  <- common_step(gaps)
+        # As in regular_step(), days with gaps are left to timetk. Steps shorter than
+        # half a day would mean that most dates are missing.
+        if (is.null(step) || step < 43200 || (step == 86400 && any(gaps != step))) next
+        return(list(step = step, clock = clock, last = idx[length(idx)]))
+    }
+    NULL
+}
+
+# `n` date-times after the last one, for a step of long_time_step()
+count_times <- function(step, n) {
+    elapsed <- step$last + step$step * seq_len(n)
+    if (!step$clock) return(elapsed)
+    tz  <- attr(step$last, "tzone")[1] %||% ""
+    out <- lubridate::force_tz(lubridate::force_tz(step$last, "UTC") + step$step * seq_len(n), tz)
+    # A clock time that does not exist
+    out[is.na(out)] <- elapsed[is.na(out)]
+    out
 }
 
 # The number of rows of a horizon given as text, such as "1 year". timetk counts them
 # with the step that it guesses, which is right for the common ones only.
 exact_horizon <- function(idx, h) {
     if (!rlang::is_string(h) || !inherits(idx, c("Date", "POSIXct"))) return(h)
-    idx  <- as.Date(format(idx[!is.na(idx)], "%Y-%m-%d"))
+    idx <- idx[!is.na(idx)]
+    if (length(idx) == 0) return(h)
+    end_after <- function(last) {
+        end <- tryCatch(seq(last, by = h, length.out = 2)[2], error = function(e) NULL)
+        if (!is.null(end) && !is.na(end)) end
+    }
+
+    if (inherits(idx, "POSIXct") && !has_one_clock_time(idx)) {
+        step <- long_time_step(idx)
+        end  <- if (!is.null(step)) end_after(step$last)
+        if (is.null(end)) return(h)
+        n <- ceiling(as.numeric(end - step$last, units = "secs") / step$step) + 1
+        return(max(1L, sum(count_times(step, max(1, n)) <= end)))
+    }
+
+    if (inherits(idx, "POSIXct")) idx <- clock_day(idx)
     step <- regular_step(idx)
-    if (is.null(step) || step$step %in% (if (step$unit == "day") c(1, 7) else c(1, 3, 12))) return(h)
+    if (is.null(step)) return(h)
+    common <- if (step$unit == "day") c(1, 7) else if (length(step$days) == 1) c(1, 3, 12)
+    if (step$typical && step$step %in% common) return(h)
     last <- max(idx)
-    end  <- tryCatch(seq(last, by = h, length.out = 2)[2], error = function(e) NULL)
-    if (is.null(end) || is.na(end)) return(h)
-    days <- if (step$unit == "day") step$step else 30 * step$step
-    dates <- regular_future_dates(idx, rep(last, ceiling(as.numeric(end - last) / days) + 1))
+    end  <- end_after(last)
+    if (is.null(end)) return(h)
+    days  <- if (step$unit == "day") step$step else 28 * step$step / length(step$days)
+    dates <- count_dates(step, max(1, ceiling(as.numeric(end - last) / days) + 1))
     # The end of a month can be some days after the same day of an earlier one
     max(1L, sum(dates <= end + if (step$unit == "month") 3 else 0))
 }
@@ -1561,7 +1731,7 @@ warn_missing_future_dates <- function() {
 # column name and values. Other future_frame() arguments skip the reuse.
 future_frame_h <- function(data, h, ...) {
 
-    if (is.character(h) && ...length() == 0 && !dplyr::is_grouped_df(data)) {
+    if (is.character(h) && !dplyr::is_grouped_df(data) && all(...names() %in% c(".inspect_weekdays", ".inspect_months"))) {
         name <- timetk::tk_get_timeseries_variables(data)[1]
         if (!is.na(name)) h <- exact_horizon(data[[name]], h)
     }
