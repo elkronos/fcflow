@@ -81,8 +81,10 @@ baseline_lag_fitted <- function(value, idx, id = NULL, lag = 1) {
 
 # WINDOW: the window function applied to the `window` values before each row
 # (all earlier values when window is Inf). Only the first returned value is
-# used, which is the one-step-ahead forecast.
-baseline_window_fitted <- function(value, idx, id = NULL, window = Inf, fun = mean, ...) {
+# used, which is the one-step-ahead forecast. The user's arguments for `fun` come
+# in the list `fun_args`: in `...`, one named `v` or `window` would match an
+# argument of this function.
+baseline_window_fitted <- function(value, idx, id = NULL, window = Inf, fun = mean, ..., fun_args = list(...)) {
     s      <- baseline_sorted_values(value, idx, id)
     fitted <- rep(NA_real_, length(s$v))
     min_history <- if (is.finite(window)) window else 1
@@ -90,7 +92,7 @@ baseline_window_fitted <- function(value, idx, id = NULL, window = Inf, fun = me
     # Fast path for mean(), with or without na.rm: sums and counts of earlier
     # values within each id. The loop below calls the function once per row,
     # which is quadratic for window_size = "all" on long series.
-    dots  <- list(...)
+    dots  <- fun_args
     na_rm <- NULL
     if (identical(fun, base::mean)) {
         if (length(dots) == 0) {
@@ -127,10 +129,11 @@ baseline_window_fitted <- function(value, idx, id = NULL, window = Inf, fun = me
         }
     }
 
+    apply_fun <- do.call(function(...) function(.x) fun(.x, ...), fun_args, quote = TRUE)
     for (i in which(s$pos > min_history)) {
         first <- if (is.finite(window)) i - window else i - s$pos[i] + 1L
         res <- tryCatch(
-            suppressWarnings(fun(s$v[first:(i - 1L)], ...)),
+            suppressWarnings(apply_fun(s$v[first:(i - 1L)])),
             error = function(e) NA_real_
         )
         fitted[i] <- if (length(res) >= 1) suppressWarnings(as.numeric(res[[1]])) else NA_real_

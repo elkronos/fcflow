@@ -376,7 +376,7 @@ window_function_fit_impl <- function(x, y, id = NULL,
     # Data - Start with index tbl and add .actual, .fitted, and .residuals columns
     # In-sample fitted value: the window function applied to the values before each row
     fitted_values <- baseline_window_fitted(
-        y, idx, id = id_tbl[[id]], window = period, fun = window_function, ...
+        y, idx, id = id_tbl[[id]], window = period, fun = window_function, fun_args = list(...)
     )
 
     data <- index_tbl %>%
@@ -408,6 +408,22 @@ window_function_fit_impl <- function(x, y, id = NULL,
         desc   = desc
     )
 
+}
+
+#' Fit function of the window_function engine
+#'
+#' Calls [window_function_fit_impl()]. The arguments of `window_function` come
+#' first, so that one named `w` or `i` does not match `window_size` or `id` by its
+#' first letters. `parsnip` leaves out arguments that are `NULL`.
+#'
+#' @inheritParams window_function_fit_impl
+#'
+#' @keywords internal
+#' @export
+window_function_fit <- function(x, y, ..., id = NULL, window_size = "all", window_function = NULL) {
+    window_function_fit_impl(
+        x, y, id = id, window_size = window_size, window_function = window_function, ...
+    )
 }
 
 #' @export
