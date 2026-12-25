@@ -84,7 +84,8 @@ For several time series, set \code{id} to the name of the ID column, compute the
 predictions after its first chunk are usually \code{NA}, with a warning. Models that accept missing
 predictors return predictions, with a warning when they used lags that are missing because
 of the missing rows. \code{predict()} stops with an error when \code{train_tail} has no rows for any
-\code{id} and an \code{id} has more than \code{chunk_size} rows in \code{new_data}.
+\code{id} and an \code{id} has more than \code{chunk_size} rows in \code{new_data}, and when an \code{id} in
+\code{new_data} is \code{NA}.
 
 \strong{Data Order}
 

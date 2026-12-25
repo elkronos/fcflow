@@ -71,7 +71,8 @@
 #' predictions after its first chunk are usually `NA`, with a warning. Models that accept missing
 #' predictors return predictions, with a warning when they used lags that are missing because
 #' of the missing rows. `predict()` stops with an error when `train_tail` has no rows for any
-#' `id` and an `id` has more than `chunk_size` rows in `new_data`.
+#' `id` and an `id` has more than `chunk_size` rows in `new_data`, and when an `id` in
+#' `new_data` is `NA`.
 #'
 #' __Data Order__
 #'
@@ -599,6 +600,8 @@ predict_recursive_panel_model_fit <- function(object, new_data, type = NULL, opt
         new_data    <- raw$data
     }
 
+    check_recursive_missing_id(new_data[[id]], id)
+
     unique_id_new_data <- new_data %>% dplyr::select(!! .id) %>% unique() %>% dplyr::pull()
 
     unique_id_train_tail <- train_tail %>% dplyr::select(!! .id) %>% unique() %>% dplyr::pull()
@@ -1055,6 +1058,20 @@ check_recursive_id <- function(id, train_tail) {
         ), call = NULL)
     }
     invisible(NULL)
+}
+
+# Rows without an id belong to no series, so there is no history to continue.
+# Rows of train_tail without an id are not used.
+check_recursive_missing_id <- function(ids, id) {
+    n_na <- sum(is.na(refit_key_string(ids)))
+    if (n_na == 0) return(invisible(NULL))
+    rlang::abort(c(
+        paste0(
+            "The id column `", id, "` of `new_data` is missing (NA) in ", n_na,
+            if (n_na == 1) " row." else " rows."
+        ),
+        "i" = "Recursive panel predictions continue each series by its id. Fill in the ids or remove these rows."
+    ), call = NULL)
 }
 
 # Recursion predicts with the parsnip fit of a workflow, so a tailor would be
