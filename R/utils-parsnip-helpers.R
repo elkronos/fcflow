@@ -73,7 +73,9 @@ find_parsnip_formula_matrix <- function(object) {
 # Finds the formula stored in a fitted model object: an S4 slot or a list
 # element. Fits often store several (glm: formula and terms; gam: formula,
 # terms, pred.formula and pterms), so "formula" is preferred, then "terms",
-# then the first one found. When the first level has none, a list stored
+# then the first one found. glm keeps the dot of `y ~ .` in "formula", and a
+# refit would expand it to the columns of the new data. "terms" has the
+# predictors of the fit, so it comes first for such a formula. When the first level has none, a list stored
 # under the exact name "formula" is searched. Returns NULL when there is no
 # formula.
 find_formula <- function(object) {
@@ -117,7 +119,11 @@ pick_stored_formula <- function(elements) {
         candidates
     )
 
-    stats::formula(elements[[ranked[1]]])
+    form <- stats::formula(elements[[ranked[1]]])
+    if ("." %in% all.vars(form) && inherits(elements[["terms"]], "terms")) {
+        form <- stats::formula(elements[["terms"]])
+    }
+    form
 }
 
 # Left-hand side of the stored formula, or NULL when there is no formula or
