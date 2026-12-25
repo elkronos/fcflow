@@ -138,6 +138,10 @@
 #' are constant in the training data. The data you predict on must have the
 #' same regressor columns.
 #'
+#' smooth finds its states and parameters by name. A regressor that has one of those
+#' names, such as `trend`, `level` or `seasonal`, gets the prefix `xreg_` in the fitted
+#' smooth model. Your data and the `formula` engine argument keep the original name.
+#'
 #' @seealso [parsnip::fit.model_spec()], [parsnip::set_engine()]
 #'
 #' @examplesIf rlang::is_installed("smooth")
@@ -449,6 +453,9 @@ adam_fit_impl <- function(x, y, period = "auto", p = 0, d = 0, q = 0, P = 0, D =
     xreg_recipe <- create_xreg_recipe(predictor, prepare = TRUE)
     xreg_tbl    <- juice_xreg_recipe(xreg_recipe, format = "tbl")
     xreg_recipe <- drop_recipe_training_data(xreg_recipe)
+    xreg_names  <- safe_smooth_names(colnames(xreg_tbl), outliers = args[["outliers"]])
+    args[["formula"]] <- rename_formula_vars(args[["formula"]], colnames(xreg_tbl), xreg_names)
+    xreg_tbl    <- set_xreg_names(xreg_tbl, xreg_names)
 
     # Combine Xregs and data
     args[["data"]] <- dplyr::bind_cols(
@@ -485,7 +492,8 @@ adam_fit_impl <- function(x, y, period = "auto", p = 0, d = 0, q = 0, P = 0, D =
 
         # Preprocessing Recipe (prepped) - Used in predict method
         extras = list(
-            xreg_recipe = xreg_recipe
+            xreg_recipe = xreg_recipe,
+            xreg_names  = xreg_names
         ),
 
         # Description - Convert ADAM model parameters to short description
@@ -576,6 +584,44 @@ add_outlier_columns <- function(newdata, model, h) {
     tibble::as_tibble(cbind(as.data.frame(newdata), zeros))
 }
 
+# smooth keeps its states, its parameters and the regressors in objects that it
+# reads by name. A regressor named "trend" then overwrites the trend of the ETS
+# part, and the fit is a different model without a message. Give such regressors
+# the prefix "xreg_". With outliers = "use" or "select" smooth also adds columns
+# named outlier1, outlier2, and so on.
+smooth_reserved_names <- paste0(
+    "^(level|trend|seasonal[0-9]*(_[0-9]+)?|ARIMAState[0-9]+|constant|drift|other|",
+    "alpha|beta|gamma[0-9]*|phi|delta[0-9]+)$"
+)
+
+safe_smooth_names <- function(names, outliers = NULL, also = character()) {
+    reserved <- grepl(smooth_reserved_names, names) | names %in% also
+    if (!identical(outliers %||% "ignore", "ignore")) {
+        reserved <- reserved | grepl("^outlier[0-9]+", names)
+    }
+    # The other names stay as they are, also when one of them is "xreg_trend"
+    n_kept <- sum(!reserved)
+    unique <- make.unique(c(names[!reserved], paste0("xreg_", names[reserved], recycle0 = TRUE)))
+    names[reserved] <- unique[seq_along(unique) > n_kept]
+    names
+}
+
+# `names` is NULL for a model saved before fcflow renamed regressors
+set_xreg_names <- function(xregs, names) {
+    if (!is.null(xregs) && !is.null(names)) colnames(xregs) <- names
+    xregs
+}
+
+# The `formula` engine argument refers to the names of the user's regressors
+rename_formula_vars <- function(formula, from, to) {
+    renamed <- from != to
+    if (!rlang::is_formula(formula) || !any(renamed)) return(formula)
+    new <- lapply(to[renamed], as.name)
+    names(new) <- from[renamed]
+    renamed_formula <- do.call(substitute, list(formula, new))
+    stats::as.formula(renamed_formula, env = rlang::f_env(formula))
+}
+
 #' Bridge prediction function for ADAM models
 #'
 #' @inheritParams parsnip::predict.model_fit
@@ -594,6 +640,7 @@ Adam_predict_impl <- function(object, new_data, ...) {
 
     # XREG
     xreg_tbl <- bake_xreg_recipe(xreg_recipe, new_data, format = "tbl")
+    xreg_tbl <- set_xreg_names(xreg_tbl, object$extras$xreg_names)
     xreg_tbl <- add_outlier_columns(xreg_tbl, model, h_horizon)
 
     # PREDICTIONS
@@ -772,6 +819,9 @@ auto_adam_fit_impl <- function(
     xreg_recipe <- create_xreg_recipe(predictor, prepare = TRUE)
     xreg_tbl    <- juice_xreg_recipe(xreg_recipe, format = "tbl")
     xreg_recipe <- drop_recipe_training_data(xreg_recipe)
+    xreg_names  <- safe_smooth_names(colnames(xreg_tbl), outliers = args[["outliers"]])
+    args[["formula"]] <- rename_formula_vars(args[["formula"]], colnames(xreg_tbl), xreg_names)
+    xreg_tbl    <- set_xreg_names(xreg_tbl, xreg_names)
 
     args[["data"]] <- dplyr::bind_cols(
         tibble::tibble(..y = y),
@@ -813,7 +863,8 @@ auto_adam_fit_impl <- function(
 
         # Preprocessing Recipe (prepped) - Used in predict method
         extras = list(
-            xreg_recipe = xreg_recipe
+            xreg_recipe = xreg_recipe,
+            xreg_names  = xreg_names
         ),
 
         # Description - Convert ADAM model parameters to short description
@@ -999,6 +1050,7 @@ Auto_adam_predict_impl <- function(object, new_data, ...) {
 
     # XREG
     xreg_tbl <- bake_xreg_recipe(xreg_recipe, new_data, format = "tbl")
+    xreg_tbl <- set_xreg_names(xreg_tbl, object$extras$xreg_names)
     xreg_tbl <- add_outlier_columns(xreg_tbl, model, h_horizon)
 
     # PREDICTIONS

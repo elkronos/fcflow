@@ -672,8 +672,10 @@ smooth_fit_impl <- function(x, y, period = "auto",
     if (!any(names(args) == "phi")) {
         args$phi <- damping
     }
+    # smooth::es() puts the outcome next to the regressors as a column named "y"
+    xreg_names <- safe_smooth_names(colnames(xreg_matrix), outliers = args[["outliers"]], also = "y")
     if (!is.null(xreg_matrix)) {
-        args$xreg <- rename_es_regressors(xreg_matrix)
+        args$xreg <- set_xreg_names(xreg_matrix, xreg_names)
     }
 
     # FIT
@@ -702,7 +704,7 @@ smooth_fit_impl <- function(x, y, period = "auto",
         ), row_order),
 
         # Preprocessing Recipe (prepped) - Used in predict method
-        extras = list(xreg_recipe = xreg_recipe),
+        extras = list(xreg_recipe = xreg_recipe, xreg_names = xreg_names),
 
         # Description
         desc = fit_ets$model
@@ -723,7 +725,7 @@ predict.smooth_fit_impl <- function(object, new_data, ...) {
     smooth_predict_impl(object, new_data, ...)
 }
 
-# smooth::es() puts the outcome next to the regressors as a column named "y"
+# Models saved before the fit stored `xreg_names` have only "y" renamed
 rename_es_regressors <- function(xreg_matrix) {
     if ("y" %in% colnames(xreg_matrix)) {
         others <- setdiff(colnames(xreg_matrix), "y")
@@ -762,7 +764,12 @@ smooth_predict_impl <- function(object, new_data, ...) {
             as.numeric(greybox::forecast(model, h = h_horizon, newdata = newdata, ...)$mean)
         }
     } else {
-        xreg_matrix <- rename_es_regressors(bake_xreg_recipe(xreg_recipe, new_data, format = "matrix"))
+        xreg_matrix <- bake_xreg_recipe(xreg_recipe, new_data, format = "matrix")
+        xreg_matrix <- if (is.null(object$extras$xreg_names)) {
+            rename_es_regressors(xreg_matrix)
+        } else {
+            set_xreg_names(xreg_matrix, object$extras$xreg_names)
+        }
 
         # smooth::es() names a single xreg column after the subsetting
         # expression it uses internally, so its name no longer matches the

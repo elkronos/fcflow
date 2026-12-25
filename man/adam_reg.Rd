@@ -212,6 +212,10 @@ Numeric and logical columns enter as they are. The engine converts factor and
 character columns to dummy variables. It leaves out date columns, and columns that
 are constant in the training data. The data you predict on must have the
 same regressor columns.
+
+smooth finds its states and parameters by name. A regressor that has one of those
+names, such as \code{trend}, \code{level} or \code{seasonal}, gets the prefix \code{xreg_} in the fitted
+smooth model. Your data and the \code{formula} engine argument keep the original name.
 }
 
 \examples{
