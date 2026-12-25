@@ -20,6 +20,7 @@ parse_period_from_index(data, period)
 \item A time phrase, such as \code{"7 days"}, which gives the number of rows that a
 window of this length usually holds. \code{"daily"}, \code{"weekly"} and \code{"yearly"}
 stand for \code{"1 day"}, \code{"1 week"} and \code{"1 year"}.
+Rows that are missing from a regular series count as well.
 \item \code{"none"}, which gives 1 (no seasonal period).
 }}
 }

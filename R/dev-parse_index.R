@@ -12,6 +12,7 @@
 #'  - A time phrase, such as `"7 days"`, which gives the number of rows that a
 #'    window of this length usually holds. `"daily"`, `"weekly"` and `"yearly"`
 #'    stand for `"1 day"`, `"1 week"` and `"1 year"`.
+#'    Rows that are missing from a regular series count as well.
 #'  - `"none"`, which gives 1 (no seasonal period).
 #'
 #' @return
@@ -163,10 +164,12 @@ index_period <- function(idx, period) {
 }
 
 # `freq`, the number of rows per `unit` in the dates `idx` of a steady_clock(),
-# and `rows`, the length of the series.
+# and `rows`, the length of the series. Both include the rows that are missing.
 count_rows <- function(idx, unit) {
     # floor_date() starts periods of several units again every month, day or
     # hour: it cuts a year into 8 and 4 months for "8 months"
+    days   <- unit_days(unit)
+    if (!is.null(days)) idx <- fill_missing_rows(idx, days)
     window <- period_windows(idx, unit)
     bucket <- if (is.null(window) || window$n == 1) lubridate::floor_date(idx, unit) else window$number
     n      <- tabulate(match(bucket, unique(bucket)))
@@ -236,6 +239,123 @@ clock_change_rows <- function(idx) {
 is_regular_step <- function(secs) {
     slot <- (secs - secs[1]) / stats::median(diff(secs))
     all(is.finite(slot)) && all(abs(slot - round(slot)) < 0.01)
+}
+
+# MISSING ROWS ----
+
+# The time grid of the sorted dates `idx`: the times `at` from the first to
+# the last date, one median step apart, and whether each is `present`. Dates at
+# most once a month step by months, as `at` then does. NULL for irregular dates.
+time_grid <- function(idx) {
+    if (length(idx) < 3) return(NULL)
+
+    lt     <- as.POSIXlt(idx)
+    months <- lt$year * 12 + lt$mon
+    step   <- stats::median(diff(months))
+    if (min(diff(months)) >= 1) {
+        if (any(diff(months) %% step != 0)) return(NULL)
+        at <- seq(months[1], months[length(months)], by = step)
+        return(list(unit = "months", step = step, at = at, present = at %in% months))
+    }
+
+    secs <- as.numeric(as.POSIXct(idx))
+    step <- stats::median(diff(secs))
+    if (!is_regular_step(secs)) return(NULL)
+    slot <- round((secs - secs[1]) / step)
+    # Bursts of data with long pauses have no grid worth building
+    if (max(slot) > 10 * length(slot)) return(NULL)
+    all_slots <- seq(0, max(slot))
+    list(unit = "secs", step = step, at = secs[1] + all_slots * step, present = all_slots %in% slot)
+}
+
+# How often the grid has a row at each position of a cycle, such as a weekday:
+# the share for each time of the grid. NA for a position that occurs only once.
+position_share <- function(position, present) {
+    position <- match(position, unique(position))
+    n        <- tabulate(position)
+    share    <- tabulate(position[present], nbins = length(n)) / n
+    share[n < 2] <- NA
+    share[position]
+}
+
+# The dates `idx` with their missing rows, to count the rows in a period of
+# `days` days. A missing row would make its year or week shorter, and a short
+# series has only one or two whole ones to count. A gap that recurs belongs to
+# the calendar of the series and stays: weekends, nights, a holiday or a closed
+# season. So a time counts as missing when the series usually has a row at its
+# position in the week (or day), and not when it usually has none at its
+# position in any cycle.
+fill_missing_rows <- function(idx, days) {
+
+    grid <- time_grid(idx)
+    if (is.null(grid) || all(grid$present)) return(idx)
+    present <- grid$present
+    at      <- grid$at
+    step    <- grid$step
+
+    if (grid$unit == "months") {
+        share <- position_share(at %% 12, present)
+        # One missing month in a series of less than two years is not a pattern
+        missing <- !present & (if (sum(!present) == 1) TRUE else !is.na(share) & share >= 0.5)
+    } else {
+        divides <- function(cycle) step < cycle && abs(cycle / step - round(cycle / step)) < 1e-6
+        cycle   <- function(secs) {
+            if (divides(secs)) position_share(round(at %% secs, 3), present) else rep(NA_real_, length(at))
+        }
+        span <- max(at) - min(at)
+        lt   <- as.POSIXlt(as.POSIXct(at, origin = "1970-01-01", tz = "UTC"))
+        # Position in a year of 12 x 31 days, so that leap years do not shift it.
+        # February 29 is too rare to have a position of its own.
+        month_day <- ifelse(lt$mon == 1, pmin(lt$mday, 28), lt$mday)
+        year_day  <- (lt$mon * 31 + month_day - 1) * 86400 + at %% 86400
+        week     <- if (divides(604800)) cycle(604800) else position_share(rep(0, length(at)), present)
+        day      <- cycle(86400)
+        # A weekend that is open every second week
+        fortnight   <- cycle(1209600)
+        within_week <- list(
+            week, day, fortnight,
+            if (span < 86400) cycle(3600),
+            if (span < 3600) cycle(60)
+        )
+        within_year <- list(
+            if (step <= 86400) position_share(lt$mday * 86400 + round(at %% 86400, 3), present),
+            position_share(if (step < 86400) round(year_day, 3) else floor(year_day / step), present)
+        )
+        any_of <- function(shares, test) Reduce(`|`, lapply(Filter(Negate(is.null), shares), test))
+
+        # The hours of one day say nothing about a weekend, so a period of more
+        # than a day needs the position in the week
+        known   <- any_of(if (days <= 1) within_week else list(week), function(x) !is.na(x))
+        closed  <- any_of(c(within_week, within_year), function(x) !is.na(x) & x < 0.5)
+        missing <- !present & known & !closed
+
+        if (days >= 28) {
+            # The business days of a year do not include its holidays. In other
+            # data, holidays that move, such as Easter, are gaps at about the
+            # same time of another year.
+            if (any(c(week, day) < 0.5, na.rm = TRUE)) return(idx)
+            gap_days <- unique(at[missing] %/% 86400)
+            recurs   <- vapply(gap_days, function(x) {
+                apart <- abs(gap_days - x)
+                any(apart > 183 & abs(apart - 365.25 * round(apart / 365.25)) <= 35)
+            }, logical(1))
+            if (all(recurs)) return(idx)
+        }
+    }
+
+    # Data with more gaps than this has no usual number of rows
+    if (!any(missing) || sum(missing) > max(1, length(idx) / 5)) return(idx)
+
+    rows <- if (grid$unit == "months") {
+        first <- as.POSIXlt(idx[1])
+        start <- as.Date(sprintf("%04d-%02d-01", at[missing] %/% 12 + 1900, at[missing] %% 12 + 1))
+        start <- start + pmin(first$mday, lubridate::days_in_month(start)) - 1
+        as.numeric(start) * 86400 + as.numeric(as.POSIXct(idx[1])) %% 86400
+    } else {
+        at[missing]
+    }
+    rows <- as.POSIXct(rows, origin = "1970-01-01", tz = "UTC")
+    sort(c(idx, if (inherits(idx, "Date")) as.Date(rows) else rows))
 }
 
 # Splits a period such as "8 months" into `n` and `size`. NULL for a period that
