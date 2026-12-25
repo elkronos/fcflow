@@ -242,7 +242,7 @@ translate.arima_reg <- function(x, engine = x$engine, ...) {
         message("Used `engine = 'auto_arima'` for translation.")
         engine <- "auto_arima"
     }
-    x <- parsnip::translate.default(x, engine, ...)
+    x <- parsnip::translate.default(pin_spec_args(x), engine, ...)
 
     x
 }

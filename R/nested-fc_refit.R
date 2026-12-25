@@ -34,6 +34,10 @@ fc_nested_refit.fc_nested_tbl <- function(object, control = control_nested_refit
 
     # Parallel or Sequential
     if ((control$cores > 1) && control$allow_par) {
+        object$.model_tables <- purrr::map(object$.model_tables, function(tbl) {
+            if (!is.null(tbl)) tbl$.model <- pin_models(tbl$.model)
+            tbl
+        })
         ret <- fc_nested_refit_parallel(
             object        = object,
             control       = control

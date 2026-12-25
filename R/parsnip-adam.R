@@ -313,7 +313,7 @@ translate.adam_reg <- function(x, engine = x$engine, ...) {
         message("Used `engine = 'adam'` for translation.")
         engine <- "adam"
     }
-    x <- parsnip::translate.default(x, engine, ...)
+    x <- parsnip::translate.default(pin_spec_args(x), engine, ...)
 
     x
 }

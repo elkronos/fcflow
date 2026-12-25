@@ -217,7 +217,7 @@ translate.nnetar_reg <- function(x, engine = x$engine, ...) {
         message("Used `engine = 'nnetar'` for translation.")
         engine <- "nnetar"
     }
-    x <- parsnip::translate.default(x, engine, ...)
+    x <- parsnip::translate.default(pin_spec_args(x), engine, ...)
 
     x
 }

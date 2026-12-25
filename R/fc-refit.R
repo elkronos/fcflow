@@ -23,7 +23,30 @@
 #'
 #' - __Automated models__ (e.g. "auto_arima") select their parameters again.
 #' - __Non-automated models__ (e.g. "arima") keep the parameters you set.
+#' - Arguments you set from a variable, as in `for (p in 1:3) arima_reg(non_seasonal_ar = p)`,
+#'   keep the value they had when the model was trained. See the exception below.
 #' - Workflows apply their preprocessing steps to the new data.
+#'
+#' Other parsnip models that you trained with `fit()` do not store the value of a variable, only
+#' its name. `fc_refit()` takes the value from the trained engine object. Some engines do not keep
+#' every value there, for example `min_n` of "randomForest", `mtry`, `stop_iter`, `validation`,
+#' `colsample_bytree` and a `params` list of "xgboost", `path_values` of "glmnet", and `rbf_sigma`, `degree` and
+#' `scale_factor` of "kernlab". The refit then uses what the variable holds at that time. The same
+#' applies to variables next to a data descriptor, as in `mtry = .cols() - k`, and to fcflow
+#' models that you trained with an earlier version of fcflow. If the variable can
+#' change, insert its value with `!!`, as in `boost_tree(mtry = !!m)`.
+#'
+#' A trained fcflow model stores the values themselves, so a large object in an argument makes the
+#' saved model larger.
+#'
+#' Variables inside a formula, a recipe step such as `step_mutate()` or a function you pass as an
+#' argument are looked up again in each refit. So are variables inside a function that uses a data
+#' descriptor, as in `leaf <- function() .obs() %/% k` and `min_n = leaf()`.
+#'
+#' An engine argument can hold one value per training row, such as `case.weights` of "ranger". If
+#' you update its variable together with the data, so that both have another number of rows than in
+#' the training, the refit uses the updated values. If only the values of the variable changed, or
+#' only the data, the refit uses the values from the training. It warns if the variable changed.
 #'
 #' `fc_refit()` cannot refit models trained with `fit_xy()`. It refits parsnip models without
 #' their case weights, with a warning. To keep case weights, use a workflow with
@@ -117,6 +140,7 @@ fc_refit.fc_tbl <- function(object, data, ..., control = control_refit()) {
 
     # Parallel or Sequential
     if ((control$cores > 1) && control$allow_par) {
+        object$.model <- pin_models(object$.model, new_data)
         ret <- fc_refit_parallel(object, data = new_data, control = control, ...)
     } else {
         ret <- fc_refit_sequential(object, data = new_data, control = control, ...)
@@ -619,7 +643,7 @@ fc_model_refit.default <- function(object, data, ..., control = NULL) {
 #' @export
 fc_model_refit.workflow <- function(object, data, ..., control = NULL) {
 
-    ret <- object %>% fit(data)
+    ret <- pin_model_args(object, data) %>% fit(data)
 
     return(ret)
 
@@ -628,7 +652,7 @@ fc_model_refit.workflow <- function(object, data, ..., control = NULL) {
 #' @export
 fc_model_refit.model_fit <- function(object, data, ...,  control = NULL) {
 
-    model_spec <- object$spec
+    model_spec <- pin_model_args(object, data)$spec
 
     form <- object %>% pull_parsnip_preprocessor()
 

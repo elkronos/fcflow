@@ -330,7 +330,7 @@ translate.exp_smoothing <- function(x, engine = x$engine, ...) {
         message("Used `engine = 'ets'` for translation.")
         engine <- "ets"
     }
-    x <- parsnip::translate.default(x, engine, ...)
+    x <- parsnip::translate.default(pin_spec_args(x), engine, ...)
 
     x
 }

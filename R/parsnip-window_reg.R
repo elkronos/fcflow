@@ -246,7 +246,7 @@ translate.window_reg <- function(x, engine = x$engine, ...) {
         message("Used `engine = 'window_function'` for translation.")
         engine <- "window_function"
     }
-    x <- parsnip::translate.default(x, engine, ...)
+    x <- parsnip::translate.default(pin_spec_args(x), engine, ...)
 
     x
 }

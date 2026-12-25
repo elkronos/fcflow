@@ -221,7 +221,7 @@ translate.seasonal_reg <- function(x, engine = x$engine, ...) {
         message("Used `engine = 'tbats'` for translation.")
         engine <- "tbats"
     }
-    x <- parsnip::translate.default(x, engine, ...)
+    x <- parsnip::translate.default(pin_spec_args(x), engine, ...)
 
     x
 }

@@ -222,7 +222,7 @@ translate.naive_reg <- function(x, engine = x$engine, ...) {
         message("Used `engine = 'naive'` for translation.")
         engine <- "naive"
     }
-    x <- parsnip::translate.default(x, engine, ...)
+    x <- parsnip::translate.default(pin_spec_args(x), engine, ...)
 
     x
 }

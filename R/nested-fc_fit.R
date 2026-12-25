@@ -81,6 +81,7 @@ fc_nested_fit <- function(nested_data, ...,
 
     # Parallel or Sequential
     if ((control$cores > 1) && control$allow_par) {
+        model_list <- pin_models(model_list)
         ret <- fc_nested_fit_parallel(
             nested_data,
             model_list    = model_list,

@@ -319,7 +319,7 @@ translate.arima_boost <- function(x, engine = x$engine, ...) {
         message("Used `engine = 'auto_arima_xgboost'` for translation.")
         engine <- "auto_arima_xgboost"
     }
-    x <- parsnip::translate.default(x, engine, ...)
+    x <- parsnip::translate.default(pin_spec_args(x), engine, ...)
 
     x
 }

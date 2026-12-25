@@ -249,7 +249,7 @@ translate.prophet_reg <- function(x, engine = x$engine, ...) {
         message("Used `engine = 'prophet'` for translation.")
         engine <- "prophet"
     }
-    x <- parsnip::translate.default(x, engine, ...)
+    x <- parsnip::translate.default(pin_spec_args(x), engine, ...)
 
     x
 }

@@ -69,6 +69,11 @@ fc_fit_workflowset <- function(object, data, ..., control = control_fit_workflow
     # A workflow with tune() placeholders cannot be fitted
     check_workflowset_tune_args(object)
 
+    object$info <- purrr::map(object$info, function(info) {
+        info$workflow <- purrr::map(info$workflow, pin_model_args)
+        info
+    })
+
     # Parallel or Sequential
     if ((control$cores > 1) && control$allow_par) {
         models <- fc_fit_workflowset_parallel(object, data = data, control = control, ...)

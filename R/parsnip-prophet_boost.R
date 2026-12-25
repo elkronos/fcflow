@@ -298,7 +298,7 @@ translate.prophet_boost <- function(x, engine = x$engine, ...) {
         message("Used `engine = 'prophet_xgboost'` for translation.")
         engine <- "prophet_xgboost"
     }
-    x <- parsnip::translate.default(x, engine, ...)
+    x <- parsnip::translate.default(pin_spec_args(x), engine, ...)
 
     x
 }
