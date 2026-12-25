@@ -1979,6 +1979,14 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
     row_map         <- predicted$row_map
     data_formatted  <- predicted$data_formatted
 
+    if (keep_data && is.null(row_map)) {
+        rlang::abort(c(
+            "`keep_data = TRUE` could not match the forecast rows to the rows of `new_data`.",
+            i = "The recipe removed, added or reordered rows of `new_data`, and they could not be matched by their missing values, by date or by row number.",
+            i = "Use `keep_data = FALSE`, or remove rows with missing values from `new_data`."
+        ), class = "fc_keep_data_unmatched")
+    }
+
     # A recipe that draws random numbers (step_shuffle(), or step_sample()
     # with skip = FALSE) gives other rows on each forge, so its forge is not
     # reused for the actual rows. A forge that warned or sent a message is
@@ -2046,20 +2054,39 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
                     mld$blueprint
                 )
             }
-            if (is.null(actual_map)) actual_map <- seq_len(nrow_before)
 
-            if (vctrs_bind) {
+            # A recipe can change the dates of rows that it leaves in place
+            if (is.null(actual_map) && rows_stay_in_place(actual_data, actual_data_forged$predictors, mld$blueprint)) {
+                actual_map <- seq_len(nrow_before)
+            }
+
+            # Rows that cannot be matched take the date they still have as a
+            # predictor, as the prediction rows do. Without one, or when their
+            # columns are kept, they are left out as below: a position says
+            # nothing about their date.
+            actual_index <- NULL
+            if (!is.null(actual_map)) {
+                actual_index <- idx_actual[actual_map]
+                actual_data_unprocessed <- actual_data_unprocessed[actual_map, , drop = FALSE]
+            } else if (!keep_data) {
+                actual_date  <- forged_date_name(actual_data_forged$predictors, mld$blueprint, actual_data)
+                actual_index <- if (!is.na(actual_date)) actual_data_forged$predictors[[actual_date]]
+            }
+
+            if (is.null(actual_index)) {
+                warn_actual_not_reconciled()
+                actual_data_prepped <- NULL
+            } else if (vctrs_bind) {
                 data_formatted <- bind_actual_values(
                     data_formatted,
                     actual_value = actual_data_forged$outcomes[[1]],
-                    actual_index = idx_actual[actual_map]
+                    actual_index = actual_index
                 )
                 actual_data_prepped <- NULL
             } else {
                 actual_data_prepped <- actual_data_prepped %>%
-                    dplyr::mutate(.index = .env$idx_actual[.env$actual_map])
+                    dplyr::mutate(.index = .env$actual_index)
             }
-            actual_data_unprocessed <- actual_data_unprocessed[actual_map, , drop = FALSE]
 
         } else if (nrow_after < nrow_before) {
             # message(stringr::str_glue("Transformations are resulting in a reduced number of rows in actual data.
@@ -2100,7 +2127,7 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
                 actual_data_unprocessed <- actual_data_unprocessed[actual_map, , drop = FALSE]
 
             } else {
-                rlang::warn("Could not reconcile actual data. To reconcile, please remove actual data from fc_forecast() and add manually using bind_rows().")
+                warn_actual_not_reconciled()
                 actual_data_prepped <- NULL
             }
 
@@ -2151,14 +2178,6 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
 
         # Renamed columns get the same names in the actual and prediction rows
         kept_taken <- kept_data_taken(new_data_unprocessed, actual_data_unprocessed)
-
-        if (is.null(row_map)) {
-            rlang::abort(c(
-                "`keep_data = TRUE` could not match the forecast rows to the rows of `new_data`.",
-                i = "The recipe removed, added or reordered rows of `new_data`, and they could not be matched by their missing values, by date or by row number.",
-                i = "Use `keep_data = FALSE`, or remove rows with missing values from `new_data`."
-            ), class = "fc_keep_data_unmatched")
-        }
 
         if (!is.null(actual_data) && bind_actual) {
             act_rows <- ret %>%
@@ -2382,6 +2401,10 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
 
 
 # FORECAST ROW HELPERS ----
+
+warn_actual_not_reconciled <- function() {
+    rlang::warn("Could not reconcile actual data. To reconcile, please remove actual data from fc_forecast() and add manually using bind_rows().")
+}
 
 abort_unmatched_rows <- function(call) {
     cli::cli_abort("Problem occurred combining processed data with timestamps. Most likely cause is rows being added, removed or reordered during preprocessing. Try imputing missing values to retain the full number of rows.", call = call)
@@ -3060,6 +3083,13 @@ is_row_order_step <- function(step) {
 can_move_rows <- function(step) {
     if (isTRUE(step$skip)) return(FALSE)
     is_row_order_step(step) || !is_recipes_or_timetk_step(step)
+}
+
+# TRUE when a recipe that returned as many rows as it got left them in order:
+# no step can move rows, or a column with the row numbers comes back unchanged
+rows_stay_in_place <- function(new_data, predictors, blueprint) {
+    !any(purrr::map_lgl(blueprint$recipe$steps, can_move_rows)) ||
+        identical(forge_row_marks(new_data, predictors, blueprint), seq_len(nrow(new_data)))
 }
 
 is_recipes_or_timetk_step <- function(step) {

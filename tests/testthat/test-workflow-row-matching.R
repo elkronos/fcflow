@@ -243,3 +243,82 @@ test_that("rows that a recipe sorts and floors are not matched to the first date
     expect_equal(fcast$date, rm_test$date[c(1:20, 1:5)])
     expect_equal(fcast$.index, fcast$date)
 })
+
+test_that("actual rows that cannot be matched are not labelled by position", {
+
+    # Each series has its own scale, so the outcome does not carry row numbers
+    scaled <- function(id, value) value / ifelse(id == "a", 200, 1213)
+    rec <- recipes::recipe(value ~ date + id, rm_panel_train) %>%
+        recipes::step_mutate(value = value / ifelse(id == "a", 200, 1213)) %>%
+        recipes::step_arrange(id, date, skip = FALSE)
+    new_data <- tibble::tibble(date = max(rm_dates) + 1, id = c("a", "b"))
+    true_date <- function(value) {
+        rm_panel$date[match(round(value, 8), round(scaled(rm_panel$id, rm_panel$value), 8))]
+    }
+
+    # The date is a predictor: each actual row has its own date
+    wflw   <- rm_fit(rec, rm_panel_train)
+    fcast  <- rm_forecast(wflw, new_data, actual_data = rm_panel)
+    actual <- fcast[fcast$.key == "actual", ]
+    expect_equal(nrow(actual), nrow(rm_panel))
+    expect_equal(actual$.index, true_date(actual$.value))
+
+    # The other columns of the actual rows are not known
+    expect_warning(
+        fcast <- fc_forecast(fc_table(wflw), new_data = new_data, actual_data = rm_panel, keep_data = TRUE),
+        "Could not reconcile actual data"
+    )
+    expect_equal(as.character(fcast$.key), rep("prediction", 2))
+    expect_equal(fcast$id, new_data$id)
+
+    # No date, and rows already in the order of the recipe
+    wflw <- rm_fit(rm_drop_date(rec), rm_panel_train)
+    expect_warning(
+        fcast <- fc_forecast(fc_table(wflw), new_data = new_data, actual_data = rm_panel),
+        "Could not reconcile actual data"
+    )
+    expect_equal(as.character(fcast$.key), rep("prediction", 2))
+    sorted <- dplyr::arrange(rm_panel, id, date)
+    fcast  <- rm_forecast(wflw, new_data, actual_data = sorted, keep_data = TRUE)
+    actual <- fcast[fcast$.key == "actual", ]
+    expect_equal(actual$.index, sorted$date)
+    expect_equal(actual$id, sorted$id)
+})
+
+test_that("actual rows keep their dates when a recipe floors the date in place", {
+
+    # The outcome carries no row numbers through a lag or a scale per series
+    floor_date <- function(rec, unit) {
+        rec %>%
+            recipes::step_mutate(t = as.numeric(date)) %>%
+            recipes::step_mutate(date = lubridate::floor_date(date, !!unit))
+    }
+    add_lag <- function(rec) {
+        rec %>%
+            recipes::step_lag(value, lag = 20) %>%
+            recipes::step_naomit(lag_20_value, skip = TRUE)
+    }
+    rec  <- recipes::recipe(value ~ date, rm_train)
+    recs <- list(
+        lagged = rec %>% floor_date("month") %>% add_lag(),
+        # A step that can move rows, but does not
+        sorted = rec %>% recipes::step_arrange(date, skip = FALSE) %>% floor_date("month") %>% add_lag()
+    )
+    for (nm in names(recs)) for (keep in c(FALSE, TRUE)) {
+        wflw   <- rm_fit(recs[[nm]], rm_train)
+        fcast  <- rm_forecast(wflw, rm_test, actual_data = rm_tbl, keep_data = keep)
+        actual <- fcast[fcast$.key == "actual", ]
+        expect_equal(actual$.index, rm_tbl$date, info = nm)
+        expect_equal(actual$.value, rm_tbl$value, info = nm)
+        if (keep) expect_equal(actual$date, rm_tbl$date, info = nm)
+    }
+
+    scaled <- recipes::recipe(value ~ date + id, rm_panel_train) %>%
+        recipes::step_mutate(value = value / ifelse(id == "a", 200, 1213)) %>%
+        floor_date("week")
+    wflw   <- rm_fit(scaled, rm_panel_train)
+    fcast  <- rm_forecast(wflw, rm_panel_test, actual_data = rm_panel)
+    actual <- fcast[fcast$.key == "actual", ]
+    expect_equal(actual$.index, rm_panel$date)
+    expect_equal(actual$.value, rm_panel$value / ifelse(rm_panel$id == "a", 200, 1213))
+})
