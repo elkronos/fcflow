@@ -138,6 +138,11 @@
 #' - It leaves out date and date-time columns, and columns that are constant
 #'    in the training data.
 #' - The data you predict on must have the same regressor columns.
+#' - It leaves out training rows with a missing regressor, with a warning. Their
+#'    fitted values are `NA`. Rows between other rows still count as periods. When a
+#'    regressor is missing at the same position of every season, such as each weekend, the
+#'    outcome of these rows still sets the season. `fit()` with a formula drops the rows,
+#'    and with them the periods.
 #'
 #' For example, both of these calls use `month.lbl` as a regressor:
 #'
@@ -548,7 +553,6 @@ smooth_fit_impl <- function(x, y, period = "auto",
     # X & Y
     # Expect outcomes  = vector
     # Expect predictor = data.frame
-    outcome    <- y
     predictor  <- x
 
     # INDEX & PERIOD
@@ -561,12 +565,12 @@ smooth_fit_impl <- function(x, y, period = "auto",
 
     # XREGS
     # Clean names, get xreg recipe, process predictors
-    xreg_recipe <- engine_xreg_recipe(predictor)
-    xreg_matrix <- juice_xreg_recipe(xreg_recipe, format = "matrix")
-    xreg_recipe <- drop_recipe_training_data(xreg_recipe)
+    training    <- smooth_training_data(predictor, y, format = "matrix")
+    xreg_matrix <- training$xregs
+    xreg_recipe <- training$xreg_recipe
 
     # smooth needs a whole number of rows per season
-    outcome   <- stats::ts(outcome, frequency = max(round(period), 1))
+    training$outcome <- stats::ts(training$outcome, frequency = max(round(period), 1))
 
     error  <- tolower(error)
     trend  <- tolower(trend)
@@ -682,9 +686,9 @@ smooth_fit_impl <- function(x, y, period = "auto",
     fit_call <- parsnip::make_call(
         fun  = "es",
         ns   = "smooth",
-        args = c(list(outcome, model = model_ets), args)
+        args = c(list(fill_missing_outcome(training, args$xreg, args), model = model_ets), args)
     )
-    fit_ets <- rlang::eval_tidy(fit_call)
+    fit_ets <- explain_missing_regressors(rlang::eval_tidy(fit_call), training)
 
     # RETURN
     new_fc_bridge(
@@ -698,9 +702,7 @@ smooth_fit_impl <- function(x, y, period = "auto",
         # Data - Date column (matches original), .actual, .fitted, and .residuals columns
         data = restore_row_order(tibble::tibble(
             !! idx_col  := idx,
-            .actual      =  greybox::actuals(fit_ets) %>% as.numeric(),
-            .fitted      =  smooth_fitted_values(fit_ets, y),
-            .residuals   =  as.numeric(fit_ets$residuals)
+            smooth_model_data(fit_ets, y, training)
         ), row_order),
 
         # Preprocessing Recipe (prepped) - Used in predict method
