@@ -152,29 +152,32 @@ extend_timeseries <- function(.data, .id_var, .date_var, .length_future, ...) {
         dplyr::group_by(!! id_expr) %>%
         dplyr::arrange(!! date_expr)
 
-    extend <- function(data, length_future) {
-        timetk::future_frame(
+    dots   <- list(...)
+    edited <- skips_or_inserts(dots)
+    extend <- function(data, length_future, plain = FALSE) {
+        args <- if (plain) without_skips_or_inserts(dots) else dots
+        rlang::inject(timetk::future_frame(
             data,
             .date_var      = !! date_expr,
             .length_out    = length_future,
             .bind_data     = TRUE,
-            ...
-        )
+            !!! args
+        ))
     }
 
     ret <- NULL
-    if (is.character(.length_future) && all(...names() %in% c(".inspect_weekdays", ".inspect_months"))) {
+    if ((is.character(.length_future) || edited) && all(names(dots) %in% future_date_args)) {
         series <- series_number(dplyr::pull(grouped, !! id_expr))
         dates  <- unname(split(dplyr::pull(grouped, !! date_expr), series))
-        rows   <- lapply(unique(dates), exact_horizon, h = .length_future)[match(dates, unique(dates))]
+        rows   <- lapply(unique(dates), timetk_request, h = .length_future, dots = dots)[match(dates, unique(dates))]
         kinds  <- unique(rows)
         if (length(kinds) == 1) {
-            .length_future <- kinds[[1]]
+            ret   <- dplyr::ungroup(extend(grouped, kinds[[1]]$h, kinds[[1]]$plain))
         } else if (length(kinds) > 1) {
             # Each series gets the rows that it gets alone
             kind  <- match(rows, kinds)[series]
             parts <- lapply(seq_along(kinds), function(i) {
-                extend(dplyr::group_by(dplyr::ungroup(grouped)[kind == i, ], !! id_expr), kinds[[i]])
+                extend(dplyr::group_by(dplyr::ungroup(grouped)[kind == i, ], !! id_expr), kinds[[i]]$h, kinds[[i]]$plain)
             })
             ret   <- dplyr::bind_rows(lapply(parts, dplyr::ungroup))
             id    <- function(data) dplyr::pull(dplyr::ungroup(data), !! id_expr)
@@ -197,11 +200,11 @@ extend_timeseries <- function(.data, .id_var, .date_var, .length_future, ...) {
         at  <- rows[[key]]
         idx <- sort(known[[key]])
         n   <- length(idx)
-        if (n == 0 || n >= length(at) || !isTRUE(all(dates[at[seq_len(n)]] == idx))) next
+        if (n == 0 || n > length(at) || !isTRUE(all(dates[at[seq_len(n)]] == idx))) next
         # Not the rows of the series whose date is missing
         new <- at[-seq_len(length(known[[key]]))]
-        if (length(new) == 0) next
-        fixed       <- series_future_dates(idx, dates[new], ...names())
+        if (length(new) == 0 && !edited) next
+        fixed       <- series_future_dates(idx, dates[new], dots)
         dates[new]  <- fixed$dates
         status[key] <- fixed$status
     }

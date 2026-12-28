@@ -1622,7 +1622,7 @@ repair_future_dates <- function(data, value, ...) {
     status <- character()
     for (key in names(known)) {
         at          <- which(rows == as.integer(key))
-        fixed       <- series_future_dates(known[[key]], dates[at], ...names())
+        fixed       <- series_future_dates(known[[key]], dates[at], list(...))
         dates[at]   <- fixed$dates
         status[key] <- fixed$status
     }
@@ -1634,20 +1634,31 @@ repair_future_dates <- function(data, value, ...) {
 }
 
 # The dates `future` that timetk gives for a series with the dates `idx`, corrected.
-# `dots` are the names of the other arguments that timetk got. The status is "median"
+# `dots` is a list of the other arguments that timetk got. The status is "median"
 # when the dates have no exact step and timetk's are not valid, so that they are
 # counted with the median step, and "invalid" when they cannot be corrected.
-series_future_dates <- function(idx, future, dots = NULL) {
+series_future_dates <- function(idx, future, dots = list()) {
 
     idx <- sort(unique(idx))
     out <- function(dates, status = "ok") list(dates = dates, status = status)
-    if (length(idx) < 2 || length(future) == 0) return(out(future))
+    edited <- skips_or_inserts(dots)
+    if (length(idx) < 2 || (length(future) == 0 && !edited)) return(out(future))
 
     # timetk uses the .inspect_* arguments for daily data only
     typical <- stats::median(diff(as.numeric(idx))) / if (inherits(idx, "Date")) 1 else 86400
+    dots    <- dots[!vapply(dots, is.null, logical(1))]
     counted <- length(dots) == 0 ||
-        (typical != 1 && all(dots %in% c(".inspect_weekdays", ".inspect_months")))
-    future  <- exact_future_dates(idx, future, counted)
+        (typical != 1 && all(names(dots) %in% c(".inspect_weekdays", ".inspect_months")))
+
+    # No date can be left when timetk repeats one that is skipped
+    missed  <- if (edited) dates_timetk_misses(idx, if (length(future) == 0) 10 else length(future), dots)
+    if (is.null(missed)) {
+        future   <- exact_future_dates(idx, future, counted)
+    } else if (is.null(missed$dates)) {
+        return(out(future, "invalid"))
+    } else {
+        future[] <- edit_dates(missed$dates, idx, dots)[seq_along(future)]
+    }
 
     # Future dates never repeat, and are later than those of the series
     given <- future[!is.na(future)]
@@ -1662,6 +1673,58 @@ series_future_dates <- function(idx, future, dots = NULL) {
     }
     future[] <- last + typical * 86400 * seq_along(future)
     out(future, "median")
+}
+
+skips_or_inserts <- function(dots) !is.null(dots$.skip_values) || !is.null(dots$.insert_values)
+
+# NULL when timetk continues the dates `idx` well for `n` rows, so that its dates are
+# also right with `.skip_values` and `.insert_values`. Otherwise a list with the exact
+# `dates`, before any are skipped, or an empty list when timetk repeats dates.
+dates_timetk_misses <- function(idx, n, dots) {
+    idx <- sort(unique(idx))
+    if (length(idx) < 2) return(NULL)
+    n      <- n + length(dots$.skip_values)
+    timetk <- suppressWarnings(suppressMessages(timetk::tk_make_future_timeseries(idx, length_out = n)))
+    fixed  <- series_future_dates(idx, timetk)
+    if (fixed$status != "ok" || anyDuplicated(timetk[!is.na(timetk)])) return(list())
+    if (!identical(as.numeric(fixed$dates), as.numeric(exact_future_dates(idx, timetk, counted = FALSE)))) fixed["dates"]
+}
+
+# How timetk is asked for the future dates of the series `idx`: the horizon `h`, and
+# `plain`, which is TRUE when it gets no `.skip_values` and `.insert_values`. It then
+# gives the right number of rows, and series_future_dates() uses these arguments.
+timetk_request <- function(idx, h, dots) {
+    h     <- exact_horizon(idx, h, dots)
+    plain <- skips_or_inserts(dots) && inherits(idx, c("Date", "POSIXct")) && is.numeric(h) && isTRUE(h >= 1) &&
+        !is.null(dates_timetk_misses(idx, h, dots)$dates)
+    list(h = h, plain = plain)
+}
+
+without_skips_or_inserts <- function(dots) dots[!names(dots) %in% c(".skip_values", ".insert_values")]
+
+# The future dates `dates` of the series `idx` without `.skip_values` and with
+# `.insert_values`. As in timetk, a skipped date stands for its month when the series
+# has one date a month or less.
+edit_dates <- function(dates, idx, dots) {
+    by_day  <- !inherits(idx, "POSIXct") || is_daily_or_longer(idx)
+    step    <- if (by_day) regular_step(if (inherits(idx, "POSIXct")) clock_day(idx) else idx)
+    monthly <- !is.null(step) && step$unit == "month" && length(step$days) == 1
+    key     <- function(x) {
+        if (is.character(x)) x <- as.Date(x)
+        if (!by_day) return(as.numeric(x))
+        if (inherits(x, "POSIXct") && inherits(idx, "POSIXct")) attr(x, "tzone") <- attr(idx, "tzone")
+        format(x, if (monthly) "%Y-%m" else "%Y-%m-%d")
+    }
+
+    if (!is.null(dots$.skip_values)) dates <- dates[!key(dates) %in% key(dots$.skip_values)]
+    insert <- dots$.insert_values
+    if (!is.null(insert)) {
+        if (is.character(insert)) insert <- as.Date(insert)
+        tzone <- attr(dates, "tzone")
+        dates <- sort(unique(c(dates, insert)))
+        attr(dates, "tzone") <- tzone
+    }
+    dates
 }
 
 # `ids` are the names of the series, in the order of `status`
@@ -1851,14 +1914,22 @@ count_times <- function(step, n) {
     out
 }
 
+# The arguments of timetk::future_frame() that change the future dates
+future_date_args <- c(".inspect_weekdays", ".inspect_months", ".skip_values", ".insert_values")
+
 # The number of rows of a horizon given as text, such as "1 year". timetk counts them
 # with the step that it guesses, which is right for the common ones only.
-exact_horizon <- function(idx, h) {
+# `dots` as in series_future_dates().
+exact_horizon <- function(idx, h, dots = list()) {
     if (!rlang::is_string(h) || !inherits(idx, c("Date", "POSIXct"))) return(h)
-    idx <- idx[!is.na(idx)]
+    idx    <- idx[!is.na(idx)]
+    edited <- skips_or_inserts(dots)
     end_after <- function(last) {
         end <- tryCatch(seq(last, by = h, length.out = 2)[2], error = function(e) NULL)
-        if (!is.null(end) && !is.na(end)) end
+        # Texts such as "1 year 6 months"
+        if (is.null(end) && edited) end <- tryCatch(timetk::`%+time%`(last, h), error = function(e) NULL)
+        # Dates plus hours are date-times. timetk has an error for this horizon.
+        if (!is.null(end) && !is.na(end) && inherits(end, "Date") == inherits(last, "Date")) end
     }
 
     idx <- sort(unique(idx))
@@ -1868,9 +1939,11 @@ exact_horizon <- function(idx, h) {
         end <- end_after(step$last)
         if (is.null(end)) return(h)
         n <- ceiling(as.numeric(end - step$last, units = "secs") / step$step) + 1
-        return(max(1L, sum(count_times(step, max(1, n)) <= end)))
+        times <- count_times(step, max(1, n))
+        return(max(1L, sum(edit_dates(times[times <= end], idx, dots) <= end)))
     }
 
+    series <- idx
     if (inherits(idx, "POSIXct")) {
         if (!is_daily_or_longer(idx)) return(h)
         idx <- clock_day(idx)
@@ -1878,14 +1951,16 @@ exact_horizon <- function(idx, h) {
     step <- regular_step(idx)
     if (is.null(step)) return(h)
     common <- if (step$unit == "day") c(1, 7) else if (length(step$days) == 1) c(1, 3, 12)
-    if (step$typical && step$step %in% common) return(h)
+    if (!edited && step$typical && step$step %in% common) return(h)
     last <- max(idx)
     end  <- end_after(last)
     if (is.null(end)) return(h)
     days  <- if (step$unit == "day") step$step else 28 * step$step / length(step$days)
     dates <- count_dates(step, max(1, ceiling(as.numeric(end - last) / days) + 1))
+    if (edited && is.null(dates_timetk_misses(series, length(dates), dots))) return(h)
     # The end of a month can be some days after the same day of an earlier one
-    max(1L, sum(dates <= end + if (step$unit == "month") 3 else 0))
+    end   <- end + if (step$unit == "month") 3 else 0
+    max(1L, sum(edit_dates(dates[dates <= end], series, dots) <= end))
 }
 
 # `future`, counted in elapsed time after the dates `idx` when these have one
@@ -1918,9 +1993,22 @@ future_frame_h <- function(data, h, ...) {
 
     # The calibration data of a table from an older version can have POSIXlt dates
     data <- posixlt_to_posixct(data)
-    if (is.character(h) && !dplyr::is_grouped_df(data) && all(...names() %in% c(".inspect_weekdays", ".inspect_months"))) {
+    dots   <- list(...)
+    edited <- skips_or_inserts(dots)
+    if (edited && dplyr::is_grouped_df(data)) {
+        # Each series on its own, as in timetk
+        groups <- dplyr::group_vars(data)
+        out    <- tidyr::nest(dplyr::ungroup(data), .future = -dplyr::all_of(groups))
+        out$.future <- lapply(out$.future, future_frame_h, h = h, ...)
+        return(dplyr::group_by(tidyr::unnest(out, ".future"), dplyr::across(dplyr::all_of(groups))))
+    }
+    if ((is.character(h) || edited) && !dplyr::is_grouped_df(data) && all(names(dots) %in% future_date_args)) {
         name <- timetk::tk_get_timeseries_variables(data)[1]
-        if (!is.na(name)) h <- exact_horizon(data[[name]], h)
+        if (!is.na(name)) {
+            request <- timetk_request(data[[name]], h, dots)
+            h       <- request$h
+            if (request$plain) dots <- without_skips_or_inserts(dots)
+        }
     }
 
     cache    <- future_frame_cache$entries
@@ -1928,7 +2016,7 @@ future_frame_h <- function(data, h, ...) {
     date_col <- if (reusable) timetk::tk_get_timeseries_variables(data)[1] else NA_character_
 
     if (is.na(date_col)) {
-        return(repair_future_dates(data, suppressMessages(timetk::future_frame(data, .length_out = h, ...)), ...))
+        return(repair_future_dates(data, suppressMessages(rlang::inject(timetk::future_frame(data, .length_out = h, !!!dots))), ...))
     }
 
     key <- list(date_col, data[[date_col]], h)
