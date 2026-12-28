@@ -3553,21 +3553,18 @@ forged_row_map <- function(new_data, predictors, ts_col, blueprint) {
         return(seq_len(n_new))
     }
 
-    # Follow the rows through the recipe by their row numbers, in the outcome
-    # column or in a column of their own. The first can change which rows a
-    # recipe drops, so dropped rows need the second as well. A new order counts
-    # only when the outcome column shows it.
-    if (n_out == n_new) {
-        tagged_map <- forge_row_numbers(new_data, predictors, blueprint)
-        if (!is.null(tagged_map)) return(tagged_map)
-    }
+    # Follow the rows through the recipe by their row numbers, in a column of
+    # their own and in the outcome column. The second can change which rows a
+    # recipe drops, so dropped rows need the first as well. A new order counts
+    # only when the outcome column shows one.
     if (n_out <= n_new) {
-        rows <- forge_row_marks(new_data, predictors, blueprint)
-        if (!is.null(rows) && !is.unsorted(rows) && dates_agree(rows)) return(rows)
-    }
-    if (n_out < n_new) {
-        tagged_map <- forge_row_numbers(new_data, predictors, blueprint)
-        if (!is.null(tagged_map) && (is.null(rows) || identical(rows, tagged_map))) return(tagged_map)
+        marked   <- forge_row_marks(new_data, predictors, blueprint)
+        in_order <- !is.null(marked) && !is.unsorted(marked) && dates_agree(marked)
+        if (in_order && n_out < n_new) return(marked)
+        tagged <- forge_row_numbers(new_data, predictors, blueprint)
+        if (!is.null(tagged)) tagged <- check_row_order(new_data, predictors, blueprint, marked, tagged)
+        if (!is.null(tagged)) return(tagged)
+        if (in_order) return(marked)
     }
 
     # Match on dates when each is unique. A date that matches two forged rows
@@ -3608,12 +3605,46 @@ is_recipes_or_timetk_step <- function(step) {
 }
 
 # Forge without the conditions, which the first forge raised already, and
-# without changing the random numbers that follow. NULL when it fails.
+# without changing the random numbers that follow. NULL when it fails. `drew`
+# tells whether the recipe draws random numbers.
 forge_again <- function(new_data, blueprint) {
+    seed <- function() get0(".Random.seed", envir = globalenv(), inherits = FALSE)
     withr::with_preserve_seed(tryCatch(
-        suppressWarnings(suppressMessages(hardhat::forge(new_data, blueprint, outcomes = TRUE))),
+        {
+            before <- seed()
+            forged <- suppressWarnings(suppressMessages(hardhat::forge(new_data, blueprint, outcomes = TRUE)))
+            forged$drew <- !identical(seed(), before)
+            forged
+        },
         error = function(e) NULL
     ))
+}
+
+# Moves on, so that the next forge draws other random numbers. One step is not
+# enough: sample() leaves out numbers, and then gives the same order again.
+skip_random_numbers <- function() invisible(stats::runif(100))
+
+# The rows `tagged`, read from row numbers in the outcome column, or NULL when they
+# are not known to be the forged rows. Rows with equal predictors can change
+# places without a trace in the predictors: a recipe that sorts by the outcome
+# puts its row numbers in another order than the outcome itself. The rows
+# `marked`, read from a column of their own (NULL if unknown), are then right, if
+# the recipe moves whole rows. It does when both columns agree in one forge.
+check_row_order <- function(new_data, predictors, blueprint, marked, tagged) {
+
+    if (identical(marked, tagged)) return(tagged)
+
+    y_var    <- names(blueprint$ptypes$outcomes)
+    numbered <- new_data
+    numbered[[y_var]] <- seq_len(nrow(new_data))
+    if (!is.null(marked) && identical(forge_row_marks(numbered, predictors, blueprint), tagged)) return(marked)
+
+    # Row numbers that fall, and other random numbers, have to give the same rows
+    falling <- withr::with_preserve_seed({
+        skip_random_numbers()
+        forge_row_numbers(new_data, predictors, blueprint, rev(seq_len(nrow(new_data))))
+    })
+    if (identical(falling, tagged)) tagged
 }
 
 # TRUE when the recipe without its row order steps gives the unique dates of
@@ -3629,7 +3660,8 @@ only_order_steps_repeat <- function(new_data, ts_col, blueprint) {
 # and the predictors stay as they are. NULL when a step loses or changes the
 # column, or when rows are added or repeated. Random numbers can change the
 # predictors: a second run then has to give the same rows, which tells a
-# random predictor from randomly drawn rows.
+# random predictor from randomly drawn rows. These do not show in the predictors
+# when they are equal in all rows.
 forge_row_marks <- function(new_data, predictors, blueprint) {
 
     rec <- blueprint$recipe
@@ -3667,12 +3699,12 @@ forge_row_marks <- function(new_data, predictors, blueprint) {
         if (is.null(forged)) return(NULL)
         rows <- match(as.character(forged$outcomes[[mark]]), new_data[[mark]])
         if (length(rows) != nrow(predictors) || anyNA(rows) || anyDuplicated(rows)) return(NULL)
-        list(rows = rows, same = identical(forged$predictors, predictors))
+        list(rows = rows, same = !forged$drew && identical(forged$predictors, predictors))
     }
     withr::with_preserve_seed({
         first <- forge_rows()
         if (!is.null(first) && !first$same) {
-            stats::runif(1)
+            skip_random_numbers()
             if (!identical(forge_rows()$rows, first$rows)) first <- NULL
         }
     })
@@ -3682,14 +3714,15 @@ forge_row_marks <- function(new_data, predictors, blueprint) {
 # Positions in `new_data` of the forged rows, found by forging again with the
 # row numbers as the outcome. NULL when the outcome changes the predictors or
 # their order, or when the recipe changes the outcome values in a way that
-# does not keep their order.
-forge_row_numbers <- function(new_data, predictors, blueprint) {
+# does not keep their order. See check_row_order() for recipes that sort by the
+# outcome.
+forge_row_numbers <- function(new_data, predictors, blueprint, numbers = seq_len(nrow(new_data))) {
 
     y_var <- names(blueprint$ptypes$outcomes)
     if (length(y_var) != 1 || !y_var %in% names(new_data)) return(NULL)
 
     tagged <- new_data
-    tagged[[y_var]] <- seq_len(nrow(new_data))
+    tagged[[y_var]] <- numbers
     forged <- forge_again(tagged, blueprint)
     if (is.null(forged) || !identical(forged$predictors, predictors)) return(NULL)
 
@@ -3698,7 +3731,7 @@ forge_row_numbers <- function(new_data, predictors, blueprint) {
             !anyDuplicated(rows) && all(rows %in% seq_len(nrow(new_data)))
     }
     rows <- forged$outcomes[[1]]
-    if (valid(rows)) return(as.integer(rows))
+    if (valid(rows)) return(match(rows, numbers))
 
     # The recipe changed the row numbers (step_log() on the outcome). Forge
     # them again without the row order steps. When the values still rise or
