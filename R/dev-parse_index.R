@@ -51,7 +51,8 @@ parse_index_from_data.default <- function(data) {
 #' @export
 parse_index_from_data.data.frame <- function(data) {
 
-    idx <- NULL
+    data <- posixlt_to_posixct(data)
+    idx  <- NULL
     tryCatch({
         # Try to get a period from a user-provided index
         idx_col <- timetk::tk_get_timeseries_variables(data)[1]
@@ -87,6 +88,7 @@ parse_period_from_index.data.frame <- function(data, period) {
 # series of each row, or NULL
 parse_period <- function(data, period, group = NULL) {
 
+    data   <- posixlt_to_posixct(data)
     period <- switch_period(period)
 
     # If character, parse period / If numeric, pass over

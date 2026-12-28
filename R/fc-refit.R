@@ -164,6 +164,8 @@ fc_refit.fc_tbl <- function(object, data, ..., control = control_refit()) {
     # table was made before this refit. fc_calibrate() warns when its
     # new_data falls inside these dates, and fc_accuracy() and
     # fc_residuals() note results that predate the refit.
+    # The refits above got the classes that their recipes were made with.
+    new_data         <- posixlt_to_posixct(new_data)
     refit_index_name <- table_index_name(ret$.model, new_data)
     refit_index      <- if (!is.na(refit_index_name)) new_data[[refit_index_name]]
     attr(ret, "fc_refit") <- list(
@@ -675,7 +677,7 @@ fc_model_refit.model_fit <- function(object, data, ...,  control = NULL) {
     form <- object %>% pull_parsnip_preprocessor()
 
     ret <- model_spec %>%
-        parsnip::fit(form, data = data)
+        parsnip::fit(form, data = posixlt_to_posixct(data))
 
     return(ret)
 

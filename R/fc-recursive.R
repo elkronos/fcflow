@@ -248,7 +248,8 @@ recursive_classes <- c("recursive", "recursive_panel")
 #' @export
 recursive.model_fit <- function(object, transform, train_tail, id = NULL, chunk_size = 1, ...) {
 
-    dot_list <- list(...)
+    dot_list   <- list(...)
+    train_tail <- posixlt_to_posixct(train_tail)
 
     .class_obj <- if(!is.null(id)){"recursive_panel"} else {"recursive"}
 
@@ -296,6 +297,7 @@ recursive.workflow <- function(object, transform, train_tail, id = NULL, chunk_s
 
     mld         <- object %>% workflows::extract_mold()
     y_var       <- names(mld$outcomes)
+    train_tail  <- posixlt_to_posixct(train_tail)
 
     check_recursive_id(id, train_tail)
 

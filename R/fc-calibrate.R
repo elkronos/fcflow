@@ -226,7 +226,7 @@ fc_calibrate.fc_tbl <- function(object, new_data, id = NULL,
 
     data <- object
 
-    new_data <- table_index_first(data$.model, new_data)
+    new_data <- table_index_first(data$.model, posixlt_to_posixct(new_data))
 
     # After fc_refit(), warn when new_data overlaps the refit data
     refit_info <- attr(object, "fc_refit")
@@ -1158,7 +1158,7 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ...) {
 # processed data (NULL when not needed), and `can_change` tells whether the recipe has a step that can change the dates.
 model_seen_dates <- function(object, data, date_name, recipe_order = FALSE) {
 
-    raw <- model_index(object, data)
+    raw <- posixlt_to_posixct(model_index(object, data))
     out <- list(
         dates = raw, shown = raw, raw = raw, outcome = NULL,
         map = seq_len(nrow(data)), forged = NULL, can_change = FALSE
@@ -1182,7 +1182,7 @@ model_seen_dates <- function(object, data, date_name, recipe_order = FALSE) {
 
     out["map"]    <- list(map)
     out["forged"] <- list(forged)
-    seen          <- predictors[[date_name]]
+    seen          <- posixlt_to_posixct(predictors[[date_name]])
 
     if (is.null(map)) {
         # Unknown rows: the dates of `data` count only when the recipe kept them
@@ -1190,7 +1190,7 @@ model_seen_dates <- function(object, data, date_name, recipe_order = FALSE) {
         return(out)
     }
 
-    shown <- if (is.na(shown_name)) raw[map] else predictors[[shown_name]]
+    shown <- if (is.na(shown_name)) raw[map] else posixlt_to_posixct(predictors[[shown_name]])
     if (is.null(seen)) seen <- raw[map]
     # Rows that the recipe removed have no date
     rows <- if (recipe_order) seq_along(map) else match(seq_len(nrow(data)), map)

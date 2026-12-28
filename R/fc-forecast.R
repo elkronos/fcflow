@@ -388,8 +388,8 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
     # only the arguments in use are evaluated.
     future_frame_args <- lapply(future_frame_dots(rlang::enquos(...), h = h), rlang::eval_tidy)
 
-    new_data    <- table_index_first(data$.model, new_data)
-    actual_data <- table_index_first(data$.model, actual_data)
+    new_data    <- table_index_first(data$.model, posixlt_to_posixct(new_data))
+    actual_data <- table_index_first(data$.model, posixlt_to_posixct(actual_data))
 
     # Forecasts, actual rows and calibration data are matched on .model_id
     dup_ids <- unique(data$.model_id[duplicated(data$.model_id)])
@@ -1370,6 +1370,7 @@ table_index_name <- function(models, data) {
 }
 
 table_index <- function(models, data) {
+    data <- posixlt_to_posixct(data)
     name <- table_index_name(models, data)
     if (is.na(name)) timetk::tk_index(data) else data[[name]]
 }
@@ -1447,7 +1448,10 @@ same_date_type <- function(x, y) {
 # dates in one table and date-times in another, such as after reading a file.
 # R compares them as days with seconds or, with `%in%`, never finds a match. The
 # date-times of such a pair become dates. Other pairs are returned as they are.
+# A recipe or a model made with POSIXlt dates gives these back.
 comparable_dates <- function(x, y) {
+    x <- posixlt_to_posixct(x)
+    y <- posixlt_to_posixct(y)
     if (inherits(x, "Date") && inherits(y, "POSIXct")) y <- times_as_dates(y)
     if (inherits(y, "Date") && inherits(x, "POSIXct")) x <- times_as_dates(x)
     list(x, y)
@@ -1540,7 +1544,7 @@ fill_short_index <- function(object, calibration_data, actual_data) {
 
     if (dplyr::is_grouped_df(calibration_data) || nrow(calibration_data) >= 10) return(calibration_data)
 
-    idx <- calibration_data[[1]]
+    idx <- posixlt_to_posixct(calibration_data[[1]])
     if (length(idx) == 0 || anyNA(idx)) return(calibration_data)
 
     fit_obj <- if (inherits(object, "workflow")) object$fit$fit else object
@@ -1551,6 +1555,7 @@ fill_short_index <- function(object, calibration_data, actual_data) {
     )
     for (data in sources) {
         if (!is.data.frame(data)) next
+        data <- posixlt_to_posixct(data)
         name <- model_index_name(object, data)
         known <- if (!is.na(name)) dates_like(data[[name]], idx)
         if (is.null(known)) next
@@ -1903,6 +1908,8 @@ warn_missing_future_dates <- function() {
 # column name and values. Other future_frame() arguments skip the reuse.
 future_frame_h <- function(data, h, ...) {
 
+    # The calibration data of a table from an older version can have POSIXlt dates
+    data <- posixlt_to_posixct(data)
     if (is.character(h) && !dplyr::is_grouped_df(data) && all(...names() %in% c(".inspect_weekdays", ".inspect_months"))) {
         name <- timetk::tk_get_timeseries_variables(data)[1]
         if (!is.na(name)) h <- exact_horizon(data[[name]], h)
@@ -2418,7 +2425,7 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
                 actual_data_unprocessed <- actual_data_unprocessed[actual_map, , drop = FALSE]
             } else if (!keep_data) {
                 actual_date  <- forged_date_name(actual_data_forged$predictors, mld$blueprint, actual_data)
-                actual_index <- if (!is.na(actual_date)) actual_data_forged$predictors[[actual_date]]
+                actual_index <- if (!is.na(actual_date)) posixlt_to_posixct(actual_data_forged$predictors[[actual_date]])
             }
 
             if (is.null(actual_index)) {
@@ -2643,7 +2650,7 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
     if (!is.na(nms_time_stamp_predictors)) {
         if (predictors_tbl_df) {
             time_stamp_predictors_tbl <- tibble::new_tibble(
-                list(.index = new_data_forged$predictors[[nms_time_stamp_predictors]]),
+                list(.index = posixlt_to_posixct(new_data_forged$predictors[[nms_time_stamp_predictors]])),
                 nrow = nrow(new_data_forged$predictors)
             )
         } else {
@@ -2738,7 +2745,7 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
     model_date <- timetk::tk_get_timeseries_variables(forged$predictors)[1]
     warn_positional_bridge_dates(
         fit,
-        if (is.na(model_date)) time_stamp_predictors_tbl$.index else forged$predictors[[model_date]]
+        if (is.na(model_date)) time_stamp_predictors_tbl$.index else posixlt_to_posixct(forged$predictors[[model_date]])
     )
 
     # PREDICT
@@ -3408,7 +3415,7 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
     if (!inherits(bridge, positional_bridge_classes)) return(invisible(NULL))
     if (isTRUE(bridge$extras$is_grouped)) return(invisible(NULL))
 
-    idx_train <- tryCatch(timetk::tk_index(bridge$data), error = function(e) NULL)
+    idx_train <- tryCatch(timetk::tk_index(posixlt_to_posixct(bridge$data)), error = function(e) NULL)
 
     # The message shows the training date as the data has it
     train_end <- if (length(idx_train) > 0) max(idx_train)
@@ -3528,10 +3535,11 @@ forged_row_map <- function(new_data, predictors, ts_col, blueprint) {
 
     ts_new <- NULL
     ts_out <- NULL
-    if (!is.na(ts_col) && ts_col %in% names(new_data) &&
-        identical(class(new_data[[ts_col]]), class(predictors[[ts_col]]))) {
-        ts_new <- new_data[[ts_col]]
-        ts_out <- predictors[[ts_col]]
+    if (!is.na(ts_col) && ts_col %in% names(new_data)) {
+        # A recipe made with POSIXlt dates gives these back
+        ts_new <- posixlt_to_posixct(new_data[[ts_col]])
+        ts_out <- posixlt_to_posixct(predictors[[ts_col]])
+        if (!identical(class(ts_new), class(ts_out))) ts_new <- ts_out <- NULL
     }
     dates_agree <- function(map) {
         is.null(ts_new) || isTRUE(all(ts_new[map] == ts_out | (is.na(ts_new[map]) & is.na(ts_out))))
@@ -3612,8 +3620,8 @@ forge_again <- function(new_data, blueprint) {
 # `new_data`, so that only these steps can have repeated a date
 only_order_steps_repeat <- function(new_data, ts_col, blueprint) {
     if (!any(purrr::map_lgl(blueprint$recipe$steps, is_row_order_step))) return(FALSE)
-    dates <- forge_again(new_data, without_row_order_steps(blueprint))$predictors[[ts_col]]
-    !is.null(dates) && !anyDuplicated(dates) && all(dates %in% new_data[[ts_col]])
+    dates <- posixlt_to_posixct(forge_again(new_data, without_row_order_steps(blueprint))$predictors[[ts_col]])
+    !is.null(dates) && !anyDuplicated(dates) && all(dates %in% posixlt_to_posixct(new_data[[ts_col]]))
 }
 
 # Positions in `new_data` of the forged rows, found by forging again with a

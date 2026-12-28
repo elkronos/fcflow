@@ -208,7 +208,7 @@ calibrate_on_resamples <- function(object, resamples, id = NULL, quiet = TRUE,
 calibrate_one_origin <- function(data, split, label, id, quiet, control) {
 
     train <- dplyr::ungroup(rsample::analysis(split))
-    test  <- table_index_first(data$.model, dplyr::ungroup(rsample::assessment(split)))
+    test  <- table_index_first(data$.model, posixlt_to_posixct(dplyr::ungroup(rsample::assessment(split))))
 
     refit  <- if (control$cores > 1 && control$allow_par) fc_refit_parallel else fc_refit_sequential
     refits <- refit(data, data = train, control = control)

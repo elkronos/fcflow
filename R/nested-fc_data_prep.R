@@ -147,6 +147,7 @@ extend_timeseries <- function(.data, .id_var, .date_var, .length_future, ...) {
 
     # EXTEND
 
+    .data   <- posixlt_to_posixct(.data)
     grouped <- .data %>%
         dplyr::group_by(!! id_expr) %>%
         dplyr::arrange(!! date_expr)
@@ -219,6 +220,7 @@ nest_timeseries <- function(.data, .id_var, .length_future, .length_actual = NUL
     id_var_expr    <- unquoted_name(rlang::enquo(.id_var))
 
     # The last rows below are the most recent ones
+    .data <- posixlt_to_posixct(.data)
     .data <- sort_series_by_date(list(.data), list(series_number(dplyr::pull(.data, !! id_var_expr))))[[1]]
 
     # SPLIT FUTURE AND ACTUAL DATA
@@ -402,6 +404,7 @@ quoted_names <- function(x) paste0("`", x, "`", collapse = ", ")
 series_order <- function(data, series) {
 
     if (!is.data.frame(data) || nrow(data) < 2) return(NULL)
+    data      <- posixlt_to_posixct(data)
     date_cols <- timetk::tk_get_timeseries_variables(data)
 
     place <- order(series)
