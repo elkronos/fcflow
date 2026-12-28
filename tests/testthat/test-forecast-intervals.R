@@ -178,7 +178,10 @@ test_that("models without usable calibration get NA, and logical NA when no mode
     expect_identical(ci$.conf_lo, rep(NA, 2))
 
     # Zero-row calibration data
-    ci <- fcflow:::safe_conf_interval_map(p2_rows(1, 2), p2_cal_tbl(ok[0, ]), 0.8, "conformal_default")
+    expect_warning(
+        ci <- fcflow:::safe_conf_interval_map(p2_rows(1, 2), p2_cal_tbl(ok[0, ]), 0.8, "conformal_default"),
+        "calibration data has no rows"
+    )
     expect_identical(ci$.conf_hi, rep(NA_real_, 2))
 })
 
