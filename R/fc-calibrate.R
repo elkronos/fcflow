@@ -231,6 +231,7 @@ fc_calibrate.fc_tbl <- function(object, new_data, id = NULL,
     # After fc_refit(), warn when new_data overlaps the refit data
     refit_info <- attr(object, "fc_refit")
     warn_calibration_in_refit_data(new_data, refit_info)
+    refit_data <- purrr::compact(purrr::map(refit_info$parts %||% list(refit_info), "training_rows"))
 
     # If object has already been calibrated, remove calibration
     data <- data %>%
@@ -247,8 +248,9 @@ fc_calibrate.fc_tbl <- function(object, new_data, id = NULL,
     calibration_results <- purrr::map(data$.model, function(obj) {
         safe_calc_residuals(
             obj,
-            test_data = new_data,
-            id        = id
+            test_data  = new_data,
+            id         = id,
+            refit_data = refit_data
         )
     })
     calibration_list <- purrr::map(calibration_results, "result")
@@ -1013,7 +1015,9 @@ fc_residuals_to_calibration <- function(residuals_data, .type = "Test") {
 
 }
 
-calc_residuals <- function(object, test_data = NULL, id = NULL, ...) {
+# `refit_data` lists the data that the model can have been refit on, for
+# raw_training_rows()
+calc_residuals <- function(object, test_data = NULL, id = NULL, ..., refit_data = list()) {
 
     model_fit <- object
 
@@ -1050,7 +1054,8 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ...) {
                     test_data    = test_data,
                     id           = id,
                     idx_var_text = idx_var_text,
-                    residual_tbl = residual_tbl
+                    residual_tbl = residual_tbl,
+                    refit_data   = refit_data
                 )
 
             } else {
@@ -1072,10 +1077,11 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ...) {
                 # have to be training rows for certain.
                 certain <- TRUE
                 if (seen$can_change && !anyNA(match_dates(idx_test, idx_resid))) {
-                    raw_stored <- raw_training_dates(object, residual_tbl)
+                    raw_stored <- raw_training_rows(object, residual_tbl, refit_data)$dates
                     if (is.null(raw_stored)) {
                         found <- match_changed_dates(
-                            residual_tbl, rep("1", length(idx_resid)), seen, rep("1", length(idx_test))
+                            residual_tbl, rep("1", length(idx_resid)), seen, rep("1", length(idx_test)),
+                            in_unmatched_data(object, seen, refit_data)
                         )
                         certain <- all(found$in_sample & !is.na(found$rows))
                     } else {
@@ -1090,6 +1096,7 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ...) {
                 in_dates  <- !anyNA(match_dates(idx_test, idx_resid))
 
                 use_stored <- in_dates && certain && (!is_panel || (same_rows && is.null(id)))
+                if (!certain && !is_panel) warn_possible_training_rows(object, found)
 
                 if (use_stored) {
                     # Can use Stored Residuals
@@ -1145,6 +1152,11 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ...) {
 }
 
 
+# TRUE when the recipe `steps` can give the model other dates than those of `data`
+can_change_dates <- function(steps, date_name, data) {
+    !date_name %in% names(data) || any(purrr::map_lgl(steps, can_estimate_outcome, y_var = date_name))
+}
+
 # The dates of the rows of `data` as a workflow's model saw them. A recipe can
 # change the dates (floor_date() in step_mutate()), and the stored fitted values
 # have the changed ones. `date_name` is the date column of the model.
@@ -1170,7 +1182,7 @@ model_seen_dates <- function(object, data, date_name, recipe_order = FALSE) {
     blueprint <- get_workflow_mold(object)$blueprint
     steps     <- blueprint$recipe$steps
     if (length(steps) == 0) return(out)
-    can_change <- !date_name %in% names(data) || any(purrr::map_lgl(steps, can_estimate_outcome, y_var = date_name))
+    can_change <- can_change_dates(steps, date_name, data)
     if (!recipe_order && !can_change) return(out)
     out$can_change <- can_change
 
@@ -1179,6 +1191,11 @@ model_seen_dates <- function(object, data, date_name, recipe_order = FALSE) {
     predictors <- forged$predictors
     shown_name <- forged_date_name(predictors, blueprint, data)
     map        <- forged_row_map(data, predictors, shown_name, blueprint)
+    if (is.null(map) && can_change && nrow(predictors) < nrow(data)) {
+        # The changed dates cannot confirm the rows, and row numbers in the outcome
+        # column do not work when the recipe drops rows by their outcome
+        map <- forge_row_marks(data, predictors, blueprint)
+    }
 
     out["map"]    <- list(map)
     out["forged"] <- list(forged)
@@ -1358,22 +1375,82 @@ grouped_baseline_last_dates <- function(object, residual_tbl) {
     tibble::tibble(.series = names(last), .last = dates[unlist(last)])
 }
 
-# The dates that the training rows of a workflow had before the recipe, one per
-# stored row, or NULL. The model keeps only the dates after the recipe, but the
-# recipe keeps the data that it was made with. That can be other data (resamples,
-# fc_refit()), so it counts only when it gives the stored dates, ids and outcome.
-# `series` holds the ids of a grouped baseline model.
-raw_training_dates <- function(object, residual_tbl, id_col = NULL, series = NULL) {
-    tryCatch({
-        data  <- workflows::extract_preprocessor(object)$template
-        rows  <- grouped_baseline_test_rows(object, data, id_col, names(residual_tbl)[1])
+# The `dates` that the training rows of a workflow had before the recipe, one per
+# stored row, or NULL. The model keeps only the dates after the recipe. The data can
+# be the one that the recipe was made with or, after a refit, one of `refit_data`.
+# Either can be other data than the model was trained on, so it counts only when it
+# gives the stored dates, ids and outcome. `series` holds the ids of a grouped
+# baseline model.
+raw_training_rows <- function(object, residual_tbl, refit_data = list(), id_col = NULL, series = NULL) {
+    trained <- object
+    trained$pre$mold$blueprint <- training_blueprint(object)
+    rows_of <- function(data) {
+        rows  <- grouped_baseline_test_rows(trained, data, id_col, names(residual_tbl)[1])
         dates <- comparable_dates(rows$dates, residual_tbl[[1]])
         same  <- identical(rows$ids, series) &&
             length(rows$outcome) == nrow(residual_tbl) &&
             isTRUE(all(dates[[1]] == dates[[2]])) &&
             !any(outcome_values_differ(rows$outcome, residual_tbl$.actual), na.rm = TRUE)
-        if (same) rows$raw
-    }, error = function(e) NULL)
+        if (same) list(dates = rows$raw)
+    }
+    for (data in c(list(recipe_template(object)), refit_data)) {
+        rows <- tryCatch(rows_of(data), error = function(e) NULL)
+        if (!is.null(rows)) return(rows)
+    }
+    NULL
+}
+
+# The data that the recipe of a workflow was made with, or NULL
+recipe_template <- function(object) {
+    tryCatch(workflows::extract_preprocessor(object)$template, error = function(e) NULL)
+}
+
+# The blueprint of a workflow as training ran it: also with the steps that have
+# skip = TRUE
+training_blueprint <- function(object) {
+    blueprint <- stored_blueprint(object)
+    blueprint$recipe$steps <- purrr::map(blueprint$recipe$steps, function(step) {
+        step$skip <- FALSE
+        step
+    })
+    blueprint
+}
+
+# Which of `rows` from model_seen_dates(), of the series `ids`, have a date and id of
+# the data that the model was probably fitted on. For use when raw_training_rows()
+# finds nothing. That happens after a refit when the recipe does not give the same
+# rows again, such as step_sample(). Without a refit the data of the recipe counts
+# only when the recipe draws random numbers: otherwise it is other data.
+in_unmatched_data <- function(object, rows, refit_data = list(), id_col = NULL, ids = NULL) {
+    template <- recipe_template(object)
+    if (length(refit_data) == 0 && isTRUE(forge_again(template, training_blueprint(object))$drew)) {
+        refit_data <- list(template)
+    }
+    found <- purrr::map(refit_data, function(data) {
+        tryCatch({
+            dates  <- comparable_dates(rows$raw, posixlt_to_posixct(model_index(object, data)))
+            series <- if (is.null(id_col)) rep("1", nrow(data)) else refit_key_string(data[[id_col]])
+            keys   <- date_series_keys(dates[[2]], series, dates[[1]], ids %||% rep("1", length(rows$raw)))
+            keys$given %in% keys$stored
+        }, error = function(e) logical(length(rows$raw)))
+    })
+    purrr::reduce(found, `|`, .init = logical(length(rows$raw)))
+}
+
+# The rows of the refit data `data` for raw_training_rows(), or NULL. The recipes
+# in `models` still have the data that they were made with. Only models with stored
+# fitted values whose recipe can change the dates need the rows.
+refit_training_rows <- function(models, data) {
+    columns <- purrr::map(models, function(object) {
+        tryCatch({
+            recipe <- stored_blueprint(object)$recipe
+            needed <- inherits(recipe, "recipe") && is_fc_model(object) &&
+                can_change_dates(recipe$steps, names(pull_fc_residuals(object))[1], data)
+            if (needed) recipe$var_info$variable
+        }, error = function(e) NULL)
+    })
+    columns <- intersect(names(data), unlist(columns))
+    if (length(columns) > 0) dplyr::ungroup(data)[columns]
 }
 
 # Keys of date and series, for the stored rows and the test rows
@@ -1400,8 +1477,14 @@ date_series_keys <- function(stored_dates, stored_series, dates, series) {
 # - Rows with the last date can also come after the training data. They count as
 #   training rows only when this is certain: the recipe kept the date, or new_data
 #   has earlier rows of the series, and either all its training rows or the same
-#   outcome in the rows with the last date.
-match_changed_dates <- function(residual_tbl, stored_series, rows, series) {
+#   outcome in the rows with the last date. `possible` tells which of the other rows
+#   can be training rows: these come before the later ones, so the first row with
+#   the last date then has a training outcome. Later rows can have one by chance,
+#   such as small counts. That chance is taken from the training outcomes with the
+#   last date that their series has more than once, and more series have to match.
+#   Rows in `in_data`, from in_unmatched_data(), need no such test: `known` tells
+#   which of these are possible training rows.
+match_changed_dates <- function(residual_tbl, stored_series, rows, series, in_data) {
 
     dates        <- comparable_dates(rows$dates, residual_tbl[[1]])
     stored_dates <- dates[[2]]
@@ -1439,7 +1522,48 @@ match_changed_dates <- function(residual_tbl, stored_series, rows, series) {
 
     at_last <- at_last & (kept | (series %in% series[inside] & (complete | same_outcome)))
     found[!at_last & count_given[given] != n_stored] <- NA
-    list(in_sample = inside | at_last, rows = found)
+    in_sample <- inside | at_last
+
+    possible <- !in_sample & !is.na(last) & as.numeric(dates) == last
+    known    <- possible & in_data
+    if (is.null(rows$outcome)) possible[] <- FALSE
+    if (any(possible)) {
+        groups  <- split(which(possible), given[possible])
+        trained <- split(residual_tbl$.actual, stored)[names(groups)]
+        matches <- purrr::map2_lgl(groups, trained, function(i, trained) {
+            first <- rows$outcome[i[which.min(rows$raw[i])]]
+            any(!outcome_values_differ(rep(first, length(trained)), trained) & !is.na(trained))
+        })
+        value    <- vctrs::vec_group_id(tibble::tibble(stored_series, signif(residual_tbl$.actual, 8)))
+        repeated <- duplicated(value) | duplicated(value, fromLast = TRUE)
+        chance   <- mean(repeated[stored %in% given[possible]])
+        if (stats::pbinom(sum(matches) - 1, length(matches), chance, lower.tail = FALSE) >= 0.01) matches[] <- FALSE
+        possible[unlist(groups[!matches])] <- FALSE
+    }
+    list(in_sample = in_sample, rows = found, possible = possible | known, known = known)
+}
+
+# Rows that match_changed_dates(), which gives `found`, cannot tell from later ones
+# are predicted
+warn_possible_training_rows <- function(object, found) {
+    possible <- found$possible
+    if (!any(possible)) return(invisible(NULL))
+    known      <- any(found$known)
+    model_desc <- tryCatch(get_model_description(object), error = function(e) "A model")
+    rlang::warn(c(
+        paste0(
+            sum(possible), " of ", length(possible), " rows of `new_data` may be training rows of ", model_desc,
+            ": the recipe gives them the last training date, and ",
+            if (known) "the training data has their dates." else "they start with an outcome of that date."
+        ),
+        "x" = "They get the forecast after the training data, not a fitted value.",
+        "i" = if (known) {
+            "The recipe does not give the rows of the training data again, so their fitted values are not known. Calibrate on data after the training data."
+        } else {
+            "The training dates before the recipe are not known. Make the recipe with the data that the model is fitted on, or refit the model with `fc_refit()`."
+        }
+    ), class = "fc_possible_training_rows")
+    invisible(NULL)
 }
 
 # In-sample calibration of grouped naive, snaive and window models. These
@@ -1451,7 +1575,7 @@ match_changed_dates <- function(residual_tbl, stored_series, rows, series) {
 #   were saved, rows that the training data lacked) the prediction is NA, and
 #   .actual is the outcome of test_data;
 # - rows after it are predicted.
-calibrate_grouped_baseline <- function(object, test_data, id, idx_var_text, residual_tbl) {
+calibrate_grouped_baseline <- function(object, test_data, id, idx_var_text, residual_tbl, refit_data = list()) {
 
     extras   <- stored_bridge_extras(object)
 
@@ -1469,7 +1593,7 @@ calibrate_grouped_baseline <- function(object, test_data, id, idx_var_text, resi
 
     # A date that the recipe changed does not tell the last training rows from the
     # first rows after them. The dates before the recipe do.
-    raw_stored <- if (has_ids && test_rows$can_change) raw_training_dates(object, residual_tbl, extras$id, series)
+    raw_stored <- if (has_ids && test_rows$can_change) raw_training_rows(object, residual_tbl, refit_data, extras$id, series)$dates
     if (!is.null(raw_stored)) {
         idx_test          <- test_rows$raw
         residual_tbl[[1]] <- raw_stored
@@ -1505,9 +1629,11 @@ calibrate_grouped_baseline <- function(object, test_data, id, idx_var_text, resi
     last_by_row <- last_tbl$.last[match(test_ids, last_tbl$.series)]
     in_sample   <- !is.na(last_by_row) & idx_test <= last_by_row
     if (has_ids && unsure) {
-        found       <- match_changed_dates(residual_tbl, series, test_rows, test_ids)
+        in_data     <- in_unmatched_data(object, test_rows, refit_data, extras$id, test_ids)
+        found       <- match_changed_dates(residual_tbl, series, test_rows, test_ids, in_data)
         in_sample   <- found$in_sample
         stored_rows <- found$rows
+        warn_possible_training_rows(object, found)
     } else if (has_ids) {
         keys        <- date_series_keys(residual_tbl[[1]], series, idx_test, test_ids)
         stored_rows <- match(keys$given, keys$stored)

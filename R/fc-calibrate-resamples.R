@@ -221,7 +221,7 @@ calibrate_one_origin <- function(data, split, label, id, quiet, control) {
             reason <- if (is.null(refit_error)) "No model." else one_line(refit_error)
             return(list(error = paste("The refit failed.", reason)))
         }
-        res <- safe_residuals(model, test_data = test, id = id)
+        res <- safe_residuals(model, test_data = test, id = id, refit_data = list(train))
         cal <- res$result$.calibration_data[[1]]
         if (!is.data.frame(cal)) {
             return(list(error = if (is.null(res$error)) "No predictions." else one_line(res$error)))

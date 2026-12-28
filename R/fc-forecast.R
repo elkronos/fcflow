@@ -3690,7 +3690,7 @@ dates_before_recipe <- function(object, new_data, row_map, date_name, calibrated
     given <- intersect(timetk::tk_get_timeseries_variables(new_data), names(blueprint$ptypes$predictors))
     if (length(given) > 1 && is.na(date_origins(date_name, blueprint)$from)) return(list())
 
-    train <- raw_training_dates(object, pull_fc_residuals(object))
+    train <- raw_training_rows(object, pull_fc_residuals(object))$dates
     list(
         new   = if (!is.null(row_map)) tryCatch(posixlt_to_posixct(model_index(object, new_data)[row_map]), error = function(e) NULL),
         train = if (!anyNA(train)) train
