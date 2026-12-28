@@ -301,7 +301,11 @@ prepare_xreg_recipe_from_predictors <- function(data, prepare = TRUE,
 
             if (length(c(names_factor, names_character)) > 0 && dummy_encode) {
                 recipe_spec <- recipe_spec %>%
-                    recipes::step_dummy(!!xreg_selector(recipes::all_nominal()), one_hot = one_hot)
+                    recipes::step_dummy(
+                        !!xreg_selector(recipes::all_nominal()),
+                        one_hot = one_hot,
+                        naming  = dummy_names_unique
+                    )
             }
 
             # Drop any date features
@@ -374,6 +378,16 @@ warn_constant_levels <- function(recipe, new_data) {
     }
     invisible(NULL)
 }
+
+# recipes::dummy_names() makes valid R names of the levels. The levels "A-" and "A+"
+# then give the same name, step_dummy() fails, and the model loses every regressor.
+# The base environment keeps the function independent of this package version in a
+# saved model.
+dummy_names_unique <- rlang::new_function(
+    rlang::exprs(var = , lvl = , ordinal = FALSE, sep = "_"),
+    quote(recipes::dummy_names(var, make.unique(make.names(lvl), sep = "_"), ordinal, sep)),
+    env = baseenv()
+)
 
 # Column selector for the steps of the xreg recipe. A step keeps its
 # selectors as quosures, and a quosure keeps the environment it was created
