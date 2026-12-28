@@ -23,10 +23,34 @@
 #'
 #' - __Automated models__ (e.g. "auto_arima") select their parameters again.
 #' - __Non-automated models__ (e.g. "arima") keep the parameters you set.
+#' - Arguments you set from a variable, as in `for (p in 1:3) arima_reg(non_seasonal_ar = p)`,
+#'   keep the value they had when the model was trained. See the exception below.
 #' - Workflows apply their preprocessing steps to the new data.
 #'
+#' Other parsnip models that you trained with `fit()` do not store the value of a variable, only
+#' its name. `fc_refit()` takes the value from the trained engine object. Some engines do not keep
+#' every value there, for example `min_n` of "randomForest", `mtry`, `stop_iter`, `validation`,
+#' `colsample_bytree` and a `params` list of "xgboost", `path_values` of "glmnet", and `rbf_sigma`, `degree` and
+#' `scale_factor` of "kernlab". The refit then uses what the variable holds at that time. The same
+#' applies to variables next to a data descriptor, as in `mtry = .cols() - k`, and to fcflow
+#' models that you trained with an earlier version of fcflow. If the variable can
+#' change, insert its value with `!!`, as in `boost_tree(mtry = !!m)`.
+#'
+#' A trained fcflow model stores the values themselves, so a large object in an argument makes the
+#' saved model larger.
+#'
+#' Variables inside a formula, a recipe step such as `step_mutate()` or a function you pass as an
+#' argument are looked up again in each refit. So are variables inside a function that uses a data
+#' descriptor, as in `leaf <- function() .obs() %/% k` and `min_n = leaf()`.
+#'
+#' An engine argument can hold one value per training row, such as `case.weights` of "ranger". If
+#' you update its variable together with the data, so that both have another number of rows than in
+#' the training, the refit uses the updated values. If only the values of the variable changed, or
+#' only the data, the refit uses the values from the training. It warns if the variable changed.
+#'
 #' `fc_refit()` cannot refit models trained with `fit_xy()`. It refits parsnip models without
-#' their case weights, with a warning. To keep case weights, use a workflow with
+#' their case weights, with a warning if the fit shows that it had some (fits of
+#' "xgboost" do not). To keep case weights, use a workflow with
 #' [workflows::add_case_weights()].
 #'
 #' __Model Descriptions__
@@ -117,6 +141,7 @@ fc_refit.fc_tbl <- function(object, data, ..., control = control_refit()) {
 
     # Parallel or Sequential
     if ((control$cores > 1) && control$allow_par) {
+        object$.model <- pin_models(object$.model, new_data)
         ret <- fc_refit_parallel(object, data = new_data, control = control, ...)
     } else {
         ret <- fc_refit_sequential(object, data = new_data, control = control, ...)
@@ -139,12 +164,15 @@ fc_refit.fc_tbl <- function(object, data, ..., control = control_refit()) {
     # table was made before this refit. fc_calibrate() warns when its
     # new_data falls inside these dates, and fc_accuracy() and
     # fc_residuals() note results that predate the refit.
+    # The refits above got the classes that their recipes were made with.
+    new_data         <- posixlt_to_posixct(new_data)
     refit_index_name <- table_index_name(ret$.model, new_data)
     refit_index      <- if (!is.na(refit_index_name)) new_data[[refit_index_name]]
     attr(ret, "fc_refit") <- list(
         index_range              = refit_index_range(refit_index),
         index_name               = refit_index_name,
         series_ranges            = refit_series_ranges(new_data, refit_index),
+        training_rows            = refit_training_rows(ret$.model, new_data),
         # Resampled calibration describes refits of its own, not these models
         calibration_before_refit = is_calibrated(ret) && !is_calibrated_on_resamples(ret)
     )
@@ -181,7 +209,8 @@ refit_model_desc <- function(desc, old, new) {
 combine_refit_info <- function(x, y) {
 
     ranges <- purrr::compact(list(x$index_range, y$index_range))
-    if (length(ranges) == 2 && identical(class(ranges[[1]]), class(ranges[[2]]))) {
+    if (length(ranges) == 2) ranges <- comparable_dates(ranges[[1]], ranges[[2]])
+    if (length(ranges) == 2 && same_date_type(ranges[[1]], ranges[[2]])) {
         ranges <- list(range(c(ranges[[1]], ranges[[2]])))
     }
     list(
@@ -291,12 +320,20 @@ rows_in_refit_data <- function(new_data, refit_info) {
     idx <- if (isTRUE(refit_info$index_name %in% names(new_data))) new_data[[refit_info$index_name]] else {
         tryCatch(timetk::tk_index(new_data), error = function(e) NULL)
     }
-    if (is.null(index_range) || !identical(class(idx), class(index_range))) return(rep(FALSE, length(idx)))
+    if (is.null(index_range) || length(idx) == 0) return(rep(FALSE, length(idx)))
+    # The refit data can have dates and new_data date-times, or the other way round
+    raw         <- idx
+    dates       <- comparable_dates(raw, index_range)
+    idx         <- dates[[1]]
+    index_range <- dates[[2]]
+    if (!same_date_type(idx, index_range)) return(rep(FALSE, length(idx)))
 
     inside <- !is.na(idx) & idx >= index_range[1] & idx <= index_range[2]
 
     for (col in intersect(names(refit_info$series_ranges), names(new_data))) {
-        ranges    <- refit_info$series_ranges[[col]]
+        ranges     <- refit_info$series_ranges[[col]]
+        ranges$min <- comparable_dates(raw, ranges$min)[[2]]
+        ranges$max <- comparable_dates(raw, ranges$max)[[2]]
         key       <- refit_key_string(new_data[[col]])
         pos       <- match(key, ranges$value)
         in_series <- !is.na(pos) & idx >= ranges$min[pos] & idx <= ranges$max[pos]
@@ -539,6 +576,7 @@ refit_models_foreach <- function(models, seeds, new_data, control, dots,
     # foreach exports objects from this frame only, so bind the helper here
     with_task_seed     <- with_task_seed
     with_task_warnings <- with_task_warnings
+    fit_opts           <- fit_options()
 
     if (!refit_model_tasks(control$allow_par)) {
         return(
@@ -550,7 +588,7 @@ refit_models_foreach <- function(models, seeds, new_data, control, dots,
                 .verbose  = FALSE
             ) %op% {
 
-                mod <- with_task_warnings(with_task_seed(seed, rng_kind = rng_kind, do.call(
+                mod <- with_task_warnings(with_task_seed(seed, rng_kind = rng_kind, options = fit_opts, do.call(
                     safe_refit,
                     c(list(models[[i]], new_data, control = control), dots)
                 )))
@@ -575,7 +613,7 @@ refit_models_foreach <- function(models, seeds, new_data, control, dots,
         .verbose  = FALSE
     ) %op% {
 
-        mod <- with_task_warnings(with_task_seed(seed, rng_kind = rng_kind, do.call(
+        mod <- with_task_warnings(with_task_seed(seed, rng_kind = rng_kind, options = fit_opts, do.call(
             safe_refit,
             c(list(model_env$model, new_data, control = control), dots)
         )))
@@ -619,7 +657,7 @@ fc_model_refit.default <- function(object, data, ..., control = NULL) {
 #' @export
 fc_model_refit.workflow <- function(object, data, ..., control = NULL) {
 
-    ret <- object %>% fit(data)
+    ret <- pin_model_args(object, data) %>% fit(data)
 
     return(ret)
 
@@ -628,12 +666,19 @@ fc_model_refit.workflow <- function(object, data, ..., control = NULL) {
 #' @export
 fc_model_refit.model_fit <- function(object, data, ...,  control = NULL) {
 
-    model_spec <- object$spec
+    model_spec <- pin_model_args(object, data)$spec
+
+    # translate() of parsnip::mlp() leaves its default for hidden_units as a
+    # number, and the next translate() takes only quosures
+    is_bare <- !vapply(model_spec$args, rlang::is_quosure, logical(1))
+    if (any(is_bare)) {
+        model_spec$args[is_bare] <- lapply(model_spec$args[is_bare], rlang::new_quosure, env = baseenv())
+    }
 
     form <- object %>% pull_parsnip_preprocessor()
 
     ret <- model_spec %>%
-        parsnip::fit(form, data = data)
+        parsnip::fit(form, data = posixlt_to_posixct(data))
 
     return(ret)
 

@@ -56,6 +56,15 @@
 #' metric for every resample and returns the mean. If it cannot compute a metric for one of
 #' them, such as `rsq()` of a flat forecast, the mean is `NA`.
 #'
+#' __Models on Different Scales__
+#'
+#' The metrics compare the predictions with the actual values on the scale of each model. If
+#' only some models transform the outcome, for example with `step_log()` or the formula
+#' `log(value) ~ date`, their metrics cannot be compared with those of the others: an error of
+#' 0.05 on the log scale is not better than one of 170 on the scale of the data. `fc_accuracy()`
+#' then warns. It does not back-transform. To compare such models, back-transform the actual values
+#' and predictions from [fc_residuals()] and use [summarize_accuracy_metrics()].
+#'
 #' __Failed Models__
 #'
 #' A model that failed calibration gets `NA` metrics, with a warning that names it and the
@@ -153,6 +162,18 @@ fc_accuracy.fc_tbl <- function(object, new_data = NULL,
     # Calibration made before fc_refit(): say so (once per session)
     inform_calibration_before_refit(data)
 
+    # The id column goes next to the columns of the model table
+    reserved_id <- if (acc_by_id) intersect(
+        unlist(purrr::map(data$.calibration_data, calibration_id_cols)),
+        c(".model_id", ".model_desc", ".type", ".nested.col")
+    )
+    if (length(reserved_id) > 0) {
+        cli::cli_abort(c(
+            "{.code acc_by_id = TRUE} does not work with an `id` named {.val {reserved_id}}: the accuracy table has a column with this name.",
+            i = "Rename the column in the data, and calibrate again."
+        ))
+    }
+
     # Accuracy Calculation ----
     safe_calc_accuracy <- purrr::safely(calc_accuracy_2, otherwise = NA, quiet = quiet)
 
@@ -213,7 +234,21 @@ fc_accuracy.fc_tbl <- function(object, new_data = NULL,
         for (nm in setdiff(metric_names, names(ret))) ret[[nm]] <- rep(NA_real_, nrow(ret))
     }
 
+    # Record the id column of `acc_by_id = TRUE` for table_fc_accuracy()
+    id_cols <- intersect(calibration_id_cols(first_calibration_data(data)), names(ret))
+    if (acc_by_id && length(id_cols) > 0) {
+        attr(ret, "fc_id_cols") <- id_cols
+        ret <- record_numeric_ids(ret, id_cols)
+    }
+
     warn_partial_predictions(data)
+
+    if (".model" %in% names(data)) {
+        warn_outcome_scales(
+            data$.model[!replaced], data$.model_id[!replaced], data$.calibration_data[!replaced],
+            result = "The metrics of these models are on different scales, so they do not show which model is better."
+        )
+    }
 
     # MASE Check: several series pooled ----
     warn_pooled_mase(data$.calibration_data, metrics, acc_by_id)
@@ -381,16 +416,20 @@ warn_pooled_mase <- function(calibration_data, metric_set, acc_by_id) {
     pooling <- function(cal) {
         if (!is.data.frame(cal) || ncol(cal) == 0) return("none")
         id_cols <- calibration_id_cols(cal)
-        # Each resample gets its own MASE, so look for several series in one
-        if (is_resampled_calibration(cal)) cal <- cal[cal$.resample %in% cal$.resample[1], ]
+        # Each resample gets its own MASE, so look for several series within any
+        # of them: a series can start or end between two resamples
+        origin  <- if (is_resampled_calibration(cal)) ".resample"
         # calc_accuracy_2() groups by the id column when there is exactly one.
         # An id with repeated timestamps still holds several series.
         if (acc_by_id && length(id_cols) == 1) {
-            within_id <- anyDuplicated(cal[c(names(cal)[1], id_cols)]) > 0
+            within_id <- anyDuplicated(cal[c(names(cal)[1], id_cols, origin)]) > 0
             return(if (within_id) "within_id" else "none")
         }
-        several_ids <- any(purrr::map_lgl(cal[id_cols], ~ dplyr::n_distinct(.x) > 1))
-        if (several_ids || anyDuplicated(cal[[1]]) > 0) "global" else "none"
+        several_ids <- any(purrr::map_lgl(id_cols, function(col) {
+            pairs <- dplyr::distinct(cal[c(col, origin)])
+            if (is.null(origin)) nrow(pairs) > 1 else anyDuplicated(pairs[[origin]]) > 0
+        }))
+        if (several_ids || anyDuplicated(cal[c(names(cal)[1], origin)]) > 0) "global" else "none"
     }
 
     pooled <- purrr::map_chr(calibration_data, pooling)

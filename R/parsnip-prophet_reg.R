@@ -249,7 +249,7 @@ translate.prophet_reg <- function(x, engine = x$engine, ...) {
         message("Used `engine = 'prophet'` for translation.")
         engine <- "prophet"
     }
-    x <- parsnip::translate.default(x, engine, ...)
+    x <- parsnip::translate.default(pin_spec_args(x), engine, ...)
 
     x
 }
@@ -335,7 +335,7 @@ prophet_fit_impl <- function(x, y,
 
     # XREGS
     # Clean names, get xreg recipe, process predictors
-    xreg_recipe <- create_xreg_recipe(predictor, prepare = TRUE)
+    xreg_recipe <- engine_xreg_recipe(predictor)
     xreg_tbl    <- juice_xreg_recipe(xreg_recipe, format = "tbl")
     xreg_recipe <- drop_recipe_training_data(xreg_recipe)
     if (!is.null(xreg_tbl)) names(xreg_tbl) <- prophet_xreg_names(names(xreg_tbl))
@@ -347,7 +347,8 @@ prophet_fit_impl <- function(x, y,
         y  = outcome,
         ds = idx
     ) %>%
-        dplyr::bind_cols(xreg_tbl)
+        # The default repair cuts a name such as "x...1"
+        dplyr::bind_cols(xreg_tbl, .name_repair = "minimal")
 
     # Engine arguments that prophet() does not take (chains, seed, iter,
     # algorithm, ...) go to fit.prophet(), which passes them to Stan.
@@ -497,8 +498,11 @@ prophet_predict_yhat <- function(model, df) {
 }
 
 # prophet keeps its own values in columns of the data. It overwrites a regressor
-# named `t` with the scaled time, without a message, and stops on the others.
+# named `t` with the scaled time, without a message, and stops on the others. It
+# also stops on names that are not valid in R, which the columns of a matrix can
+# have.
 prophet_xreg_names <- function(nms) {
+    nms      <- make.names(nms)
     reserved <- c(
         "t", "trend", "additive_terms", "daily", "weekly", "yearly", "holidays",
         "zeros", "extra_regressors_additive", "multiplicative_terms",
@@ -547,8 +551,8 @@ prophet_predict_impl <- function(object, new_data, ...) {
 
     # XREG
     n_xregs  <- length(object$models$model_1$extra_regressors)
+    xreg_tbl <- bake_xreg_recipe(xreg_recipe, new_data, format = "tbl")
     if (n_xregs > 0) {
-        xreg_tbl <- bake_xreg_recipe(xreg_recipe, new_data, format = "tbl")
         # Fits from before regressors were renamed keep their names
         xreg_nms <- prophet_xreg_names(names(xreg_tbl))
         if (all(xreg_nms %in% names(model$extra_regressors))) names(xreg_tbl) <- xreg_nms
@@ -560,7 +564,7 @@ prophet_predict_impl <- function(object, new_data, ...) {
     )
     if (n_xregs > 0) {
         df <- df %>%
-            dplyr::bind_cols(xreg_tbl)
+            dplyr::bind_cols(xreg_tbl, .name_repair = "minimal")
     }
     if (logistic_params$growth == "logistic") {
         df$cap   <- logistic_params$logistic_cap

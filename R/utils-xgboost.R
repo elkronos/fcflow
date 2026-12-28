@@ -14,6 +14,8 @@
 #'  this many iterations without improvement. Performance comes from the validation
 #'  set if `validation` is above 0, otherwise from the training set. A value of
 #'  `nrounds` or more becomes `nrounds - 1`, with a warning.
+#' @param weights `NULL` or a numeric vector with one weight per row of `x`. The
+#'  weights of rows that are left out are left out too.
 #'
 #' @keywords internal
 #' @export
@@ -21,7 +23,7 @@ xgboost_impl <- function(x, y,
                          max_depth = 6, nrounds = 15, eta  = 0.3, colsample_bynode = NULL,
                          colsample_bytree = NULL, min_child_weight = 1, gamma = 0, subsample = 1,
                          validation = 0, early_stop = NULL, objective = NULL, counts = TRUE,
-                         event_level = c("first", "second"), ...) {
+                         event_level = c("first", "second"), weights = NULL, ...) {
 
     check_engine_pkg("xgboost")
     check_xgboost_parsnip()
@@ -53,6 +55,7 @@ xgboost_impl <- function(x, y,
         if (!all(keep)) {
             x <- x[keep, , drop = FALSE]
             y <- y[keep]
+            if (length(weights) == length(keep)) weights <- weights[keep]
         }
     }
 
@@ -70,6 +73,7 @@ xgboost_impl <- function(x, y,
                        objective = objective,
                        counts = counts,
                        event_level = event_level,
+                       weights = weights,
                        ...)
 
 }
@@ -102,6 +106,11 @@ xgboost_predict <- function(object, newdata, ...) {
         objective <- object$params$objective
         num_class <- object$params$num_class
     }
+
+    # xgboost does not store an objective that is a function. Its predictions
+    # are then used as they are, as parsnip does.
+    if (!is.character(objective)) return(res)
+
     x = switch(
         objective,
         "reg:linear" = , "reg:logistic" = , "binary:logistic" = res,

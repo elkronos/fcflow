@@ -138,6 +138,11 @@
 #' - It leaves out date and date-time columns, and columns that are constant
 #'    in the training data.
 #' - The data you predict on must have the same regressor columns.
+#' - It leaves out training rows with a missing regressor, with a warning. Their
+#'    fitted values are `NA`. Rows between other rows still count as periods. When a
+#'    regressor is missing at the same position of every season, such as each weekend, the
+#'    outcome of these rows still sets the season. `fit()` with a formula drops the rows,
+#'    and with them the periods.
 #'
 #' For example, both of these calls use `month.lbl` as a regressor:
 #'
@@ -330,7 +335,7 @@ translate.exp_smoothing <- function(x, engine = x$engine, ...) {
         message("Used `engine = 'ets'` for translation.")
         engine <- "ets"
     }
-    x <- parsnip::translate.default(x, engine, ...)
+    x <- parsnip::translate.default(pin_spec_args(x), engine, ...)
 
     x
 }
@@ -548,7 +553,6 @@ smooth_fit_impl <- function(x, y, period = "auto",
     # X & Y
     # Expect outcomes  = vector
     # Expect predictor = data.frame
-    outcome    <- y
     predictor  <- x
 
     # INDEX & PERIOD
@@ -561,12 +565,12 @@ smooth_fit_impl <- function(x, y, period = "auto",
 
     # XREGS
     # Clean names, get xreg recipe, process predictors
-    xreg_recipe <- create_xreg_recipe(predictor, prepare = TRUE)
-    xreg_matrix <- juice_xreg_recipe(xreg_recipe, format = "matrix")
-    xreg_recipe <- drop_recipe_training_data(xreg_recipe)
+    training    <- smooth_training_data(predictor, y, format = "matrix")
+    xreg_matrix <- training$xregs
+    xreg_recipe <- training$xreg_recipe
 
     # smooth needs a whole number of rows per season
-    outcome   <- stats::ts(outcome, frequency = max(round(period), 1))
+    training$outcome <- stats::ts(training$outcome, frequency = max(round(period), 1))
 
     error  <- tolower(error)
     trend  <- tolower(trend)
@@ -672,17 +676,19 @@ smooth_fit_impl <- function(x, y, period = "auto",
     if (!any(names(args) == "phi")) {
         args$phi <- damping
     }
+    # smooth::es() puts the outcome next to the regressors as a column named "y"
+    xreg_names <- safe_smooth_names(colnames(xreg_matrix), outliers = args[["outliers"]], also = "y")
     if (!is.null(xreg_matrix)) {
-        args$xreg <- rename_es_regressors(xreg_matrix)
+        args$xreg <- set_xreg_names(xreg_matrix, xreg_names)
     }
 
     # FIT
     fit_call <- parsnip::make_call(
         fun  = "es",
         ns   = "smooth",
-        args = c(list(outcome, model = model_ets), args)
+        args = c(list(fill_missing_outcome(training, args$xreg, args), model = model_ets), args)
     )
-    fit_ets <- rlang::eval_tidy(fit_call)
+    fit_ets <- explain_missing_regressors(rlang::eval_tidy(fit_call), training)
 
     # RETURN
     new_fc_bridge(
@@ -696,13 +702,11 @@ smooth_fit_impl <- function(x, y, period = "auto",
         # Data - Date column (matches original), .actual, .fitted, and .residuals columns
         data = restore_row_order(tibble::tibble(
             !! idx_col  := idx,
-            .actual      =  greybox::actuals(fit_ets) %>% as.numeric(),
-            .fitted      =  as.numeric(fit_ets$fitted),
-            .residuals   =  as.numeric(fit_ets$residuals)
+            smooth_model_data(fit_ets, y, training)
         ), row_order),
 
         # Preprocessing Recipe (prepped) - Used in predict method
-        extras = list(xreg_recipe = xreg_recipe),
+        extras = list(xreg_recipe = xreg_recipe, xreg_names = xreg_names),
 
         # Description
         desc = fit_ets$model
@@ -723,7 +727,7 @@ predict.smooth_fit_impl <- function(object, new_data, ...) {
     smooth_predict_impl(object, new_data, ...)
 }
 
-# smooth::es() puts the outcome next to the regressors as a column named "y"
+# Models saved before the fit stored `xreg_names` have only "y" renamed
 rename_es_regressors <- function(xreg_matrix) {
     if ("y" %in% colnames(xreg_matrix)) {
         others <- setdiff(colnames(xreg_matrix), "y")
@@ -754,7 +758,9 @@ smooth_predict_impl <- function(object, new_data, ...) {
 
     #PREDICTIONS
 
-    if (is.null(xreg_recipe)){
+    xreg_matrix <- bake_xreg_recipe(xreg_recipe, new_data, format = "matrix")
+
+    if (is.null(xreg_matrix)){
         newdata <- add_outlier_columns(NULL, model, h_horizon)
         preds   <- if (is.null(newdata)) {
             as.numeric(greybox::forecast(model, h = h_horizon, ...)$mean)
@@ -762,7 +768,11 @@ smooth_predict_impl <- function(object, new_data, ...) {
             as.numeric(greybox::forecast(model, h = h_horizon, newdata = newdata, ...)$mean)
         }
     } else {
-        xreg_matrix <- rename_es_regressors(bake_xreg_recipe(xreg_recipe, new_data, format = "matrix"))
+        xreg_matrix <- if (is.null(object$extras$xreg_names)) {
+            rename_es_regressors(xreg_matrix)
+        } else {
+            set_xreg_names(xreg_matrix, object$extras$xreg_names)
+        }
 
         # smooth::es() names a single xreg column after the subsetting
         # expression it uses internally, so its name no longer matches the
@@ -776,7 +786,7 @@ smooth_predict_impl <- function(object, new_data, ...) {
         }
         xreg_matrix <- add_outlier_columns(xreg_matrix, model, h_horizon)
 
-        preds <- as.numeric(greybox::forecast(model, h = h_horizon, newdata = xreg_matrix, ...)$mean)
+        preds <- forecast_adam_xreg(model, h = h_horizon, newdata = xreg_matrix, ...)
     }
 
     return(preds)

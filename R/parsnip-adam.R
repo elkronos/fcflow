@@ -138,6 +138,16 @@
 #' are constant in the training data. The data you predict on must have the
 #' same regressor columns.
 #'
+#' The engine leaves out training rows with a missing regressor, with a warning. Their
+#' fitted values are `NA`. Rows between other rows still count as periods. When a
+#' regressor is missing at the same position of every season, such as each weekend, the
+#' outcome of these rows still sets the season. `fit()` with a formula drops the rows,
+#' and with them the periods.
+#'
+#' smooth finds its states and parameters by name. A regressor that has one of those
+#' names, such as `trend`, `level` or `seasonal`, gets the prefix `xreg_` in the fitted
+#' smooth model. Your data and the `formula` engine argument keep the original name.
+#'
 #' @seealso [parsnip::fit.model_spec()], [parsnip::set_engine()]
 #'
 #' @examplesIf rlang::is_installed("smooth")
@@ -309,7 +319,7 @@ translate.adam_reg <- function(x, engine = x$engine, ...) {
         message("Used `engine = 'adam'` for translation.")
         engine <- "adam"
     }
-    x <- parsnip::translate.default(x, engine, ...)
+    x <- parsnip::translate.default(pin_spec_args(x), engine, ...)
 
     x
 }
@@ -446,14 +456,19 @@ adam_fit_impl <- function(x, y, period = "auto", p = 0, d = 0, q = 0, P = 0, D =
     # # XREGS
     # # Clean names, get xreg recipe, process predictors
 
-    xreg_recipe <- create_xreg_recipe(predictor, prepare = TRUE)
-    xreg_tbl    <- juice_xreg_recipe(xreg_recipe, format = "tbl")
-    xreg_recipe <- drop_recipe_training_data(xreg_recipe)
+    training    <- smooth_training_data(predictor, y, format = "tbl")
+    xreg_tbl    <- training$xregs
+    xreg_recipe <- training$xreg_recipe
+    xreg_names  <- safe_smooth_names(colnames(xreg_tbl), outliers = args[["outliers"]])
+    args[["formula"]] <- rename_formula_vars(args[["formula"]], colnames(xreg_tbl), xreg_names)
+    xreg_tbl    <- set_xreg_names(xreg_tbl, xreg_names)
 
     # Combine Xregs and data
     args[["data"]] <- dplyr::bind_cols(
-        tibble::tibble(..y = y),
-        xreg_tbl
+        tibble::tibble(..y = fill_missing_outcome(training, xreg_tbl, args)),
+        xreg_tbl,
+        # The default repair cuts a name such as "x...1"
+        .name_repair = "minimal"
     ) %>%
         as.data.frame()
 
@@ -463,7 +478,7 @@ adam_fit_impl <- function(x, y, period = "auto", p = 0, d = 0, q = 0, P = 0, D =
                                    ns   = "smooth",
                                    args = args)
 
-    fit_adam <- rlang::eval_tidy(fit_call)
+    fit_adam <- explain_missing_regressors(rlang::eval_tidy(fit_call), training)
 
 
     # RETURN
@@ -478,20 +493,244 @@ adam_fit_impl <- function(x, y, period = "auto", p = 0, d = 0, q = 0, P = 0, D =
         # Data - Date column (matches original), .actual, .fitted, and .residuals columns
         data = restore_row_order(tibble::tibble(
             !! idx_col  := idx,
-            .actual      =  as.numeric(fit_adam$data[,1]),
-            .fitted      =  as.numeric(fit_adam$fitted),
-            .residuals   =  as.numeric(fit_adam$residuals)
+            smooth_model_data(fit_adam, y, training)
         ), row_order),
 
         # Preprocessing Recipe (prepped) - Used in predict method
         extras = list(
-            xreg_recipe = xreg_recipe
+            xreg_recipe = xreg_recipe,
+            xreg_names  = xreg_names
         ),
 
         # Description - Convert ADAM model parameters to short description
         desc = "ADAM Model"
     )
 
+}
+
+# smooth has no way to leave out a missing regressor: it stops, returns a model of
+# missing values, or takes the first value of the regressor. So the series starts at
+# the first row with all regressors, and a later row with a missing regressor
+# becomes a period with a missing outcome. The later periods then keep their place
+# in the season. smooth needs a value for its missing regressors: these are
+# interpolated.
+#
+# A column can be constant in the rows with all regressors, such as the dummy column of
+# a factor level that only occurs in the others. Then nothing tells its effect.
+#
+# Returns the outcome and the regressors for smooth, the `known` outcome with the
+# values that the regressors made missing, the `rows` of the training data that they
+# come from, whether each row of the training data is `complete`, the `columns` with
+# missing regressors, and the numbers of the regressors with `no_effect` in the
+# complete rows.
+smooth_training_data <- function(predictor, outcome, format, call = rlang::caller_env()) {
+
+    xreg_recipe <- engine_xreg_recipe(predictor)
+    xregs       <- juice_xreg_recipe(xreg_recipe, format = format)
+    complete    <- if (is.null(xregs)) rep(TRUE, length(outcome)) else stats::complete.cases(xregs)
+    known       <- as.numeric(outcome)
+    rows        <- seq_along(outcome)
+    columns     <- character()
+    no_effect   <- integer()
+
+    if (!all(complete)) {
+        columns <- names(predictor)[vapply(predictor, function(x) {
+            anyNA(x) && !timetk::is_date_class(x) && length(unique(x[!is.na(x)])) > 1
+        }, logical(1))]
+        if (!any(complete & !is.na(outcome))) {
+            cli::cli_abort(c(
+                "Every row of the training data has a missing value.",
+                x = "Regressors with missing values: {.var {columns}}.",
+                i = "Remove these regressors or impute their missing values."
+            ), call = call)
+        }
+        no_effect <- which(apply(xregs[complete, , drop = FALSE], 2, function(x) {
+            length(unique(x)) == 1
+        }))
+        cli::cli_warn(c(
+            "The model leaves out {sum(!complete)} row{?s} with missing regressors: {.var {columns}}.",
+            "!" = if (length(no_effect) > 0) {
+                "The other rows do not show the effect of {.var {colnames(xregs)[no_effect]}}."
+            },
+            i = "Impute the missing values to use these rows."
+        ), class = "fc_missing_regressors")
+
+        outcome[!complete] <- NA
+        rows    <- seq(which(complete)[1], length(outcome))
+        outcome <- outcome[rows]
+        known   <- known[rows]
+        xregs   <- interpolate_columns(xregs[rows, , drop = FALSE])
+    }
+
+    list(
+        outcome     = outcome,
+        known       = known,
+        xregs       = xregs,
+        xreg_recipe = drop_recipe_training_data(xreg_recipe),
+        rows        = rows,
+        complete    = complete,
+        columns     = columns,
+        no_effect   = no_effect
+    )
+}
+
+# A logical column repeats the value before. It stays logical, because smooth names its
+# coefficient by the type.
+interpolate_columns <- function(data) {
+    interpolate <- function(x) {
+        if (!anyNA(x)) return(x)
+        method <- if (is.logical(x)) "constant" else "linear"
+        filled <- stats::approx(
+            which(!is.na(x)), x[!is.na(x)], xout = seq_along(x), method = method, rule = 2
+        )$y
+        if (is.logical(x)) as.logical(filled) else filled
+    }
+    data[] <- if (is.matrix(data)) apply(data, 2, interpolate) else lapply(data, interpolate)
+    data
+}
+
+# smooth can still fail when few or distant rows are left. Its errors do not say why.
+explain_missing_regressors <- function(expr, training, call = rlang::caller_env()) {
+    force(call)
+    if (all(training$complete)) return(expr)
+    tryCatch(expr, error = function(e) {
+        cli::cli_abort(c(
+            "smooth could not fit the model without the rows with missing regressors: {.var {training$columns}}.",
+            i = "Remove these regressors or impute their missing values."
+        ), parent = e, call = call)
+    })
+}
+
+# The outcome for the fit. A missing outcome of a row without its regressors is
+# replaced by the value that an ETS model with all regressors predicts for it from the
+# rows before. Such a value has almost no error, so it hardly changes the states and
+# the parameters. smooth can also leave out a missing outcome itself, but then it
+# often selects a worse model, and it stops while it selects ARIMA orders,
+# regressors or outliers. So these selections get such a value for every missing
+# outcome. Other fits leave it to smooth.
+#
+# A model for the occurrence of demand reads a missing outcome as a period without
+# demand. This is right for an outcome that is not known. A known one is only missing
+# here because of its regressors: without demand it stays zero, and with demand it is
+# replaced by the predicted size of the demand, from the other periods with demand.
+#
+# A regressor can be missing at the same position of every season, such as a price
+# without a value at weekends. Then only the known outcome tells the level of that
+# position. The predicted values there are moved by the median difference to the known
+# ones, which an outlier hardly changes. This is checked for each
+# season: without the weekends, a month still has a value for each of its days, but the
+# week has not. A model for the occurrence of demand takes the known outcome itself.
+fill_missing_outcome <- function(training, xregs, args) {
+
+    outcome <- training$outcome
+    selects <- selects_adam_orders(args) || identical(args[["outliers"]], "select") ||
+        (!is.null(xregs) && identical(args[["regressors"]], "select"))
+    lags    <- args[["lags"]] %||% unique(c(1, stats::frequency(outcome)))
+    # smooth drops a season that is longer than the series
+    lags    <- sort(unique(c(1, lags[lags <= length(outcome)])))
+
+    # One column for each season
+    positions <- outer(seq_along(outcome), lags, `%%`)
+    uncovered <- apply(positions, 2, function(position) {
+        !position %in% position[!is.na(outcome)] & !is.na(training$known)
+    })
+
+    has_occurrence <- !identical(args[["occurrence"]] %||% "none", "none")
+    if (has_occurrence) {
+        keeps          <- rowSums(uncovered) > 0 | training$known %in% 0
+        outcome[keeps] <- training$known[keeps]
+    }
+
+    # The periods whose demand is known, but not their regressors
+    has_demand <- has_occurrence & is.na(outcome) & !is.na(training$known)
+    fills      <- if (selects || (!all(training$complete) && !has_occurrence)) is.na(outcome) else has_demand
+    if (!any(fills)) return(outcome)
+
+    observed <- as.numeric(outcome)
+    if (any(has_demand)) observed[observed %in% 0] <- NA
+    data <- data.frame(..y = observed)
+    if (!is.null(xregs)) {
+        # Constant, so that these columns have no effect on the predicted values
+        xregs[, training$no_effect] <- 0
+        data <- cbind(data, xregs)
+    }
+    args_fill <- list(
+        data  = data,
+        model = "XXX",
+        lags  = lags
+    )
+    if (!is.null(args[["formula"]])) {
+        args_fill$formula        <- args[["formula"]]
+        names(args_fill$data)[1] <- all.vars(args[["formula"]])[1]
+    }
+    fill_call <- parsnip::make_call(fun = "adam", ns = "smooth", args = args_fill)
+    model     <- tryCatch(
+        explain_missing_regressors(fit_shorter_seasons(fill_call), training),
+        # Too few periods with demand for a model of its size
+        error = function(e) if (any(has_demand)) NULL else stop(e)
+    )
+    if (is.null(model)) {
+        outcome[fills] <- training$known[fills]
+        return(outcome)
+    }
+
+    # smooth has no fitted value there, but the states are those before the
+    # period, moved on by one step. The new level includes the trend.
+    states    <- utils::tail(as.matrix(model$states), length(outcome))
+    effects   <- as.matrix(model$measurement) * states
+    predicted <- unname(rowSums(effects[, colnames(states) != "trend", drop = FALSE]))
+
+    for (i in seq_along(lags)) {
+        offset    <- stats::ave(
+            training$known - predicted, positions[, i],
+            FUN = function(x) stats::median(x, na.rm = TRUE)
+        )
+        predicted <- ifelse(uncovered[, i], predicted + offset, predicted)
+    }
+
+    # Some models need a positive outcome
+    known  <- if (any(has_demand)) training$known[!training$known %in% 0] else training$known
+    lowest <- min(known, na.rm = TRUE)
+    if (lowest > 0) predicted <- pmax(predicted, lowest)
+
+    outcome[fills] <- predicted[fills]
+    outcome
+}
+
+# smooth can stop when a series with missing outcomes has less than two of its longest
+# season. Then the shorter seasons have to do.
+fit_shorter_seasons <- function(fit_call) {
+    lags <- fit_call$lags
+    tryCatch(rlang::eval_tidy(fit_call), error = function(e) {
+        if (length(lags) < 2) stop(e)
+        fit_call$lags <- lags[-length(lags)]
+        fit_shorter_seasons(fit_call)
+    })
+}
+
+# The .actual, .fitted and .residuals columns for all rows of the training data
+smooth_model_data <- function(model, outcome, training) {
+    fitted <- residuals <- rep(NA_real_, length(outcome))
+    fitted[training$rows]    <- smooth_fitted_values(model, training$outcome)
+    residuals[training$rows] <- as.numeric(model$residuals)
+
+    # A row without its regressors has no estimate, and a filled outcome no error
+    is_missing <- is.na(training$outcome)
+    is_filled  <- is_missing & !is.na(as.numeric(greybox::actuals(model)))
+    fitted[training$rows[is_filled]]     <- NA_real_
+    fitted[!training$complete]           <- NA_real_
+    residuals[training$rows[is_missing]] <- NA_real_
+
+    tibble::tibble(.actual = as.numeric(outcome), .fitted = fitted, .residuals = residuals)
+}
+
+# smooth fits a missing outcome as a period without demand, with a fitted value of
+# 0. That is not an estimate. A model for the occurrence of demand has fitted
+# values there, which stay.
+smooth_fitted_values <- function(model, outcome) {
+    fitted <- as.numeric(model$fitted)
+    fitted[is.na(outcome) & fitted %in% 0] <- NA_real_
+    fitted
 }
 
 #' @export
@@ -576,6 +815,143 @@ add_outlier_columns <- function(newdata, model, h) {
     tibble::as_tibble(cbind(as.data.frame(newdata), zeros))
 }
 
+# smooth keeps its states, its parameters and the regressors in objects that it
+# reads by name. A regressor named "trend" then overwrites the trend of the ETS
+# part, and the fit is a different model without a message. Give such regressors
+# the prefix "xreg_". With outliers = "use" or "select" smooth also adds columns
+# named outlier1, outlier2, and so on. smooth also makes valid R names, and silently
+# drops a regressor whose name is then equal to another one ("a-" and "a+").
+smooth_reserved_names <- paste0(
+    "^(level|trend|seasonal[0-9]*(_[0-9]+)?|ARIMAState[0-9]+|constant|drift|other|",
+    "alpha|beta|gamma[0-9]*|phi|delta[0-9]+)$"
+)
+
+safe_smooth_names <- function(names, outliers = NULL, also = character()) {
+    names    <- make.unique(make.names(names))
+    reserved <- grepl(smooth_reserved_names, names) | names %in% also
+    if (!identical(outliers %||% "ignore", "ignore")) {
+        reserved <- reserved | grepl("^outlier[0-9]+", names)
+    }
+    # The other names stay as they are, also when one of them is "xreg_trend"
+    n_kept <- sum(!reserved)
+    unique <- make.unique(c(names[!reserved], paste0("xreg_", names[reserved], recycle0 = TRUE)))
+    names[reserved] <- unique[seq_along(unique) > n_kept]
+    names
+}
+
+# `names` is NULL for a model saved before fcflow renamed regressors
+set_xreg_names <- function(xregs, names) {
+    if (!is.null(xregs) && !is.null(names)) colnames(xregs) <- names
+    xregs
+}
+
+# The `formula` engine argument refers to the names of the user's regressors
+rename_formula_vars <- function(formula, from, to) {
+    renamed <- from != to
+    if (!rlang::is_formula(formula) || !any(renamed)) return(formula)
+    new <- lapply(to[renamed], as.name)
+    names(new) <- from[renamed]
+    renamed_formula <- do.call(substitute, list(formula, new))
+    stats::as.formula(renamed_formula, env = rlang::f_env(formula))
+}
+
+# The mean forecast of an ADAM model with regressors, for the adam, auto_adam and
+# smooth_es engines. smooth drops the rows of `newdata` with a missing regressor,
+# such as the dummy of a new factor level, or the first rows of a lag in the `formula`
+# engine argument. It does so for a regressor without a coefficient as well, such as a
+# collinear one or an offset. This moves all later rows up by one and fills the end with
+# training regressors. So smooth always gets the evaluated terms, one row for each
+# period, and not the data that the formula reads. The future regressors do not change
+# the states: the terms of an incomplete row can be zero, and its forecast is NA.
+forecast_adam_xreg <- function(model, h, newdata, ...) {
+
+    terms <- adam_terms(model, newdata)
+    if (!is.null(terms)) newdata <- terms
+
+    complete <- if (is.null(terms)) rep(TRUE, h) else stats::complete.cases(terms)
+    if (!all(complete)) {
+        rlang::warn(paste0(
+            "Forecasts are NA for ", sum(!complete), " of ", h, " rows, because regressors of the model are missing."
+        ), class = "fc_missing_regressors")
+        if (!any(complete)) return(rep(NA_real_, h))
+        newdata[!complete, ] <- 0
+    }
+
+    preds <- as.vector(greybox::forecast(model, h = h, newdata = newdata, ...)$mean)
+    preds[!complete] <- NA_real_
+    preds
+}
+
+# A matrix with the evaluated regressors of the model for each row of `newdata`, named
+# as in the model, and missing where they are. A missing value in a regressor that the
+# model left out is fine. A combined model has a formula in each of its models. NULL
+# when there are no regressors, or when the formula fails without a missing value.
+adam_terms <- function(model, newdata) {
+    models <- if (is.list(model[["models", exact = TRUE]])) model$models else list(model)
+    terms  <- lapply(models, adam_model_terms, newdata = newdata)
+    if (any(vapply(terms, is.null, logical(1)))) return(NULL)
+    terms <- do.call(cbind, terms)
+    if (ncol(terms) > 0) terms
+}
+
+adam_model_terms <- function(model, newdata) {
+
+    regressors <- names(model$initial$xreg)
+    # smooth reads a matrix with these columns as it is
+    if (is.matrix(newdata) && all(regressors %in% colnames(newdata))) {
+        return(newdata[, regressors, drop = FALSE])
+    }
+
+    data        <- as.data.frame(newdata)
+    names(data) <- make.names(names(data))
+    # smooth adds this one itself
+    if (!"trend" %in% names(data)) data$trend <- stats::nobs(model) + seq_len(nrow(data))
+
+    formula <- tryCatch(stats::formula(model), error = function(e) ..y ~ .)
+    formula[[2]] <- NULL
+    # As in smooth, which has a column for each level of a factor
+    evaluate <- function(data) tryCatch({
+        frame     <- suppressWarnings(stats::model.frame(formula, data = data, na.action = stats::na.pass))
+        is_factor <- vapply(frame, is.factor, logical(1))
+        contrasts <- if (any(is_factor)) lapply(frame[is_factor], stats::contrasts, contrasts = FALSE)
+        terms     <- stats::model.matrix(stats::terms(frame), frame, contrasts.arg = contrasts)
+        colnames(terms) <- make.names(colnames(terms), unique = TRUE)
+        terms[, make.names(regressors, unique = TRUE), drop = FALSE]
+    }, error = function(e) NULL)
+
+    terms <- evaluate(data)
+    if (!is.null(terms)) return(terms)
+
+    # Some functions, such as the lag greybox::B(), stop on a missing value. The rows
+    # after it can depend on it, and so do rows before it that change with the value in
+    # its place, as in a lead. B() also fills the first rows of a lag with the average
+    # of all values. These rows change much less and keep their forecast.
+    used    <- intersect(all.vars(formula), names(data))
+    if (length(used) == 0) used <- names(data)
+    has_all <- stats::complete.cases(data[used])
+    if (all(has_all)) return(NULL)
+    terms   <- evaluate(fill_missing_values(data, 0))
+    other   <- evaluate(fill_missing_values(data, 1))
+    if (is.null(terms) || is.null(other)) {
+        return(matrix(NA_real_, nrow(data), length(regressors), dimnames = list(NULL, regressors)))
+    }
+    change  <- abs(terms - other)
+    depends <- apply(change > 0.5 * max(0, change, na.rm = TRUE), 1, any, na.rm = TRUE)
+    terms[depends | cumsum(!has_all) > 0, ] <- NA
+    terms
+}
+
+# The first value of the column plus `offset` for each missing one, or `offset`
+fill_missing_values <- function(data, offset) {
+    for (i in which(vapply(data, anyNA, logical(1)))) {
+        x <- data[[i]]
+        value <- c(x[!is.na(x)], 0)[1] + offset
+        x[is.na(x)] <- if (is.logical(x)) value == 1 else value
+        data[[i]] <- x
+    }
+    data
+}
+
 #' Bridge prediction function for ADAM models
 #'
 #' @inheritParams parsnip::predict.model_fit
@@ -594,11 +970,12 @@ Adam_predict_impl <- function(object, new_data, ...) {
 
     # XREG
     xreg_tbl <- bake_xreg_recipe(xreg_recipe, new_data, format = "tbl")
+    xreg_tbl <- set_xreg_names(xreg_tbl, object$extras$xreg_names)
     xreg_tbl <- add_outlier_columns(xreg_tbl, model, h_horizon)
 
     # PREDICTIONS
     if (!is.null(xreg_tbl)) {
-        preds_forecast <- greybox::forecast(model, h = h_horizon, newdata = xreg_tbl, ...)$mean %>% as.vector()
+        preds_forecast <- forecast_adam_xreg(model, h = h_horizon, newdata = xreg_tbl, ...)
     } else {
         preds_forecast <- greybox::forecast(model, h = h_horizon, ...)$mean %>% as.vector()
     }
@@ -769,13 +1146,18 @@ auto_adam_fit_impl <- function(
 
     # # XREGS
     # # Clean names, get xreg recipe, process predictors
-    xreg_recipe <- create_xreg_recipe(predictor, prepare = TRUE)
-    xreg_tbl    <- juice_xreg_recipe(xreg_recipe, format = "tbl")
-    xreg_recipe <- drop_recipe_training_data(xreg_recipe)
+    training    <- smooth_training_data(predictor, y, format = "tbl")
+    xreg_tbl    <- training$xregs
+    xreg_recipe <- training$xreg_recipe
+    xreg_names  <- safe_smooth_names(colnames(xreg_tbl), outliers = args[["outliers"]])
+    args[["formula"]] <- rename_formula_vars(args[["formula"]], colnames(xreg_tbl), xreg_names)
+    xreg_tbl    <- set_xreg_names(xreg_tbl, xreg_names)
 
     args[["data"]] <- dplyr::bind_cols(
-        tibble::tibble(..y = y),
-        xreg_tbl
+        tibble::tibble(..y = fill_missing_outcome(training, xreg_tbl, args)),
+        xreg_tbl,
+        # The default repair cuts a name such as "x...1"
+        .name_repair = "minimal"
     ) %>%
         as.data.frame()
 
@@ -785,13 +1167,13 @@ auto_adam_fit_impl <- function(
         # auto.adam() drops the seasonal lag when the seasonal ARIMA orders are
         # 0, and with it the season of the ETS part. With fixed orders it only
         # compares the distributions, which adam() can do one at a time.
-        fit_adam <- fit_adam_distributions(args)
+        fit_adam <- explain_missing_regressors(fit_adam_distributions(args), training)
     } else {
         fit_call <- parsnip::make_call(fun  = "auto.adam",
                                        ns   = "smooth",
                                        args = args)
 
-        fit_adam <- rlang::eval_tidy(fit_call)
+        fit_adam <- explain_missing_regressors(rlang::eval_tidy(fit_call), training)
     }
 
     # RETURN
@@ -806,14 +1188,13 @@ auto_adam_fit_impl <- function(
         # Data - Date column (matches original), .actual, .fitted, and .residuals columns
         data = restore_row_order(tibble::tibble(
             !! idx_col  := idx,
-            .actual      =  as.numeric(fit_adam$data[,1]),
-            .fitted      =  as.numeric(fit_adam$fitted),
-            .residuals   =  as.numeric(fit_adam$residuals)
+            smooth_model_data(fit_adam, y, training)
         ), row_order),
 
         # Preprocessing Recipe (prepped) - Used in predict method
         extras = list(
-            xreg_recipe = xreg_recipe
+            xreg_recipe = xreg_recipe,
+            xreg_names  = xreg_names
         ),
 
         # Description - Convert ADAM model parameters to short description
@@ -923,7 +1304,7 @@ fit_adam_distributions <- function(args) {
             }
         )
         if (is.null(fit)) next
-        score <- criterion(fit)
+        score <- if (inherits(fit, "adamCombined")) combined_adam_ic(fit) else criterion(fit)
         if (!is.finite(score)) score <- Inf
         if (is.null(best) || score < best_score) {
             best       <- fit
@@ -944,6 +1325,13 @@ fit_adam_distributions <- function(args) {
         ), class = "fc_adam_distribution_failed")
     }
     best
+}
+
+# A combined model ("CCC") has no likelihood, and so no information criterion
+# of its own. As auto.adam() does, use the weighted mean of its models.
+combined_adam_ic <- function(fit) {
+    finite <- is.finite(fit$ICs)
+    sum(fit$ICs[finite] * fit$ICw[finite])
 }
 
 # Maximum ARIMA orders that smooth::auto.adam() searches by default
@@ -992,11 +1380,12 @@ Auto_adam_predict_impl <- function(object, new_data, ...) {
 
     # XREG
     xreg_tbl <- bake_xreg_recipe(xreg_recipe, new_data, format = "tbl")
+    xreg_tbl <- set_xreg_names(xreg_tbl, object$extras$xreg_names)
     xreg_tbl <- add_outlier_columns(xreg_tbl, model, h_horizon)
 
     # PREDICTIONS
     if (!is.null(xreg_tbl)) {
-        preds_forecast <- greybox::forecast(model, h = h_horizon, newdata = xreg_tbl, ...)$mean %>% as.vector()
+        preds_forecast <- forecast_adam_xreg(model, h = h_horizon, newdata = xreg_tbl, ...)
     } else {
         preds_forecast <- greybox::forecast(model, h = h_horizon, ...)$mean %>% as.vector()
     }

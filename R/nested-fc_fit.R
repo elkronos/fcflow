@@ -81,6 +81,7 @@ fc_nested_fit <- function(nested_data, ...,
 
     # Parallel or Sequential
     if ((control$cores > 1) && control$allow_par) {
+        model_list <- pin_models(model_list)
         ret <- fc_nested_fit_parallel(
             nested_data,
             model_list    = model_list,
@@ -125,6 +126,7 @@ fc_nested_fit_parallel <- function(nested_data,
     # One seed per id, drawn before the backend starts as in the sequential path
     seeds    <- draw_task_seeds(nrow(nested_data))
     rng_kind <- RNGkind()
+    fit_opts <- fit_options()
 
     # Parallel Detection
     is_par_setup <- foreach::getDoParWorkers() > 1
@@ -160,7 +162,7 @@ fc_nested_fit_parallel <- function(nested_data,
         .verbose            = FALSE
     ) %op% {
 
-        with_task_seed(seed, rng_kind = rng_kind, nested_fit_id(
+        with_task_seed(seed, rng_kind = rng_kind, options = fit_opts, nested_fit_id(
             x             = x,
             d             = d,
             id            = id,
@@ -228,7 +230,7 @@ fc_nested_fit_sequential <- function(nested_data,
 
         id <- nested_data[[id_text]][i]
 
-        if (control$verbose) cli::cli_alert_info(stringr::str_glue("[{i}/{n_ids}] Starting Model Table: ID {id}..."))
+        if (control$verbose) cli::cli_alert_info("[{i}/{n_ids}] Starting Model Table: ID {id}...")
 
         res <- with_task_seed(seeds[[i]], rng_kind = rng_kind, nested_fit_id(
             x             = nested_data$.splits[[i]],
@@ -244,7 +246,7 @@ fc_nested_fit_sequential <- function(nested_data,
 
         # Finish ----
 
-        if (control$verbose) cli::cli_alert_success(stringr::str_glue("[{i}/{n_ids}] Finished Model Table: ID {id}"))
+        if (control$verbose) cli::cli_alert_success("[{i}/{n_ids}] Finished Model Table: ID {id}")
         if (control$verbose) cat("\n")
 
         if (!control$verbose) cli::cli_progress_update(.envir = progress_env)
@@ -571,7 +573,8 @@ signal_nested_warnings <- function(warning_tbl) {
     what <- c(
         fc_forecast_dates          = "Forecasts are attached to the wrong dates, because dates are skipped, repeated or out of order.",
         fc_conformal_few_residuals = "Split conformal intervals cover less than requested, because there are too few test rows.",
-        fc_outcome_step_skipped    = "Predictions and actual values can be on different scales, because recipe steps with `skip = TRUE` transform the outcome."
+        fc_outcome_step_skipped    = "Predictions and actual values can be on different scales, because recipe steps with `skip = TRUE` transform the outcome.",
+        fc_outcome_scales          = "The models have the outcome on different scales, so their test metrics cannot be compared."
     )
     found <- intersect(names(what), warning_tbl$.class)
     if (length(found) > 0) {

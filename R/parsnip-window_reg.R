@@ -69,6 +69,11 @@
 #' 3. A time-based phrase, for example `"1 year"`, which gives 12 for monthly data.
 #'    `"yearly"`, `"weekly"` and `"daily"` also work.
 #'
+#' In panel data, a phrase counts the dates of all series together, as series with
+#' gaps complete each other. Monthly series are counted by month, also when some have the first
+#' and others the last day. Series on different days, such as Mondays and Tuesdays, are counted
+#' separately. One period applies to all series, so the model warns when these counts differ.
+#'
 #' __Regressors__
 #'
 #' These models are univariate. They ignore predictors other than the date and
@@ -246,7 +251,7 @@ translate.window_reg <- function(x, engine = x$engine, ...) {
         message("Used `engine = 'window_function'` for translation.")
         engine <- "window_function"
     }
-    x <- parsnip::translate.default(x, engine, ...)
+    x <- parsnip::translate.default(pin_spec_args(x), engine, ...)
 
     x
 }
@@ -313,7 +318,7 @@ window_function_fit_impl <- function(x, y, id = NULL,
         period = Inf
     } else {
         # A phrase such as "12 months" can give a median like 10.5 rows
-        period    <- round(parse_period_from_index(index_tbl, window_size))
+        period    <- round(parse_period(index_tbl, window_size, group = series_ids(predictor, id)))
     }
     idx_col   <- names(index_tbl)
     idx       <- timetk::tk_index(index_tbl)
@@ -376,7 +381,7 @@ window_function_fit_impl <- function(x, y, id = NULL,
     # Data - Start with index tbl and add .actual, .fitted, and .residuals columns
     # In-sample fitted value: the window function applied to the values before each row
     fitted_values <- baseline_window_fitted(
-        y, idx, id = id_tbl[[id]], window = period, fun = window_function, ...
+        y, idx, id = id_tbl[[id]], window = period, fun = window_function, fun_args = list(...)
     )
 
     data <- index_tbl %>%
@@ -408,6 +413,22 @@ window_function_fit_impl <- function(x, y, id = NULL,
         desc   = desc
     )
 
+}
+
+#' Fit function of the window_function engine
+#'
+#' Calls [window_function_fit_impl()]. The arguments of `window_function` come
+#' first, so that one named `w` or `i` does not match `window_size` or `id` by its
+#' first letters. `parsnip` leaves out arguments that are `NULL`.
+#'
+#' @inheritParams window_function_fit_impl
+#'
+#' @keywords internal
+#' @export
+window_function_fit <- function(x, y, ..., id = NULL, window_size = "all", window_function = NULL) {
+    window_function_fit_impl(
+        x, y, id = id, window_size = window_size, window_function = window_function, ...
+    )
 }
 
 #' @export

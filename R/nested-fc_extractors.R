@@ -47,7 +47,9 @@
 #' @export
 #' @rdname log_extractors
 extract_nested_test_accuracy <- function(object) {
-    logged_rows(object, "accuracy_tbl")
+    ret <- logged_rows(object, "accuracy_tbl")
+    if (is.null(ret)) return(NULL)
+    record_numeric_ids(ret, attr(object, "id"))
 }
 
 #' @export
@@ -107,7 +109,9 @@ extract_nested_warning_report <- function(object) {
 #' @export
 #' @rdname log_extractors
 extract_nested_best_model_report <- function(object) {
-    logged_rows(object, "best_selection_tbl")
+    ret <- logged_rows(object, "best_selection_tbl")
+    if (is.null(ret)) return(NULL)
+    record_numeric_ids(ret, attr(object, "id"))
 }
 
 #' @export

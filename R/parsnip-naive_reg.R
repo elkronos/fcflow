@@ -92,6 +92,11 @@
 #'
 #' A season is a whole number of observations, so fcflow rounds the period.
 #'
+#' In panel data, `"auto"` or a phrase counts the dates of all series together, as series with
+#' gaps complete each other. Monthly series are counted by month, also when some have the first
+#' and others the last day. Series on different days, such as Mondays and Tuesdays, are counted
+#' separately. One period applies to all series, so the model warns when these counts differ.
+#'
 #' __Regressors__
 #'
 #' These models are univariate. They ignore predictors other than the date and
@@ -222,7 +227,7 @@ translate.naive_reg <- function(x, engine = x$engine, ...) {
         message("Used `engine = 'naive'` for translation.")
         engine <- "naive"
     }
-    x <- parsnip::translate.default(x, engine, ...)
+    x <- parsnip::translate.default(pin_spec_args(x), engine, ...)
 
     x
 }
@@ -413,7 +418,7 @@ snaive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
     # INDEX & PERIOD
     # Determine Period, Index Col, and Index
     index_tbl <- parse_index_from_data(predictor)
-    period    <- parse_snaive_period(index_tbl, seasonal_period)
+    period    <- parse_snaive_period(index_tbl, seasonal_period, group = series_ids(predictor, id))
     idx_col   <- names(index_tbl)
     idx       <- timetk::tk_index(index_tbl)
     check_reserved_columns(id, c("value", ".last", ".slot"))
@@ -493,11 +498,11 @@ snaive_fit_impl <- function(x, y, id = NULL, seasonal_period = "auto", ...) {
 
 # The season is a whole number of rows. A period such as 52.18 is rounded, as
 # adam_reg() does.
-parse_snaive_period <- function(index_tbl, seasonal_period) {
+parse_snaive_period <- function(index_tbl, seasonal_period, group = NULL) {
 
     valid <- length(seasonal_period) == 1 && !is.na(seasonal_period)
     if (valid) {
-        period <- round(parse_period_from_index(index_tbl, seasonal_period))
+        period <- round(parse_period(index_tbl, seasonal_period, group))
         valid  <- is.finite(period) && period >= 1
     }
     if (!valid) {
@@ -563,6 +568,13 @@ predict.snaive_fit_impl <- function(object, new_data, ...) {
     snaive_predict_impl(object, new_data, ...)
 }
 
+
+# SERIES OF A PANEL ----
+
+# The series of each row, or NULL without a valid `id` column
+series_ids <- function(x, id) {
+    if (is.character(id) && length(id) == 1 && id %in% names(x)) x[[id]] else NULL
+}
 
 # RESERVED NAMES ----
 
@@ -679,6 +691,16 @@ baseline_seconds <- function(x) {
 
 # Whole time steps from `ref` to `idx`
 baseline_step_offset <- function(idx, ref, step) {
+    # New data can have date-times for a model of dates, or the other way round
+    if (!same_date_type(idx, ref)) {
+        dates <- comparable_dates(idx, ref)
+        # For steps of whole days, the time of day does not count
+        if (identical(step$unit, "months") || step$size >= 86400) {
+            dates <- lapply(dates, function(x) x - as.numeric(x) %% 1)
+        }
+        idx <- dates[[1]]
+        ref <- dates[[2]]
+    }
     if (identical(step$unit, "months")) {
         a <- as.POSIXlt(idx)
         b <- as.POSIXlt(ref)

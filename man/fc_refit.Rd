@@ -30,11 +30,35 @@ steps it was trained with. Refit on all your data before you forecast the future
 \itemize{
 \item \strong{Automated models} (e.g. "auto_arima") select their parameters again.
 \item \strong{Non-automated models} (e.g. "arima") keep the parameters you set.
+\item Arguments you set from a variable, as in \verb{for (p in 1:3) arima_reg(non_seasonal_ar = p)},
+keep the value they had when the model was trained. See the exception below.
 \item Workflows apply their preprocessing steps to the new data.
 }
 
+Other parsnip models that you trained with \code{fit()} do not store the value of a variable, only
+its name. \code{fc_refit()} takes the value from the trained engine object. Some engines do not keep
+every value there, for example \code{min_n} of "randomForest", \code{mtry}, \code{stop_iter}, \code{validation},
+\code{colsample_bytree} and a \code{params} list of "xgboost", \code{path_values} of "glmnet", and \code{rbf_sigma}, \code{degree} and
+\code{scale_factor} of "kernlab". The refit then uses what the variable holds at that time. The same
+applies to variables next to a data descriptor, as in \code{mtry = .cols() - k}, and to fcflow
+models that you trained with an earlier version of fcflow. If the variable can
+change, insert its value with \verb{!!}, as in \code{boost_tree(mtry = !!m)}.
+
+A trained fcflow model stores the values themselves, so a large object in an argument makes the
+saved model larger.
+
+Variables inside a formula, a recipe step such as \code{step_mutate()} or a function you pass as an
+argument are looked up again in each refit. So are variables inside a function that uses a data
+descriptor, as in \code{leaf <- function() .obs() \%/\% k} and \code{min_n = leaf()}.
+
+An engine argument can hold one value per training row, such as \code{case.weights} of "ranger". If
+you update its variable together with the data, so that both have another number of rows than in
+the training, the refit uses the updated values. If only the values of the variable changed, or
+only the data, the refit uses the values from the training. It warns if the variable changed.
+
 \code{fc_refit()} cannot refit models trained with \code{fit_xy()}. It refits parsnip models without
-their case weights, with a warning. To keep case weights, use a workflow with
+their case weights, with a warning if the fit shows that it had some (fits of
+"xgboost" do not). To keep case weights, use a workflow with
 \code{\link[workflows:add_case_weights]{workflows::add_case_weights()}}.
 
 \strong{Model Descriptions}

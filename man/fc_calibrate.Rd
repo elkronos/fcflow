@@ -28,7 +28,8 @@ fc_calibrate(
 See Calibrating on Resamples.
 }}
 
-\item{id}{The name of the column that identifies each time series, as a string.}
+\item{id}{The name of the column that identifies each time series, as a string.
+It cannot be named \code{.actual}, \code{.prediction} or \code{.residuals}.}
 
 \item{quiet}{Hide errors (\code{TRUE}, the default), or display them as they occur?}
 
@@ -65,6 +66,11 @@ also clean the test actuals, which makes accuracy and intervals look better than
 \code{fc_calibrate()} then warns, names the steps and counts the changed values. If it cannot
 compare the values with \code{new_data}, it warns that the steps can change them. Set
 \code{skip = TRUE} on these steps to clean only the training data.
+
+Each model is calibrated on the scale it was trained on. In a table with a model of the
+value and one with \code{step_log()} or the formula \code{log(value) ~ date}, the errors of the two
+cannot be compared. \code{\link[=fc_accuracy]{fc_accuracy()}}, \code{\link[=fc_forecast]{fc_forecast()}} and \code{\link[=fc_nested_select_best]{fc_nested_select_best()}} warn about
+models with different actual values for the same rows. They do not back-transform.
 
 With \code{id}, a model fails when the recipe removes or reorders rows and \code{fc_calibrate()} cannot
 match them to \code{new_data} (see Keep Data in \code{\link[=fc_forecast]{fc_forecast()}}).

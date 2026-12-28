@@ -175,6 +175,11 @@ factors, ordered factors and character columns to dummy variables.
 \item It leaves out date and date-time columns, and columns that are constant
 in the training data.
 \item The data you predict on must have the same regressor columns.
+\item It leaves out training rows with a missing regressor, with a warning. Their
+fitted values are \code{NA}. Rows between other rows still count as periods. When a
+regressor is missing at the same position of every season, such as each weekend, the
+outcome of these rows still sets the season. \code{fit()} with a formula drops the rows,
+and with them the periods.
 }
 
 For example, both of these calls use \code{month.lbl} as a regressor:

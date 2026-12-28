@@ -69,6 +69,11 @@ fc_fit_workflowset <- function(object, data, ..., control = control_fit_workflow
     # A workflow with tune() placeholders cannot be fitted
     check_workflowset_tune_args(object)
 
+    object$info <- purrr::map(object$info, function(info) {
+        info$workflow <- purrr::map(info$workflow, pin_model_args)
+        info
+    })
+
     # Parallel or Sequential
     if ((control$cores > 1) && control$allow_par) {
         models <- fc_fit_workflowset_parallel(object, data = data, control = control, ...)
@@ -200,7 +205,8 @@ fc_fit_workflowset_parallel <- function(object, data, control, ...) {
     # One seed per model, drawn before the backend starts as in the sequential path
     seeds    <- draw_task_seeds(length(.models))
     rng_kind <- RNGkind()
-    # foreach exports objects from this frame only, so bind the helper here
+    fit_opts <- fit_options()
+    # foreach exports objects from this frame only, so bind the helpers here
     with_task_seed     <- with_task_seed
     with_task_warnings <- with_task_warnings
 
@@ -238,7 +244,7 @@ fc_fit_workflowset_parallel <- function(object, data, control, ...) {
         # Take the workflow by name: the set's columns can be in any order
         mod <- this_model$info[[1]]$workflow[[1]]
 
-        mod <- with_task_warnings(with_task_seed(seed, rng_kind = rng_kind, safe_fit(mod, data)))
+        mod <- with_task_warnings(with_task_seed(seed, rng_kind = rng_kind, options = fit_opts, safe_fit(mod, data)))
 
         list(res = mod$result, err = mod$error, warnings = mod$warnings)
 

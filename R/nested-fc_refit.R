@@ -34,6 +34,10 @@ fc_nested_refit.fc_nested_tbl <- function(object, control = control_nested_refit
 
     # Parallel or Sequential
     if ((control$cores > 1) && control$allow_par) {
+        object$.model_tables <- purrr::map(object$.model_tables, function(tbl) {
+            if (!is.null(tbl)) tbl$.model <- pin_models(tbl$.model)
+            tbl
+        })
         ret <- fc_nested_refit_parallel(
             object        = object,
             control       = control
@@ -73,6 +77,7 @@ fc_nested_refit_parallel <- function(object, control) {
     # One seed per id, drawn before the backend starts as in the sequential path
     seeds    <- draw_task_seeds(nrow(object))
     rng_kind <- RNGkind()
+    fit_opts <- fit_options()
 
     # Parallel Detection
     is_par_setup <- foreach::getDoParWorkers() > 1
@@ -109,7 +114,7 @@ fc_nested_refit_parallel <- function(object, control) {
         .verbose            = FALSE
     ) %op% {
 
-        with_task_seed(seed, rng_kind = rng_kind, nested_refit_id(
+        with_task_seed(seed, rng_kind = rng_kind, options = fit_opts, nested_refit_id(
             x             = x,
             d             = d,
             f             = f,
@@ -170,7 +175,7 @@ fc_nested_refit_sequential <- function(object, control) {
 
         id <- object[[id_text]][i]
 
-        if (control$verbose) cli::cli_alert_info(stringr::str_glue("[{i}/{n_ids}] Starting Model Table: ID {id}..."))
+        if (control$verbose) cli::cli_alert_info("[{i}/{n_ids}] Starting Model Table: ID {id}...")
 
         res <- with_task_seed(seeds[[i]], rng_kind = rng_kind, nested_refit_id(
             x             = object$.model_tables[[i]],
@@ -186,7 +191,7 @@ fc_nested_refit_sequential <- function(object, control) {
 
         # Finish ----
 
-        if (control$verbose) cli::cli_alert_success(stringr::str_glue("[{i}/{n_ids}] Finished Model Table: ID {id}"))
+        if (control$verbose) cli::cli_alert_success("[{i}/{n_ids}] Finished Model Table: ID {id}")
         if (control$verbose) cat("\n")
 
         if (!control$verbose) cli::cli_progress_update(.envir = progress_env)

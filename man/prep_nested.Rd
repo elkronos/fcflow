@@ -64,12 +64,20 @@ training and testing rows.
 \subsection{Step 1: Extend the time series}{
 
 \code{extend_timeseries()} sorts the data by date and adds the future dates.
+They continue the step of the dates, also when some dates are missing. Dates without a
+regular step can continue with the median step, with a warning.
+Date-times that are a day or more apart keep the time of the day of the last one, or the
+most common time when only the last one has it.
 }
 
 \subsection{Step 2: Nest the time series}{
 
 \code{nest_timeseries()} moves the last \code{.length_future} rows of each series into
 \code{.future_data} and the rows before them into \code{.actual_data}.
+
+Both hold the rows of each series in date order. Sort the data by date yourself if it
+has date columns that do not have the same order, or dates in another class than a date
+or date-time.
 
 It warns in two cases:
 \itemize{

@@ -15,7 +15,8 @@ bake_xreg_recipe(recipe, new_data, format = c("tbl", "matrix"))
 
 \item{format}{One of:
 \itemize{
-\item \code{"tbl"} (default): Returns a tibble.
+\item \code{"tbl"} (default): Returns a tibble. A matrix column, such as \code{poly(x, 2)} in a
+formula, becomes one column per column of the matrix.
 \item \code{"matrix"}: Returns a matrix. Logical data become numeric, and a column named
 \code{drift} or \code{intercept} becomes \code{xreg_drift} or \code{xreg_intercept}, because ARIMA
 models reserve these names.

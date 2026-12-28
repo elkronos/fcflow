@@ -8,7 +8,8 @@ recursive(object, transform, train_tail, id = NULL, chunk_size = 1, ...)
 }
 \arguments{
 \item{object}{A fitted parsnip model (\code{model_fit}) or \code{workflow}. Fit a parsnip model with a
-formula: \code{recursive()} does not accept models from \code{fit_xy()}.}
+formula: \code{recursive()} does not accept models from \code{fit_xy()}. It also does not accept
+workflows with a tailor postprocessor.}
 
 \item{transform}{A function with one argument, \code{data}, that returns the data with the lags
 and other features (see Examples). \code{predict()} runs it after each step.
@@ -24,8 +25,12 @@ workers do not see a variable of your workspace, unless you copy it with
 }}
 
 \item{train_tail}{A tibble with the last rows of the training data. It must cover the
-longest lag or window of \code{transform}. With fewer rows, a rolling mean with
-\code{.partial = TRUE} or \code{na.rm = TRUE} uses too few values without a message.}
+longest lag or window of \code{transform}. With fewer rows, \code{predict()} warns when a model that
+accepts missing predictors used lags that are missing, but that more rows would fill in.
+A series that is too young for a lag gives no warning. \code{predict()} recognizes it by the lags
+in \code{new_data}, which are then missing from the first row on, so compute these from the whole
+series. A rolling mean with \code{.partial = TRUE} or \code{na.rm = TRUE} can use too few values
+without a message.}
 
 \item{id}{The name of the column that identifies each time series, as a string (e.g.
 \code{id = "id"}). Needed for panel data only.}
@@ -76,9 +81,15 @@ For several time series, set \code{id} to the name of the ID column, compute the
 \code{transform}, and create \code{train_tail} with \code{\link[=panel_tail]{panel_tail()}} instead of \code{\link[=tail]{tail()}}.
 
 \code{train_tail} needs the last rows of every \code{id} in \code{new_data}. For an \code{id} without rows, the
-predictions after its first chunk are usually \code{NA}, with a warning. \code{predict()} stops with
-an error when \code{train_tail} has no rows for any \code{id} and an \code{id} has more than \code{chunk_size}
-rows in \code{new_data}.
+predictions after its first chunk are usually \code{NA}, with a warning. Models that accept missing
+predictors return predictions, with a warning when they used lags that are missing because
+of the missing rows. \code{predict()} stops with an error when \code{train_tail} has no rows for any
+\code{id} and an \code{id} has more than \code{chunk_size} rows in \code{new_data}, and when an \code{id} in
+\code{new_data} is \code{NA}.
+
+A feature that combines several series, such as the lag of the total over all ids, is right
+only when \code{new_data} has the same dates for every \code{id} that the feature uses. When an \code{id} is
+absent from \code{new_data} or has fewer rows than others, the feature is wrong without a warning.
 
 \strong{Data Order}
 

@@ -256,6 +256,8 @@ update_fc_model.fc_tbl <- function(object, .model_id, .new_model) {
     row <- validate_single_model_id(object, .model_id)
 
     object$.model[[row]]    <- .new_model
+    # A factor has no level for the new description
+    object$.model_desc      <- as.character(object$.model_desc)
     object$.model_desc[row] <- get_model_description(.new_model)
 
     # The stored predictions and residuals belong to the replaced model. The
@@ -328,6 +330,8 @@ update_model_description.fc_tbl <- function(object, .model_id, .new_model_desc) 
         cli::cli_abort("{.arg .new_model_desc} must be a single description, not length {length(.new_model_desc)}.")
     }
 
+    # A factor has no level for the new description
+    object$.model_desc      <- as.character(object$.model_desc)
     object$.model_desc[row] <- as.character(.new_model_desc)
 
     object

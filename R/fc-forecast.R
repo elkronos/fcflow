@@ -20,6 +20,8 @@
 #'
 #'  - `TRUE`: one per model and series. Needs a table calibrated with
 #'    `fc_calibrate(id = ...)`. Without calibration, it has no effect.
+#'  An `id` that is named like a forecast column, such as `.index`, is called `data.index` in
+#'  the forecast.
 #' @param conf_method The interval method. One of:
 #'
 #'  - `conformal_default`: A normal approximation. Uses `qnorm()` with a standard deviation
@@ -76,6 +78,12 @@
 #'      They forecast its rows in order, as consecutive periods after their training data.
 #'      `fc_forecast()` warns when rows are on or before the last training date (as with an
 #'      rsample split made with `lag`), skip periods, or are out of date order.
+#'      When several training rows have the same date, rows with the last training date are not
+#'      counted, because they can be new, and repeated dates are not a problem. When a recipe or
+#'      formula gives them the same date, such as the first day of their month, the dates before it
+#'      are compared if they are known: not for a formula, nor for a recipe made with other data
+#'      than the model was trained on, nor for calibration data, which has the changed dates.
+#'      There is no warning when a step with `skip = TRUE` gives them the same date.
 #'      Some models need fewer checks: window and SNAIVE models sort the rows by date, SNAIVE
 #'      models that place seasons by calendar time count skipped periods, and models that
 #'      repeat one value (NAIVE, Croston, some window models) give it to every row.
@@ -155,6 +163,12 @@
 #' of the models before the refit. They can be too narrow for a trending series, or for a
 #' horizon longer than the calibration window. To update them, calibrate the refit models on
 #' data that the refit did not use.
+#'
+#' __Models on Different Scales__
+#'
+#' The forecasts are on the scale each model was trained on, and the actual rows on that of the
+#' first model. If a calibrated table has models with different transformations of the outcome,
+#' such as the value and `step_log()`, `fc_forecast()` warns. It does not back-transform.
 #'
 #' __Keep Data__
 #'
@@ -380,8 +394,8 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
     # only the arguments in use are evaluated.
     future_frame_args <- lapply(future_frame_dots(rlang::enquos(...), h = h), rlang::eval_tidy)
 
-    new_data    <- table_index_first(data$.model, new_data)
-    actual_data <- table_index_first(data$.model, actual_data)
+    new_data    <- table_index_first(data$.model, posixlt_to_posixct(new_data))
+    actual_data <- table_index_first(data$.model, posixlt_to_posixct(actual_data))
 
     # Forecasts, actual rows and calibration data are matched on .model_id
     dup_ids <- unique(data$.model_id[duplicated(data$.model_id)])
@@ -418,6 +432,7 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
             data$.calibration_data <- rep(list(latest_resample_window(data)), nrow(data))
         }
         if (!is.null(h)) {
+            data$.calibration_data <- purrr::map(data$.calibration_data, match_data_dates)
             data$.calibration_data <- fill_short_indexes(data$.model, data$.calibration_data, actual_data)
         }
     }
@@ -530,7 +545,9 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
             dplyr::select(-.nested.col)
     }
 
-    ret <- dplyr::bind_rows(ret_1, ret_2)
+    # Not with an empty table: bind_rows() then fills the columns with missing
+    # values, which fails for a yearmon or yearqtr index
+    ret <- if (nrow(data) > 1) dplyr::bind_rows(ret_1, ret_2) else ret_1
 
     # Workflow actuals come from the processed outcome: warn when recipe
     # steps cleaned it. Without arrange_index the actual rows are in the order
@@ -552,6 +569,18 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
         )
     }
 
+    if (all(c(".type", ".calibration_data") %in% names(object))) {
+        replaced <- is_replaced_model(object)
+        warn_outcome_scales(
+            object$.model[!replaced], object$.model_id[!replaced], object$.calibration_data[!replaced],
+            result = paste0(
+                "The forecasts of these models are on different scales",
+                if (!is.null(actual_data)) paste0(", and the actual rows are on the scale of model ", data$.model_id[actual_model_row]),
+                "."
+            )
+        )
+    }
+
     # ADD CONF INTERVALS ----
     ci_id_col <- NULL
     if (!is.null(conf_interval)) {
@@ -560,6 +589,20 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
 
             # Find the id column by name in the first calibrated model
             id_col <- find_calibration_id(data_calibration$.calibration_data)
+
+            # An id named like a forecast column has another name in the forecast
+            # rows: use that one for the calibration data as well
+            if (!is.null(id_col)) {
+                source_data <- new_data %||% purrr::detect(data$.calibration_data, is.data.frame)
+                kept_id     <- kept_column_name(id_col, kept_data_taken(source_data, actual_data))
+                if (kept_id != id_col) {
+                    data_calibration$.calibration_data <- purrr::map(data_calibration$.calibration_data, function(cal) {
+                        if (is.data.frame(cal)) names(cal)[names(cal) == id_col] <- kept_id
+                        cal
+                    })
+                    id_col <- kept_id
+                }
+            }
 
             # The prediction rows need id values. Actual rows can carry the id
             # when the forecast rows do not (for example with `h`).
@@ -772,7 +815,9 @@ inform_h_inside_data <- function(calibration_data, actual_data, refit_range) {
         "The refit data" = if (length(refit_range) == 2) refit_range[2] else NULL
     )
     later <- purrr::map_lgl(ends, function(x) {
-        !is.null(x) && identical(class(x), class(calib_end)) && isTRUE(x > calib_end)
+        if (is.null(x)) return(FALSE)
+        dates <- comparable_dates(x, calib_end)
+        same_date_type(dates[[1]], dates[[2]]) && isTRUE(dates[[1]] > dates[[2]])
     })
 
     if (any(later)) {
@@ -793,6 +838,8 @@ inform_h_inside_data <- function(calibration_data, actual_data, refit_range) {
 # Relabel actual rows bound by the first model
 label_actual_rows <- function(x) {
     if (".key" %in% names(x) && "actual" %in% x$.key) {
+        # ifelse() would take the codes of a factor
+        if (is.factor(x$.model_desc)) x$.model_desc <- as.character(x$.model_desc)
         if (is_tbl_df_class(x) && all(c(".model_desc", ".model_id") %in% names(x))) {
             is_actual     <- x$.key == "actual"
             x$.model_desc <- ifelse(is_actual, "ACTUAL", x$.model_desc)
@@ -898,7 +945,23 @@ safe_fc_forecast_map <- function(data, new_data = NULL, h = NULL, actual_data = 
         }
     )
 
-    failed    <- purrr::map_lgl(results, function(r) !is.null(r$error))
+    # Keep the errors so fc_forecast() can report them
+    failed <- purrr::map_lgl(results, function(r) !is.null(r$error))
+    errors <- tibble::tibble(
+        .model_id   = data$.model_id[failed],
+        .model_desc = data$.model_desc[failed],
+        .error_desc = purrr::map_chr(results[failed], function(r) {
+            msg <- cli::ansi_strip(conditionMessage(r$error))
+            gsub("\\s*\n\\s*", " ", msg)
+        })
+    )
+
+    # A failed model gets no row next to the forecasts of others: it has no
+    # index, and vctrs cannot make a missing yearmon or yearqtr
+    if (any(failed) && !all(failed)) {
+        data    <- data[!failed, ]
+        results <- results[!failed]
+    }
     forecasts <- purrr::map(results, "result")
 
     # Rows of each forecast after the model's columns, without the
@@ -913,15 +976,7 @@ safe_fc_forecast_map <- function(data, new_data = NULL, h = NULL, actual_data = 
             tidyr::unnest(cols = .nested.col)
     }
 
-    # Keep the errors so fc_forecast() can report them
-    attr(ret, "forecast_errors") <- tibble::tibble(
-        .model_id   = data$.model_id[failed],
-        .model_desc = data$.model_desc[failed],
-        .error_desc = purrr::map_chr(results[failed], function(r) {
-            msg <- cli::ansi_strip(conditionMessage(r$error))
-            gsub("\\s*\n\\s*", " ", msg)
-        })
-    )
+    attr(ret, "forecast_errors") <- errors
 
     ret
 }
@@ -944,6 +999,7 @@ safe_conf_interval_map <- function(data, data_calibration, conf_interval, conf_m
         conf_interval    = conf_interval,
         conf_method      = conf_method
     )
+    warn_no_interval_data(used_calibration, conf_method)
 
     # A forecast without rows: the former nest() and unnest() version returned
     # no .value column here, so fc_forecast() stops when it moves the
@@ -1044,6 +1100,10 @@ safe_conf_interval_map_by_id <- function(data, data_calibration, conf_interval, 
         labels        = paste0("model ", used$.model_id, " (", used[[id_col]], ")"),
         conf_interval = conf_interval,
         conf_method   = conf_method
+    )
+
+    warn_no_interval_data(
+        data_calibration[data_calibration$.model_id %in% pred_groups$.model_id, ], conf_method
     )
 
     # The join gives the keys the common type of both sides, as the former
@@ -1198,6 +1258,34 @@ warn_conf_interval_counts <- function(n_total, n_finite, labels, conf_interval, 
     invisible(NULL)
 }
 
+# Warn about calibrated models that cannot get intervals: those without calibration
+# rows, and with intervals by horizon those calibrated on one test set, in a table
+# where other models were calibrated on resamples. A failed calibration has its
+# own warning.
+warn_no_interval_data <- function(data_calibration, conf_method) {
+
+    cals      <- data_calibration$.calibration_data
+    n_rows    <- purrr::map_int(cals, function(cal) if (is.data.frame(cal)) nrow(cal) else NA_integer_)
+    empty     <- !is.na(n_rows) & n_rows == 0
+    one_set   <- conf_method == "normal_by_horizon" & !is.na(n_rows) & n_rows > 0 &
+        !purrr::map_lgl(cals, is_resampled_calibration)
+    model_ids <- function(which) paste("model", data_calibration$.model_id[which], collapse = ", ")
+
+    if (any(empty)) {
+        rlang::warn(c(
+            paste0("The calibration data has no rows, so intervals are NA for: ", model_ids(empty), "."),
+            i = "Give `fc_calibrate()` a test set with rows."
+        ), class = "fc_no_interval_data")
+    }
+    if (any(one_set)) {
+        rlang::warn(c(
+            paste0("`conf_method = \"normal_by_horizon\"` needs resamples, so intervals are NA for models calibrated on one test set: ", model_ids(one_set), "."),
+            i = "Calibrate all models on resamples, or use another `conf_method`."
+        ), class = "fc_no_interval_data")
+    }
+    invisible(NULL)
+}
+
 # Interval scale of one calibration set from its finite residuals. NULL when
 # the set gives no interval: its residuals could not be read (`residuals` is
 # NULL), or conformal_split has no residual.
@@ -1289,6 +1377,7 @@ table_index_name <- function(models, data) {
 }
 
 table_index <- function(models, data) {
+    data <- posixlt_to_posixct(data)
     name <- table_index_name(models, data)
     if (is.na(name)) timetk::tk_index(data) else data[[name]]
 }
@@ -1310,10 +1399,13 @@ model_date_columns <- function(object, idx_cols) {
         used <- c(used, names(fit_obj$fit$data)[1])
     }
     if (inherits(object, "workflow")) {
-        mld  <- get_workflow_mold(object)
-        used <- c(
+        mld   <- get_workflow_mold(object)
+        dates <- timetk::tk_get_timeseries_variables(mld$predictors)
+        # A recipe can give the date another name
+        used  <- c(
             used,
-            timetk::tk_get_timeseries_variables(mld$predictors),
+            stats::na.omit(date_origins(dates, mld$blueprint))[1],
+            dates,
             names(mld$blueprint$ptypes$predictors)
         )
     } else if (is.list(object$preproc)) {
@@ -1352,6 +1444,74 @@ model_index <- function(object, data) {
     if (is.na(name)) timetk::tk_index(data) else data[[name]]
 }
 
+# COMPARING DATES ----
+
+# TRUE when two indexes can be compared: both dates, both date-times, or both of
+# the same other class
+same_date_type <- function(x, y) {
+    (inherits(x, "Date") && inherits(y, "Date")) ||
+        (inherits(x, "POSIXct") && inherits(y, "POSIXct")) ||
+        identical(class(x), class(y))
+}
+
+# Two indexes in a form in which they can be compared. The same data can have
+# dates in one table and date-times in another, such as after reading a file.
+# R compares them as days with seconds or, with `%in%`, never finds a match. The
+# date-times of such a pair become dates. Other pairs are returned as they are.
+# A recipe or a model made with POSIXlt dates gives these back.
+comparable_dates <- function(x, y) {
+    x <- posixlt_to_posixct(x)
+    y <- posixlt_to_posixct(y)
+    if (inherits(x, "Date") && inherits(y, "POSIXct")) y <- times_as_dates(y)
+    if (inherits(y, "Date") && inherits(x, "POSIXct")) x <- times_as_dates(x)
+    list(x, y)
+}
+
+# match() for indexes. R matches dates as text, which leaves out the fraction.
+match_dates <- function(x, table) {
+    dates <- comparable_dates(x, table)
+    if (inherits(dates[[1]], "Date") && inherits(dates[[2]], "Date")) dates <- lapply(dates, as.numeric)
+    match(dates[[1]], dates[[2]])
+}
+
+# The time zone in which the date-times `x` are days. as.POSIXct(<Date>) gives the
+# start of the day in UTC, which can show as another time: date-times that all start
+# a day in UTC, and not all in their own time zone, are days in UTC.
+day_time_zone <- function(x) {
+    own <- attr(x, "tzone")[1] %||% ""
+    if (all(is_day_start(x, own), na.rm = TRUE)) return(own)
+    if (all(as.numeric(x) %% 86400 == 0, na.rm = TRUE)) "UTC" else own
+}
+
+# On some days the clocks skip midnight, so that the day starts at 01:00
+is_day_start <- function(x, tz) {
+    as.Date(as.POSIXlt(x - 1, tz = tz)) < as.Date(as.POSIXlt(x, tz = tz))
+}
+
+# Date-times as dates: the start of a day becomes that date, and a later time a
+# date with a fraction, which equals no whole date
+times_as_dates <- function(x) {
+    tz      <- day_time_zone(x)
+    time    <- as.POSIXlt(x, tz = tz)
+    seconds <- time$hour * 3600 + time$min * 60 + time$sec
+    as.Date(time) + ifelse(is_day_start(x, tz), 0, seconds / 86400)
+}
+
+# `x` with the type of `like`, for dates to add to those of `like`. NULL when
+# one of them has times that dates cannot hold, or the types cannot be compared.
+dates_like <- function(x, like) {
+    if (same_date_type(x, like)) return(x)
+    is_whole <- function(x) all(as.numeric(times_as_dates(x)) %% 1 == 0, na.rm = TRUE)
+    if (inherits(x, "POSIXct") && inherits(like, "Date")) {
+        return(if (is_whole(x)) times_as_dates(x))
+    }
+    if (!inherits(x, "Date") || !inherits(like, "POSIXct") || !is_whole(like)) return(NULL)
+    noon <- as.POSIXct(paste(x, "12:00:00"), tz = day_time_zone(like), format = "%Y-%m-%d %H:%M:%S")
+    out  <- lubridate::floor_date(noon, "day")
+    attr(out, "tzone") <- attr(like, "tzone")
+    out
+}
+
 # New data for `h`: the calibration data of a model, or else `actual_data`,
 # extended `h` periods.
 extend_by_h <- function(object, calibration_data, actual_data, h, ...) {
@@ -1387,6 +1547,89 @@ extend_by_h <- function(object, calibration_data, actual_data, h, ...) {
     )
 }
 
+# Calibration data holds the dates after the recipe. When the recipe changed them, such as
+# from UTC to local time, this keeps those of the data too, for `h` to extend: see
+# extend_data_dates(). `dates` are in the order of the sorted dates `seen` of the rows.
+keep_data_dates <- function(object, cal, data) {
+
+    if (!inherits(stored_blueprint(object), "recipe_blueprint") || nrow(cal) != nrow(data)) return(cal)
+    name <- model_index_name(object, data)
+    if (is.na(name)) return(cal)
+    dates <- sort(data[[name]])
+    seen  <- sort(cal[[1]])
+    if (length(dates) != nrow(cal) || length(seen) != nrow(cal) || anyDuplicated(dates)) return(cal)
+    if (same_date_type(dates, seen) && all(dates == seen)) return(cal)
+
+    attr(cal, "fc_data_dates") <- list(
+        name = name, dates = dates, seen = seen, earlier = earlier_data_dates(object, name, dates, seen)
+    )
+    cal
+}
+
+# A few dates do not show the frequency, so earlier ones of the training data are added.
+# The data of the recipe has them. It can be empty, and then the dates that the model was
+# fitted on, which are those after the recipe, show the steps.
+earlier_data_dates <- function(object, name, dates, seen) {
+
+    train <- posixlt_to_posixct(recipe_template(object)[[name]])
+    if (length(train) == 0 || !same_date_type(train, dates)) {
+        predictors <- get_workflow_mold(object)$predictors
+        shown      <- row_date_name(predictors)
+        if (is.na(shown)) return(NULL)
+        shown <- comparable_dates(predictors[[shown]], seen)
+        if (!same_date_type(shown[[1]], shown[[2]])) return(NULL)
+        steps <- as.numeric(shown[[1]]) - as.numeric(shown[[2]])[1]
+        if (inherits(shown[[1]], "Date") && inherits(dates, "POSIXct")) steps <- steps * 86400
+        if (inherits(shown[[1]], "POSIXct") && inherits(dates, "Date")) steps <- round(steps / 86400)
+        train <- dates[1] + steps
+    }
+    utils::tail(sort(unique(train[train < dates[1]])), 10)
+}
+
+# `cal` with the dates of the data for the rows that it still has. None when it has others.
+match_data_dates <- function(cal) {
+    if (!is.data.frame(cal)) return(cal)
+    stored <- attr(cal, "fc_data_dates", exact = TRUE)
+    if (is.null(stored)) return(cal)
+    rows <- sort(cal[[1]])
+    if (identical(rows, stored$seen)) return(cal)
+    kept <- if (same_date_type(rows, stored$seen) && all(rows %in% stored$seen)) stored$seen %in% rows
+    stored$seen  <- stored$seen[kept]
+    stored$dates <- stored$dates[kept]
+    attr(cal, "fc_data_dates") <- if (any(kept)) stored
+    cal
+}
+
+# `future` continues the dates of the calibration data, which went through the recipe. The
+# recipe gets them as well, and would then change them twice, or stop. This gives the dates
+# that continue those of the data instead (`stored`, from keep_data_dates()). NULL when the
+# recipe keeps the dates of `future`, such as the first of a month, or when the dates of
+# the data do not lead to later ones.
+extend_data_dates <- function(future, stored, blueprint, h, ...) {
+
+    after_recipe <- function(data) {
+        data[setdiff(names(blueprint$ptypes$outcomes), names(data))] <- 1000
+        predictors <- forge_again(data, blueprint)$predictors
+        name       <- if (is.data.frame(predictors)) row_date_name(predictors) else NA
+        dates      <- if (!is.na(name)) posixlt_to_posixct(predictors[[name]])
+        if (length(dates) > 0 && !anyNA(dates)) sort(dates)
+    }
+    dates <- after_recipe(future)
+    pair  <- comparable_dates(dates, future[[1]])
+    if (length(dates) == nrow(future) && all(pair[[1]] == pair[[2]])) return(NULL)
+
+    # c() keeps the time zone of the first dates only
+    index <- c(utils::tail(stored$earlier, max(0, 10 - length(stored$dates))), stored$dates)
+    attr(index, "tzone") <- attr(stored$dates, "tzone")
+    given <- tryCatch(
+        future_frame_h(tibble::tibble(!!stored$name := index), h, ...),
+        error = function(e) NULL
+    )
+    dates <- if (!is.null(given)) after_recipe(given)
+    pair  <- comparable_dates(dates, max(stored$seen))
+    if (length(dates) > 0 && pair[[1]][1] > pair[[2]]) given
+}
+
 # A test set of a few dates does not show the frequency of the series: a Friday
 # and a Monday look like steps of three days. Earlier dates of the training or
 # actual data fill it up to 10 dates, as origin_dates() does for resamples.
@@ -1394,7 +1637,7 @@ fill_short_index <- function(object, calibration_data, actual_data) {
 
     if (dplyr::is_grouped_df(calibration_data) || nrow(calibration_data) >= 10) return(calibration_data)
 
-    idx <- calibration_data[[1]]
+    idx <- posixlt_to_posixct(calibration_data[[1]])
     if (length(idx) == 0 || anyNA(idx)) return(calibration_data)
 
     fit_obj <- if (inherits(object, "workflow")) object$fit$fit else object
@@ -1405,9 +1648,11 @@ fill_short_index <- function(object, calibration_data, actual_data) {
     )
     for (data in sources) {
         if (!is.data.frame(data)) next
+        data <- posixlt_to_posixct(data)
         name <- model_index_name(object, data)
-        if (is.na(name) || !identical(class(data[[name]]), class(idx))) next
-        earlier <- sort(unique(data[[name]][data[[name]] < min(idx)]))
+        known <- if (!is.na(name)) dates_like(data[[name]], idx)
+        if (is.null(known)) next
+        earlier <- sort(unique(known[known < min(idx)]))
         if (length(earlier) == 0) next
         dates <- c(utils::tail(earlier, 10 - length(idx)), idx)
         # c() keeps the time zone of the first dates only
@@ -1435,72 +1680,274 @@ fill_short_indexes <- function(models, calibration_data, actual_data) {
             break
         }
     }
+    for (i in which(sizes(calibration_data) > 0)) {
+        attr(filled[[i]], "fc_data_dates") <- attr(calibration_data[[i]], "fc_data_dates", exact = TRUE)
+    }
     filled
 }
 
 # timetk::future_frame() guesses the step of the dates. For some series it gives
 # wrong dates without a warning: it continues dates every two months with every
 # three, repeats one date for steps of two weeks, and moves the ends of quarters by
-# a month. Dates with an exact step in days or months are counted here.
+# a month. Dates with an exact step, also when some of them are missing, are counted
+# here instead.
 #
 # It also counts in local clock time. When clocks go forward it
 # gives NA for the hour that does not exist, and when they go back it leaves out
-# the hour that occurs twice. A single series with a fixed step within the day
+# the hour that occurs twice. A series with a fixed step within the day
 # is counted in elapsed time instead.
 repair_future_dates <- function(data, value, ...) {
 
     name <- timetk::tk_get_timeseries_variables(data)[1]
     if (is.na(name) || !inherits(data[[name]], c("Date", "POSIXct")) || !name %in% names(value)) return(value)
 
-    if (...length() == 0 && !dplyr::is_grouped_df(data)) {
-        value[[name]] <- exact_future_dates(data[[name]], value[[name]])
+    groups <- dplyr::group_vars(data)
+    known  <- dplyr::ungroup(data)
+    series <- unique(known[groups])
+    rows   <- vctrs::vec_match(dplyr::ungroup(value)[groups], series)
+    known  <- split(known[[name]], vctrs::vec_match(known[groups], series))
+    dates  <- value[[name]]
+    status <- character()
+    for (key in names(known)) {
+        at          <- which(rows == as.integer(key))
+        fixed       <- series_future_dates(known[[key]], dates[at], list(...))
+        dates[at]   <- fixed$dates
+        status[key] <- fixed$status
     }
-    if (!inherits(data[[name]], "POSIXct")) return(value)
-    if (anyNA(value[[name]])) warn_missing_future_dates()
+    report_future_dates(status)
+    value[[name]] <- dates
+
+    if (inherits(dates, "POSIXct") && anyNA(dates)) warn_missing_future_dates()
     value
 }
 
-# `future`, counted after the dates `idx` when these have one step
-exact_future_dates <- function(idx, future) {
-    if (!inherits(idx, "POSIXct")) return(regular_future_dates(idx, future))
+# The dates `future` that timetk gives for a series with the dates `idx`, corrected.
+# `dots` is a list of the other arguments that timetk got. The status is "median"
+# when the dates have no exact step and timetk's are not valid, so that they are
+# counted with the median step, and "invalid" when they cannot be corrected.
+series_future_dates <- function(idx, future, dots = list()) {
 
-    future <- elapsed_future_dates(idx, future)
+    idx <- sort(unique(idx))
+    out <- function(dates, status = "ok") list(dates = dates, status = status)
+    edited <- skips_or_inserts(dots)
+    if (length(idx) < 2 || (length(future) == 0 && !edited)) return(out(future))
 
-    # Midnights, or another time of the day, are counted as days
+    # timetk uses the .inspect_* arguments for daily data only
+    typical <- stats::median(diff(as.numeric(idx))) / if (inherits(idx, "Date")) 1 else 86400
+    dots    <- dots[!vapply(dots, is.null, logical(1))]
+    counted <- length(dots) == 0 ||
+        (typical != 1 && all(names(dots) %in% c(".inspect_weekdays", ".inspect_months")))
+
+    # No date can be left when timetk repeats one that is skipped
+    missed  <- if (edited) dates_timetk_misses(idx, if (length(future) == 0) 10 else length(future), dots)
+    if (is.null(missed)) {
+        future   <- exact_future_dates(idx, future, counted)
+    } else if (is.null(missed$dates)) {
+        return(out(future, "invalid"))
+    } else {
+        future[] <- edit_dates(missed$dates, idx, dots)[seq_along(future)]
+    }
+
+    # Future dates never repeat, and are later than those of the series
+    given <- future[!is.na(future)]
+    if (!anyDuplicated(given) && all(given > idx[length(idx)])) return(out(future))
+    if (!counted) return(out(future, "invalid"))
+
+    last <- idx[length(idx)]
+    if (inherits(idx, "Date")) return(out(last + max(1, round(typical)) * seq_along(future), "median"))
+    if (is_daily_or_longer(idx)) {
+        days <- clock_day(last) + max(1, round(typical)) * seq_along(future)
+        return(out(at_clock_time(days, idx, future), "median"))
+    }
+    future[] <- last + typical * 86400 * seq_along(future)
+    out(future, "median")
+}
+
+skips_or_inserts <- function(dots) !is.null(dots$.skip_values) || !is.null(dots$.insert_values)
+
+# NULL when timetk continues the dates `idx` well for `n` rows, so that its dates are
+# also right with `.skip_values` and `.insert_values`. Otherwise a list with the exact
+# `dates`, before any are skipped, or an empty list when timetk repeats dates.
+dates_timetk_misses <- function(idx, n, dots) {
+    idx <- sort(unique(idx))
+    if (length(idx) < 2) return(NULL)
+    n      <- n + length(dots$.skip_values)
+    timetk <- suppressWarnings(suppressMessages(timetk::tk_make_future_timeseries(idx, length_out = n)))
+    fixed  <- series_future_dates(idx, timetk)
+    if (fixed$status != "ok" || anyDuplicated(timetk[!is.na(timetk)])) return(list())
+    if (!identical(as.numeric(fixed$dates), as.numeric(exact_future_dates(idx, timetk, counted = FALSE)))) fixed["dates"]
+}
+
+# How timetk is asked for the future dates of the series `idx`: the horizon `h`, and
+# `plain`, which is TRUE when it gets no `.skip_values` and `.insert_values`. It then
+# gives the right number of rows, and series_future_dates() uses these arguments.
+timetk_request <- function(idx, h, dots) {
+    h     <- exact_horizon(idx, h, dots)
+    plain <- skips_or_inserts(dots) && inherits(idx, c("Date", "POSIXct")) && is.numeric(h) && isTRUE(h >= 1) &&
+        !is.null(dates_timetk_misses(idx, h, dots)$dates)
+    list(h = h, plain = plain)
+}
+
+without_skips_or_inserts <- function(dots) dots[!names(dots) %in% c(".skip_values", ".insert_values")]
+
+# The future dates `dates` of the series `idx` without `.skip_values` and with
+# `.insert_values`. As in timetk, a skipped date stands for its month when the series
+# has one date a month or less.
+edit_dates <- function(dates, idx, dots) {
+    by_day  <- !inherits(idx, "POSIXct") || is_daily_or_longer(idx)
+    step    <- if (by_day) regular_step(if (inherits(idx, "POSIXct")) clock_day(idx) else idx)
+    monthly <- !is.null(step) && step$unit == "month" && length(step$days) == 1
+    key     <- function(x) {
+        if (is.character(x)) x <- as.Date(x)
+        if (!by_day) return(as.numeric(x))
+        if (inherits(x, "POSIXct") && inherits(idx, "POSIXct")) attr(x, "tzone") <- attr(idx, "tzone")
+        format(x, if (monthly) "%Y-%m" else "%Y-%m-%d")
+    }
+
+    if (!is.null(dots$.skip_values)) dates <- dates[!key(dates) %in% key(dots$.skip_values)]
+    insert <- dots$.insert_values
+    if (!is.null(insert)) {
+        if (is.character(insert)) insert <- as.Date(insert)
+        tzone <- attr(dates, "tzone")
+        dates <- sort(unique(c(dates, insert)))
+        attr(dates, "tzone") <- tzone
+    }
+    dates
+}
+
+# `ids` are the names of the series, in the order of `status`
+report_future_dates <- function(status, ids = NULL) {
+    shown <- function(which) {
+        if (is.null(ids)) return(NULL)
+        ids <- ids[status == which]
+        c(i = paste0("Series: ", paste(utils::head(ids, 10), collapse = ", "), if (length(ids) > 10) ", ...", "."))
+    }
+    if (any(status == "invalid")) {
+        rlang::abort(c(
+            "The future dates repeat, or are not after the last date of the series.",
+            shown("invalid"),
+            i = "`timetk::future_frame()` cannot continue these dates with `.skip_values` or `.insert_values`. Create the future dates yourself."
+        ), class = "fc_future_dates_invalid")
+    }
+    if (any(status == "median")) {
+        rlang::warn(c(
+            "The dates of the series have no regular step, so the future dates are only approximate.",
+            shown("median"),
+            i = "They continue with the median step. Create the future dates yourself if they should be others."
+        ), class = "fc_future_dates_irregular")
+    }
+}
+
+# `future`, counted after the dates `idx` when these have one step. With
+# `counted = FALSE`, only the time of the day is corrected.
+exact_future_dates <- function(idx, future, counted = TRUE) {
+    if (!inherits(idx, "POSIXct")) return(if (counted) regular_future_dates(idx, future) else future)
+
+    if (counted) {
+        future <- elapsed_future_dates(idx, future)
+        step   <- if (!has_one_clock_time(idx)) long_time_step(idx)
+        if (!is.null(step)) {
+            future[] <- count_times(step, length(future))
+            return(future)
+        }
+    }
+    if (!is_daily_or_longer(idx)) return(future)
+
+    # timetk continues these date-times with midnights, and gives NA for one that does
+    # not exist
+    given <- clock_day(future)
+    for (i in which(is.na(given))) {
+        before   <- if (i > 1) given[i - 1] else clock_day(idx[length(idx)])
+        given[i] <- before + max(1, round(stats::median(diff(as.numeric(idx))) / 86400))
+    }
+    days  <- if (counted) regular_future_dates(clock_day(idx), given) else given
+    out   <- at_clock_time(days, idx, future)
+    if (identical(as.numeric(out), as.numeric(future))) future else out
+}
+
+has_one_clock_time <- function(idx) {
     clock <- unique(format(idx, "%H:%M:%OS6"))
-    if (length(clock) != 1 || is.na(clock)) return(future)
-    tz     <- attr(idx, "tzone")[1] %||% ""
-    to_day <- function(x) as.Date(format(x, "%Y-%m-%d"))
-    days   <- to_day(future)
-    exact  <- regular_future_dates(to_day(idx), days)
-    if (identical(exact, days)) return(future)
-    out <- as.POSIXct(paste(exact, clock), tz = tz, format = "%Y-%m-%d %H:%M:%OS")
+    length(clock) == 1 && !is.na(clock)
+}
+
+# TRUE for date-times that are counted as days: their median step is a day or longer,
+# or they are all at one time of the day
+is_daily_or_longer <- function(idx) {
+    stats::median(diff(as.numeric(idx))) >= 86400 || has_one_clock_time(idx)
+}
+
+clock_day <- function(idx) as.Date(format(idx, "%Y-%m-%d"))
+
+# `days` at the time of the day of `idx`, with the time zone attribute of `future`.
+# This is the time of the last date, which can have changed with the clocks, or the
+# most common one when only the last date has it.
+at_clock_time <- function(days, idx, future) {
+    clock <- format(idx, "%H:%M:%OS6")
+    time  <- clock[length(clock)]
+    count <- table(clock)
+    if (count[[time]] == 1 && max(count) > 1) time <- names(count)[which.max(count)]
+
+    text <- ifelse(is.na(days), NA_character_, paste(days, time))
+    out  <- as.POSIXct(text, tz = attr(idx, "tzone")[1] %||% "", format = "%Y-%m-%d %H:%M:%OS")
     attr(out, "tzone") <- attr(future, "tzone")
     out
 }
 
+# The step of sorted dates from their differences, or NULL: all are the same, or
+# multiples of the smallest one because dates are missing. A single step is then the
+# most common difference, whatever share of the dates is missing.
+common_step <- function(differences) {
+    step  <- min(differences)
+    times <- differences / step
+    if (all(times == 1)) return(step)
+    if (length(times) < 3 || any(times != round(times))) return(NULL)
+    single <- sum(times == 1)
+    if (single >= 2 && single >= max(tabulate(times))) step
+}
+
 # The exact step of the dates `idx`, or NULL: a number of months between the same days
-# of the month (or its last ones), or the same number of days between four or more
-# dates
+# of the month (or its last ones), the same number of days between four or more
+# dates, or the same two or three days of every month. Dates can be missing. `typical`
+# is TRUE when it is also the median step, by which timetk goes.
 regular_step <- function(idx) {
 
     idx <- sort(unique(idx))
     n   <- length(idx)
     if (n < 2) return(NULL)
 
-    lt    <- as.POSIXlt(idx)
-    month <- lt$year * 12 + lt$mon
-    step  <- diff(month)
-    if (step[1] > 0 && all(step == step[1])) {
-        last <- days_in_month(month)
-        day  <- if (all(lt$mday == last)) 31 else max(lt$mday)
-        if (all(lt$mday == pmin(day, last))) {
-            return(list(unit = "month", step = step[1], day = day, last = month[n]))
-        }
+    # Days of the month, with 31 for the last one unless a day such as the 30th
+    # explains it
+    lt     <- as.POSIXlt(idx)
+    month  <- lt$year * 12 + lt$mon
+    last   <- days_in_month(month)
+    is_end <- lt$mday == last
+    days   <- sort(unique(lt$mday[!is_end]))
+    if (length(days) == 0 || any(lt$mday[is_end] != pmin(max(days), last[is_end]))) days <- c(days, 31)
+    k      <- length(days)
+
+    # Dates counted by month and day of the month
+    day_number <- ifelse(is_end, k, match(lt$mday, days))
+    number     <- month * k + day_number - 1
+    monthly    <- function(step) {
+        list(unit = "month", step = step, days = days, last = number[n], typical = stats::median(diff(number)) == step)
+    }
+    if (k == 1) {
+        step <- common_step(diff(number))
+        if (!is.null(step)) return(monthly(step))
     }
 
-    days <- as.numeric(diff(idx))
-    if (n >= 4 && all(days == days[1])) return(list(unit = "day", step = days[1], last = idx[n]))
+    # Days with gaps are often business days, which timetk continues
+    gaps <- as.numeric(diff(idx))
+    step <- if (n >= 4 || all(gaps == 1)) common_step(gaps)
+    if (!is.null(step) && (step > 1 || all(gaps == 1))) {
+        return(list(unit = "day", step = step, last = idx[n], typical = stats::median(gaps) == step))
+    }
+
+    # The day of a monthly series can move with the weekends, but then no month has two
+    # dates. A day that is missing in half of the months or more is an extra row.
+    count <- tabulate(day_number, k)
+    often <- count >= 2 & count > tabulate(number[1]:number[n] %% k + 1, k) / 2
+    if (k %in% 2:3 && anyDuplicated(month) && all(often) && identical(common_step(diff(number)), 1)) return(monthly(1))
     NULL
 }
 
@@ -1508,29 +1955,100 @@ regular_step <- function(idx) {
 month_start   <- function(month) as.Date(sprintf("%04d-%02d-01", 1900 + month %/% 12, month %% 12 + 1))
 days_in_month <- function(month) as.integer(month_start(month + 1) - month_start(month))
 
+# `n` dates after the last one, for a step of regular_step()
+count_dates <- function(step, n) {
+    number <- step$last + step$step * seq_len(n)
+    if (step$unit == "day") return(number)
+    k     <- length(step$days)
+    month <- number %/% k
+    month_start(month) + pmin(step$days[number %% k + 1], days_in_month(month)) - 1
+}
+
 # `future`, counted after the dates `idx` when these have an exact step
 regular_future_dates <- function(idx, future) {
     step <- regular_step(idx)
     if (is.null(step) || length(future) == 0) return(future)
-    if (step$unit == "day") return(step$last + step$step * seq_along(future))
-    month <- step$last + step$step * seq_along(future)
-    month_start(month) + pmin(step$day, days_in_month(month)) - 1
+    count_dates(step, length(future))
 }
+
+# The exact step in seconds of date-times at several times of the day, or NULL. timetk
+# continues them by days when their median step is a day or longer, such as 36 hours.
+# The step is in clock time, or else in elapsed time.
+long_time_step <- function(idx) {
+    idx <- sort(unique(idx))
+    if (length(idx) < 2 || stats::median(diff(as.numeric(idx))) < 86400) return(NULL)
+    for (clock in c(TRUE, FALSE)) {
+        times <- as.numeric(if (clock) lubridate::force_tz(idx, "UTC") else idx)
+        if (anyNA(times)) next
+        gaps  <- round(diff(times), 3)
+        if (min(gaps) <= 0) next
+        step  <- common_step(gaps)
+        # As in regular_step(), days with gaps are left to timetk. Steps shorter than
+        # half a day would mean that most dates are missing.
+        if (is.null(step) || step < 43200 || (step == 86400 && any(gaps != step))) next
+        return(list(step = step, clock = clock, last = idx[length(idx)]))
+    }
+    NULL
+}
+
+# `n` date-times after the last one, for a step of long_time_step()
+count_times <- function(step, n) {
+    elapsed <- step$last + step$step * seq_len(n)
+    if (!step$clock) return(elapsed)
+    tz  <- attr(step$last, "tzone")[1] %||% ""
+    out <- lubridate::force_tz(lubridate::force_tz(step$last, "UTC") + step$step * seq_len(n), tz)
+    # A clock time that does not exist
+    out[is.na(out)] <- elapsed[is.na(out)]
+    out
+}
+
+# The arguments of timetk::future_frame() that change the future dates
+future_date_args <- c(".inspect_weekdays", ".inspect_months", ".skip_values", ".insert_values")
 
 # The number of rows of a horizon given as text, such as "1 year". timetk counts them
 # with the step that it guesses, which is right for the common ones only.
-exact_horizon <- function(idx, h) {
+# `dots` as in series_future_dates().
+exact_horizon <- function(idx, h, dots = list()) {
     if (!rlang::is_string(h) || !inherits(idx, c("Date", "POSIXct"))) return(h)
-    idx  <- as.Date(format(idx[!is.na(idx)], "%Y-%m-%d"))
+    idx    <- idx[!is.na(idx)]
+    edited <- skips_or_inserts(dots)
+    end_after <- function(last) {
+        end <- tryCatch(seq(last, by = h, length.out = 2)[2], error = function(e) NULL)
+        # Texts such as "1 year 6 months"
+        if (is.null(end) && edited) end <- tryCatch(timetk::`%+time%`(last, h), error = function(e) NULL)
+        # Dates plus hours are date-times. timetk has an error for this horizon.
+        if (!is.null(end) && !is.na(end) && inherits(end, "Date") == inherits(last, "Date")) end
+    }
+
+    idx <- sort(unique(idx))
+    if (length(idx) < 2) return(h)
+    step <- if (inherits(idx, "POSIXct") && !has_one_clock_time(idx)) long_time_step(idx)
+    if (!is.null(step)) {
+        end <- end_after(step$last)
+        if (is.null(end)) return(h)
+        n <- ceiling(as.numeric(end - step$last, units = "secs") / step$step) + 1
+        times <- count_times(step, max(1, n))
+        return(max(1L, sum(edit_dates(times[times <= end], idx, dots) <= end)))
+    }
+
+    series <- idx
+    if (inherits(idx, "POSIXct")) {
+        if (!is_daily_or_longer(idx)) return(h)
+        idx <- clock_day(idx)
+    }
     step <- regular_step(idx)
-    if (is.null(step) || step$step %in% (if (step$unit == "day") c(1, 7) else c(1, 3, 12))) return(h)
+    if (is.null(step)) return(h)
+    common <- if (step$unit == "day") c(1, 7) else if (length(step$days) == 1) c(1, 3, 12)
+    if (!edited && step$typical && step$step %in% common) return(h)
     last <- max(idx)
-    end  <- tryCatch(seq(last, by = h, length.out = 2)[2], error = function(e) NULL)
-    if (is.null(end) || is.na(end)) return(h)
-    days <- if (step$unit == "day") step$step else 30 * step$step
-    dates <- regular_future_dates(idx, rep(last, ceiling(as.numeric(end - last) / days) + 1))
+    end  <- end_after(last)
+    if (is.null(end)) return(h)
+    days  <- if (step$unit == "day") step$step else 28 * step$step / length(step$days)
+    dates <- count_dates(step, max(1, ceiling(as.numeric(end - last) / days) + 1))
+    if (edited && is.null(dates_timetk_misses(series, length(dates), dots))) return(h)
     # The end of a month can be some days after the same day of an earlier one
-    max(1L, sum(dates <= end + if (step$unit == "month") 3 else 0))
+    end   <- end + if (step$unit == "month") 3 else 0
+    max(1L, sum(edit_dates(dates[dates <= end], series, dots) <= end))
 }
 
 # `future`, counted in elapsed time after the dates `idx` when these have one
@@ -1561,9 +2079,24 @@ warn_missing_future_dates <- function() {
 # column name and values. Other future_frame() arguments skip the reuse.
 future_frame_h <- function(data, h, ...) {
 
-    if (is.character(h) && ...length() == 0 && !dplyr::is_grouped_df(data)) {
+    # The calibration data of a table from an older version can have POSIXlt dates
+    data <- posixlt_to_posixct(data)
+    dots   <- list(...)
+    edited <- skips_or_inserts(dots)
+    if (edited && dplyr::is_grouped_df(data)) {
+        # Each series on its own, as in timetk
+        groups <- dplyr::group_vars(data)
+        out    <- tidyr::nest(dplyr::ungroup(data), .future = -dplyr::all_of(groups))
+        out$.future <- lapply(out$.future, future_frame_h, h = h, ...)
+        return(dplyr::group_by(tidyr::unnest(out, ".future"), dplyr::across(dplyr::all_of(groups))))
+    }
+    if ((is.character(h) || edited) && !dplyr::is_grouped_df(data) && all(names(dots) %in% future_date_args)) {
         name <- timetk::tk_get_timeseries_variables(data)[1]
-        if (!is.na(name)) h <- exact_horizon(data[[name]], h)
+        if (!is.na(name)) {
+            request <- timetk_request(data[[name]], h, dots)
+            h       <- request$h
+            if (request$plain) dots <- without_skips_or_inserts(dots)
+        }
     }
 
     cache    <- future_frame_cache$entries
@@ -1571,7 +2104,7 @@ future_frame_h <- function(data, h, ...) {
     date_col <- if (reusable) timetk::tk_get_timeseries_variables(data)[1] else NA_character_
 
     if (is.na(date_col)) {
-        return(repair_future_dates(data, suppressMessages(timetk::future_frame(data, .length_out = h, ...)), ...))
+        return(repair_future_dates(data, suppressMessages(rlang::inject(timetk::future_frame(data, .length_out = h, !!!dots))), ...))
     }
 
     key <- list(date_col, data[[date_col]], h)
@@ -1709,8 +2242,14 @@ fc_model_forecast.model_fit <- function(object, calibration_data, new_data = NUL
             dplyr::rename(.index = !! rlang::sym(nms_time_stamp_predictors))
     }
 
-    # Single-series bridges ignore the dates of new_data
-    warn_positional_bridge_dates(object, time_stamp_predictors_tbl$.index)
+    # Single-series bridges ignore the dates of new_data. They stored the date
+    # that the formula gave them, such as floor_date(date, "month").
+    model_dates <- formula_dates(object, new_data)
+    if (is.null(model_dates)) {
+        warn_positional_bridge_dates(object, time_stamp_predictors_tbl$.index)
+    } else {
+        warn_positional_bridge_dates(object, model_dates, raw = list(new = time_stamp_predictors_tbl$.index))
+    }
 
     # PREDICTIONS ----
 
@@ -1774,9 +2313,6 @@ fc_model_forecast.model_fit <- function(object, calibration_data, new_data = NUL
             idx        <- model_index(object, actual_data)
             target_sym <- rlang::sym(nm_target)
 
-            # Set ID & Index
-            actual_data <- add_actual_key_index(actual_data, idx)
-
             # Common for Data.Frame Style - Apply transformation to target variable if needed
             # If preproc, rename first variable the target name
             pp_names <- names(object$preproc)
@@ -1809,6 +2345,14 @@ fc_model_forecast.model_fit <- function(object, calibration_data, new_data = NUL
                     warning(call. = FALSE, paste0("Cannot determine if transformation is required on 'actual_data'"))
                 }
             }
+
+            # Set ID & Index. The outcome can have the name of one of them.
+            if (nm_target %in% c(".key", ".index")) {
+                actual_data[[outcome_alias]] <- actual_data[[nm_target]]
+                nm_target  <- outcome_alias
+                target_sym <- rlang::sym(nm_target)
+            }
+            actual_data <- add_actual_key_index(actual_data, idx)
 
             # Columns of actual_data named like the prediction columns would
             # replace the actual values (.pred) or clash with the predictions
@@ -1956,6 +2500,14 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
     if (!is.null(h)) {
         new_data   <- extend_by_h(object, calibration_data, actual_data, h, ...)
         h_provided <- TRUE
+        # These dates continue the ones in the calibration data
+        calib_provided <- is.data.frame(calibration_data)
+        stored <- attr(calibration_data, "fc_data_dates", exact = TRUE)
+        given  <- if (!is.null(stored)) extend_data_dates(new_data, stored, mld$blueprint, h, ...)
+        if (!is.null(given)) {
+            new_data       <- given
+            calib_provided <- FALSE
+        }
     }
 
     # For combining new data
@@ -1965,7 +2517,7 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
     # Calibration passes the same data as new_data and actual_data. Then the
     # forge of new_data (with its own outcome, no placeholder) also serves
     # the actual rows.
-    y_var <- names(mld$outcomes)
+    y_var <- names(mld$blueprint$ptypes$outcomes)
     actual_is_new_data <- !is.null(actual_data) && bind_actual &&
         all(y_var %in% names(new_data)) && identical(actual_data, new_data)
 
@@ -1978,6 +2530,14 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
     new_data_forged <- predicted$new_data_forged
     row_map         <- predicted$row_map
     data_formatted  <- predicted$data_formatted
+
+    if (keep_data && is.null(row_map)) {
+        rlang::abort(c(
+            "`keep_data = TRUE` could not match the forecast rows to the rows of `new_data`.",
+            i = "The recipe removed, added or reordered rows of `new_data`, and they could not be matched by their missing values, by date or by row number.",
+            i = "Use `keep_data = FALSE`, or remove rows with missing values from `new_data`."
+        ), class = "fc_keep_data_unmatched")
+    }
 
     # A recipe that draws random numbers (step_shuffle(), or step_sample()
     # with skip = FALSE) gives other rows on each forge, so its forge is not
@@ -2006,6 +2566,7 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
         }
 
         actual_data_forged <- check_forged_outcome(actual_data_forged, actual_data, mld)
+        actual_data_forged$outcomes <- rename_reserved_outcome(actual_data_forged$outcomes)
 
         # The usual shapes are bound with vctrs (see bind_actual_values()).
         # The dates are then needed first; binding these shapes with the
@@ -2042,24 +2603,43 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
             } else {
                 forged_row_map(
                     actual_data, actual_data_forged$predictors,
-                    timetk::tk_get_timeseries_variables(actual_data_forged$predictors)[1],
+                    row_date_name(actual_data_forged$predictors),
                     mld$blueprint
                 )
             }
-            if (is.null(actual_map)) actual_map <- seq_len(nrow_before)
 
-            if (vctrs_bind) {
+            # A recipe can change the dates of rows that it leaves in place
+            if (is.null(actual_map) && rows_stay_in_place(actual_data, actual_data_forged$predictors, mld$blueprint)) {
+                actual_map <- seq_len(nrow_before)
+            }
+
+            # Rows that cannot be matched take the date they still have as a
+            # predictor, as the prediction rows do. Without one, or when their
+            # columns are kept, they are left out as below: a position says
+            # nothing about their date.
+            actual_index <- NULL
+            if (!is.null(actual_map)) {
+                actual_index <- idx_actual[actual_map]
+                actual_data_unprocessed <- actual_data_unprocessed[actual_map, , drop = FALSE]
+            } else if (!keep_data) {
+                actual_date  <- row_date_name(actual_data_forged$predictors)
+                actual_index <- if (!is.na(actual_date)) posixlt_to_posixct(actual_data_forged$predictors[[actual_date]])
+            }
+
+            if (is.null(actual_index)) {
+                warn_actual_not_reconciled()
+                actual_data_prepped <- NULL
+            } else if (vctrs_bind) {
                 data_formatted <- bind_actual_values(
                     data_formatted,
                     actual_value = actual_data_forged$outcomes[[1]],
-                    actual_index = idx_actual[actual_map]
+                    actual_index = actual_index
                 )
                 actual_data_prepped <- NULL
             } else {
                 actual_data_prepped <- actual_data_prepped %>%
-                    dplyr::mutate(.index = .env$idx_actual[.env$actual_map])
+                    dplyr::mutate(.index = .env$actual_index)
             }
-            actual_data_unprocessed <- actual_data_unprocessed[actual_map, , drop = FALSE]
 
         } else if (nrow_after < nrow_before) {
             # message(stringr::str_glue("Transformations are resulting in a reduced number of rows in actual data.
@@ -2070,7 +2650,7 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
             # - Most likely cause is NA's being dropped by step_naomit()
 
             actual_data_fill_missing <- actual_data %>%
-                tidyr::fill(dplyr::everything(), -names(actual_data_forged$outcomes), .direction = c("downup"))
+                tidyr::fill(dplyr::everything(), -dplyr::any_of(names(mld$blueprint$ptypes$outcomes)), .direction = c("downup"))
 
             actual_data_reconcile_forged <- hardhat::forge(
                 new_data = actual_data_fill_missing,
@@ -2078,7 +2658,11 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
                 outcomes = TRUE
             )
 
-            actual_data_reconcile_prepped <- actual_data_reconcile_forged$outcomes %>%
+            actual_data_reconcile_forged <- check_forged_outcome(
+                actual_data_reconcile_forged, actual_data_fill_missing, mld
+            )
+
+            actual_data_reconcile_prepped <- rename_reserved_outcome(actual_data_reconcile_forged$outcomes) %>%
                 dplyr::bind_cols(drop_reserved_predictors(actual_data_reconcile_forged$predictors)) %>%
                 dplyr::mutate(.key = "actual")
 
@@ -2088,7 +2672,7 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
                 # Rows can come back reordered as well (step_arrange)
                 actual_map <- forged_row_map(
                     actual_data_fill_missing, actual_data_reconcile_forged$predictors,
-                    timetk::tk_get_timeseries_variables(actual_data_reconcile_forged$predictors)[1],
+                    row_date_name(actual_data_reconcile_forged$predictors),
                     mld$blueprint
                 )
             }
@@ -2100,7 +2684,7 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
                 actual_data_unprocessed <- actual_data_unprocessed[actual_map, , drop = FALSE]
 
             } else {
-                rlang::warn("Could not reconcile actual data. To reconcile, please remove actual data from fc_forecast() and add manually using bind_rows().")
+                warn_actual_not_reconciled()
                 actual_data_prepped <- NULL
             }
 
@@ -2152,14 +2736,6 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
         # Renamed columns get the same names in the actual and prediction rows
         kept_taken <- kept_data_taken(new_data_unprocessed, actual_data_unprocessed)
 
-        if (is.null(row_map)) {
-            rlang::abort(c(
-                "`keep_data = TRUE` could not match the forecast rows to the rows of `new_data`.",
-                i = "The recipe removed, added or reordered rows of `new_data`, and they could not be matched by their missing values, by date or by row number.",
-                i = "Use `keep_data = FALSE`, or remove rows with missing values from `new_data`."
-            ), class = "fc_keep_data_unmatched")
-        }
-
         if (!is.null(actual_data) && bind_actual) {
             act_rows <- ret %>%
                 dplyr::dplyr_row_slice(which(ret$.key == "actual"))
@@ -2181,9 +2757,9 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
     if (arrange_index) {
         ret <- ret %>%
             dplyr::arrange(.key, .index)
-    } else if (!is.null(actual_map) && !is.null(row_map) && length(actual_map) != length(row_map)) {
-        # The recipe dropped rows of new_data. fc_calibrate() pairs the actual
-        # and prediction rows with these maps.
+    } else if (!is.null(actual_map) && !is.null(row_map) && !identical(actual_map, row_map)) {
+        # The recipe dropped rows of new_data, or drew them in another order.
+        # fc_calibrate() pairs the actual and prediction rows with these maps.
         attr(ret, "fc_row_maps") <- list(actual = actual_map, prediction = row_map)
     }
 
@@ -2207,13 +2783,18 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
     # Issue - Forge processes all recipe steps at once, so need to have outcomes
     # Reference: https://tidymodels.github.io/hardhat/articles/forge.html
 
-    # Prep for Forge (Assign dummy y_var if needed)
-    y_var <- names(mld$outcomes)
-    outcome_placeholder <- !any(y_var %in% names(new_data))
+    # Prep for Forge (Assign dummy y_var if needed). These are the columns of the data:
+    # the outcome of log(value) ~ date is named "log(value)", but needs `value`.
+    y_var <- setdiff(names(mld$blueprint$ptypes$outcomes), names(new_data))
+    outcome_placeholder <- length(y_var) > 0
 
     if (outcome_placeholder) {
         new_data[,y_var] <- 1000
     }
+
+    # A formula computes its predictors without the outcome, whose transformation
+    # may not take the placeholder. A recipe needs the outcome.
+    forge_outcomes <- !outcome_placeholder || !inherits(mld$blueprint, "formula_blueprint")
 
     # Apply forge just to get predictors. The handlers only note whether the
     # forge warned or sent a message; the condition goes on to the caller.
@@ -2221,7 +2802,7 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
     forge_signalled <- FALSE
     new_data_forged <- withCallingHandlers(
         tryCatch({
-            hardhat::forge(new_data, mld$blueprint, outcomes = TRUE)
+            hardhat::forge(new_data, mld$blueprint, outcomes = forge_outcomes)
         }, error = function(e) {
             if (any(c(h_provided, calib_provided))) {
                 # Most likely issue: need to provide external regressors
@@ -2239,14 +2820,22 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
 
     forge_used_rng <- !identical(get0(".Random.seed", envir = globalenv(), inherits = FALSE), seed_before)
 
+    # Without this the model would be missing from the forecast without a word
+    if (nrow(new_data_forged$predictors) == 0 && nrow(new_data) > 0) {
+        rlang::abort(c(
+            paste0("The recipe removed every row of `new_data` (", nrow(new_data), "), so there is nothing to predict."),
+            i = "A step such as `step_naomit()` or `step_filter()` with `skip = FALSE` also runs on new data. Impute missing values, or set `skip = TRUE`."
+        ), class = "fc_all_rows_removed", call = call)
+    }
+
     # Predictors computed from the placeholder outcome are not valid
     if (outcome_placeholder) {
-        abort_if_predictors_use_outcome(new_data, mld$blueprint, new_data_forged$predictors, y_var)
+        abort_if_predictors_use_outcome(new_data, mld$blueprint, new_data_forged$predictors, y_var, forge_outcomes)
     }
 
     # TIMESTAMP + PREDICTORS
 
-    nms_time_stamp_predictors <- timetk::tk_get_timeseries_variables(new_data_forged$predictors)[1]
+    nms_time_stamp_predictors <- row_date_name(new_data_forged$predictors)
 
     # Row of new_data behind each forged row (NULL if unknown). Recipes can
     # drop rows (step_naomit) or reorder them (step_arrange).
@@ -2257,7 +2846,7 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
     if (!is.na(nms_time_stamp_predictors)) {
         if (predictors_tbl_df) {
             time_stamp_predictors_tbl <- tibble::new_tibble(
-                list(.index = new_data_forged$predictors[[nms_time_stamp_predictors]]),
+                list(.index = posixlt_to_posixct(new_data_forged$predictors[[nms_time_stamp_predictors]])),
                 nrow = nrow(new_data_forged$predictors)
             )
         } else {
@@ -2270,7 +2859,7 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
         idx <- model_index(object, new_data)
 
         if (is.null(row_map)) {
-            cli::cli_abort("Problem occurred combining processed data with timestamps. Most likely cause is rows being added, removed or reordered during preprocessing. Try imputing missing values to retain the full number of rows.", call = call)
+            abort_unmatched_rows(call)
         }
 
         # The predictors go next to the predictions, without those named
@@ -2290,6 +2879,8 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
     id <- object$fit$fit$spec$id
     df_id <- NULL
     if (!is.null(id)) {
+        # The ids that a recipe dummied are attached to the forged rows
+        if (is.null(row_map) && !id %in% names(new_data_forged$predictors)) abort_unmatched_rows(call)
         df_id = new_data %>% dplyr::select(dplyr::all_of(id))
         if (!is.null(row_map)) df_id <- df_id[row_map, , drop = FALSE]
     }
@@ -2336,14 +2927,23 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
     # Recursive models compute lags from the raw rows and forge each chunk
     raw <- NULL
     if (inherits(fit, recursive_classes)) {
+        # `transform` must not take lags from the placeholder of `value` when the
+        # recursion fills in "log(value)"
+        forge_input[setdiff(y_var, fit$spec$y_var)] <- NA_real_
         raw <- recursive_raw_data(
             forge_input, forged$predictors, mld$blueprint,
-            y_var = fit$spec$y_var, outcomes = TRUE, row_map = row_map
+            y_var = fit$spec$y_var, outcomes = forge_outcomes, row_map = row_map
         )
     }
 
     # Single-series bridges ignore the dates of new_data
-    warn_positional_bridge_dates(fit, time_stamp_predictors_tbl$.index)
+    warn_positional_bridge_dates(
+        fit,
+        time_stamp_predictors_tbl$.index,
+        raw = dates_before_recipe(
+            object, new_data_unprocessed, row_map, nms_time_stamp_predictors, calibrated = calib_provided
+        )
+    )
 
     # PREDICT
     # Recursive models check the date order on the raw new_data, because the
@@ -2374,6 +2974,14 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
 
 # FORECAST ROW HELPERS ----
 
+warn_actual_not_reconciled <- function() {
+    rlang::warn("Could not reconcile actual data. To reconcile, please remove actual data from fc_forecast() and add manually using bind_rows().")
+}
+
+abort_unmatched_rows <- function(call) {
+    cli::cli_abort("Problem occurred combining processed data with timestamps. Most likely cause is rows being added, removed or reordered during preprocessing. Try imputing missing values to retain the full number of rows.", call = call)
+}
+
 # Forged predictors without the columns named like the prediction columns
 # (.pred, .pred_res) or the row key (.key). The actual and prediction rows of
 # a workflow hold the predictors next to these columns. A predictor named
@@ -2387,6 +2995,26 @@ drop_reserved_predictors <- function(predictors) {
     predictors[setdiff(names(predictors), reserved)]
 }
 
+# The name for an outcome that is named like the row key or the index of the
+# forecast rows, which would take the place of the actual values
+outcome_alias <- "..fc_outcome"
+
+rename_reserved_outcome <- function(outcomes) {
+    names(outcomes)[names(outcomes) %in% c(".key", ".index")] <- outcome_alias
+    outcomes
+}
+
+# Some engines leave out rows with missing predictors, such as the support
+# vector machines of kernlab. It is not known which rows the others belong to,
+# and a single prediction would be repeated for all rows.
+check_prediction_count <- function(n_pred, n_rows) {
+    if (n_pred == n_rows) return(invisible(NULL))
+    rlang::abort(c(
+        paste0("The model returned predictions for ", n_pred, " of ", n_rows, " rows."),
+        i = "Some engines leave out rows with missing predictors. Impute the missing values, or remove these rows from `new_data`."
+    ), class = "fc_prediction_count", call = NULL)
+}
+
 # The prediction rows that fc_model_forecast() makes with
 #   predictions %>%
 #       dplyr::bind_cols(time_stamp_tbl) %>%
@@ -2396,6 +3024,8 @@ drop_reserved_predictors <- function(predictors) {
 # predictor, the processed predictors and `.index`) with as many rows and no
 # column that bind_cols() would rename. Other shapes use these verbs.
 prediction_rows <- function(predictions, time_stamp_tbl) {
+
+    check_prediction_count(nrow(predictions), nrow(time_stamp_tbl))
 
     ts_names <- names(time_stamp_tbl)
     simple <- is_plain_tibble(predictions) &&
@@ -2499,21 +3129,20 @@ transform_outcome <- function(form, data, y_var, trained = NULL) {
     drop_estimated_outcome(evaluate(data), evaluate, data, y_var, lhs, trained)
 }
 
-# The same check for the outcome of a workflow with a formula, which hardhat
-# computes from the new data. Recipes keep their trained parameters.
+# The same check for the outcome of a workflow, which hardhat computes from the
+# new data: the left-hand side of a formula, or the steps of a recipe.
 check_forged_outcome <- function(forged, data, mld) {
 
     blueprint <- mld$blueprint
-    if (!inherits(blueprint, "formula_blueprint") || length(forged$outcomes) != 1) return(forged)
+    if (length(forged$outcomes) != 1) return(forged)
+    if (inherits(blueprint$recipe, "recipe")) return(check_baked_outcome(forged, data, mld))
+    if (!inherits(blueprint, "formula_blueprint")) return(forged)
     lhs   <- rlang::f_lhs(blueprint$formula)
     y_var <- intersect(all.vars(lhs), names(data))
     if (!is.call(lhs) || length(y_var) == 0) return(forged)
 
     # The check changes the outcome to values that need not be whole numbers
-    ptypes <- blueprint$ptypes$outcomes
-    is_int <- vapply(ptypes, function(x) is.integer(x) && !is.object(x), logical(1))
-    ptypes[is_int] <- lapply(ptypes[is_int], as.double)
-    blueprint$ptypes$outcomes <- ptypes
+    blueprint$ptypes$outcomes <- double_ptypes(blueprint$ptypes$outcomes)
 
     forged$outcomes[[1]] <- drop_estimated_outcome(
         forged$outcomes[[1]],
@@ -2521,6 +3150,97 @@ check_forged_outcome <- function(forged, data, mld) {
         data = data, y_var = y_var[1], lhs = lhs, trained = mld$outcomes[[1]]
     )
     forged
+}
+
+# Steps such as step_normalize() keep the values they estimated from the
+# training data. step_mutate() evaluates its expressions again, so
+# value / max(value) puts new data on another scale than the predictions.
+# The outcome is checked with the whole recipe, because one step can compute
+# the maximum and the next one divide by it.
+check_baked_outcome <- function(forged, data, mld) {
+
+    blueprint <- mld$blueprint
+    steps     <- blueprint$recipe$steps
+    y_var     <- intersect(names(blueprint$ptypes$outcomes), names(data))
+    outcome   <- forged$outcomes[[1]]
+    n         <- nrow(data)
+    if (length(y_var) != 1 || n == 0 || length(outcome) != n || !is.numeric(outcome)) return(forged)
+
+    sets_outcome <- purrr::map_lgl(steps, can_estimate_outcome, y_var = c(y_var, names(forged$outcomes)))
+    # The scale is the one of the training data when all training values are there
+    if (!any(sets_outcome) || same_values(outcome, data[[y_var]]) ||
+        !has_other_values(mld$outcomes[[1]], outcome)) {
+        return(forged)
+    }
+
+    # Cleaned values have their own warning (see warn_outcome_cleaning_steps()),
+    # and steps that drop or sort rows do not change the scale
+    blueprint$recipe$steps <- purrr::map(steps, function(step) {
+        if (is_row_order_step(step) || inherits(step, c("step_naomit", "step_filter")) || cleans_outcome(step, y_var)) {
+            step$skip <- TRUE
+        }
+        step
+    })
+    blueprint$ptypes$outcomes   <- double_ptypes(blueprint$ptypes$outcomes)
+    blueprint$ptypes$predictors <- double_ptypes(blueprint$ptypes$predictors)
+
+    evaluate <- function(d) forge_again(d, blueprint)$outcomes[[1]]
+    values   <- evaluate(data)
+    if (!is.numeric(values) || length(values) != n) return(forged)
+
+    lambda <- purrr::map_lgl(steps[sets_outcome], step_estimates_lambda, y_var = c(y_var, names(forged$outcomes)))
+    vars <- c(names(blueprint$ptypes$predictors), y_var)
+    if (!any(lambda) && !depends_on_other_rows(values, evaluate, data, y_var, vars)) return(forged)
+
+    step_names <- unique(purrr::map_chr(steps[sets_outcome], function(step) class(step)[1]))
+    warn_estimated_outcome(
+        paste0("The recipe transforms the outcome with ", paste0(step_names, "()", collapse = ", "), ", and the result depends on all values of the data."),
+        "Use a step that keeps the values of the training data, such as `step_normalize()`, `step_range()`, `step_BoxCox()` or `step_log()`, or write them into the recipe as numbers."
+    )
+    forged$outcomes[[1]] <- rep(NA_real_, n)
+    forged
+}
+
+# TRUE for a step that is run on new data and can compute the outcome from the
+# values of other rows: step_mutate() of the outcome, and steps of other
+# packages. A later step can also give a new column the name of the outcome.
+# Also used for the date column, which such a step can change in place.
+can_estimate_outcome <- function(step, y_var) {
+    if (isTRUE(step$skip)) return(FALSE)
+    if (!is_recipes_or_timetk_step(step)) return(TRUE)
+    # Its trained `inputs` are column names, not expressions
+    if (inherits(step, "step_mutate_at")) return(any(step$inputs %in% y_var))
+    inherits(step, c("step_mutate", "step_rename", "step_select")) &&
+        any(c(names(step$inputs), names(step$terms)) %in% c("", y_var))
+}
+
+# estimates_box_cox_lambda() for a step that can_estimate_outcome() found
+step_estimates_lambda <- function(step, y_var) {
+    if (inherits(step, "step_mutate_at")) {
+        fns <- if (is.list(step$fn)) step$fn else list(step$fn)
+        return(any(purrr::map_lgl(fns, function(fn) {
+            identical(fn, timetk::box_cox_vec) ||
+                estimates_box_cox_lambda(if (rlang::is_formula(fn)) rlang::f_rhs(fn) else if (is.function(fn)) body(fn))
+        })))
+    }
+    if (!inherits(step, "step_mutate")) return(FALSE)
+    inputs <- step$inputs[names(step$inputs) %in% y_var]
+    any(purrr::map_lgl(inputs, function(x) estimates_box_cox_lambda(rlang::quo_get_expr(x))))
+}
+
+# Prototypes with the integer columns as double
+double_ptypes <- function(ptypes) {
+    is_int <- vapply(ptypes, function(x) is.integer(x) && !is.object(x), logical(1))
+    ptypes[is_int] <- lapply(ptypes[is_int], as.double)
+    ptypes
+}
+
+# TRUE when two numeric vectors hold the same values, in any order
+same_values <- function(x, y) {
+    if (!is.numeric(x) || !is.numeric(y)) return(FALSE)
+    x <- sort(as.numeric(x))
+    y <- sort(as.numeric(y))
+    length(x) == length(y) && !any(outcome_values_differ(x, y))
 }
 
 # A transformation that estimates its parameters from the values, such as
@@ -2532,28 +3252,35 @@ drop_estimated_outcome <- function(values, evaluate, data, y_var, lhs, trained =
     n <- nrow(data)
     if (!is.numeric(values) || length(values) != n || n == 0) return(values)
 
-    if (is.numeric(trained)) {
-        known <- sort(as.numeric(trained))
-        given <- sort(as.numeric(values))
-        if (length(known) == length(given) && !any(outcome_values_differ(known, given))) return(values)
-    }
-    if (!estimates_box_cox_lambda(lhs) && !depends_on_other_rows(values, evaluate, data, y_var, lhs)) return(values)
+    if (same_values(values, trained)) return(values)
+    if (!estimates_box_cox_lambda(lhs) && !depends_on_other_rows(values, evaluate, data, y_var, all.vars(lhs))) return(values)
 
-    rlang::warn(c(
+    warn_estimated_outcome(
         paste0("The outcome transformation `", rlang::expr_deparse(lhs)[1], "` depends on all values of the data."),
-        "x" = "Its parameters for the training data are not known, so the actual values cannot be put on the scale of the predictions. They are NA.",
-        "i" = "Set the parameters in the formula (for example `box_cox_vec(value, lambda = 0.5)`), or use a recipe step such as `step_BoxCox()`, `step_normalize()` or `step_log()` in a workflow."
-    ), class = "fc_outcome_transform_estimated")
+        "Set the parameters in the formula (for example `box_cox_vec(value, lambda = 0.5)`), or use a recipe step such as `step_BoxCox()`, `step_normalize()` or `step_log()` in a workflow."
+    )
     rep(NA_real_, n)
 }
 
+warn_estimated_outcome <- function(problem, hint) {
+    rlang::warn(c(
+        problem,
+        "x" = "Its parameters for the training data are not known, so the actual values cannot be put on the scale of the predictions. They are NA.",
+        "i" = hint
+    ), class = "fc_outcome_transform_estimated")
+}
+
 # TRUE when most of `values` change with other rows before and after them.
-# log() changes none, and lags and differences only the first ones.
-depends_on_other_rows <- function(values, evaluate, data, y_var, lhs) {
+# log() changes none, and lags and differences only the first ones. `vars` are
+# the columns that the transformation can use.
+depends_on_other_rows <- function(values, evaluate, data, y_var, vars) {
 
     n      <- nrow(data)
-    # A zero stays zero on many scales
-    known  <- !is.na(values) & values != 0
+    # A zero stays zero on many scales. The differences of a constant outcome
+    # are zero as well, but there every row counts.
+    given  <- if (length(y_var) == 1) data[[y_var]]
+    flat   <- is.numeric(given) && !anyNA(given) && given[1] != 0 && all(given == given[1])
+    known  <- !is.na(values) & (values != 0 | flat)
     differ <- function(rows, d, offset = 0) {
         part <- tryCatch(suppressWarnings(suppressMessages(evaluate(d))), error = function(e) NULL)
         if (!is.numeric(part) || length(part) != nrow(d)) return(NA)
@@ -2570,7 +3297,7 @@ depends_on_other_rows <- function(values, evaluate, data, y_var, lhs) {
         x <- data[[nm]]
         is.numeric(x) && !is.object(x) && (nm == y_var || length(unique(x)) > 1)
     }
-    vars <- Filter(is_varying, intersect(all.vars(lhs), names(data)))
+    vars <- Filter(is_varying, intersect(vars, names(data)))
     is_time <- vapply(data, inherits, logical(1), what = c("Date", "POSIXct"))
     copies  <- rep(c(-1, 0, 1), each = n)
     between <- function(before, after) {
@@ -2696,6 +3423,7 @@ predict_known_ids <- function(object, new_data, raw_ids = NULL) {
     preds <- tibble::tibble(.pred = rep(NA_real_, nrow(new_data)))
     if (!all(unknown)) {
         preds_known <- stats::predict(object, new_data = new_data[!unknown, , drop = FALSE])
+        check_prediction_count(nrow(preds_known), sum(!unknown))
         preds$.pred[!unknown] <- preds_known$.pred
     }
     preds
@@ -2733,6 +3461,12 @@ kept_data_taken <- function(new_data, actual_data) {
         if (is.data.frame(new_data)) names(new_data),
         if (is.data.frame(actual_data)) names(actual_data)
     ))
+}
+
+# The name that the column `nm` of data with the columns `nms` gets in the forecast
+kept_column_name <- function(nm, nms) {
+    if (!nm %in% nms) return(nm)
+    kept_data_names(nms)[match(nm, nms)]
 }
 
 rename_kept_data <- function(data, taken = names(data)) {
@@ -2872,29 +3606,62 @@ bridge_date_use <- function(bridge) {
 # skipped periods. Splits made with `lag` in rsample add training rows to the
 # test data on purpose, so this warns instead of stopping. Checks that cannot
 # misplace a bridge's forecasts (see bridge_date_use()) are left out.
-warn_positional_bridge_dates <- function(model_fit, idx_new) {
+#
+# When training dates repeat, such as two readings a day, a row with the last date
+# can be old or new. Such rows are not counted, so the count is a minimum, and
+# there is no warning when all rows are of this kind. Rows that repeat a date are
+# consecutive periods for such a model, so repeats in new_data are no problem.
+#
+# When the recipe or formula made the training dates repeat, such as the first day
+# of the month, the dates before it are used if they are known. `raw` has them, from
+# dates_before_recipe(), or for a formula a list with only `new`.
+warn_positional_bridge_dates <- function(model_fit, idx_new, raw = NULL) {
 
     bridge <- model_fit$fit
     if (!inherits(bridge, positional_bridge_classes)) return(invisible(NULL))
     if (isTRUE(bridge$extras$is_grouped)) return(invisible(NULL))
 
-    idx_train <- tryCatch(timetk::tk_index(bridge$data), error = function(e) NULL)
+    idx_train <- tryCatch(timetk::tk_index(posixlt_to_posixct(bridge$data)), error = function(e) NULL)
+
+    # Dates that tell the order of the rows, and those by which the model sorts them
+    idx_order <- idx_new
+    idx_sort  <- idx_new
+    raw_known <- TRUE
+    if (anyDuplicated(idx_train) && !is.null(raw)) {
+        if (isTRUE(raw$skipped)) return(invisible(NULL))
+        idx_order <- if (!anyNA(raw$new)) raw$new
+        raw_known <- !is.null(raw$train) && !is.null(idx_order)
+        if (raw_known) {
+            idx_train <- raw$train
+            idx_new   <- raw$new
+        } else if (!is.null(raw$changed)) {
+            idx_new   <- raw$changed
+        }
+    }
+
+    # The message shows the training date as the data has it
+    train_end <- if (length(idx_train) > 0) format(max(idx_train))
+    if (!raw_known) train_end <- paste(train_end, "after preprocessing")
+    if (length(idx_train) > 0 && length(idx_new) > 0) {
+        dates     <- comparable_dates(idx_train, idx_new)
+        idx_train <- dates[[1]]
+        idx_new   <- dates[[2]]
+    }
 
     checkable <- length(idx_train) >= 2 && length(idx_new) > 0 &&
         inherits(idx_train, c("Date", "POSIXct")) &&
-        identical(class(idx_train), class(idx_new)) &&
-        !anyNA(idx_train) && !anyNA(idx_new) &&
-        !anyDuplicated(idx_train)
+        same_date_type(idx_train, idx_new) &&
+        !anyNA(idx_train) && !anyNA(idx_new)
     if (!checkable) return(invisible(NULL))
+    repeats <- anyDuplicated(idx_train) > 0
 
-    date_use  <- bridge_date_use(bridge)
-    train_end <- max(idx_train)
-    problems  <- character(0)
+    date_use <- bridge_date_use(bridge)
+    problems <- character(0)
 
-    n_inside <- sum(idx_new <= train_end)
+    n_inside <- sum(if (repeats) idx_new < max(idx_train) else idx_new <= max(idx_train))
     if (n_inside > 0) {
         problems <- c(problems, paste0(
-            n_inside, " of ", length(idx_new), " rows are on or before the last training date. ",
+            if (repeats) "At least ", n_inside, " of ", length(idx_new), " rows are on or before the last training date. ",
             "(An rsample split made with `lag` adds training rows to the test data.)"
         ))
     }
@@ -2904,21 +3671,23 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
         # Every row gets the same forecast, so row order, repeated dates and
         # gaps cannot misplace it
     } else if (!date_use$sorts_by_date) {
-        if (is.unsorted(idx_new, strictly = TRUE)) {
+        if (is.unsorted(idx_order, strictly = !repeats)) {
             order_problem <- TRUE
-            problems <- c(problems, "The rows are not in date order, or dates repeat.")
+            problems <- c(problems, paste0("The rows are not in date order", if (!repeats) ", or dates repeat", "."))
         }
-    } else if (!date_use$ties_share_value && anyDuplicated(idx_new)) {
+    } else if (!date_use$ties_share_value && is.unsorted(idx_order[order(idx_sort)], strictly = !repeats)) {
         order_problem <- TRUE
-        problems <- c(problems, "Dates repeat.")
+        problems <- c(problems, if (!repeats && anyDuplicated(idx_order)) "Dates repeat." else {
+            "Rows that have the same date after preprocessing are not in date order."
+        })
     }
 
     if (!order_problem && n_inside == 0 && !date_use$uses_spacing && !date_use$constant) {
         # Largest spacing in the training dates, so that weekends in business
         # day data do not count as gaps
         step_max <- max(diff(as.numeric(sort(idx_train))))
-        gaps     <- diff(as.numeric(c(train_end, sort(idx_new))))
-        if (any(gaps > 1.5 * step_max)) {
+        gaps     <- diff(as.numeric(c(max(idx_train), sort(idx_new))))
+        if (step_max > 0 && any(gaps > 1.5 * step_max)) {
             problems <- c(problems, "The dates skip periods after the training data, or between rows.")
         }
     }
@@ -2928,7 +3697,7 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
         if (date_use$constant) {
             headline <- paste0(
                 model_desc, " forecasts the same value for every row of `new_data`, from its last ",
-                "training date (", format(train_end), ")."
+                "training date (", train_end, ")."
             )
             hint <- paste0(
                 "Rows on or before the last training date get this forecast, not a fitted value. ",
@@ -2937,7 +3706,7 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
         } else if (date_use$uses_spacing) {
             headline <- paste0(
                 model_desc, " places each row of `new_data` in its season by the time steps from ",
-                "its last training date (", format(train_end), ")."
+                "its last training date (", train_end, ")."
             )
             hint <- paste0(
                 "Rows on or before the last training date get the latest training value at their ",
@@ -2948,7 +3717,7 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
             headline <- paste0(
                 model_desc, " forecasts the rows of `new_data` in ",
                 if (date_use$sorts_by_date) "date order" else "order",
-                ", as consecutive periods after its last training date (", format(train_end), "). ",
+                ", as consecutive periods after its last training date (", train_end, "). ",
                 if (date_use$sorts_by_date) "It does not use the spacing of their dates." else "It does not use their dates."
             )
             hint <- paste0(
@@ -2966,11 +3735,141 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
     invisible(NULL)
 }
 
+# The dates of `new_data` as the formula of a parsnip model changes them, or NULL when
+# it takes a date column as it is. The model stores its dates under the name of the
+# formula term, such as "floor_date(date, \"month\")".
+formula_dates <- function(object, new_data) {
+    term <- if (inherits(object$fit, positional_bridge_classes)) names(object$fit$data)[1]
+    if (is.null(term) || term %in% names(new_data)) return(NULL)
+    dates <- tryCatch(
+        eval(rlang::parse_expr(term), as.list(new_data), rlang::f_env(find_formula(object$preproc))),
+        error = function(e) NULL
+    )
+    if (length(dates) == nrow(new_data)) posixlt_to_posixct(dates)
+}
+
+# The dates before the recipe, for warn_positional_bridge_dates(): `new` for the
+# forged rows of `new_data`, and `train` for the training rows of the model. Each is
+# NULL when not known. `row_map` is from forged_row_map(), and `date_name` is the
+# date column of the model. NULL when the recipe leaves this column as it is. A step
+# with skip = TRUE that changes it only in the training data is `skipped`: the dates
+# of new rows cannot be compared with those of the model.
+#
+# When `new_data` is the calibration data or extends it with `h` (`calibrated`), it has
+# the dates after the recipe. If the recipe changes the column, these are the `changed`
+# dates, and those before the recipe are not known.
+dates_before_recipe <- function(object, new_data, row_map, date_name, calibrated = FALSE) {
+
+    if (is.na(date_name)) return(NULL)
+
+    blueprint <- stored_blueprint(object)
+    skipped   <- purrr::keep(blueprint$recipe$steps, function(step) isTRUE(step$skip))
+    if (any(purrr::map_lgl(skipped, function(step) {
+        step$skip <- FALSE
+        can_estimate_outcome(step, date_name) && sets_column(step, date_name, blueprint_columns(blueprint))
+    }))) return(list(skipped = TRUE))
+
+    if (date_name %in% names(new_data) && !recipe_changes_dates(object, date_name)) return(NULL)
+
+    if (calibrated) return(list(changed = posixlt_to_posixct(new_data[[date_name]])))
+
+    # A date that the recipe derives can come from any of several date columns, or
+    # from none
+    inputs <- c(names(blueprint$ptypes$predictors), blueprint$recipe$var_info$variable)
+    given  <- intersect(timetk::tk_get_timeseries_variables(new_data), inputs)
+    if (length(given) != 1 && is.na(date_origins(date_name, blueprint))) return(list())
+
+    train <- raw_training_rows(object, pull_fc_residuals(object))$dates
+    list(
+        new   = if (!is.null(row_map)) tryCatch(posixlt_to_posixct(model_index(object, new_data)[row_map]), error = function(e) NULL),
+        train = if (!anyNA(train)) train
+    )
+}
+
 # WORKFLOW FORGE HELPERS ----
+
+# Name of the date column of the forged predictors that holds the dates of the
+# rows: the first one, NA without one. A date that the recipe creates counts as
+# well, so that it can build the date from text or from other columns.
+row_date_name <- function(predictors) {
+    timetk::tk_get_timeseries_variables(predictors)[1]
+}
+
+# For each of the date columns `dates` of the forged predictors, the column of the
+# data that it comes from, NA for one that the recipe created. A created date that
+# took the name of a column of the data, which the recipe removed, stands for that
+# column.
+date_origins <- function(dates, blueprint) {
+    from  <- unname(given_columns(blueprint)[dates])
+    taken <- is.na(from) & dates %in% names(blueprint$ptypes$predictors)
+    from[taken] <- dates[taken]
+    from
+}
+
+# The columns of the data under the names that the recipe leaves them: the names in
+# the data, named by those in the predictors. A renamed or copied column is still
+# the one of the data, also when its values change later.
+given_columns <- function(blueprint) {
+
+    columns <- names(blueprint$ptypes$predictors)
+    columns <- stats::setNames(columns, columns)
+
+    for (step in blueprint$recipe$steps) {
+        if (isTRUE(step$skip)) next
+        if (inherits(step, "step_rename")) {
+            from    <- purrr::map_chr(step$inputs, renamed_column, names(columns))
+            columns <- rename_columns(columns, from, names(step$inputs))
+        } else if (inherits(step, "step_rename_at")) {
+            from    <- unname(step$inputs)
+            holder  <- tibble::as_tibble(as.list(stats::setNames(nm = from)), .name_repair = "minimal")
+            columns <- rename_columns(columns, from, names(dplyr::rename_at(holder, from, step$fn)))
+        } else if (inherits(step, "step_select")) {
+            columns <- stats::setNames(columns[step$terms], names(step$terms))
+        } else if (inherits(step, "step_rm")) {
+            columns <- columns[setdiff(names(columns), step$removals)]
+        } else if (inherits(step, "step_mutate")) {
+            for (i in which(nzchar(names(step$inputs)))) {
+                from <- copied_column(step$inputs[[i]])
+                if (from %in% names(columns)) columns[names(step$inputs)[i]] <- columns[[from]]
+            }
+        }
+        columns <- columns[!is.na(columns)]
+    }
+    columns
+}
+
+# `columns` after the columns `from` took the names `to`
+rename_columns <- function(columns, from, to) {
+    given   <- unname(columns[from])
+    columns <- columns[setdiff(names(columns), c(from, to))]
+    columns[to] <- given
+    columns
+}
+
+# The one of the columns `nms` that step_rename() renames. It takes any selection,
+# such as date, "date" or all_of("date"). NA for a column that is not among them.
+renamed_column <- function(quo, nms) {
+    if (is.numeric(rlang::quo_get_expr(quo))) return(NA_character_)
+    holder <- tibble::as_tibble(as.list(stats::setNames(nm = nms)), .name_repair = "minimal")
+    tryCatch(
+        suppressWarnings(suppressMessages(dplyr::select(holder, !!quo)))[[1]],
+        error = function(e) NA_character_
+    )
+}
+
+# The column that an expression such as `date` or .data$date copies, NA for others
+copied_column <- function(quo) {
+    expr <- rlang::quo_get_expr(quo)
+    if (is.symbol(expr)) return(as.character(expr))
+    of_data <- rlang::is_call(expr, c("$", "[["), n = 2) && identical(expr[[2]], quote(.data))
+    if (of_data && (is.symbol(expr[[3]]) || is.character(expr[[3]]))) as.character(expr[[3]]) else NA_character_
+}
 
 # Positions in `new_data` of the rows a recipe returned, or NULL when they
 # cannot be told apart. Recipes can drop rows (step_naomit) or reorder them
 # (step_arrange), so forecasts cannot be matched to `new_data` by position.
+# Equal row counts prove nothing: the rows are matched by a date that is unique,
+# or by following them through the recipe. `ts_col` comes from row_date_name().
 forged_row_map <- function(new_data, predictors, ts_col, blueprint) {
 
     n_new <- nrow(new_data)
@@ -2978,85 +3877,207 @@ forged_row_map <- function(new_data, predictors, ts_col, blueprint) {
 
     ts_new <- NULL
     ts_out <- NULL
-    if (!is.na(ts_col) && ts_col %in% names(new_data) &&
-        identical(class(new_data[[ts_col]]), class(predictors[[ts_col]]))) {
-        ts_new <- new_data[[ts_col]]
-        ts_out <- predictors[[ts_col]]
+    if (!is.na(ts_col) && ts_col %in% names(new_data)) {
+        # A recipe made with POSIXlt dates gives these back
+        ts_new <- posixlt_to_posixct(new_data[[ts_col]])
+        ts_out <- posixlt_to_posixct(predictors[[ts_col]])
+        if (!identical(class(ts_new), class(ts_out))) ts_new <- ts_out <- NULL
     }
     dates_agree <- function(map) {
         is.null(ts_new) || isTRUE(all(ts_new[map] == ts_out | (is.na(ts_new[map]) & is.na(ts_out))))
     }
+    unique_dates <- !is.null(ts_new) && !anyNA(ts_new) && !anyDuplicated(ts_new)
 
-    # When the recipe sorts, samples or slices the rows, pass the row numbers
-    # through it in the outcome column. This also matches panel rows whose
-    # dates repeat. If that fails (for example step_sample() draws other rows)
-    # and there is no date predictor to check the order against, continue
-    # only when these steps left the order unchanged.
-    has_order_step <- any(purrr::map_lgl(blueprint$recipe$steps, is_row_order_step))
-    if (has_order_step) {
-        tagged_map <- forge_row_numbers(new_data, predictors, blueprint)
-        if (!is.null(tagged_map) && dates_agree(tagged_map)) return(tagged_map)
-        if (is.null(ts_new) && !row_order_steps_keep_order(new_data, predictors, blueprint)) return(NULL)
+    # Same rows in the same order. This needs no second forge when each date is
+    # unique, or when no step can move rows.
+    can_move <- any(purrr::map_lgl(blueprint$recipe$steps, can_move_rows))
+    if (n_out == n_new && (unique_dates || !can_move) && dates_agree(seq_len(n_new))) {
+        return(seq_len(n_new))
     }
 
-    # Same rows in the same order
-    if (n_out == n_new && dates_agree(seq_len(n_new))) return(seq_len(n_new))
-
-    # Rows dropped for missing values (step_naomit): try the predictor columns,
-    # then the outcome as well, then every column
-    if (n_out < n_new) {
-        col_sets <- list(
-            names(blueprint$ptypes$predictors),
-            c(names(blueprint$ptypes$predictors), names(blueprint$ptypes$outcomes)),
-            names(new_data)
-        )
-        for (cols in col_sets) {
-            cols     <- intersect(cols, names(new_data))
-            complete <- which(stats::complete.cases(new_data[cols]))
-            if (length(complete) == n_out && dates_agree(complete)) return(complete)
-        }
+    # Follow the rows through the recipe by their row numbers, in a column of
+    # their own and in the outcome column. The second can change which rows a
+    # recipe drops, so dropped rows need the first as well. A new order counts
+    # only when the outcome column shows one.
+    if (n_out <= n_new) {
+        marked   <- forge_row_marks(new_data, predictors, blueprint)
+        in_order <- !is.null(marked) && !is.unsorted(marked) && dates_agree(marked)
+        if (in_order && n_out < n_new) return(marked)
+        tagged <- forge_row_numbers(new_data, predictors, blueprint)
+        if (!is.null(tagged)) tagged <- check_row_order(new_data, predictors, blueprint, marked, tagged)
+        if (!is.null(tagged)) return(tagged)
+        if (in_order) return(marked)
     }
 
-    # No rows were added, but the dates or the dropped rows do not match
-    # new_data: the recipe changed the dates (floor_date() in step_mutate()),
-    # sorted the rows (step_ts_pad()) or dropped them for another reason.
-    # Follow the rows through the recipe by their row numbers.
-    if (n_out <= n_new && !has_order_step) {
-        tagged_map <- forge_row_numbers(new_data, predictors, blueprint)
-        if (!is.null(tagged_map)) return(tagged_map)
-    }
-
-    # Rows dropped or reordered otherwise: match on dates when each is unique.
-    # Without a row order step no row can appear twice, so a date that matches
-    # two forged rows means the recipe changed the dates.
-    if (!is.null(ts_new) && !anyNA(ts_new) && !anyDuplicated(ts_new)) {
+    # Match on dates when each is unique. A date that matches two forged rows
+    # means that a row order step repeated the row, or that the recipe changed
+    # the dates.
+    if (unique_dates) {
         map <- match(ts_out, ts_new)
-        if (!anyNA(map) && (has_order_step || !anyDuplicated(map))) return(map)
+        if (!anyNA(map) && (!anyDuplicated(map) || only_order_steps_repeat(new_data, ts_col, blueprint))) return(map)
     }
 
     NULL
 }
 
-# Non-skipped recipe steps that can change the order of the rows of new data
+# Non-skipped recipe steps known to change the order of the rows of new data
 is_row_order_step <- function(step) {
-    inherits(step, c("step_arrange", "step_sample", "step_slice")) && !isTRUE(step$skip)
+    inherits(step, c("step_arrange", "step_sample", "step_slice", "step_ts_pad")) && !isTRUE(step$skip)
+}
+
+# TRUE unless a step is known to leave the rows of new data in order. The other
+# steps of recipes and timetk do, step_naomit() and step_filter() as well: they
+# only drop rows. A step of another package could sort.
+can_move_rows <- function(step) {
+    if (isTRUE(step$skip)) return(FALSE)
+    is_row_order_step(step) || !is_recipes_or_timetk_step(step)
+}
+
+# TRUE when a recipe that returned as many rows as it got left them in order:
+# no step can move rows, or a column with the row numbers comes back unchanged
+rows_stay_in_place <- function(new_data, predictors, blueprint) {
+    !any(purrr::map_lgl(blueprint$recipe$steps, can_move_rows)) ||
+        identical(forge_row_marks(new_data, predictors, blueprint), seq_len(nrow(new_data)))
+}
+
+is_recipes_or_timetk_step <- function(step) {
+    cls <- class(step)[1]
+    exists(cls, envir = asNamespace("recipes"), inherits = FALSE) ||
+        exists(cls, envir = asNamespace("timetk"), inherits = FALSE)
+}
+
+# Forge without the conditions, which the first forge raised already, and
+# without changing the random numbers that follow. NULL when it fails. `drew`
+# tells whether the recipe draws random numbers.
+forge_again <- function(new_data, blueprint) {
+    seed <- function() get0(".Random.seed", envir = globalenv(), inherits = FALSE)
+    withr::with_preserve_seed(tryCatch(
+        {
+            before <- seed()
+            forged <- suppressWarnings(suppressMessages(hardhat::forge(new_data, blueprint, outcomes = TRUE)))
+            forged$drew <- !identical(seed(), before)
+            forged
+        },
+        error = function(e) NULL
+    ))
+}
+
+# Moves on, so that the next forge draws other random numbers. One step is not
+# enough: sample() leaves out numbers, and then gives the same order again.
+skip_random_numbers <- function() invisible(stats::runif(100))
+
+# The rows `tagged`, read from row numbers in the outcome column, or NULL when they
+# are not known to be the forged rows. Rows with equal predictors can change
+# places without a trace in the predictors: a recipe that sorts by the outcome
+# puts its row numbers in another order than the outcome itself. The rows
+# `marked`, read from a column of their own (NULL if unknown), are then right, if
+# the recipe moves whole rows. It does when both columns agree in one forge.
+check_row_order <- function(new_data, predictors, blueprint, marked, tagged) {
+
+    if (identical(marked, tagged)) return(tagged)
+
+    y_var    <- names(blueprint$ptypes$outcomes)
+    numbered <- new_data
+    numbered[[y_var]] <- seq_len(nrow(new_data))
+    if (!is.null(marked) && identical(forge_row_marks(numbered, predictors, blueprint), tagged)) return(marked)
+
+    # Row numbers that fall, and other random numbers, have to give the same rows
+    falling <- withr::with_preserve_seed({
+        skip_random_numbers()
+        forge_row_numbers(new_data, predictors, blueprint, rev(seq_len(nrow(new_data))))
+    })
+    if (identical(falling, tagged)) tagged
+}
+
+# TRUE when the recipe without its row order steps gives the unique dates of
+# `new_data`, so that only these steps can have repeated a date
+only_order_steps_repeat <- function(new_data, ts_col, blueprint) {
+    if (!any(purrr::map_lgl(blueprint$recipe$steps, is_row_order_step))) return(FALSE)
+    dates <- posixlt_to_posixct(forge_again(new_data, without_row_order_steps(blueprint))$predictors[[ts_col]])
+    !is.null(dates) && !anyDuplicated(dates) && all(dates %in% posixlt_to_posixct(new_data[[ts_col]]))
+}
+
+# Positions in `new_data` of the forged rows, found by forging again with a
+# column that holds the row numbers. No step knows this column, so the outcome
+# and the predictors stay as they are. NULL when a step loses or changes the
+# column, or when rows are added or repeated. Random numbers can change the
+# predictors: a second run then has to give the same rows, which tells a
+# random predictor from randomly drawn rows. These do not show in the predictors
+# when they are equal in all rows.
+forge_row_marks <- function(new_data, predictors, blueprint) {
+    marked_rows <- function() {
+        marked <- forge_marked(new_data, blueprint)
+        rows   <- marked$rows
+        if (is.null(rows) || length(rows) != nrow(predictors) || anyNA(rows) || anyDuplicated(rows)) return(NULL)
+        list(rows = rows, same = !marked$drew && identical(marked$predictors, predictors))
+    }
+    withr::with_preserve_seed({
+        first <- marked_rows()
+        if (!is.null(first) && !first$same) {
+            skip_random_numbers()
+            if (!identical(marked_rows()$rows, first$rows)) first <- NULL
+        }
+    })
+    first$rows
+}
+
+# The forge of `new_data` with a column of row numbers: its predictors, the
+# position in `new_data` of each forged row as `rows`, NA for a row that the recipe
+# added, and `drew` as in forge_again(). NULL when it fails.
+forge_marked <- function(new_data, blueprint) {
+
+    rec <- blueprint$recipe
+    if (!inherits(rec, "recipe")) return(NULL)
+
+    mark <- "..fc_row"
+    while (mark %in% c(names(new_data), rec$term_info$variable)) mark <- paste0(mark, ".")
+
+    # Text, which steps for numeric columns leave alone
+    new_data <- tibble::as_tibble(new_data)
+    new_data[[mark]] <- as.character(seq_len(nrow(new_data)))
+    for (y_var in setdiff(names(blueprint$ptypes$outcomes), names(new_data))) {
+        new_data[[y_var]] <- vctrs::vec_init(blueprint$ptypes$outcomes[[y_var]], nrow(new_data))
+    }
+
+    # List the column as an outcome of the trained recipe
+    y_var <- names(blueprint$ptypes$outcomes)[1]
+    for (nm in c("var_info", "term_info", "last_term_info")) {
+        info <- dplyr::ungroup(rec[[nm]])
+        info <- info[match(y_var, info$variable, nomatch = 1L), ]
+        info$variable <- mark
+        rec[[nm]] <- dplyr::bind_rows(rec[[nm]], info)
+    }
+    rec$term_info$role[rec$term_info$variable == mark] <- "outcome"
+    # step_select() keeps only the columns it lists
+    rec$steps <- purrr::map(rec$steps, function(step) {
+        if (inherits(step, "step_select")) step$terms <- c(step$terms, stats::setNames(mark, mark))
+        step
+    })
+    blueprint$recipe <- rec
+    blueprint$ptypes$outcomes[[mark]] <- character()
+
+    forged <- forge_again(new_data, blueprint)
+    if (is.null(forged)) return(NULL)
+    list(
+        predictors = forged$predictors,
+        rows       = match(as.character(forged$outcomes[[mark]]), new_data[[mark]]),
+        drew       = forged$drew
+    )
 }
 
 # Positions in `new_data` of the forged rows, found by forging again with the
 # row numbers as the outcome. NULL when the outcome changes the predictors or
 # their order, or when the recipe changes the outcome values in a way that
-# does not keep their order.
-forge_row_numbers <- function(new_data, predictors, blueprint) {
+# does not keep their order. See check_row_order() for recipes that sort by the
+# outcome.
+forge_row_numbers <- function(new_data, predictors, blueprint, numbers = seq_len(nrow(new_data))) {
 
     y_var <- names(blueprint$ptypes$outcomes)
     if (length(y_var) != 1 || !y_var %in% names(new_data)) return(NULL)
 
     tagged <- new_data
-    tagged[[y_var]] <- seq_len(nrow(new_data))
-    forged <- tryCatch(
-        suppressWarnings(suppressMessages(hardhat::forge(tagged, blueprint, outcomes = TRUE))),
-        error = function(e) NULL
-    )
+    tagged[[y_var]] <- numbers
+    forged <- forge_again(tagged, blueprint)
     if (is.null(forged) || !identical(forged$predictors, predictors)) return(NULL)
 
     valid <- function(rows) {
@@ -3064,18 +4085,13 @@ forge_row_numbers <- function(new_data, predictors, blueprint) {
             !anyDuplicated(rows) && all(rows %in% seq_len(nrow(new_data)))
     }
     rows <- forged$outcomes[[1]]
-    if (valid(rows)) return(as.integer(rows))
+    if (valid(rows)) return(match(rows, numbers))
 
     # The recipe changed the row numbers (step_log() on the outcome). Forge
     # them again without the row order steps. When the values still rise or
     # fall with the row number, those rows are in the order of new_data, and
     # each forged value gives the position of its row.
-    plain <- tryCatch(
-        suppressWarnings(suppressMessages(
-            hardhat::forge(tagged, without_row_order_steps(blueprint), outcomes = TRUE)
-        )),
-        error = function(e) NULL
-    )
+    plain <- forge_again(tagged, without_row_order_steps(blueprint))
     if (is.null(plain) || nrow(plain$outcomes) != nrow(new_data)) return(NULL)
     plain_rows <- plain$outcomes[[1]]
     monotone <- is.numeric(plain_rows) && !anyNA(plain_rows) &&
@@ -3095,29 +4111,16 @@ without_row_order_steps <- function(blueprint) {
     blueprint
 }
 
-# TRUE when forging without the row order steps gives the same predictors,
-# so those steps did not change the order of the rows
-row_order_steps_keep_order <- function(new_data, predictors, blueprint) {
-
-    plain <- tryCatch(
-        suppressWarnings(suppressMessages(
-            hardhat::forge(new_data, without_row_order_steps(blueprint), outcomes = TRUE)$predictors
-        )),
-        error = function(e) NULL
-    )
-    identical(plain, predictors)
-}
-
 # `new_data` without the outcome gets a placeholder outcome so the recipe can
 # run. Predictors computed from the outcome (for example step_lag(value)) would
 # then come from the placeholder, so forge again with another value and stop
 # when any predictor changes.
-abort_if_predictors_use_outcome <- function(new_data, blueprint, predictors, y_var) {
+abort_if_predictors_use_outcome <- function(new_data, blueprint, predictors, y_var, outcomes = TRUE) {
 
     new_data[, y_var] <- 2000
     alt <- tryCatch(
         suppressWarnings(suppressMessages(
-            hardhat::forge(new_data, blueprint, outcomes = TRUE)$predictors
+            hardhat::forge(new_data, blueprint, outcomes = outcomes)$predictors
         )),
         error = function(e) NULL
     )

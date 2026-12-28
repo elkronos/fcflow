@@ -168,26 +168,27 @@ fc_nested_forecast_sequential <- function(object, h, include_actual, conf_interv
 
         id <- object[[id_text]][i]
 
-        if (control$verbose) cli::cli_alert_info(stringr::str_glue("[{i}/{n_ids}] Starting Forecast: ID {id}..."))
+        if (control$verbose) cli::cli_alert_info("[{i}/{n_ids}] Starting Forecast: ID {id}...")
 
         res <- with_task_seed(seeds[[i]], rng_kind = rng_kind, nested_forecast_id(
-            x             = object$.model_tables[[i]],
-            d             = if (include_actual) object$.actual_data[[i]] else NULL,
-            f             = object$.future_data[[i]],
-            id            = id,
-            id_text       = id_text,
-            h             = h,
-            conf_interval = conf_interval,
-            conf_method   = conf_method
+            x              = object$.model_tables[[i]],
+            d              = if (include_actual || !is.null(h)) object$.actual_data[[i]] else NULL,
+            f              = object$.future_data[[i]],
+            id             = id,
+            id_text        = id_text,
+            h              = h,
+            conf_interval  = conf_interval,
+            conf_method    = conf_method,
+            include_actual = include_actual
         ))
 
         # Finish ----
 
         if (control$verbose) {
             if (!is.null(res$fcast_tbl)) {
-                cli::cli_alert_success(stringr::str_glue("[{i}/{n_ids}] Finished Forecasting: ID {id}"))
+                cli::cli_alert_success("[{i}/{n_ids}] Finished Forecasting: ID {id}")
             } else {
-                cli::cli_alert_danger(stringr::str_glue("[{i}/{n_ids}] Forecasting Failed: ID {id}"))
+                cli::cli_alert_danger("[{i}/{n_ids}] Forecasting Failed: ID {id}")
             }
 
         }
@@ -217,13 +218,14 @@ fc_nested_forecast_parallel <- function(object, h, include_actual, conf_interval
     object <- object %>%
         dplyr::select(dplyr::all_of(id_text), ".actual_data", ".future_data", ".splits", ".model_tables")
 
-    # Avoid shipping data to workers when it will be discarded
-    actual_list <- if (include_actual) object$.actual_data else vector("list", nrow(object))
+    # Avoid shipping data to workers when it is not used. `h` extends the actual data.
+    actual_list <- if (include_actual || !is.null(h)) object$.actual_data else vector("list", nrow(object))
     future_list <- if (is.null(h)) object$.future_data else vector("list", nrow(object))
 
     # One seed per id, drawn before the backend starts as in the sequential path
     seeds    <- draw_task_seeds(nrow(object))
     rng_kind <- RNGkind()
+    fit_opts <- fit_options()
 
     # Parallel Detection
     is_par_setup <- foreach::getDoParWorkers() > 1
@@ -260,15 +262,16 @@ fc_nested_forecast_parallel <- function(object, h, include_actual, conf_interval
         .verbose            = FALSE
     ) %op% {
 
-        with_task_seed(seed, rng_kind = rng_kind, nested_forecast_id(
-            x             = x,
-            d             = d,
-            f             = f,
-            id            = id,
-            id_text       = id_text,
-            h             = h,
-            conf_interval = conf_interval,
-            conf_method   = conf_method
+        with_task_seed(seed, rng_kind = rng_kind, options = fit_opts, nested_forecast_id(
+            x              = x,
+            d              = d,
+            f              = f,
+            id             = id,
+            id_text        = id_text,
+            h              = h,
+            conf_interval  = conf_interval,
+            conf_method    = conf_method,
+            include_actual = include_actual
         ))
 
     } # END LOOP | returns ret
@@ -285,8 +288,9 @@ fc_nested_forecast_parallel <- function(object, h, include_actual, conf_interval
 }
 
 # Forecast all models of one id. Used by the sequential and the parallel loop.
-# Without `h`, the id's .future_data (`f`) is forecast.
-nested_forecast_id <- function(x, d, f, id, id_text, h, conf_interval, conf_method) {
+# Without `h`, the id's .future_data (`f`) is forecast. `h` needs the actual data (`d`)
+# for the dates, so their rows are removed from the result without `include_actual`.
+nested_forecast_id <- function(x, d, f, id, id_text, h, conf_interval, conf_method, include_actual) {
 
     log <- nested_error_log(id_text, id)
 
@@ -318,6 +322,9 @@ nested_forecast_id <- function(x, d, f, id, id_text, h, conf_interval, conf_meth
             conf_interval = conf_interval,
             conf_method   = conf_method
         )
+        if (!include_actual && !is.null(fcast_tbl)) {
+            fcast_tbl <- dplyr::filter(fcast_tbl, .data$.key != "actual")
+        }
     }
 
     list(fcast_tbl = fcast_tbl, error_list = log$get(), warning_list = log$get_warnings())

@@ -208,7 +208,7 @@ calibrate_on_resamples <- function(object, resamples, id = NULL, quiet = TRUE,
 calibrate_one_origin <- function(data, split, label, id, quiet, control) {
 
     train <- dplyr::ungroup(rsample::analysis(split))
-    test  <- table_index_first(data$.model, dplyr::ungroup(rsample::assessment(split)))
+    test  <- table_index_first(data$.model, posixlt_to_posixct(dplyr::ungroup(rsample::assessment(split))))
 
     refit  <- if (control$cores > 1 && control$allow_par) fc_refit_parallel else fc_refit_sequential
     refits <- refit(data, data = train, control = control)
@@ -221,7 +221,7 @@ calibrate_one_origin <- function(data, split, label, id, quiet, control) {
             reason <- if (is.null(refit_error)) "No model." else one_line(refit_error)
             return(list(error = paste("The refit failed.", reason)))
         }
-        res <- safe_residuals(model, test_data = test, id = id)
+        res <- safe_residuals(model, test_data = test, id = id, refit_data = list(train))
         cal <- res$result$.calibration_data[[1]]
         if (!is.data.frame(cal)) {
             return(list(error = if (is.null(res$error)) "No predictions." else one_line(res$error)))
@@ -343,6 +343,8 @@ horizon_interval_cols <- function(value, index, residuals, horizons, set, conf_i
 
 # Warns when few origins stand behind each horizon
 warn_few_resamples <- function(horizons, labels) {
+    # Models calibrated on one test set have no horizons and their own warning
+    horizons <- purrr::map(horizons, function(h) h[!is.na(h)])
     n   <- purrr::map_dbl(horizons, function(h) if (length(h) == 0) NA else stats::median(tabulate(h)))
     few <- !is.na(n) & n < 3
     if (any(few)) {

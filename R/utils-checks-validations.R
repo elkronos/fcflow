@@ -269,7 +269,8 @@ validate_models_are_not_null <- function(data, type = c("none", "warn", "error")
             "{cli::rule('End Model Failure Report', width = 60)}",
             "\n\n"
         )
-        cli::cli_inform(msg)
+        # cli would evaluate text between braces
+        cli::cli_inform(gsub("}", "}}", gsub("{", "{{", msg, fixed = TRUE), fixed = TRUE))
 
 
         if (type == "warn") {
@@ -406,6 +407,18 @@ validate_unused_factor_levels <- function(data) {
 }
 
 # HELPERS ----
+
+# `data` with its POSIXlt columns as POSIXct, the same times in the same time
+# zone. strptime() gives POSIXlt, which tibbles keep. Dates are told by their
+# class in many places, so data takes this form where it enters the package. Data
+# to fit a workflow keeps its classes, because recipes compare them with those of
+# their template. Also takes a single column.
+posixlt_to_posixct <- function(data) {
+    if (inherits(data, "POSIXlt")) return(as.POSIXct(data))
+    if (!is.data.frame(data)) return(data)
+    for (i in which(vapply(data, inherits, logical(1), what = "POSIXlt"))) data[[i]] <- as.POSIXct(data[[i]])
+    data
+}
 
 # The first calibration data frame in a Model Table. Models that failed
 # calibration hold NA, so model 1 is not always usable. NULL when none is.

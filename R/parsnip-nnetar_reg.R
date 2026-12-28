@@ -217,7 +217,7 @@ translate.nnetar_reg <- function(x, engine = x$engine, ...) {
         message("Used `engine = 'nnetar'` for translation.")
         engine <- "nnetar"
     }
-    x <- parsnip::translate.default(x, engine, ...)
+    x <- parsnip::translate.default(pin_spec_args(x), engine, ...)
 
     x
 }
@@ -266,7 +266,7 @@ nnetar_fit_impl <- function(x, y, period = "auto",
 
     # XREGS
     # Clean names, get xreg recipe, process predictors
-    xreg_recipe <- create_xreg_recipe(predictor, prepare = TRUE)
+    xreg_recipe <- engine_xreg_recipe(predictor)
     xreg_matrix <- juice_xreg_recipe(xreg_recipe, format = "matrix")
     xreg_recipe <- drop_recipe_training_data(xreg_recipe)
 

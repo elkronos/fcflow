@@ -165,6 +165,29 @@ Fixes for results that were wrong without any warning:
 - `exp_smoothing(trend = "additive", damping = 0.8)` with the `smooth_es` engine describes its model as damped, which it is.
 - The id 100000 is the same id whether it is integer, double or text. As a double it was compared as "1e+05", so its predictions or intervals were `NA`.
 - `fc_calibrate()` with `id` matched ids by position when `new_data` had a column named `.key`, `.index` or `.value`.
+- `fc_refit()`, `fc_nested_refit()` and `fc_calibrate()` on resamples refitted a model with the current value of a variable used in its arguments, so models built in a `for` loop all got the last value. They now keep the values the model was trained with. "Parameters" in `?fc_refit` lists the values that some engines do not record.
+- `fc_forecast(h = )` and `extend_timeseries()` gave repeated, past or shifted dates for series with missing rows and for steps such as two weeks, ten days, two months, quarter ends, twice a month or 36 hours. The dates now continue the step of the series. With `.skip_values` or `.insert_values`, steps of two weeks, ten days and twice a month stop with an error. Dates without a regular step continue with the median step and a warning.
+- Dates of class `POSIXlt`, as `strptime()` returns them, got future dates seconds apart. They now give the results of the same dates as `POSIXct`.
+- Future dates of daily, weekly and longer date-time series were set to midnight, which could also shift seasonal forecasts by one position. They keep the time of the day.
+- Workflow forecasts, actual values and ids could move to other rows when a recipe filters, sorts, drops or adds rows. They stay on their rows, or the call stops with an error; actual rows that cannot be matched are left out with a warning.
+- A recipe that rescales the outcome with statistics of the new data, such as `step_mutate(value = value / max(value))`, gave a wrong accuracy. The actual values are now `NA`, with a warning.
+- A model that returned fewer predictions than rows, such as kernlab with missing predictors, had a single prediction repeated. It is now reported as failed.
+- `adam_reg()` moved all later forecasts up by one row when a regressor was missing in `new_data`, or when a term of the engine argument `formula`, such as a lag, had no value there. Only the affected rows are now `NA`, with a warning.
+- The `adam`, `auto_adam` and `smooth_es` engines fitted another model when a regressor was named like a part of the model, such as `trend`, `level` or `seasonal`. Refit such models.
+- The `adam`, `auto_adam` and `smooth_es` engines stored 0 instead of `NA` as the fitted value where the training outcome is missing, and `smooth_es` could drop a regressor from a matrix term. Factor levels that are equal as R names, such as `"A-"` and `"A+"`, made every engine fit without regressors.
+- `arima_boost()` gave case weights to the wrong rows when the training data was not in date order.
+- Seasonal periods given as text or `"auto"` were too small when a series misses rows or has a long hole, and wrong near clock changes. In panels, `naive_reg()` and `window_reg()` added up the rows of series on different dates, such as 24 instead of 12 a year. They now warn when series need different periods.
+- Arguments for the window function of `window_reg()`, such as `w`, set `window_size` or `id` through partial matching.
+- A factor level that is declared but absent from the training data was forecast as the first level. It is now a new level, with a warning.
+- `nest_timeseries()` and `split_nested_timeseries()` trained on the future when the newest rows came first. They now sort each series by date.
+- `fc_forecast(h = )` after a calibration no longer changes the future dates twice when the recipe changes the date, such as from UTC to local time or to a due date 30 days later. Run `fc_calibrate()` again for tables calibrated with an older version.
+- `fc_nested_forecast(h = , include_actual = FALSE)` could differ from `include_actual = TRUE`.
+- In-sample calibration gave `NA` predictions and an error of 0 when a recipe changes the date column in place, for example with `floor_date()`, and treated dates and date-times of the same days as different. It now finds the fitted values in both cases, also after `fc_refit()`, and grouped naive, snaive and window models always use the training outcome for them.
+- `recursive()` skipped a tailor postprocessor. It now stops for workflows that have one.
+- `fc_refit()` of a parsnip `glm` fitted with `value ~ .` took all columns of the refit data. It keeps the predictors of the fit.
+- `fc_residuals_test()` tested models that share a `.model_id` as one series. It gives a row for each model when their descriptions differ, and otherwise stops.
+- A factor `.model_desc` lost its labels in forecasts and plots, and an `id` or outcome named like a forecast column, such as `.index`, lost its values in calibration. An `id` named `.actual`, `.prediction` or `.residuals` is now an error.
+- With `verbose = TRUE`, `fc_nested_fit()`, `fc_nested_refit()` and `fc_nested_forecast()` ran text between braces in the id of a series as R code. Ids are now shown as text.
 
 Fixes for errors and lost output:
 
@@ -231,6 +254,15 @@ Fixes for errors and lost output:
 - A regressor named `intercept` works with the `arima` engine and differencing.
 - The `theta` and `croston` engines accept `h`, and `holdout = TRUE` for the smooth engines stops with an explanation.
 - `damping = "damped"` and `damping = "none"` work with the `smooth_es` engine when the trend is set. With other words it stops with a message that names the alternatives.
+- Workflows with a transformed outcome in `add_formula()`, such as `log(value) ~ date`, can forecast with `h` and with new data that lack the outcome.
+- `extend_timeseries()` with a text horizon such as `"1 year"` works for panels whose series have different steps, and gives each series the rows it gets alone.
+- The `adam`, `auto_adam` and `smooth_es` engines leave out training rows with a missing regressor, with a warning that names it, and keep the later rows in their season. `auto_adam` also selects ARIMA orders when the outcome has missing values, and fits combined ETS models with ARIMA orders.
+- Terms that make several columns, such as `poly(x, 2)` or `splines::ns(x, 3)`, work with the `prophet`, `adam` and `auto_adam` engines.
+- `arima_boost()` and `prophet_boost()` accept a function as the xgboost `objective`.
+- `fc_forecast()` works for a table with one model and a `yearmon` or `yearqtr` index.
+- `fc_refit()` works for a parsnip `mlp()` with the default `hidden_units`.
+- `predict()` of a recursive panel model works when an id is an empty string, and stops with a clear error when an id is `NA`.
+- `table_fc_accuracy()` no longer rounds numeric series ids.
 
 New warnings and messages:
 
@@ -258,6 +290,12 @@ New warnings and messages:
 - `naive_reg()` and `window_reg()` name an id or date column that clashes with a column of the stored model.
 - `fc_nested_fit()` checks `conf_interval` and `conf_method` before it fits models.
 - `plot_fc_residuals()` says when a line of the time plot connects overlapping resamples.
+- `fc_forecast()` reports a model whose recipe removes every row of `new_data`, which used to be missing from the result.
+- `fc_accuracy()`, `fc_forecast()` and `fc_nested_select_best()` warn when a table has models with the outcome on different scales, such as `value` and `log(value)`.
+- `predict()` of a `recursive()` model warns, and names the ids, when a model that accepts missing predictors, such as xgboost, used lags that `train_tail` has too few rows for. `?recursive` lists the features that combine several series and are not supported.
+- `fc_forecast()` warns when a calibrated model gets no intervals because its calibration has no rows, or no horizons for `conf_method = "normal_by_horizon"`.
+- `fc_forecast()` and `fc_calibrate()` also warn about rows on or before the last training date, out of order or after a gap when training dates repeat, for example after `floor_date()`.
+- In-sample calibration of grouped naive, snaive and window models warns when `new_data` has other outcome values than the training data. The warning about MASE over pooled series looks at every resample.
 
 Parallel processing:
 
@@ -266,6 +304,7 @@ Parallel processing:
 - `parallel_start(.method = "parallel")` also sets a future cluster plan, and `.export_vars` stay available on the workers. A failed `parallel_start()` restores the previous plan. `.method = "future"` without doFuture sets the plan and warns that fcflow's loops need doFuture. `.method = "spark"` warns that `.packages` and `.export_vars` are ignored. A `cores` value above the number of available cores is reduced with a warning.
 - Parallel loops set the doFuture option `doFuture.rng.onMisuse` to `"ignore"` while they run, since each task sets its own seed.
 - Per-task seeds also pass on the random number setting for `rbinom()` that R 4.7.0 adds, so sequential and parallel runs agree after `RNGversion()` or `RNGkind(binom.kind = )`.
+- Parallel workers use the options `contrasts`, `na.action`, `lubridate.week.start` and `tk_time_scale_template` of your session, so parallel and sequential runs fit the same models.
 
 Nested forecasting:
 
@@ -287,6 +326,7 @@ New functions, arguments and attributes:
 - `fc_forecast()` passes the `timetk::future_frame()` arguments `.inspect_weekdays`, `.inspect_months`, `.skip_values` and `.insert_values` from `...` to the new data that `h` builds, for example to skip holidays. `.date_var` is not among them: the date column comes from the data.
 - `arima_args` engine argument for `arima_boost()`: a named list passed to `forecast::Arima()` or `forecast::auto.arima()`, for example `optim.control` or `fixed`. `set_engine()` sends the arguments that the engine does not name to XGBoost, so these options had no way to reach the ARIMA model. A value in `arima_args` takes precedence over an engine argument of the same name. The `arima_xgboost` engine still fits with `method = "CSS-ML"`, so existing fits do not change; `arima_args = list(method = "ML")` matches the `arima` engine of `arima_reg()`.
 - `extract_nested_warning_report()` returns the warnings of a nested fit, refit or forecast per id, model and stage.
+- `window_function_fit()` is exported because parsnip calls it for the `window_function` engine. It is not meant to be called directly.
 
 Internal changes:
 
@@ -305,6 +345,14 @@ Requirements and installation:
 - tidymodels, rstan, slider, webshot and qpdf are no longer suggested. The examples and vignettes attach the packages they use, such as parsnip, recipes, rsample and workflows, instead of tidymodels.
 - `plot_fc_forecast(.trelliscope = TRUE)` checks for trelliscopejs first and stops with an install prompt when it is missing, instead of failing after the plot is built.
 - The examples of the Model Table functions, such as `fc_table()`, `fc_calibrate()`, `fc_forecast()`, `fc_accuracy()`, `fc_refit()` and `fc_residuals()`, fit `arima_reg()` or `exp_smoothing()` instead of `prophet_reg()`, so they run without prophet. Examples that need prophet, xgboost, workflowsets or reactable run only when that package is installed.
+
+Known issues:
+
+- The first date column after the recipe is the date of the forecast and calibration rows. A date that the recipe derives, such as `due = date + 30`, takes that place when the recipe removes `date` or gives it an ID role. An unrelated date, such as a load date, can take it when the recipe renames or converts it. Keep `date` as a predictor before the others. For a model that needs no date column, you can also store the derived date as a number, such as `as.numeric(date + 30)`.
+- When the data has an unrelated date column, such as a load date, `fc_forecast()` can give the actual rows the dates of that column. This happens when the recipe builds the real date from text, or renames one of the date columns. Make the real date a date column before the recipe, and leave the unrelated one out of the data.
+- `.skip_values` and `.insert_values` can apply to the wrong month, or to none, for date-times in time zones ahead of UTC, such as Europe/Paris. Use `Date` columns for daily and longer series.
+- `fc_forecast()` and `fc_calibrate()` stop for recipes that drop rows, sort them and transform the outcome, because the rows can no longer be matched to their dates.
+- `fc_calibrate()` reports a wrong accuracy, without a warning, for a recipe that rescales the outcome with a statistic per series, such as `value / ave(value, id, FUN = max)`, when the id is a number. Store the id as text or a factor.
 
 # modeltime 1.3.5
 

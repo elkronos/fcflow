@@ -211,7 +211,7 @@ translate.temporal_hierarchy <- function(x, engine = x$engine, ...) {
         message("Used `engine = 'thief'` for translation.")
         engine <- "thief"
     }
-    x <- parsnip::translate.default(x, engine, ...)
+    x <- parsnip::translate.default(pin_spec_args(x), engine, ...)
 
     x
 }
