@@ -1101,15 +1101,24 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ..., refit_data 
                 if (use_stored) {
                     # Can use Stored Residuals
 
+                    all_stored  <- residual_tbl
+                    stored_rows <- seq_len(nrow(residual_tbl))
                     if (!is_panel) {
                         # One row per test_data row, matched on date
-                        residual_tbl <- residual_tbl[match_dates(idx_test, idx_resid), ]
+                        stored_rows  <- match_dates(idx_test, idx_resid)
+                        residual_tbl <- residual_tbl[stored_rows, ]
                     }
                     # (a panel with same_rows keeps every stored row in training order)
                     residual_tbl[[1]]      <- seen$shown
                     names(residual_tbl)[1] <- idx_var_text
 
-                    warn_other_actuals(object, model_outcome(object, test_data), residual_tbl$.actual)
+                    warn_other_actuals(
+                        object, model_outcome(object, test_data), residual_tbl$.actual,
+                        data        = test_data,
+                        map         = seq_len(nrow(test_data)),
+                        training    = raw_training_rows(object, all_stored, refit_data)$data,
+                        stored_rows = stored_rows
+                    )
 
                     # Recompute residuals on the data scale. Some bridges store
                     # residuals on a relative or Box-Cox scale (multiplicative ETS,
@@ -1222,7 +1231,13 @@ model_seen_dates <- function(object, data, date_name, recipe_order = FALSE) {
 # training outcome. Warn when test_data has other values for these dates: a
 # revised series, or another series with the same dates. `given` is the outcome
 # of test_data from model_outcome(), and `rows` tells which rows have a stored one.
-warn_other_actuals <- function(object, given, stored, rows = rep(TRUE, length(stored))) {
+#
+# A recipe that cleans or smooths the outcome gives other values when it gets another
+# set of rows. The rows of `data` in `map` are therefore also compared with their
+# `stored_rows` in `training`, the training data before the recipe (NULL when it is
+# not known). `training` is evaluated only when it is needed.
+warn_other_actuals <- function(object, given, stored, rows = rep(TRUE, length(stored)),
+                               data = NULL, map = NULL, training = NULL, stored_rows = NULL) {
 
     given <- tryCatch(suppressWarnings(suppressMessages(given)), error = function(e) NULL)
     if (!is.numeric(given) || !is.numeric(stored) || length(given) != length(stored)) return(invisible(NULL))
@@ -1231,6 +1246,16 @@ warn_other_actuals <- function(object, given, stored, rows = rep(TRUE, length(st
     n_off <- sum(outcome_values_differ(given[both], stored[both]))
     if (n_off == 0) return(invisible(NULL))
 
+    n_raw <- tryCatch(
+        suppressWarnings(suppressMessages(
+            count_other_outcomes(object, given, both, rows, data, map, training, stored_rows)
+        )),
+        error = function(e) NULL
+    )
+    if (!is.null(n_raw)) n_off <- n_raw
+    if (n_off == 0) return(invisible(NULL))
+    steps <- if (is.null(n_raw)) outcome_row_steps(object)
+
     model_desc <- tryCatch(get_model_description(object), error = function(e) "A model")
     rlang::warn(c(
         paste0(
@@ -1238,9 +1263,51 @@ warn_other_actuals <- function(object, given, stored, rows = rep(TRUE, length(st
             " of `new_data`, but with other outcome values in ", n_off, " of ", sum(both), " rows."
         ),
         "x" = "The calibration of these rows uses the training values and the stored fitted values, not the outcome of `new_data`.",
-        "i" = "Calibrate on the series the model was trained on, or refit the model with `fc_refit()`."
+        "i" = "Calibrate on the series the model was trained on, or refit the model with `fc_refit()`.",
+        "i" = if (length(steps) > 0) paste0(
+            paste0(steps, "()", collapse = ", "), " can also give the same data other values when it uses the values of other rows and ",
+            "`new_data` has only some of the training rows. The outcome before the recipe could not be compared."
+        )
     ), class = "fc_other_actuals")
     invisible(NULL)
+}
+
+# The number of rows in which `data` has another outcome than `training`, both before
+# the recipe, or NULL when `training` is not known. See warn_other_actuals(). A value
+# that is missing in only one of them, and that the recipe imputed, is another outcome.
+count_other_outcomes <- function(object, given, both, rows, data, map, training, stored_rows) {
+
+    if (is.null(training)) return(NULL)
+    blueprint   <- stored_blueprint(object)
+    data_rows   <- map[rows]
+    stored_rows <- stored_rows[rows]
+    columns     <- rlang::set_names(intersect(names(training), names(data)))
+    differ      <- purrr::map(columns, function(nm) {
+        outcome_values_differ(data[[nm]][data_rows], training[[nm]][stored_rows])
+    })
+
+    n_off <- sum(differ[[names(blueprint$ptypes$outcomes)]][both[rows]])
+    if (n_off > 0) return(n_off)
+
+    # The recipe can compute the outcome from other columns: compare it with the one
+    # that `data` gives with the training values
+    changed <- columns[purrr::map_lgl(differ, any)]
+    if (length(changed) == 0) return(0L)
+    for (nm in changed) data[[nm]][data_rows] <- training[[nm]][stored_rows]
+    unchanged <- forge_again(data, blueprint)$outcomes[[1]]
+    if (length(unchanged) != length(given)) return(NULL)
+    sum(outcome_values_differ(given[both], unchanged[both]))
+}
+
+# Class names of the recipe steps that can compute the outcome from other rows
+outcome_row_steps <- function(object) {
+    mld   <- tryCatch(get_workflow_mold(object), error = function(e) NULL)
+    y_var <- c(names(mld$blueprint$ptypes$outcomes), names(mld$outcomes))
+    steps <- purrr::keep(mld$blueprint$recipe$steps, function(step) {
+        cleans_outcome(step, y_var) ||
+            (can_estimate_outcome(step, y_var) && !inherits(step, c("step_rename", "step_select")))
+    })
+    unique(purrr::map_chr(steps, function(step) class(step)[1]))
 }
 
 # The outcome of `data` as the model sees it, one value per row, or NULL when
@@ -1375,12 +1442,12 @@ grouped_baseline_last_dates <- function(object, residual_tbl) {
     tibble::tibble(.series = names(last), .last = dates[unlist(last)])
 }
 
-# The `dates` that the training rows of a workflow had before the recipe, one per
-# stored row, or NULL. The model keeps only the dates after the recipe. The data can
-# be the one that the recipe was made with or, after a refit, one of `refit_data`.
-# Either can be other data than the model was trained on, so it counts only when it
-# gives the stored dates, ids and outcome. `series` holds the ids of a grouped
-# baseline model.
+# The `dates` and the `data` that the training rows of a workflow had before the
+# recipe, one row per stored row, or NULL. The model keeps only those after the recipe.
+# The data can be the one that the recipe was made with or, after a refit, one of
+# `refit_data`. Either can be other data than the model was trained on, so it counts
+# only when it gives the stored dates, ids and outcome. `series` holds the ids of a
+# grouped baseline model.
 raw_training_rows <- function(object, residual_tbl, refit_data = list(), id_col = NULL, series = NULL) {
     trained <- object
     trained$pre$mold$blueprint <- training_blueprint(object)
@@ -1391,7 +1458,7 @@ raw_training_rows <- function(object, residual_tbl, refit_data = list(), id_col 
             length(rows$outcome) == nrow(residual_tbl) &&
             isTRUE(all(dates[[1]] == dates[[2]])) &&
             !any(outcome_values_differ(rows$outcome, residual_tbl$.actual), na.rm = TRUE)
-        if (same) list(dates = rows$raw)
+        if (same) list(dates = rows$raw, data = data[rows$map, ])
     }
     for (data in c(list(recipe_template(object)), refit_data)) {
         rows <- tryCatch(rows_of(data), error = function(e) NULL)
@@ -1439,13 +1506,16 @@ in_unmatched_data <- function(object, rows, refit_data = list(), id_col = NULL, 
 
 # The rows of the refit data `data` for raw_training_rows(), or NULL. The recipes
 # in `models` still have the data that they were made with. Only models with stored
-# fitted values whose recipe can change the dates need the rows.
+# fitted values whose recipe can change the dates, or compute the outcome from other
+# rows, need them.
 refit_training_rows <- function(models, data) {
     columns <- purrr::map(models, function(object) {
         tryCatch({
             recipe <- stored_blueprint(object)$recipe
-            needed <- inherits(recipe, "recipe") && is_fc_model(object) &&
-                can_change_dates(recipe$steps, names(pull_fc_residuals(object))[1], data)
+            needed <- inherits(recipe, "recipe") && is_fc_model(object) && (
+                can_change_dates(recipe$steps, names(pull_fc_residuals(object))[1], data) ||
+                    length(outcome_row_steps(object)) > 0
+            )
             if (needed) recipe$var_info$variable
         }, error = function(e) NULL)
     })
@@ -1593,7 +1663,9 @@ calibrate_grouped_baseline <- function(object, test_data, id, idx_var_text, resi
 
     # A date that the recipe changed does not tell the last training rows from the
     # first rows after them. The dates before the recipe do.
-    raw_stored <- if (has_ids && test_rows$can_change) raw_training_rows(object, residual_tbl, refit_data, extras$id, series)$dates
+    all_stored <- residual_tbl
+    trained    <- function() raw_training_rows(object, all_stored, refit_data, extras$id, series)
+    raw_stored <- if (has_ids && test_rows$can_change) trained()$dates
     if (!is.null(raw_stored)) {
         idx_test          <- test_rows$raw
         residual_tbl[[1]] <- raw_stored
@@ -1657,7 +1729,11 @@ calibrate_grouped_baseline <- function(object, test_data, id, idx_var_text, resi
     has_stored <- in_sample & !is.na(stored_rows)
     if (any(has_stored)) {
         warn_other_actuals(
-            object, model_outcome(object, test_data, test_rows$forged), stored$.stored_act, has_stored
+            object, model_outcome(object, test_data, test_rows$forged), stored$.stored_act, has_stored,
+            data        = test_data,
+            map         = row_map,
+            training    = trained()$data,
+            stored_rows = stored_rows
         )
     }
 
