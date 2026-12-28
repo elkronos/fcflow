@@ -290,6 +290,9 @@ fc_calibrate.fc_tbl <- function(object, new_data, id = NULL,
     # Workflow actuals come from the processed outcome: warn when recipe
     # steps cleaned it. Models that failed to calibrate have no actuals.
     calibrated <- purrr::map_lgl(ret$.calibration_data, is.data.frame)
+    ret$.calibration_data[calibrated] <- purrr::map2(
+        ret$.model[calibrated], ret$.calibration_data[calibrated], keep_data_dates, data = new_data
+    )
     warn_calibration_outcome(
         models    = ret$.model[calibrated],
         model_ids = ret$.model_id[calibrated],

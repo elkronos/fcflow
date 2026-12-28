@@ -432,6 +432,7 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
             data$.calibration_data <- rep(list(latest_resample_window(data)), nrow(data))
         }
         if (!is.null(h)) {
+            data$.calibration_data <- purrr::map(data$.calibration_data, drop_old_data_dates)
             data$.calibration_data <- fill_short_indexes(data$.model, data$.calibration_data, actual_data)
         }
     }
@@ -1546,6 +1547,63 @@ extend_by_h <- function(object, calibration_data, actual_data, h, ...) {
     )
 }
 
+# Calibration data holds the dates after the recipe. When the recipe changed them, such as
+# from UTC to local time, this keeps those of the data too, for `h` to extend: see
+# extend_data_dates(). `seen` tells whether the rows are still the same.
+keep_data_dates <- function(object, cal, data) {
+
+    if (!inherits(stored_blueprint(object), "recipe_blueprint") || nrow(cal) != nrow(data)) return(cal)
+    name <- model_index_name(object, data)
+    if (is.na(name)) return(cal)
+    dates <- sort(data[[name]])
+    seen  <- cal[[1]]
+    if (length(dates) != nrow(cal) || anyNA(seen) || anyDuplicated(dates)) return(cal)
+    if (same_date_type(dates, seen) && all(dates == sort(seen))) return(cal)
+
+    # A few dates do not show the frequency, so earlier ones of the training data are added
+    train <- recipe_template(object)[[name]]
+    if (length(dates) < 10 && !is.null(train) && same_date_type(train, dates)) {
+        earlier <- sort(unique(train[train < dates[1]]))
+        zone    <- attr(dates, "tzone")
+        dates   <- c(utils::tail(earlier, 10 - length(dates)), dates)
+        attr(dates, "tzone") <- zone
+    }
+    attr(cal, "fc_data_dates") <- list(name = name, dates = dates, seen = seen)
+    cal
+}
+
+# The rows of calibration data can have been changed since the calibration
+drop_old_data_dates <- function(cal) {
+    if (!is.data.frame(cal)) return(cal)
+    if (!identical(attr(cal, "fc_data_dates", exact = TRUE)$seen, cal[[1]])) attr(cal, "fc_data_dates") <- NULL
+    cal
+}
+
+# `future` continues the dates of the calibration data, which went through the recipe. The
+# recipe gets them as well, and would then change them twice, or stop. This gives the dates
+# that continue those of the data instead (`stored`, from keep_data_dates()). NULL when the
+# recipe keeps the dates of `future`, such as the first of a month, or when the dates of
+# the data do not lead to later ones.
+extend_data_dates <- function(future, stored, blueprint, h, ...) {
+
+    after_recipe <- function(data) {
+        data[setdiff(names(blueprint$ptypes$outcomes), names(data))] <- 1000
+        predictors <- forge_again(data, blueprint)$predictors
+        name       <- if (is.data.frame(predictors)) row_date_name(predictors) else NA
+        dates      <- if (!is.na(name)) posixlt_to_posixct(predictors[[name]])
+        if (length(dates) > 0 && !anyNA(dates) && same_date_type(dates, stored$seen)) sort(dates)
+    }
+    dates <- after_recipe(future)
+    if (length(dates) == nrow(future) && all(dates == future[[1]])) return(NULL)
+
+    given <- tryCatch(
+        future_frame_h(tibble::tibble(!!stored$name := stored$dates), h, ...),
+        error = function(e) NULL
+    )
+    dates <- if (!is.null(given)) after_recipe(given)
+    if (length(dates) > 0 && dates[1] > max(stored$seen)) given
+}
+
 # A test set of a few dates does not show the frequency of the series: a Friday
 # and a Monday look like steps of three days. Earlier dates of the training or
 # actual data fill it up to 10 dates, as origin_dates() does for resamples.
@@ -1595,6 +1653,9 @@ fill_short_indexes <- function(models, calibration_data, actual_data) {
             filled[[i]] <- stats::setNames(filled[[j]], names(calibration_data[[i]])[1])
             break
         }
+    }
+    for (i in which(sizes(calibration_data) > 0)) {
+        attr(filled[[i]], "fc_data_dates") <- attr(calibration_data[[i]], "fc_data_dates", exact = TRUE)
     }
     filled
 }
@@ -2415,6 +2476,12 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
         h_provided <- TRUE
         # These dates continue the ones in the calibration data
         calib_provided <- is.data.frame(calibration_data)
+        stored <- attr(calibration_data, "fc_data_dates", exact = TRUE)
+        given  <- if (!is.null(stored)) extend_data_dates(new_data, stored, mld$blueprint, h, ...)
+        if (!is.null(given)) {
+            new_data       <- given
+            calib_provided <- FALSE
+        }
     }
 
     # For combining new data

@@ -180,6 +180,7 @@ Fixes for results that were wrong without any warning:
 - Arguments for the window function of `window_reg()`, such as `w`, set `window_size` or `id` through partial matching.
 - A factor level that is declared but absent from the training data was forecast as the first level. It is now a new level, with a warning.
 - `nest_timeseries()` and `split_nested_timeseries()` trained on the future when the newest rows came first. They now sort each series by date.
+- `fc_forecast(h = )` after a calibration no longer changes the future dates twice when the recipe changes the date, such as from UTC to local time or to a due date 30 days later. Run `fc_calibrate()` again for tables calibrated with an older version.
 - `fc_nested_forecast(h = , include_actual = FALSE)` could differ from `include_actual = TRUE`.
 - In-sample calibration gave `NA` predictions and an error of 0 when a recipe changes the date column in place, for example with `floor_date()`, and treated dates and date-times of the same days as different. It now finds the fitted values in both cases, also after `fc_refit()`, and grouped naive, snaive and window models always use the training outcome for them.
 - `recursive()` skipped a tailor postprocessor. It now stops for workflows that have one.
@@ -347,7 +348,8 @@ Requirements and installation:
 
 Known issues:
 
-- A date that a recipe derives from another date, such as `due = date + 30`, becomes the date of the forecast and calibration rows when it is the first date column after the recipe, for example because the recipe removes `date` or gives it an ID role. Keep `date` as a predictor before it. For a model that needs no date column, you can also store the derived date as a number, such as `as.numeric(date + 30)`.
+- The first date column after the recipe is the date of the forecast and calibration rows. A date that the recipe derives, such as `due = date + 30`, takes that place when the recipe removes `date` or gives it an ID role. An unrelated date, such as a load date, can take it when the recipe renames or converts it. Keep `date` as a predictor before the others. For a model that needs no date column, you can also store the derived date as a number, such as `as.numeric(date + 30)`.
+- When the data has an unrelated date column, such as a load date, `fc_forecast()` can give the actual rows the dates of that column. This happens when the recipe builds the real date from text, or renames one of the date columns. Make the real date a date column before the recipe, and leave the unrelated one out of the data.
 - `.skip_values` and `.insert_values` can apply to the wrong month, or to none, for date-times in time zones ahead of UTC, such as Europe/Paris. Use `Date` columns for daily and longer series.
 - `fc_forecast()` and `fc_calibrate()` stop for recipes that drop rows, sort them and transform the outcome, because the rows can no longer be matched to their dates.
 - `fc_calibrate()` reports a wrong accuracy, without a warning, for a recipe that rescales the outcome with a statistic per series, such as `value / ave(value, id, FUN = max)`, when the id is a number. Store the id as text or a factor.

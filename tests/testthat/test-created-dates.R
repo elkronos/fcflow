@@ -168,3 +168,60 @@ test_that("a renamed date with an ID role is the date of the rows next to an ear
         cd_expect_dates(rec %>% recipes::step_mutate(ds = as.POSIXct(format(date), tz = "UTC")), tbl, times, nm)
     }
 })
+
+test_that("`h` changes the future dates once when the recipe changes the date", {
+
+    utc   <- as.POSIXct("2020-01-20", tz = "UTC")
+    shift <- function(x, n) as.POSIXct(x, tz = "UTC") + n * 3600
+    paris <- function(x) lubridate::with_tz(as.POSIXct(x, tz = "UTC"), "Europe/Paris")
+    clock <- function(x) lubridate::force_tz(paris(x), "UTC")
+    quiet <- function(x) suppressWarnings(suppressMessages(x))
+    id    <- function(rec) recipes::update_role(rec, date, new_role = "ID")
+    recs  <- list(
+        same_name = function(rec) recipes::step_mutate(rec, date = shift(date, 2)),
+        renamed   = function(rec) recipes::step_rename(rec, ds = date) %>% recipes::step_mutate(ds = shift(ds, 2)),
+        removed   = function(rec) recipes::step_mutate(rec, local = shift(date, 2)) %>% recipes::step_rm(date),
+        id_role   = function(rec) recipes::step_mutate(id(rec), noon = shift(date, 12)),
+        due       = function(rec) recipes::step_mutate(id(rec), due = date + if (inherits(date, "Date")) 30 else 30 * 86400),
+        # The clocks change on 29 March
+        paris     = function(rec) recipes::step_mutate(rec, date = paris(date)),
+        clock     = function(rec) recipes::step_mutate(rec, date = clock(date)),
+        month     = function(rec) recipes::step_mutate(id(rec), due = lubridate::`%m+%`(date, months(12)))
+    )
+    dates <- list(
+        midnight = utc + 86400 * (0:74), morning = utc + 86400 * (0:74) + 21600, hourly = utc + 3600 * (0:74),
+        days = as.Date(utc) + 0:74, months = seq(as.Date("2014-01-01"), by = "month", length.out = 75)
+    )
+    # The dates and values of `h` are those of new_data with the future rows
+    expect_same <- function(tab, tbl, info) {
+        given <- quiet(fc_forecast(tab, new_data = tbl[66:75, ]))
+        ahead <- quiet(fc_forecast(tab, h = 10))
+        expect_equal(ahead$.index, given$.index, info = info)
+        expect_equal(ahead$.value, given$.value, info = info)
+    }
+    for (dn in names(dates)) for (rn in names(recs)) {
+        # 29 February has no date 12 months later
+        if (rn == "month" && dn != "months") next
+        tbl   <- tibble::tibble(date = dates[[dn]], value = 10 * (1:75))
+        rec   <- recs[[rn]](recipes::recipe(value ~ date, tbl[1:45, ]))
+        table <- fc_table(cd_fit(rec, tbl[1:45, ]))
+        calib <- quiet(fc_calibrate(table, tbl[46:65, ]))
+        expect_same(calib, tbl, paste(dn, rn))
+        expect_same(quiet(fc_refit(calib, tbl[1:65, ])), tbl, paste(dn, rn, "refit"))
+        expect_same(quiet(fc_calibrate(table, tbl[61:65, ])), tbl, paste(dn, rn, "5 rows"))
+    }
+})
+
+test_that("`h` changes the future dates once after a calibration on resamples", {
+
+    tbl   <- tibble::tibble(date = cd_date, value = 10 * (1:60))
+    rec   <- recipes::recipe(value ~ date, tbl[1:50, ]) %>%
+        recipes::step_mutate(due = date + 30) %>%
+        recipes::step_rm(date)
+    quiet <- function(x) suppressWarnings(suppressMessages(x))
+    rs    <- rsample::rolling_origin(tbl[1:50, ], initial = 30, assess = 5, skip = 4)
+    calib <- quiet(fc_calibrate(fc_table(cd_fit(rec, tbl[1:50, ])), rs))
+    ahead <- quiet(fc_forecast(calib, h = 10))
+    expect_equal(ahead$.index, cd_date[51:60] + 30)
+    expect_equal(ahead$.value, tbl$value[51:60])
+})
