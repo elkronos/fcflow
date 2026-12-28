@@ -588,13 +588,15 @@ add_outlier_columns <- function(newdata, model, h) {
 # reads by name. A regressor named "trend" then overwrites the trend of the ETS
 # part, and the fit is a different model without a message. Give such regressors
 # the prefix "xreg_". With outliers = "use" or "select" smooth also adds columns
-# named outlier1, outlier2, and so on.
+# named outlier1, outlier2, and so on. smooth also makes valid R names, and silently
+# drops a regressor whose name is then equal to another one ("a-" and "a+").
 smooth_reserved_names <- paste0(
     "^(level|trend|seasonal[0-9]*(_[0-9]+)?|ARIMAState[0-9]+|constant|drift|other|",
     "alpha|beta|gamma[0-9]*|phi|delta[0-9]+)$"
 )
 
 safe_smooth_names <- function(names, outliers = NULL, also = character()) {
+    names    <- make.unique(make.names(names))
     reserved <- grepl(smooth_reserved_names, names) | names %in% also
     if (!identical(outliers %||% "ignore", "ignore")) {
         reserved <- reserved | grepl("^outlier[0-9]+", names)
