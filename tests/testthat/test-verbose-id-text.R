@@ -34,8 +34,9 @@ test_that("verbose nested functions show ids with braces as they are", {
         }
     }
 
-    # A series that cannot be forecast
-    refit$.model_tables[[2]]$.model[[1]]$fit$fit$fit <- NULL
+    # A series that cannot be forecast. The order of the series depends on the locale.
+    failed <- match("B{1", refit$id)
+    refit$.model_tables[[failed]]$.model[[1]]$fit$fit$fit <- NULL
     messages <- character()
     suppressWarnings(collect(fc_nested_forecast(refit, h = 3, control = control_nested_forecast(verbose = TRUE))))
     expect_true(any(grepl("Forecasting Failed: ID B{1", messages, fixed = TRUE)))
