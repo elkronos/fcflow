@@ -607,8 +607,12 @@ explain_missing_regressors <- function(expr, training, call = rlang::caller_env(
 # the parameters. smooth can also leave out a missing outcome itself, but then it
 # often selects a worse model, and it stops while it selects ARIMA orders,
 # regressors or outliers. So these selections get such a value for every missing
-# outcome. Other fits leave it to smooth, as does a model for the occurrence of
-# demand, which would take the value as demand.
+# outcome. Other fits leave it to smooth.
+#
+# A model for the occurrence of demand reads a missing outcome as a period without
+# demand. This is right for an outcome that is not known. A known one is only missing
+# here because of its regressors: without demand it stays zero, and with demand it is
+# replaced by the predicted size of the demand, from the other periods with demand.
 #
 # A regressor can be missing at the same position of every season, such as a price
 # without a value at weekends. Then only the known outcome tells the level of that
@@ -633,14 +637,18 @@ fill_missing_outcome <- function(training, xregs, args) {
 
     has_occurrence <- !identical(args[["occurrence"]] %||% "none", "none")
     if (has_occurrence) {
-        in_any_season          <- rowSums(uncovered) > 0
-        outcome[in_any_season] <- training$known[in_any_season]
+        keeps          <- rowSums(uncovered) > 0 | training$known %in% 0
+        outcome[keeps] <- training$known[keeps]
     }
 
-    fills <- selects || (!all(training$complete) && !has_occurrence)
-    if (!anyNA(outcome) || !fills) return(outcome)
+    # The periods whose demand is known, but not their regressors
+    has_demand <- has_occurrence & is.na(outcome) & !is.na(training$known)
+    fills      <- if (selects || (!all(training$complete) && !has_occurrence)) is.na(outcome) else has_demand
+    if (!any(fills)) return(outcome)
 
-    data <- data.frame(..y = as.numeric(outcome))
+    observed <- as.numeric(outcome)
+    if (any(has_demand)) observed[observed %in% 0] <- NA
+    data <- data.frame(..y = observed)
     if (!is.null(xregs)) {
         # Constant, so that these columns have no effect on the predicted values
         xregs[, training$no_effect] <- 0
@@ -656,7 +664,15 @@ fill_missing_outcome <- function(training, xregs, args) {
         names(args_fill$data)[1] <- all.vars(args[["formula"]])[1]
     }
     fill_call <- parsnip::make_call(fun = "adam", ns = "smooth", args = args_fill)
-    model     <- explain_missing_regressors(fit_shorter_seasons(fill_call), training)
+    model     <- tryCatch(
+        explain_missing_regressors(fit_shorter_seasons(fill_call), training),
+        # Too few periods with demand for a model of its size
+        error = function(e) if (any(has_demand)) NULL else stop(e)
+    )
+    if (is.null(model)) {
+        outcome[fills] <- training$known[fills]
+        return(outcome)
+    }
 
     # smooth has no fitted value there, but the states are those before the
     # period, moved on by one step. The new level includes the trend.
@@ -673,11 +689,11 @@ fill_missing_outcome <- function(training, xregs, args) {
     }
 
     # Some models need a positive outcome
-    lowest <- min(training$known, na.rm = TRUE)
+    known  <- if (any(has_demand)) training$known[!training$known %in% 0] else training$known
+    lowest <- min(known, na.rm = TRUE)
     if (lowest > 0) predicted <- pmax(predicted, lowest)
 
-    is_missing <- is.na(outcome)
-    outcome[is_missing] <- predicted[is_missing]
+    outcome[fills] <- predicted[fills]
     outcome
 }
 
