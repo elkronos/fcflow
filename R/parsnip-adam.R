@@ -857,23 +857,24 @@ rename_formula_vars <- function(formula, from, to) {
 
 # The mean forecast of an ADAM model with regressors, for the adam, auto_adam and
 # smooth_es engines. smooth drops the rows of `newdata` with a missing regressor,
-# such as the dummy of a new factor level. This moves all later rows up by one and
-# fills the end with training regressors. The future regressors do not change the
-# states, so smooth gets other values for these rows, and their forecasts are NA.
+# such as the dummy of a new factor level, or the first rows of a lag in the `formula`
+# engine argument. It does so for a regressor without a coefficient as well, such as a
+# collinear one or an offset. This moves all later rows up by one and fills the end with
+# training regressors. So smooth always gets the evaluated terms, one row for each
+# period, and not the data that the formula reads. The future regressors do not change
+# the states: the terms of an incomplete row can be zero, and its forecast is NA.
 forecast_adam_xreg <- function(model, h, newdata, ...) {
 
-    complete <- complete_adam_rows(model, newdata)
+    terms <- adam_terms(model, newdata)
+    if (!is.null(terms)) newdata <- terms
+
+    complete <- if (is.null(terms)) rep(TRUE, h) else stats::complete.cases(terms)
     if (!all(complete)) {
         rlang::warn(paste0(
             "Forecasts are NA for ", sum(!complete), " of ", h, " rows, because regressors of the model are missing."
         ), class = "fc_missing_regressors")
         if (!any(complete)) return(rep(NA_real_, h))
-        # Only the missing values change: a formula with a lag can use the others
-        # for the next rows
-        newdata <- fill_missing_values(newdata)
-        # A value outside the range of a function, such as log(-1), is missing too
-        invalid <- !complete_adam_rows(model, newdata)
-        newdata[invalid, ] <- newdata[rep(which(complete)[1], sum(invalid)), ]
+        newdata[!complete, ] <- 0
     }
 
     preds <- as.vector(greybox::forecast(model, h = h, newdata = newdata, ...)$mean)
@@ -881,45 +882,74 @@ forecast_adam_xreg <- function(model, h, newdata, ...) {
     preds
 }
 
-# The first value of the column for each missing one, or 0
-fill_missing_values <- function(data) {
-    fill <- function(x) {
-        x[is.na(x)] <- c(x[!is.na(x)], 0)[1]
-        x
-    }
-    if (is.matrix(data)) {
-        for (i in seq_len(ncol(data))) data[, i] <- fill(data[, i])
-    } else {
-        for (i in which(vapply(data, anyNA, logical(1)))) data[[i]] <- fill(data[[i]])
-    }
-    data
+# A matrix with the evaluated regressors of the model for each row of `newdata`, named
+# as in the model, and missing where they are. A missing value in a regressor that the
+# model left out is fine. A combined model has a formula in each of its models. NULL
+# when there are no regressors, or when the formula fails without a missing value.
+adam_terms <- function(model, newdata) {
+    models <- if (is.list(model[["models", exact = TRUE]])) model$models else list(model)
+    terms  <- lapply(models, adam_model_terms, newdata = newdata)
+    if (any(vapply(terms, is.null, logical(1)))) return(NULL)
+    terms <- do.call(cbind, terms)
+    if (ncol(terms) > 0) terms
 }
 
-# Rows of `newdata` with a value for each regressor in the model, as smooth
-# reads them: a missing value in a regressor that the model left out is fine.
-# A combined model has a formula in each of its models.
-complete_adam_rows <- function(model, newdata) {
-    models <- if (is.list(model[["models", exact = TRUE]])) model$models else list(model)
-    data   <- as.data.frame(newdata)
+adam_model_terms <- function(model, newdata) {
+
+    regressors <- names(model$initial$xreg)
+    # smooth reads a matrix with these columns as it is
+    if (is.matrix(newdata) && all(regressors %in% colnames(newdata))) {
+        return(newdata[, regressors, drop = FALSE])
+    }
+
+    data        <- as.data.frame(newdata)
     names(data) <- make.names(names(data))
     # smooth adds this one itself
-    if (!"trend" %in% names(data)) data$trend <- seq_len(nrow(data))
-    complete <- lapply(models, function(m) {
-        formula <- tryCatch(stats::formula(m), error = function(e) ..y ~ .)
-        formula[[2]] <- NULL
-        tryCatch({
-            frame <- suppressWarnings(stats::model.frame(formula, data = data, na.action = stats::na.pass))
-            if (ncol(frame) == 0) rep(TRUE, nrow(data)) else stats::complete.cases(frame)
-        }, error = function(e) {
-            # Some functions, such as the lag greybox::B(), stop on a missing value.
-            # The rows after it can depend on it.
-            used <- intersect(all.vars(formula), names(data))
-            if (length(used) == 0) used <- names(data)
-            has_all <- stats::complete.cases(data[used])
-            if (all(all.names(formula) %in% c("~", "+", ".", all.vars(formula)))) has_all else cumsum(!has_all) == 0
-        })
-    })
-    Reduce(`&`, complete)
+    if (!"trend" %in% names(data)) data$trend <- stats::nobs(model) + seq_len(nrow(data))
+
+    formula <- tryCatch(stats::formula(model), error = function(e) ..y ~ .)
+    formula[[2]] <- NULL
+    # As in smooth, which has a column for each level of a factor
+    evaluate <- function(data) tryCatch({
+        frame     <- suppressWarnings(stats::model.frame(formula, data = data, na.action = stats::na.pass))
+        is_factor <- vapply(frame, is.factor, logical(1))
+        contrasts <- if (any(is_factor)) lapply(frame[is_factor], stats::contrasts, contrasts = FALSE)
+        terms     <- stats::model.matrix(stats::terms(frame), frame, contrasts.arg = contrasts)
+        colnames(terms) <- make.names(colnames(terms), unique = TRUE)
+        terms[, make.names(regressors, unique = TRUE), drop = FALSE]
+    }, error = function(e) NULL)
+
+    terms <- evaluate(data)
+    if (!is.null(terms)) return(terms)
+
+    # Some functions, such as the lag greybox::B(), stop on a missing value. The rows
+    # after it can depend on it, and so do rows before it that change with the value in
+    # its place, as in a lead. B() also fills the first rows of a lag with the average
+    # of all values. These rows change much less and keep their forecast.
+    used    <- intersect(all.vars(formula), names(data))
+    if (length(used) == 0) used <- names(data)
+    has_all <- stats::complete.cases(data[used])
+    if (all(has_all)) return(NULL)
+    terms   <- evaluate(fill_missing_values(data, 0))
+    other   <- evaluate(fill_missing_values(data, 1))
+    if (is.null(terms) || is.null(other)) {
+        return(matrix(NA_real_, nrow(data), length(regressors), dimnames = list(NULL, regressors)))
+    }
+    change  <- abs(terms - other)
+    depends <- apply(change > 0.5 * max(0, change, na.rm = TRUE), 1, any, na.rm = TRUE)
+    terms[depends | cumsum(!has_all) > 0, ] <- NA
+    terms
+}
+
+# The first value of the column plus `offset` for each missing one, or `offset`
+fill_missing_values <- function(data, offset) {
+    for (i in which(vapply(data, anyNA, logical(1)))) {
+        x <- data[[i]]
+        value <- c(x[!is.na(x)], 0)[1] + offset
+        x[is.na(x)] <- if (is.logical(x)) value == 1 else value
+        data[[i]] <- x
+    }
+    data
 }
 
 #' Bridge prediction function for ADAM models
