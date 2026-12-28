@@ -13,6 +13,7 @@
 #'    window of this length usually holds. `"daily"`, `"weekly"` and `"yearly"`
 #'    stand for `"1 day"`, `"1 week"` and `"1 year"`.
 #'    Rows that are missing from a regular series count as well.
+#'    Next to a long hole in the dates, only complete periods count.
 #'  - `"none"`, which gives 1 (no seasonal period).
 #'
 #' @return
@@ -291,7 +292,9 @@ panel_calendars <- function(dates, slot, group) {
 # they share a position of the `cycle` at which they usually have a row, such as
 # the Monday. Gives the rows of each calendar, without the few rows at a position of
 # another one, such as a Monday moved to Tuesday, and without series that have no
-# clear pattern. An empty list when these have most rows.
+# clear pattern. An empty list when these have most rows. A short series passes some
+# positions only once. Its rows there show no pattern, but that it has them, such
+# as the March to December of 14 months from January.
 split_calendars <- function(time, group, cycle) {
 
     usual <- usual_rows(time, group, cycle)
@@ -300,9 +303,11 @@ split_calendars <- function(time, group, cycle) {
 
     position  <- round(time %% cycle, 3)
     position  <- match(position, unique(position))
+    once      <- clear & cycles_covered(time, group, cycle) < 2 & position %in% position[usual]
+    once      <- once & (tabulate(group[once], max(group)) > 0.2 * tabulate(group[usual], max(group)))[group]
     # Each position starts as a calendar, and each different pattern joins some
     calendar  <- seq_len(max(position))
-    for (pattern in unique(split(position[usual], group[usual]))) {
+    for (pattern in unique(split(position[usual | once], group[usual | once]))) {
         joined <- unique(calendar[pattern])
         if (length(joined) > 1) calendar[calendar %in% joined] <- joined[1]
     }
@@ -321,10 +326,7 @@ usual_rows <- function(time, group, cycle) {
     position <- round(time %% cycle, 3)
     key      <- (group - 1) * length(time) + match(position, unique(position))
     key      <- match(key, unique(key))
-    first    <- time[match(group, group)]
-    last     <- time[(length(group):1)[match(group, rev(group))]]
-    # How often the position occurs between the first and last row of the series
-    n_cycles <- floor((last - position) / cycle + 1e-6) - ceiling((first - position) / cycle - 1e-6) + 1
+    n_cycles <- cycles_covered(time, group, cycle)
     usual    <- n_cycles >= 2 & tabulate(key)[key] > 0.6 * n_cycles
 
     n_usual  <- tabulate(group[usual], max(group))
@@ -332,28 +334,77 @@ usual_rows <- function(time, group, cycle) {
     usual & (n_usual >= 4 & n_usual > 0.8 * n_known)[group]
 }
 
+# How often the position of each row in the `cycle` occurs between the first and
+# last row of its series
+cycles_covered <- function(time, group, cycle) {
+    position <- round(time %% cycle, 3)
+    first    <- time[match(group, group)]
+    last     <- time[(length(group):1)[match(group, rev(group))]]
+    floor((last - position) / cycle + 1e-6) - ceiling((first - position) / cycle - 1e-6) + 1
+}
+
 # `freq`, the number of rows per `unit` in the dates `idx` of a steady_clock(),
 # and `rows`, the length of the series. Both include the rows that are missing.
+# The median leaves out the periods that are incomplete: the first and last one,
+# and those that a long hole cuts short.
 count_rows <- function(idx, unit) {
+    days   <- unit_days(unit)
+    starts <- NULL
+    if (!is.null(days)) {
+        filled <- fill_missing_rows(idx, days)
+        starts <- stretch_starts(idx, days, filled)
+        # Rows that are missing here and there can hide a hole
+        if (is.null(starts)) starts <- stretch_starts(filled, days) else filled <- fill_missing_rows(idx, days, starts)
+        idx    <- filled
+    }
     # floor_date() starts periods of several units again every month, day or
     # hour: it cuts a year into 8 and 4 months for "8 months"
-    days   <- unit_days(unit)
-    if (!is.null(days)) idx <- fill_missing_rows(idx, days)
     window <- period_windows(idx, unit)
-    bucket <- if (is.null(window) || window$n == 1) lubridate::floor_date(idx, unit) else window$number
-    n      <- tabulate(match(bucket, unique(bucket)))
-    freq   <- if (length(n) < 3) {
+    single <- is.null(window) || window$n == 1
+    bucket <- if (single) lubridate::floor_date(idx, unit) else window$number
+    period <- match(bucket, unique(bucket))
+    n      <- tabulate(period)
+    cut    <- c(1, length(n), if (!is.null(starts)) cut_periods(idx, starts, period, if (single) unit))
+    inner  <- n[-cut]
+    most   <- if (single) Inf else window$most
+    freq   <- if (length(inner) > 0) {
+        # Between two whole numbers, such as 13 and 14 weeks per quarter, the
+        # lower one: ets() drops a season of 13.5
+        min(floor(stats::median(inner)), most)
+    } else if (is.null(starts)) {
         # 11 + 11 months in two calendar years, or 12 from July to June:
         # count the first 12 months from the first date
         first <- if (!is.null(window)) sum(window$number == 0) else 0
         min(max(n, first), window$most)
     } else {
-        # Between two whole numbers, such as 13 and 14 weeks per quarter, the
-        # lower one: ets() drops a season of 13.5
-        count <- floor(stats::median(n[-c(1, length(n))]))
-        if (is.null(window) || window$n == 1) count else min(count, window$most)
+        # The same for each stretch. The longest ones are enough.
+        stretches <- unname(split(idx, findInterval(as.numeric(idx), as.numeric(starts))))
+        longest   <- utils::head(order(-lengths(stretches)), 50)
+        max(n, vapply(stretches[longest], function(x) {
+            window <- period_windows(x, unit)
+            min(sum(window$number == 0), window$most)
+        }, numeric(1)))
     }
     list(freq = freq, rows = length(idx))
+}
+
+# The numbers of the periods that a hole cuts short, given the `period` of each
+# date in `idx`: those next to a hole, unless the next step into the hole is in
+# another period. `unit` is NULL for periods that do not follow the calendar.
+cut_periods <- function(idx, starts, period, unit) {
+    after  <- match(as.numeric(starts), as.numeric(idx))
+    rows   <- c(after - 1, after)
+    if (is.null(unit)) return(period[rows])
+    # Quarters have 90 to 92 days, so data at most once a month steps by months
+    lt     <- as.POSIXlt(idx)
+    months <- diff(lt$year * 12 + lt$mon)
+    side   <- rep(c(1, -1), each = length(after))
+    beyond <- if (min(months) >= 1) {
+        lubridate::add_with_rollback(idx[rows], months(side * stats::median(months)))
+    } else {
+        idx[rows] + side * stats::median(diff(as.numeric(idx)))
+    }
+    period[rows][lubridate::floor_date(beyond, unit) == lubridate::floor_date(idx[rows], unit)]
 }
 
 # CLOCK CHANGES ----
@@ -415,26 +466,32 @@ is_regular_step <- function(secs) {
 # The time grid of the sorted dates `idx`: the times `at` from the first to
 # the last date, one median step apart, and whether each is `present`. Dates at
 # most once a month step by months, as `at` then does. NULL for irregular dates.
-time_grid <- function(idx) {
+# The grid has no times in the long holes before the dates `starts`.
+time_grid <- function(idx, starts = NULL) {
     if (length(idx) < 3) return(NULL)
+
+    first <- c(1, match(as.numeric(starts), as.numeric(idx)))
+    grid  <- function(time, step, unit) {
+        # The steps from the first date of each stretch
+        slot <- (time - rep(time[first], diff(c(first, length(time) + 1)))) / step
+        if (any(!is.finite(slot) | abs(slot - round(slot)) >= 0.01)) return(NULL)
+        slot <- round(slot)
+        n    <- slot[c(first[-1] - 1, length(slot))] + 1
+        # Bursts of data with long pauses have no grid worth building
+        if (unit == "secs" && sum(n) - 1 > 10 * length(slot)) return(NULL)
+        before <- rep(cumsum(c(0, n[-length(n)])), diff(c(first, length(time) + 1)))
+        list(
+            unit = unit, step = step,
+            at = rep(time[first], n) + (sequence(n) - 1) * step,
+            present = seq_len(sum(n)) %in% (before + slot + 1)
+        )
+    }
 
     lt     <- as.POSIXlt(idx)
     months <- lt$year * 12 + lt$mon
-    step   <- stats::median(diff(months))
-    if (min(diff(months)) >= 1) {
-        if (any(diff(months) %% step != 0)) return(NULL)
-        at <- seq(months[1], months[length(months)], by = step)
-        return(list(unit = "months", step = step, at = at, present = at %in% months))
-    }
-
+    if (min(diff(months)) >= 1) return(grid(months, stats::median(diff(months)), "months"))
     secs <- as.numeric(as.POSIXct(idx))
-    step <- stats::median(diff(secs))
-    if (!is_regular_step(secs)) return(NULL)
-    slot <- round((secs - secs[1]) / step)
-    # Bursts of data with long pauses have no grid worth building
-    if (max(slot) > 10 * length(slot)) return(NULL)
-    all_slots <- seq(0, max(slot))
-    list(unit = "secs", step = step, at = secs[1] + all_slots * step, present = all_slots %in% slot)
+    grid(secs, stats::median(diff(secs)), "secs")
 }
 
 # How often the grid has a row at each position of a cycle, such as a weekday:
@@ -453,10 +510,10 @@ position_share <- function(position, present) {
 # the calendar of the series and stays: weekends, nights, a holiday or a closed
 # season. So a time counts as missing when the series usually has a row at its
 # position in the week (or day), and not when it usually has none at its
-# position in any cycle.
-fill_missing_rows <- function(idx, days) {
+# position in any cycle. The holes before the dates `starts` stay as well.
+fill_missing_rows <- function(idx, days, starts = NULL) {
 
-    grid <- time_grid(idx)
+    grid <- time_grid(idx, starts)
     if (is.null(grid) || all(grid$present)) return(idx)
     present <- grid$present
     at      <- grid$at
@@ -525,6 +582,62 @@ fill_missing_rows <- function(idx, days) {
     }
     rows <- as.POSIXct(rows, origin = "1970-01-01", tz = "UTC")
     sort(c(idx, if (inherits(idx, "Date")) as.Date(rows) else rows))
+}
+
+# LONG HOLES ----
+
+# The first date after each long hole in the sorted dates `idx`, to count the rows
+# in a period of `days` days. NULL without a hole, or when it is not certain that
+# the stretches between the holes show the usual number of rows better than the
+# whole series does.
+#
+# A hole is much longer than every gap that is not one, so weekends or holidays
+# do not hide it, and are none themselves next to one: more than twice as long in
+# data with one interval, and three times in data whose intervals vary. There can
+# be several such groups of gaps. The largest one that passes the tests counts.
+# A gap that `filled`, the dates with their missing rows, closes is no hole.
+stretch_starts <- function(idx, days, filled = idx) {
+
+    if (length(idx) < 4) return(NULL)
+    time  <- as.numeric(as.POSIXct(idx)) / 86400
+    gaps  <- diff(time)
+    step  <- stats::median(gaps)
+    # One row per period, or less
+    if (days < 1.5 * step) return(NULL)
+    sizes <- sort(unique(gaps[gaps >= step]))
+    dates <- as.numeric(as.POSIXct(filled)) / 86400
+    left  <- diff(dates)
+    ratio <- ifelse(sizes < 1.5 * step, 2, 3)
+    for (limit in sizes[which(sizes[-1] > (ratio * sizes)[-length(sizes)])]) {
+        holes <- unique(findInterval(dates[which(left > limit)], time))
+        if (length(holes) == 0 || recurs_by_calendar(time[holes], time[holes + 1], range(time), days)) next
+        # Most rows are in stretches of a whole period. A few long stretches in
+        # data with many holes are not the usual case.
+        from  <- c(1, holes + 1)
+        to    <- c(holes, length(idx))
+        whole <- time[to] - time[from] + step >= 0.99 * days
+        if (sum((to - from + 1)[whole]) >= length(idx) / 2) return(idx[holes + 1])
+    }
+    NULL
+}
+
+# TRUE when the gaps between the days `from` and `to` belong to the calendar, such
+# as nights, weekends (or every second one), and closed days of the month or
+# seasons: one cycle before and after most of them is another gap, as far as the
+# data reaches. For a period of a year, gaps of half a year or more are none:
+# series of 14 months that start every second year leave gaps of 10 months.
+recurs_by_calendar <- function(from, to, reach, days) {
+    middle <- (from + to) / 2
+    share  <- function(cycle, slack) {
+        short  <- to - from < (if (min(days, cycle) >= 360) cycle / 2 else cycle)
+        other  <- c(middle - cycle, middle + cycle)
+        inside <- other >= reach[1] & other <= reach[2]
+        # The first gap from the earliest day on
+        near   <- middle[findInterval(other - slack, middle, left.open = TRUE) + 1]
+        if (any(inside)) mean((short & !is.na(near) & near <= other + slack)[inside]) else 0
+    }
+    # Seasons do not start on the same day each year: Easter moves by five weeks
+    max(share(1, 0.1), share(7, 0.4), share(14, 0.4), share(365.25 / 12, 3), share(365.25, 36)) >= 0.5
 }
 
 # Splits a period such as "8 months" into `n` and `size`. NULL for a period that
