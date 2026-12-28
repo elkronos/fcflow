@@ -236,7 +236,10 @@ fc_accuracy.fc_tbl <- function(object, new_data = NULL,
 
     # Record the id column of `acc_by_id = TRUE` for table_fc_accuracy()
     id_cols <- intersect(calibration_id_cols(first_calibration_data(data)), names(ret))
-    if (acc_by_id && length(id_cols) > 0) attr(ret, "fc_id_cols") <- id_cols
+    if (acc_by_id && length(id_cols) > 0) {
+        attr(ret, "fc_id_cols") <- id_cols
+        ret <- record_numeric_ids(ret, id_cols)
+    }
 
     warn_partial_predictions(data)
 

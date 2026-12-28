@@ -102,14 +102,8 @@ table_fc_accuracy <- function(.data, .round_digits = 2,
     if (!is.null(.round_digits)) {
         # Base indexing: a column named .round_digits must not replace the argument
         dbl_cols <- vapply(data_formatted, is.double, logical(1))
-        # A numeric series id is no metric. The nested functions put it first,
-        # before .model_id.
-        id_cols  <- c(
-            attr(.data, "fc_id_cols", exact = TRUE),
-            dplyr::group_vars(.data),
-            if (names(.data)[2] == ".model_id") names(.data)[1]
-        )
-        dbl_cols <- dbl_cols & !names(data_formatted) %in% id_cols
+        # A numeric series id is no metric
+        dbl_cols <- dbl_cols & !names(data_formatted) %in% numeric_id_cols(.data)
         data_formatted[dbl_cols] <- lapply(data_formatted[dbl_cols], round, digits = .round_digits)
     }
 
@@ -156,4 +150,21 @@ table_fc_accuracy <- function(.data, .round_digits = 2,
 
     return(t)
 
+}
+
+# Records numeric series ids of an accuracy table for table_fc_accuracy(): the name
+# of the column `id_col`, and its values, which show the ids when the user renames it
+record_numeric_ids <- function(data, id_col) {
+    ids <- if (length(id_col) > 0) data[[id_col[1]]]
+    if (!is.double(ids)) return(data)
+    attr(data, "fc_id_cols")   <- id_col
+    attr(data, "fc_id_values") <- unique(as.double(ids))
+    data
+}
+
+# The names of the numeric series id columns in an accuracy table
+numeric_id_cols <- function(data) {
+    ids   <- attr(data, "fc_id_values", exact = TRUE)
+    is_id <- vapply(data, function(x) is.double(x) && all(x %in% c(ids, NA)), logical(1))
+    c(attr(data, "fc_id_cols", exact = TRUE), dplyr::group_vars(data), names(data)[is_id])
 }
