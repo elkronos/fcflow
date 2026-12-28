@@ -102,6 +102,12 @@ THIEF, naive and window models (without an id) do not use the dates of \code{new
 They forecast its rows in order, as consecutive periods after their training data.
 \code{fc_forecast()} warns when rows are on or before the last training date (as with an
 rsample split made with \code{lag}), skip periods, or are out of date order.
+When several training rows have the same date, rows with the last training date are not
+counted, because they can be new, and repeated dates are not a problem. When a recipe or
+formula gives them the same date, such as the first day of their month, the dates before it
+are compared if they are known: not for a formula, nor for a recipe made with other data
+than the model was trained on, nor for calibration data, which has the changed dates.
+There is no warning when a step with \code{skip = TRUE} gives them the same date.
 Some models need fewer checks: window and SNAIVE models sort the rows by date, SNAIVE
 models that place seasons by calendar time count skipped periods, and models that
 repeat one value (NAIVE, Croston, some window models) give it to every row.

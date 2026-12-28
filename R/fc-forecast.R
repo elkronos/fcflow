@@ -78,6 +78,12 @@
 #'      They forecast its rows in order, as consecutive periods after their training data.
 #'      `fc_forecast()` warns when rows are on or before the last training date (as with an
 #'      rsample split made with `lag`), skip periods, or are out of date order.
+#'      When several training rows have the same date, rows with the last training date are not
+#'      counted, because they can be new, and repeated dates are not a problem. When a recipe or
+#'      formula gives them the same date, such as the first day of their month, the dates before it
+#'      are compared if they are known: not for a formula, nor for a recipe made with other data
+#'      than the model was trained on, nor for calibration data, which has the changed dates.
+#'      There is no warning when a step with `skip = TRUE` gives them the same date.
 #'      Some models need fewer checks: window and SNAIVE models sort the rows by date, SNAIVE
 #'      models that place seasons by calendar time count skipped periods, and models that
 #'      repeat one value (NAIVE, Croston, some window models) give it to every row.
@@ -2060,8 +2066,14 @@ fc_model_forecast.model_fit <- function(object, calibration_data, new_data = NUL
             dplyr::rename(.index = !! rlang::sym(nms_time_stamp_predictors))
     }
 
-    # Single-series bridges ignore the dates of new_data
-    warn_positional_bridge_dates(object, time_stamp_predictors_tbl$.index)
+    # Single-series bridges ignore the dates of new_data. They stored the date
+    # that the formula gave them, such as floor_date(date, "month").
+    model_dates <- formula_dates(object, new_data)
+    if (is.null(model_dates)) {
+        warn_positional_bridge_dates(object, time_stamp_predictors_tbl$.index)
+    } else {
+        warn_positional_bridge_dates(object, model_dates, raw = list(new = time_stamp_predictors_tbl$.index))
+    }
 
     # PREDICTIONS ----
 
@@ -2312,6 +2324,8 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
     if (!is.null(h)) {
         new_data   <- extend_by_h(object, calibration_data, actual_data, h, ...)
         h_provided <- TRUE
+        # These dates continue the ones in the calibration data
+        calib_provided <- is.data.frame(calibration_data)
     }
 
     # For combining new data
@@ -2747,7 +2761,11 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
     model_date <- timetk::tk_get_timeseries_variables(forged$predictors)[1]
     warn_positional_bridge_dates(
         fit,
-        if (is.na(model_date)) time_stamp_predictors_tbl$.index else posixlt_to_posixct(forged$predictors[[model_date]])
+        if (is.na(model_date)) time_stamp_predictors_tbl$.index else posixlt_to_posixct(forged$predictors[[model_date]]),
+        raw = dates_before_recipe(
+            object, new_data_unprocessed, row_map, model_date,
+            calibrated_name = if (calib_provided) nms_time_stamp_predictors
+        )
     )
 
     # PREDICT
@@ -3411,7 +3429,16 @@ bridge_date_use <- function(bridge) {
 # skipped periods. Splits made with `lag` in rsample add training rows to the
 # test data on purpose, so this warns instead of stopping. Checks that cannot
 # misplace a bridge's forecasts (see bridge_date_use()) are left out.
-warn_positional_bridge_dates <- function(model_fit, idx_new) {
+#
+# When training dates repeat, such as two readings a day, a row with the last date
+# can be old or new. Such rows are not counted, so the count is a minimum, and
+# there is no warning when all rows are of this kind. Rows that repeat a date are
+# consecutive periods for such a model, so repeats in new_data are no problem.
+#
+# When the recipe or formula made the training dates repeat, such as the first day
+# of the month, the dates before it are used if they are known. `raw` has them, from
+# dates_before_recipe(), or for a formula a list with only `new`.
+warn_positional_bridge_dates <- function(model_fit, idx_new, raw = NULL) {
 
     bridge <- model_fit$fit
     if (!inherits(bridge, positional_bridge_classes)) return(invisible(NULL))
@@ -3419,8 +3446,25 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
 
     idx_train <- tryCatch(timetk::tk_index(posixlt_to_posixct(bridge$data)), error = function(e) NULL)
 
+    # Dates that tell the order of the rows, and those by which the model sorts them
+    idx_order <- idx_new
+    idx_sort  <- idx_new
+    raw_known <- TRUE
+    if (anyDuplicated(idx_train) && !is.null(raw)) {
+        if (isTRUE(raw$skipped)) return(invisible(NULL))
+        idx_order <- if (!anyNA(raw$new)) raw$new
+        raw_known <- !is.null(raw$train) && !is.null(idx_order)
+        if (raw_known) {
+            idx_train <- raw$train
+            idx_new   <- raw$new
+        } else if (!is.null(raw$changed)) {
+            idx_new   <- raw$changed
+        }
+    }
+
     # The message shows the training date as the data has it
-    train_end <- if (length(idx_train) > 0) max(idx_train)
+    train_end <- if (length(idx_train) > 0) format(max(idx_train))
+    if (!raw_known) train_end <- paste(train_end, "after preprocessing")
     if (length(idx_train) > 0 && length(idx_new) > 0) {
         dates     <- comparable_dates(idx_train, idx_new)
         idx_train <- dates[[1]]
@@ -3430,17 +3474,17 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
     checkable <- length(idx_train) >= 2 && length(idx_new) > 0 &&
         inherits(idx_train, c("Date", "POSIXct")) &&
         same_date_type(idx_train, idx_new) &&
-        !anyNA(idx_train) && !anyNA(idx_new) &&
-        !anyDuplicated(idx_train)
+        !anyNA(idx_train) && !anyNA(idx_new)
     if (!checkable) return(invisible(NULL))
+    repeats <- anyDuplicated(idx_train) > 0
 
     date_use <- bridge_date_use(bridge)
     problems <- character(0)
 
-    n_inside <- sum(idx_new <= max(idx_train))
+    n_inside <- sum(if (repeats) idx_new < max(idx_train) else idx_new <= max(idx_train))
     if (n_inside > 0) {
         problems <- c(problems, paste0(
-            n_inside, " of ", length(idx_new), " rows are on or before the last training date. ",
+            if (repeats) "At least ", n_inside, " of ", length(idx_new), " rows are on or before the last training date. ",
             "(An rsample split made with `lag` adds training rows to the test data.)"
         ))
     }
@@ -3450,13 +3494,15 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
         # Every row gets the same forecast, so row order, repeated dates and
         # gaps cannot misplace it
     } else if (!date_use$sorts_by_date) {
-        if (is.unsorted(idx_new, strictly = TRUE)) {
+        if (is.unsorted(idx_order, strictly = !repeats)) {
             order_problem <- TRUE
-            problems <- c(problems, "The rows are not in date order, or dates repeat.")
+            problems <- c(problems, paste0("The rows are not in date order", if (!repeats) ", or dates repeat", "."))
         }
-    } else if (!date_use$ties_share_value && anyDuplicated(idx_new)) {
+    } else if (!date_use$ties_share_value && is.unsorted(idx_order[order(idx_sort)], strictly = !repeats)) {
         order_problem <- TRUE
-        problems <- c(problems, "Dates repeat.")
+        problems <- c(problems, if (!repeats && anyDuplicated(idx_order)) "Dates repeat." else {
+            "Rows that have the same date after preprocessing are not in date order."
+        })
     }
 
     if (!order_problem && n_inside == 0 && !date_use$uses_spacing && !date_use$constant) {
@@ -3464,7 +3510,7 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
         # day data do not count as gaps
         step_max <- max(diff(as.numeric(sort(idx_train))))
         gaps     <- diff(as.numeric(c(max(idx_train), sort(idx_new))))
-        if (any(gaps > 1.5 * step_max)) {
+        if (step_max > 0 && any(gaps > 1.5 * step_max)) {
             problems <- c(problems, "The dates skip periods after the training data, or between rows.")
         }
     }
@@ -3474,7 +3520,7 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
         if (date_use$constant) {
             headline <- paste0(
                 model_desc, " forecasts the same value for every row of `new_data`, from its last ",
-                "training date (", format(train_end), ")."
+                "training date (", train_end, ")."
             )
             hint <- paste0(
                 "Rows on or before the last training date get this forecast, not a fitted value. ",
@@ -3483,7 +3529,7 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
         } else if (date_use$uses_spacing) {
             headline <- paste0(
                 model_desc, " places each row of `new_data` in its season by the time steps from ",
-                "its last training date (", format(train_end), ")."
+                "its last training date (", train_end, ")."
             )
             hint <- paste0(
                 "Rows on or before the last training date get the latest training value at their ",
@@ -3494,7 +3540,7 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
             headline <- paste0(
                 model_desc, " forecasts the rows of `new_data` in ",
                 if (date_use$sorts_by_date) "date order" else "order",
-                ", as consecutive periods after its last training date (", format(train_end), "). ",
+                ", as consecutive periods after its last training date (", train_end, "). ",
                 if (date_use$sorts_by_date) "It does not use the spacing of their dates." else "It does not use their dates."
             )
             hint <- paste0(
@@ -3510,6 +3556,57 @@ warn_positional_bridge_dates <- function(model_fit, idx_new) {
     }
 
     invisible(NULL)
+}
+
+# The dates of `new_data` as the formula of a parsnip model changes them, or NULL when
+# it takes a date column as it is. The model stores its dates under the name of the
+# formula term, such as "floor_date(date, \"month\")".
+formula_dates <- function(object, new_data) {
+    term <- if (inherits(object$fit, positional_bridge_classes)) names(object$fit$data)[1]
+    if (is.null(term) || term %in% names(new_data)) return(NULL)
+    dates <- tryCatch(
+        eval(rlang::parse_expr(term), as.list(new_data), rlang::f_env(find_formula(object$preproc))),
+        error = function(e) NULL
+    )
+    if (length(dates) == nrow(new_data)) posixlt_to_posixct(dates)
+}
+
+# The dates before the recipe, for warn_positional_bridge_dates(): `new` for the
+# forged rows of `new_data`, and `train` for the training rows of the model. Each is
+# NULL when not known. `row_map` is from forged_row_map(), and `date_name` is the
+# date column of the model. NULL when the recipe leaves this column as it is. A step
+# with skip = TRUE that changes it only in the training data is `skipped`: the dates
+# of new rows cannot be compared with those of the model.
+#
+# When `new_data` is the calibration data or extends it with `h`, `calibrated_name` is
+# its date column in the forged data. If the recipe changes this column, `new_data` has
+# the `changed` dates, and those before the recipe are not known.
+dates_before_recipe <- function(object, new_data, row_map, date_name, calibrated_name = NULL) {
+
+    if (is.na(date_name)) return(NULL)
+
+    blueprint <- stored_blueprint(object)
+    skipped   <- purrr::keep(blueprint$recipe$steps, function(step) isTRUE(step$skip))
+    if (any(purrr::map_lgl(skipped, function(step) {
+        step$skip <- FALSE
+        can_estimate_outcome(step, date_name) && sets_column(step, date_name, blueprint_columns(blueprint))
+    }))) return(list(skipped = TRUE))
+
+    if (date_name %in% names(new_data) && !recipe_changes_dates(object, date_name)) return(NULL)
+
+    if (isTRUE(calibrated_name %in% names(new_data)) && recipe_changes_dates(object, calibrated_name)) {
+        return(list(changed = if (calibrated_name == date_name) posixlt_to_posixct(new_data[[date_name]])))
+    }
+
+    # A date that the recipe derives can come from any of several date columns
+    given <- intersect(timetk::tk_get_timeseries_variables(new_data), names(blueprint$ptypes$predictors))
+    if (length(given) > 1 && is.na(date_origins(date_name, blueprint)$from)) return(list())
+
+    train <- raw_training_dates(object, pull_fc_residuals(object))
+    list(
+        new   = if (!is.null(row_map)) tryCatch(posixlt_to_posixct(model_index(object, new_data)[row_map]), error = function(e) NULL),
+        train = if (!anyNA(train)) train
+    )
 }
 
 # WORKFLOW FORGE HELPERS ----
