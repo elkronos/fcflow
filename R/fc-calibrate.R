@@ -832,10 +832,14 @@ outcome_scale_pairs <- function(models, calibration_data) {
 
 # TRUE when most of the rows that two calibrations share have different actual
 # values. Rows are shared when they have the same date, id and resample. Values
-# of repeated dates, such as those of a panel without `id`, are compared in the
-# order of their size, and only when none of them is missing. `by_date = FALSE`
-# compares all values of a series in this way: a recipe that changes the dates,
-# for example with floor_date(), gives the rows of a model other dates.
+# of repeated dates, such as those of a panel without `id`, are compared only when
+# none of them is missing. `by_date = FALSE` compares all values of a series in this
+# way: a recipe that changes the dates, for example with floor_date(), gives the rows
+# of a model other dates.
+#
+# Which of these rows belong together is not known. The values have to differ in each
+# order in which they can: by size, as the rows are, and by date, where a recipe can
+# have reversed the rows of a date. By size alone, one cleaned value moves the others.
 has_other_actuals <- function(x, y, by_date = TRUE) {
 
     key_cols <- intersect(c(calibration_id_cols(x), ".resample"), names(x))
@@ -852,19 +856,29 @@ has_other_actuals <- function(x, y, by_date = TRUE) {
     rows <- tibble::tibble(
         key    = vctrs::vec_group_id(tibble::new_tibble(keys)),
         first  = rep(c(TRUE, FALSE), c(nrow(x), nrow(y))),
+        date   = as.numeric(c(as.numeric(x[[1]]), as.numeric(y[[1]]))),
         actual = as.numeric(c(x[[".actual"]], y[[".actual"]]))
     )
     rows  <- rows[!is.na(rows$actual), ]
-    rows  <- rows[order(rows$key, rows$actual), ]
     n_key <- max(c(rows$key, 0L))
     same_count <- tabulate(rows$key[rows$first], n_key) == tabulate(rows$key[!rows$first], n_key)
     rows  <- rows[same_count[rows$key], ]
 
-    a <- rows$actual[rows$first]
-    b <- rows$actual[!rows$first]
-    # A zero stays zero on many scales, such as log1p(value)
-    known <- a != 0 | b != 0
-    any(known) && sum(outcome_values_differ(a[known], b[known])) > sum(known) / 2
+    x <- rows[rows$first, ]
+    y <- rows[!rows$first, ]
+    most_differ <- function(order_x, order_y = order_x) {
+        a <- x$actual[order_x(x)]
+        b <- y$actual[order_y(y)]
+        # A zero stays zero on many scales, such as log1p(value)
+        known <- a != 0 | b != 0
+        any(known) && sum(outcome_values_differ(a[known], b[known])) > sum(known) / 2
+    }
+    by_size  <- function(z) order(z$key, z$actual)
+    as_given <- function(z) order(z$key)
+    in_time  <- function(z) order(z$key, z$date)
+    reversed <- function(z) order(z$key, z$date, -seq_len(nrow(z)))
+    most_differ(by_size) && most_differ(as_given) && most_differ(in_time) &&
+        most_differ(reversed, in_time) && most_differ(in_time, reversed)
 }
 
 # How a model transforms its outcome: a text per transformation with the values
