@@ -48,19 +48,6 @@ test_that("parallel workers use the options of the session that change a fit", {
     expect_identical(refit[[2]]$.model_desc, refit[[1]]$.model_desc)
     expect_equal(coef(refit[[2]]$.model[[2]]$fit), coef(refit[[1]]$.model[[2]]$fit))
 
-    # fc_fit_workflowset()
-    set <- workflowsets::workflow_set(
-        preproc = list(dummy = recipes::recipe(value ~ date + g, po_data) %>%
-            recipes::step_dummy(g) %>% recipes::step_rm(date)),
-        models  = list(lm = lm_mod)
-    )
-    coefs <- lapply(c(FALSE, TRUE), function(p) {
-        # recipes deprecates options(contrasts) for step_dummy()
-        table <- suppressWarnings(fc_fit_workflowset(set, po_data, control = po_control(control_fit_workflowset, p)))
-        coef(workflows::extract_fit_engine(table$.model[[1]]))
-    })
-    expect_equal(coefs[[2]], coefs[[1]])
-
     # The nested functions
     nested <- tibble::tibble(id = c("a", "b"), data = list(po_data, po_data)) %>%
         tidyr::unnest(data) %>%
@@ -80,6 +67,29 @@ test_that("parallel workers use the options of the session that change a fit", {
         list(extract_nested_test_forecast(fit)$.value, extract_nested_future_forecast(refit)$.value, fcast$.value)
     })
     expect_equal(results[[2]], results[[1]])
+})
+
+test_that("fc_fit_workflowset() workers use the options of the session", {
+    skip_on_cran()
+    skip_if_not_installed("doParallel")
+    skip_if_not_installed("workflowsets")
+
+    parallel_start(2)
+    withr::defer(parallel_stop())
+    po_local_options()
+
+    lm_mod <- parsnip::linear_reg() %>% parsnip::set_engine("lm")
+    set <- workflowsets::workflow_set(
+        preproc = list(dummy = recipes::recipe(value ~ date + g, po_data) %>%
+            recipes::step_dummy(g) %>% recipes::step_rm(date)),
+        models  = list(lm = lm_mod)
+    )
+    coefs <- lapply(c(FALSE, TRUE), function(p) {
+        # recipes deprecates options(contrasts) for step_dummy()
+        table <- suppressWarnings(fc_fit_workflowset(set, po_data, control = po_control(control_fit_workflowset, p)))
+        coef(workflows::extract_fit_engine(table$.model[[1]]))
+    })
+    expect_equal(coefs[[2]], coefs[[1]])
 })
 
 test_that("workers of a future plan use the options of the session", {
