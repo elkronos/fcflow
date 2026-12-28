@@ -166,7 +166,7 @@ Fixes for results that were wrong without any warning:
 - The id 100000 is the same id whether it is integer, double or text. As a double it was compared as "1e+05", so its predictions or intervals were `NA`.
 - `fc_calibrate()` with `id` matched ids by position when `new_data` had a column named `.key`, `.index` or `.value`.
 - `fc_refit()`, `fc_nested_refit()` and `fc_calibrate()` on resamples refitted a model with the current value of a variable used in its arguments, so models built in a `for` loop all got the last value. They now keep the values the model was trained with. "Parameters" in `?fc_refit` lists the values that some engines do not record.
-- `fc_forecast(h = )` and `extend_timeseries()` gave repeated, past or shifted dates for series with missing rows and for steps such as two weeks, ten days, two months, quarter ends, twice a month or 36 hours. The dates now continue the step of the series, also with `.skip_values` and `.insert_values`. Dates without a regular step continue with the median step and a warning.
+- `fc_forecast(h = )` and `extend_timeseries()` gave repeated, past or shifted dates for series with missing rows and for steps such as two weeks, ten days, two months, quarter ends, twice a month or 36 hours. The dates now continue the step of the series. With `.skip_values` or `.insert_values`, steps of two weeks, ten days and twice a month stop with an error. Dates without a regular step continue with the median step and a warning.
 - Dates of class `POSIXlt`, as `strptime()` returns them, got future dates seconds apart. They now give the results of the same dates as `POSIXct`.
 - Future dates of daily, weekly and longer date-time series were set to midnight, which could also shift seasonal forecasts by one position. They keep the time of the day.
 - Workflow forecasts, actual values and ids could move to other rows when a recipe filters, sorts, drops or adds rows. They stay on their rows, or the call stops with an error; actual rows that cannot be matched are left out with a warning. `.index` keeps the date of `new_data` when a recipe derives another date column.
@@ -259,7 +259,6 @@ Fixes for errors and lost output:
 - Terms that make several columns, such as `poly(x, 2)` or `splines::ns(x, 3)`, work with the `prophet`, `adam` and `auto_adam` engines.
 - `arima_boost()` and `prophet_boost()` accept a function as the xgboost `objective`.
 - `fc_forecast()` works for a table with one model and a `yearmon` or `yearqtr` index.
-- `fc_calibrate()` works for recipes that transform the outcome with `step_mutate_at()`.
 - `fc_refit()` works for a parsnip `mlp()` with the default `hidden_units`.
 - `predict()` of a recursive panel model works when an id is an empty string, and stops with a clear error when an id is `NA`.
 - `table_fc_accuracy()` no longer rounds numeric series ids.
@@ -351,6 +350,7 @@ Known issues:
 - When a recipe gives the date column an ID role and then renames it, and the data has another date column before it, `fc_forecast()` takes the dates from that other column. Do not rename the date in the recipe, or put it first in the data.
 - `.skip_values` and `.insert_values` can apply to the wrong month, or to none, for date-times in time zones ahead of UTC, such as Europe/Paris. Use `Date` columns for daily and longer series.
 - `fc_forecast()` and `fc_calibrate()` stop for recipes that drop rows, sort them and transform the outcome, because the rows can no longer be matched to their dates.
+- `fc_calibrate()` reports a wrong accuracy, without a warning, for a recipe that rescales the outcome with a statistic per series, such as `value / ave(value, id, FUN = max)`, when the id is a number. Store the id as text or a factor.
 
 # modeltime 1.3.5
 
