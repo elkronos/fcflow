@@ -186,6 +186,7 @@ test_that("`h` changes the future dates once when the recipe changes the date", 
         # The clocks change on 29 March
         paris     = function(rec) recipes::step_mutate(rec, date = paris(date)),
         clock     = function(rec) recipes::step_mutate(rec, date = clock(date)),
+        day       = function(rec) recipes::step_mutate(id(rec), due = as.Date(date) + 30),
         month     = function(rec) recipes::step_mutate(id(rec), due = lubridate::`%m+%`(date, months(12)))
     )
     dates <- list(
@@ -202,6 +203,7 @@ test_that("`h` changes the future dates once when the recipe changes the date", 
     for (dn in names(dates)) for (rn in names(recs)) {
         # 29 February has no date 12 months later
         if (rn == "month" && dn != "months") next
+        if (rn == "day" && dn == "hourly") next
         tbl   <- tibble::tibble(date = dates[[dn]], value = 10 * (1:75))
         rec   <- recs[[rn]](recipes::recipe(value ~ date, tbl[1:45, ]))
         table <- fc_table(cd_fit(rec, tbl[1:45, ]))
@@ -209,6 +211,13 @@ test_that("`h` changes the future dates once when the recipe changes the date", 
         expect_same(calib, tbl, paste(dn, rn))
         expect_same(quiet(fc_refit(calib, tbl[1:65, ])), tbl, paste(dn, rn, "refit"))
         expect_same(quiet(fc_calibrate(table, tbl[61:65, ])), tbl, paste(dn, rn, "5 rows"))
+        # Rows that the user removed or sorted
+        calib$.calibration_data[[1]] <- calib$.calibration_data[[1]][20:4, ]
+        expect_same(calib, tbl, paste(dn, rn, "fewer rows"))
+        # A recipe that was made with no rows
+        rec   <- recs[[rn]](recipes::recipe(value ~ date, tbl[0, ]))
+        calib <- quiet(fc_calibrate(fc_table(cd_fit(rec, tbl[1:64, ])), tbl[65, ]))
+        expect_same(calib, tbl, paste(dn, rn, "empty recipe"))
     }
 })
 

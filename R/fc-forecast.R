@@ -432,7 +432,7 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
             data$.calibration_data <- rep(list(latest_resample_window(data)), nrow(data))
         }
         if (!is.null(h)) {
-            data$.calibration_data <- purrr::map(data$.calibration_data, drop_old_data_dates)
+            data$.calibration_data <- purrr::map(data$.calibration_data, match_data_dates)
             data$.calibration_data <- fill_short_indexes(data$.model, data$.calibration_data, actual_data)
         }
     }
@@ -1549,33 +1549,54 @@ extend_by_h <- function(object, calibration_data, actual_data, h, ...) {
 
 # Calibration data holds the dates after the recipe. When the recipe changed them, such as
 # from UTC to local time, this keeps those of the data too, for `h` to extend: see
-# extend_data_dates(). `seen` tells whether the rows are still the same.
+# extend_data_dates(). `dates` are in the order of the sorted dates `seen` of the rows.
 keep_data_dates <- function(object, cal, data) {
 
     if (!inherits(stored_blueprint(object), "recipe_blueprint") || nrow(cal) != nrow(data)) return(cal)
     name <- model_index_name(object, data)
     if (is.na(name)) return(cal)
     dates <- sort(data[[name]])
-    seen  <- cal[[1]]
-    if (length(dates) != nrow(cal) || anyNA(seen) || anyDuplicated(dates)) return(cal)
-    if (same_date_type(dates, seen) && all(dates == sort(seen))) return(cal)
+    seen  <- sort(cal[[1]])
+    if (length(dates) != nrow(cal) || length(seen) != nrow(cal) || anyDuplicated(dates)) return(cal)
+    if (same_date_type(dates, seen) && all(dates == seen)) return(cal)
 
-    # A few dates do not show the frequency, so earlier ones of the training data are added
-    train <- recipe_template(object)[[name]]
-    if (length(dates) < 10 && !is.null(train) && same_date_type(train, dates)) {
-        earlier <- sort(unique(train[train < dates[1]]))
-        zone    <- attr(dates, "tzone")
-        dates   <- c(utils::tail(earlier, 10 - length(dates)), dates)
-        attr(dates, "tzone") <- zone
-    }
-    attr(cal, "fc_data_dates") <- list(name = name, dates = dates, seen = seen)
+    attr(cal, "fc_data_dates") <- list(
+        name = name, dates = dates, seen = seen, earlier = earlier_data_dates(object, name, dates, seen)
+    )
     cal
 }
 
-# The rows of calibration data can have been changed since the calibration
-drop_old_data_dates <- function(cal) {
+# A few dates do not show the frequency, so earlier ones of the training data are added.
+# The data of the recipe has them. It can be empty, and then the dates that the model was
+# fitted on, which are those after the recipe, show the steps.
+earlier_data_dates <- function(object, name, dates, seen) {
+
+    train <- posixlt_to_posixct(recipe_template(object)[[name]])
+    if (length(train) == 0 || !same_date_type(train, dates)) {
+        predictors <- get_workflow_mold(object)$predictors
+        shown      <- row_date_name(predictors)
+        if (is.na(shown)) return(NULL)
+        shown <- comparable_dates(predictors[[shown]], seen)
+        if (!same_date_type(shown[[1]], shown[[2]])) return(NULL)
+        steps <- as.numeric(shown[[1]]) - as.numeric(shown[[2]])[1]
+        if (inherits(shown[[1]], "Date") && inherits(dates, "POSIXct")) steps <- steps * 86400
+        if (inherits(shown[[1]], "POSIXct") && inherits(dates, "Date")) steps <- round(steps / 86400)
+        train <- dates[1] + steps
+    }
+    utils::tail(sort(unique(train[train < dates[1]])), 10)
+}
+
+# `cal` with the dates of the data for the rows that it still has. None when it has others.
+match_data_dates <- function(cal) {
     if (!is.data.frame(cal)) return(cal)
-    if (!identical(attr(cal, "fc_data_dates", exact = TRUE)$seen, cal[[1]])) attr(cal, "fc_data_dates") <- NULL
+    stored <- attr(cal, "fc_data_dates", exact = TRUE)
+    if (is.null(stored)) return(cal)
+    rows <- sort(cal[[1]])
+    if (identical(rows, stored$seen)) return(cal)
+    kept <- if (same_date_type(rows, stored$seen) && all(rows %in% stored$seen)) stored$seen %in% rows
+    stored$seen  <- stored$seen[kept]
+    stored$dates <- stored$dates[kept]
+    attr(cal, "fc_data_dates") <- if (any(kept)) stored
     cal
 }
 
@@ -1591,17 +1612,22 @@ extend_data_dates <- function(future, stored, blueprint, h, ...) {
         predictors <- forge_again(data, blueprint)$predictors
         name       <- if (is.data.frame(predictors)) row_date_name(predictors) else NA
         dates      <- if (!is.na(name)) posixlt_to_posixct(predictors[[name]])
-        if (length(dates) > 0 && !anyNA(dates) && same_date_type(dates, stored$seen)) sort(dates)
+        if (length(dates) > 0 && !anyNA(dates)) sort(dates)
     }
     dates <- after_recipe(future)
-    if (length(dates) == nrow(future) && all(dates == future[[1]])) return(NULL)
+    pair  <- comparable_dates(dates, future[[1]])
+    if (length(dates) == nrow(future) && all(pair[[1]] == pair[[2]])) return(NULL)
 
+    # c() keeps the time zone of the first dates only
+    index <- c(utils::tail(stored$earlier, max(0, 10 - length(stored$dates))), stored$dates)
+    attr(index, "tzone") <- attr(stored$dates, "tzone")
     given <- tryCatch(
-        future_frame_h(tibble::tibble(!!stored$name := stored$dates), h, ...),
+        future_frame_h(tibble::tibble(!!stored$name := index), h, ...),
         error = function(e) NULL
     )
     dates <- if (!is.null(given)) after_recipe(given)
-    if (length(dates) > 0 && dates[1] > max(stored$seen)) given
+    pair  <- comparable_dates(dates, max(stored$seen))
+    if (length(dates) > 0 && pair[[1]][1] > pair[[2]]) given
 }
 
 # A test set of a few dates does not show the frequency of the series: a Friday
