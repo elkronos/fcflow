@@ -1403,7 +1403,8 @@ model_date_columns <- function(object, idx_cols) {
         # A recipe can give the date another name
         used  <- c(
             used,
-            date_origins(dates, mld$blueprint)$from,
+            stats::na.omit(date_origins(dates, mld$blueprint))[1],
+            dates,
             names(mld$blueprint$ptypes$predictors)
         )
     } else if (is.list(object$preproc)) {
@@ -2509,7 +2510,7 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
             } else {
                 forged_row_map(
                     actual_data, actual_data_forged$predictors,
-                    forged_date_name(actual_data_forged$predictors, mld$blueprint, actual_data),
+                    row_date_name(actual_data_forged$predictors),
                     mld$blueprint
                 )
             }
@@ -2528,7 +2529,7 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
                 actual_index <- idx_actual[actual_map]
                 actual_data_unprocessed <- actual_data_unprocessed[actual_map, , drop = FALSE]
             } else if (!keep_data) {
-                actual_date  <- forged_date_name(actual_data_forged$predictors, mld$blueprint, actual_data)
+                actual_date  <- row_date_name(actual_data_forged$predictors)
                 actual_index <- if (!is.na(actual_date)) posixlt_to_posixct(actual_data_forged$predictors[[actual_date]])
             }
 
@@ -2578,7 +2579,7 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
                 # Rows can come back reordered as well (step_arrange)
                 actual_map <- forged_row_map(
                     actual_data_fill_missing, actual_data_reconcile_forged$predictors,
-                    forged_date_name(actual_data_reconcile_forged$predictors, mld$blueprint, actual_data_fill_missing),
+                    row_date_name(actual_data_reconcile_forged$predictors),
                     mld$blueprint
                 )
             }
@@ -2741,9 +2742,7 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
 
     # TIMESTAMP + PREDICTORS
 
-    # A date that the recipe derives, such as due = date + 30, is not the date
-    # of the row. Without the date of new_data the index comes from new_data.
-    nms_time_stamp_predictors <- forged_date_name(new_data_forged$predictors, mld$blueprint, new_data)
+    nms_time_stamp_predictors <- row_date_name(new_data_forged$predictors)
 
     # Row of new_data behind each forged row (NULL if unknown). Recipes can
     # drop rows (step_naomit) or reorder them (step_arrange).
@@ -2844,15 +2843,12 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
         )
     }
 
-    # Single-series bridges ignore the dates of new_data. They stored the date
-    # that the recipe gave them, which can be a derived one.
-    model_date <- timetk::tk_get_timeseries_variables(forged$predictors)[1]
+    # Single-series bridges ignore the dates of new_data
     warn_positional_bridge_dates(
         fit,
-        if (is.na(model_date)) time_stamp_predictors_tbl$.index else posixlt_to_posixct(forged$predictors[[model_date]]),
+        time_stamp_predictors_tbl$.index,
         raw = dates_before_recipe(
-            object, new_data_unprocessed, row_map, model_date,
-            calibrated_name = if (calib_provided) nms_time_stamp_predictors
+            object, new_data_unprocessed, row_map, nms_time_stamp_predictors, calibrated = calib_provided
         )
     )
 
@@ -3666,10 +3662,10 @@ formula_dates <- function(object, new_data) {
 # with skip = TRUE that changes it only in the training data is `skipped`: the dates
 # of new rows cannot be compared with those of the model.
 #
-# When `new_data` is the calibration data or extends it with `h`, `calibrated_name` is
-# its date column in the forged data. If the recipe changes this column, `new_data` has
-# the `changed` dates, and those before the recipe are not known.
-dates_before_recipe <- function(object, new_data, row_map, date_name, calibrated_name = NULL) {
+# When `new_data` is the calibration data or extends it with `h` (`calibrated`), it has
+# the dates after the recipe. If the recipe changes the column, these are the `changed`
+# dates, and those before the recipe are not known.
+dates_before_recipe <- function(object, new_data, row_map, date_name, calibrated = FALSE) {
 
     if (is.na(date_name)) return(NULL)
 
@@ -3682,13 +3678,13 @@ dates_before_recipe <- function(object, new_data, row_map, date_name, calibrated
 
     if (date_name %in% names(new_data) && !recipe_changes_dates(object, date_name)) return(NULL)
 
-    if (isTRUE(calibrated_name %in% names(new_data)) && recipe_changes_dates(object, calibrated_name)) {
-        return(list(changed = if (calibrated_name == date_name) posixlt_to_posixct(new_data[[date_name]])))
-    }
+    if (calibrated) return(list(changed = posixlt_to_posixct(new_data[[date_name]])))
 
-    # A date that the recipe derives can come from any of several date columns
-    given <- intersect(timetk::tk_get_timeseries_variables(new_data), names(blueprint$ptypes$predictors))
-    if (length(given) > 1 && is.na(date_origins(date_name, blueprint)$from)) return(list())
+    # A date that the recipe derives can come from any of several date columns, or
+    # from none
+    inputs <- c(names(blueprint$ptypes$predictors), blueprint$recipe$var_info$variable)
+    given  <- intersect(timetk::tk_get_timeseries_variables(new_data), inputs)
+    if (length(given) != 1 && is.na(date_origins(date_name, blueprint))) return(list())
 
     train <- raw_training_rows(object, pull_fc_residuals(object))$dates
     list(
@@ -3699,57 +3695,22 @@ dates_before_recipe <- function(object, new_data, row_map, date_name, calibrated
 
 # WORKFLOW FORGE HELPERS ----
 
-# Name of the first date column of the forged predictors that the recipe or
-# formula took from `data`, NA without one. The name of this name is the one that
-# the column has in `data`: a recipe can give it another. Columns that the recipe
-# created are left out: they need not hold the date of the row. Only when `data`
-# has no date at all, such as months stored as text, the created date is the one
-# of the row.
-forged_date_name <- function(predictors, blueprint, data) {
-    dates <- timetk::tk_get_timeseries_variables(predictors)
-    if (length(timetk::tk_get_timeseries_variables(data)) == 0) return(stats::setNames(dates[1], dates[1]))
-
-    origins <- date_origins(dates, blueprint)
-    from    <- stats::na.omit(origins$from)[1]
-    if (is.na(from)) return(stats::setNames(NA_character_, NA_character_))
-    # A date that kept its name is the one of the row, whatever the recipe did to it.
-    # Under another name it has to show the dates of the data: the recipe can have
-    # changed it. If it did, this is NA rather than another date of the data.
-    is_date <- purrr::map2_lgl(dates, origins$kept, function(name, kept) {
-        kept || shows_dates(predictors, name, data, from, blueprint)
-    })
-    stats::setNames(dates[which(origins$from == from & is_date)[1]], from)
+# Name of the date column of the forged predictors that holds the dates of the
+# rows: the first one, NA without one. A date that the recipe creates counts as
+# well, so that it can build the date from text or from other columns.
+row_date_name <- function(predictors) {
+    timetk::tk_get_timeseries_variables(predictors)[1]
 }
 
 # For each of the date columns `dates` of the forged predictors, the column of the
-# data that it comes `from`, NA for one that the recipe created, and whether it
-# `kept` the name. A created date that took the name of a column of the data, which
-# the recipe removed, stands for that column.
+# data that it comes from, NA for one that the recipe created. A created date that
+# took the name of a column of the data, which the recipe removed, stands for that
+# column.
 date_origins <- function(dates, blueprint) {
     from  <- unname(given_columns(blueprint)[dates])
-    kept  <- !is.na(from) & from == dates
     taken <- is.na(from) & dates %in% names(blueprint$ptypes$predictors)
     from[taken] <- dates[taken]
-    list(from = from, kept = kept)
-}
-
-# TRUE when the column `name` of the forged predictors shows the dates that the
-# column `from` has in `data`. The recipe can add rows, drop some and move them.
-# When every date is still there, no row needs to be followed.
-shows_dates <- function(predictors, name, data, from, blueprint) {
-    x     <- posixlt_to_posixct(predictors[[name]])
-    dates <- posixlt_to_posixct(data[[from]])
-    if (!identical(class(x), class(dates))) return(FALSE)
-
-    found  <- unique(dates)
-    counts <- function(values) tabulate(match(values, found), length(found))
-    if (all(counts(x) >= counts(dates))) return(TRUE)
-
-    # Any forge will do: random numbers can draw other rows, but each has its date
-    marked <- withr::with_preserve_seed(forge_marked(data, blueprint))
-    given  <- which(!is.na(marked$rows))
-    x      <- posixlt_to_posixct(marked$predictors[[name]])
-    length(given) > 0 && identical(match(x[given], found), match(dates[marked$rows[given]], found))
+    from
 }
 
 # The columns of the data under the names that the recipe leaves them: the names in
@@ -3815,7 +3776,7 @@ copied_column <- function(quo) {
 # cannot be told apart. Recipes can drop rows (step_naomit) or reorder them
 # (step_arrange), so forecasts cannot be matched to `new_data` by position.
 # Equal row counts prove nothing: the rows are matched by a date that is unique,
-# or by following them through the recipe. `ts_col` comes from forged_date_name().
+# or by following them through the recipe. `ts_col` comes from row_date_name().
 forged_row_map <- function(new_data, predictors, ts_col, blueprint) {
 
     n_new <- nrow(new_data)
@@ -3823,9 +3784,9 @@ forged_row_map <- function(new_data, predictors, ts_col, blueprint) {
 
     ts_new <- NULL
     ts_out <- NULL
-    if (!is.na(ts_col) && names(ts_col) %in% names(new_data)) {
+    if (!is.na(ts_col) && ts_col %in% names(new_data)) {
         # A recipe made with POSIXlt dates gives these back
-        ts_new <- posixlt_to_posixct(new_data[[names(ts_col)]])
+        ts_new <- posixlt_to_posixct(new_data[[ts_col]])
         ts_out <- posixlt_to_posixct(predictors[[ts_col]])
         if (!identical(class(ts_new), class(ts_out))) ts_new <- ts_out <- NULL
     }
@@ -3940,7 +3901,7 @@ check_row_order <- function(new_data, predictors, blueprint, marked, tagged) {
 only_order_steps_repeat <- function(new_data, ts_col, blueprint) {
     if (!any(purrr::map_lgl(blueprint$recipe$steps, is_row_order_step))) return(FALSE)
     dates <- posixlt_to_posixct(forge_again(new_data, without_row_order_steps(blueprint))$predictors[[ts_col]])
-    !is.null(dates) && !anyDuplicated(dates) && all(dates %in% posixlt_to_posixct(new_data[[names(ts_col)]]))
+    !is.null(dates) && !anyDuplicated(dates) && all(dates %in% posixlt_to_posixct(new_data[[ts_col]]))
 }
 
 # Positions in `new_data` of the forged rows, found by forging again with a

@@ -1,4 +1,5 @@
-# A date column that a recipe derives is not the date of the rows
+# The first date column after the recipe is the date of the forecast rows, also when
+# the recipe derived it
 
 dd_tbl   <- tibble::tibble(date = as.Date("2020-01-15") + 0:59, value = 10 * (1:60))
 dd_train <- dd_tbl[1:40, ]
@@ -12,14 +13,14 @@ dd_fit <- function(rec, spec = parsnip::linear_reg() %>% parsnip::set_engine("lm
             parsnip::fit(dd_train)
     )
 }
-dd_dates <- function(wflw, new_data = dd_test) {
-    fcast <- suppressWarnings(fc_forecast(fc_table(wflw), new_data = new_data, actual_data = dd_tbl))
+dd_dates <- function(wflw) {
+    fcast <- suppressWarnings(fc_forecast(fc_table(wflw), new_data = dd_test, actual_data = dd_tbl))
     expect_equal(fcast$.index[fcast$.key == "actual"], dd_tbl$date)
     fcast$.index[fcast$.key == "prediction"]
 }
 dd_rec <- recipes::recipe(value ~ date, dd_train)
 
-test_that("forecast and calibration rows keep the date of new_data when a recipe derives another", {
+test_that("forecast and calibration rows have the first date after the recipe", {
 
     recs <- list(
         shifted = dd_rec %>%
@@ -35,11 +36,18 @@ test_that("forecast and calibration rows keep the date of new_data when a recipe
         # The date itself is still a predictor
         both    = dd_rec %>% recipes::step_mutate(due = date + 30, .before = 1)
     )
+    dates <- list(
+        shifted = dd_test$date + 30,
+        month   = lubridate::floor_date(dd_test$date, "month"),
+        id_role = dd_test$date + 30,
+        renamed = dd_test$date,
+        both    = dd_test$date
+    )
     for (nm in names(recs)) {
         wflw <- dd_fit(recs[[nm]])
-        expect_equal(dd_dates(wflw), dd_test$date, info = nm)
+        expect_equal(dd_dates(wflw), dates[[nm]], info = nm)
         cal <- suppressWarnings(fc_calibrate(fc_table(wflw), dd_test))$.calibration_data[[1]]
-        expect_equal(cal$date, dd_test$date, info = nm)
+        expect_equal(cal$date, dates[[nm]], info = nm)
         expect_equal(cal$.actual, dd_test$value, info = nm)
     }
 
@@ -50,7 +58,7 @@ test_that("forecast and calibration rows keep the date of new_data when a recipe
             recipes::step_filter(t != !!as.numeric(dd_test$date[3]), skip = FALSE) %>%
             recipes::step_rm(date)
     )
-    expect_equal(fc_forecast(fc_table(wflw), new_data = dd_test)$.index, dd_test$date[-3])
+    expect_equal(fc_forecast(fc_table(wflw), new_data = dd_test)$.index, dd_test$date[-3] + 30)
 
     # The same with a formula
     wflw <- workflows::workflow() %>%
@@ -68,7 +76,7 @@ test_that("a model that forecasts by position compares its own dates", {
     )
     # The model was trained on `due`, up to 30 days after the last date
     expect_no_warning(fcast <- fc_forecast(fc_table(wflw), new_data = dd_test), class = "fc_forecast_dates")
-    expect_equal(fcast$.index, dd_test$date)
+    expect_equal(fcast$.index, dd_test$date + 30)
     expect_warning(
         fc_forecast(fc_table(wflw), new_data = dd_test[20:1, ]),
         class = "fc_forecast_dates"

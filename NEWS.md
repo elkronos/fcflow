@@ -169,7 +169,7 @@ Fixes for results that were wrong without any warning:
 - `fc_forecast(h = )` and `extend_timeseries()` gave repeated, past or shifted dates for series with missing rows and for steps such as two weeks, ten days, two months, quarter ends, twice a month or 36 hours. The dates now continue the step of the series. With `.skip_values` or `.insert_values`, steps of two weeks, ten days and twice a month stop with an error. Dates without a regular step continue with the median step and a warning.
 - Dates of class `POSIXlt`, as `strptime()` returns them, got future dates seconds apart. They now give the results of the same dates as `POSIXct`.
 - Future dates of daily, weekly and longer date-time series were set to midnight, which could also shift seasonal forecasts by one position. They keep the time of the day.
-- Workflow forecasts, actual values and ids could move to other rows when a recipe filters, sorts, drops or adds rows. They stay on their rows, or the call stops with an error; actual rows that cannot be matched are left out with a warning. `.index` keeps the date of `new_data` when a recipe derives another date column.
+- Workflow forecasts, actual values and ids could move to other rows when a recipe filters, sorts, drops or adds rows. They stay on their rows, or the call stops with an error; actual rows that cannot be matched are left out with a warning.
 - A recipe that rescales the outcome with statistics of the new data, such as `step_mutate(value = value / max(value))`, gave a wrong accuracy. The actual values are now `NA`, with a warning.
 - A model that returned fewer predictions than rows, such as kernlab with missing predictors, had a single prediction repeated. It is now reported as failed.
 - `adam_reg()` moved all later forecasts up by one row when a regressor was missing in `new_data`, or when a term of the engine argument `formula`, such as a lag, had no value there. Only the affected rows are now `NA`, with a warning.
@@ -347,7 +347,7 @@ Requirements and installation:
 
 Known issues:
 
-- When a recipe gives the date column an ID role and then renames it, and the data has another date column before it, `fc_forecast()` takes the dates from that other column. Do not rename the date in the recipe, or put it first in the data.
+- A date that a recipe derives from another date, such as `due = date + 30`, becomes the date of the forecast and calibration rows when it is the first date column after the recipe, for example because the recipe removes `date` or gives it an ID role. Keep `date` as a predictor before it. For a model that needs no date column, you can also store the derived date as a number, such as `as.numeric(date + 30)`.
 - `.skip_values` and `.insert_values` can apply to the wrong month, or to none, for date-times in time zones ahead of UTC, such as Europe/Paris. Use `Date` columns for daily and longer series.
 - `fc_forecast()` and `fc_calibrate()` stop for recipes that drop rows, sort them and transform the outcome, because the rows can no longer be matched to their dates.
 - `fc_calibrate()` reports a wrong accuracy, without a warning, for a recipe that rescales the outcome with a statistic per series, such as `value / ave(value, id, FUN = max)`, when the id is a number. Store the id as text or a factor.

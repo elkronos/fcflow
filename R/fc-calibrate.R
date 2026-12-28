@@ -574,7 +574,7 @@ outcome_cleaning_changes <- function(object, data, actual = NULL, recipe_order =
             error = function(e) NULL
         )
         if (is.null(forged) || nrow(forged$outcomes) != n) return(NULL)
-        ts_col <- forged_date_name(forged$predictors, blueprint, data)
+        ts_col <- row_date_name(forged$predictors)
         map    <- forged_row_map(data, forged$predictors, ts_col, blueprint)
         if (is.null(map)) return(NULL)
         list(values = forged$outcomes[[1]], map = as.integer(map))
@@ -1098,7 +1098,7 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ..., refit_data 
                             in_unmatched_data(object, seen, refit_data)
                         )
                         certain <- all(found$in_sample & !is.na(found$rows))
-                    } else {
+                    } else if (raw_dates_tell(raw_stored, idx_resid, seen$raw, idx_test)) {
                         dates     <- comparable_dates(seen$raw, raw_stored)
                         idx_test  <- dates[[1]]
                         idx_resid <- dates[[2]]
@@ -1185,12 +1185,12 @@ can_change_dates <- function(steps, date_name, data) {
 # have the changed ones. `date_name` is the date column of the model.
 #
 # `dates` holds these dates, and `shown` those that the forecast rows get
-# (forged_date_name()): a date that the recipe derived is not shown. Both are
-# in the order of `data`, or with `recipe_order = TRUE` in the order in which the
-# recipe returns the rows, of which `map` holds the positions in `data` (NULL when
-# they cannot be told apart). `raw` holds the dates before the recipe and `outcome`
-# the processed outcome (NULL when not known), in the same order. `forged` is the
-# processed data (NULL when not needed), and `can_change` tells whether the recipe has a step that can change the dates.
+# (row_date_name()). Both are in the order of `data`, or with `recipe_order = TRUE`
+# in the order in which the recipe returns the rows, of which `map` holds the
+# positions in `data` (NULL when they cannot be told apart). `raw` holds the dates
+# before the recipe and `outcome` the processed outcome (NULL when not known), in the
+# same order. `forged` is the processed data (NULL when not needed), and `can_change`
+# tells whether the recipe has a step that can change the dates.
 model_seen_dates <- function(object, data, date_name, recipe_order = FALSE) {
 
     raw <- posixlt_to_posixct(model_index(object, data))
@@ -1212,7 +1212,7 @@ model_seen_dates <- function(object, data, date_name, recipe_order = FALSE) {
     forged <- forge_again(data, blueprint)
     if (is.null(forged)) return(out)
     predictors <- forged$predictors
-    shown_name <- forged_date_name(predictors, blueprint, data)
+    shown_name <- row_date_name(predictors)
     map        <- forged_row_map(data, predictors, shown_name, blueprint)
     if (is.null(map) && can_change && nrow(predictors) < nrow(data)) {
         # The changed dates cannot confirm the rows, and row numbers in the outcome
@@ -1481,6 +1481,26 @@ raw_training_rows <- function(object, residual_tbl, refit_data = list(), id_col 
     NULL
 }
 
+# TRUE when the dates before the recipe tell training rows from later ones: in each
+# series, the dates after it (`*_seen`) are in the same order. That is so for changed
+# dates, such as the first of the month. It is not for a date that the recipe builds from
+# other columns, such as text or a day and an hour: the dates of the data are then
+# those of something else, such as the day the row was loaded, or not complete.
+raw_dates_tell <- function(stored_raw, stored_seen, raw, seen, stored_series = NULL, series = NULL) {
+    raw  <- comparable_dates(stored_raw, raw)
+    raw  <- as.numeric(vctrs::vec_c(raw[[1]], raw[[2]]))
+    seen <- as.numeric(vctrs::vec_c(stored_seen, seen))
+    # Rows of a series without training rows are later ones whatever their date. The
+    # id can be missing: match() finds a missing one when the training data has it too.
+    key  <- if (is.null(stored_series)) rep(1L, length(raw)) else match(c(stored_series, series), stored_series)
+    rows <- which(!is.na(key))
+    if (anyNA(raw[rows]) || anyNA(seen[rows])) return(TRUE)
+    rows <- rows[order(key[rows], raw[rows], seen[rows])]
+    same <- diff(key[rows]) == 0
+    step <- diff(seen[rows])[same]
+    all(step >= 0 & (diff(raw[rows])[same] > 0 | step == 0))
+}
+
 # The data that the recipe of a workflow was made with, or NULL
 recipe_template <- function(object) {
     tryCatch(workflows::extract_preprocessor(object)$template, error = function(e) NULL)
@@ -1680,11 +1700,18 @@ calibrate_grouped_baseline <- function(object, test_data, id, idx_var_text, resi
     all_stored <- residual_tbl
     trained    <- function() raw_training_rows(object, all_stored, refit_data, extras$id, series)
     raw_stored <- if (has_ids && test_rows$can_change) trained()$dates
+    unsure     <- test_rows$can_change && is.null(raw_stored)
     if (!is.null(raw_stored)) {
-        idx_test          <- test_rows$raw
-        residual_tbl[[1]] <- raw_stored
+        seen <- comparable_dates(residual_tbl[[1]], idx_test)
+        if (is.null(test_ids) ||
+            raw_dates_tell(raw_stored, seen[[1]], test_rows$raw, seen[[2]], series, test_ids)) {
+            idx_test          <- test_rows$raw
+            residual_tbl[[1]] <- raw_stored
+        } else {
+            # Dates that the recipe built, unless they repeat within a series
+            unsure <- vctrs::vec_duplicate_any(tibble::tibble(date = seen[[1]], series = series))
+        }
     }
-    unsure <- test_rows$can_change && is.null(raw_stored)
 
     # The model can have dates and new_data date-times, or the other way round
     dates             <- comparable_dates(idx_test, residual_tbl[[1]])

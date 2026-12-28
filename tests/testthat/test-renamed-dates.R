@@ -1,5 +1,5 @@
 # A date that a recipe renames is still the date of the row, also of rows that
-# the recipe adds. A date that it derives is not.
+# the recipe adds. So is a date that it changes or derives, when it comes first.
 
 rd_tbl   <- tibble::tibble(date = as.Date("2020-01-15") + 0:59, value = 10 * (1:60))
 rd_train <- rd_tbl[1:40, ]
@@ -90,18 +90,15 @@ test_that("a renamed date is found when the recipe adds rows and drops others", 
     expect_equal(actual$.index, train$date[-1])
     expect_equal(actual$.value, replace(train$value, 10, NA)[-1])
 
-    # Changed dates are still not the ones of the rows
+    # Changed dates
     for (rec in list(lagged, week)) {
         rec <- rec %>% recipes::step_rename(ds = date) %>% recipes::step_mutate(ds = ds + 7)
-        tbl_1 <- fc_table(rd_fit(rec, train))
-        expect_error(
-            suppressWarnings(fc_forecast(tbl_1, new_data = tbl[41:60, ][-3, ])),
-            "combining processed data with timestamps"
-        )
+        fcast <- suppressWarnings(fc_forecast(fc_table(rd_fit(rec, train)), new_data = tbl[41:60, ][-3, ]))
+        expect_equal(fcast$.value, rd_tbl$value[match(fcast$.index - 7, rd_tbl$date)])
     }
 })
 
-test_that("a derived date is not taken for the renamed one", {
+test_that("a derived date that comes first is the date of the rows", {
 
     recs <- list(
         derived = rd_pad %>%
@@ -119,9 +116,8 @@ test_that("a derived date is not taken for the renamed one", {
             recipes::step_rename(ds = due)
     )
     for (nm in names(recs)) {
-        # The dates of the added rows are not known
-        expect_error(rd_forecast(recs[[nm]], rd_test[-3, ]), "combining processed data with timestamps", info = nm)
-        expect_equal(rd_forecast(recs[[nm]], rd_test)$.index, rd_test$date, info = nm)
+        expect_equal(rd_forecast(recs[[nm]], rd_test[-3, ])$.index, rd_test$date + 30, info = nm)
+        expect_equal(rd_forecast(recs[[nm]], rd_test)$.index, rd_test$date + 30, info = nm)
     }
 
     # Under the name of the date
@@ -163,7 +159,7 @@ test_that("a renamed date stays the date of the row next to another date of the 
         pronoun = rec %>% recipes::step_rename(ds = .data$date),
         chosen  = rec %>% recipes::step_rename(ds = dplyr::all_of("date")),
         by_name = rec %>% recipes::step_rename_at(date, fn = toupper),
-        # Changed under its new name: the dates come from the data
+        # Changed under its new name: the actual rows keep the dates of the data
         changed = rec %>% recipes::step_rename(ds = date) %>% recipes::step_mutate(ds = ds + 30),
         across  = rec %>% recipes::step_rename(ds = date) %>%
             recipes::step_mutate(dplyr::across(ds, ~ .x + 30)),
@@ -182,13 +178,20 @@ test_that("a renamed date stays the date of the row next to another date of the 
             recipes::step_rm(launch) %>%
             recipes::step_rename(ds = date)
     )
+    changes <- list(
+        changed = function(date) date + 30,
+        across  = function(date) date + 30,
+        where   = function(date) lubridate::floor_date(date, "week"),
+        chg_at  = function(date) date + 30
+    )
     for (nm in names(recs)) {
-        tbl_1 <- fc_table(rd_fit(recs[[nm]], train))
-        fcast <- suppressWarnings(fc_forecast(tbl_1, new_data = test, actual_data = train))
-        expect_equal(fcast$.index, tbl$date, info = nm)
+        change <- changes[[nm]] %||% identity
+        tbl_1  <- fc_table(rd_fit(recs[[nm]], train))
+        fcast  <- suppressWarnings(fc_forecast(tbl_1, new_data = test, actual_data = train))
+        expect_equal(fcast$.index, c(train$date, change(test$date)), info = nm)
         expect_equal(fcast$.value, tbl$value, info = nm)
         calib <- suppressWarnings(fc_calibrate(tbl_1, test))$.calibration_data[[1]]
-        expect_equal(calib[["date"]], test$date, info = nm)
+        expect_equal(calib[["date"]], change(test$date), info = nm)
     }
 
     # Rows that the recipe adds
@@ -216,7 +219,7 @@ test_that("step_rename_at() can clean names that are not syntactic", {
     }
 })
 
-test_that("a renamed date that across() changes in a panel is not the date of the row", {
+test_that("a renamed date that across() changes in a panel is the date of the row", {
 
     panel <- dplyr::bind_rows(
         dplyr::mutate(rd_tbl, id = "a"),
@@ -234,11 +237,16 @@ test_that("a renamed date that across() changes in a panel is not the date of th
         # One series keeps its dates
         lead  = rec %>% recipes::step_mutate(ds = ds + ifelse(id == "a", 0, 10))
     )
+    dates <- list(
+        month = lubridate::floor_date(test$date, "month"),
+        shift = test$date + 30,
+        lead  = test$date + ifelse(test$id == "a", 0, 10)
+    )
     for (nm in names(recs)) {
         tbl_1 <- fc_table(rd_fit(recs[[nm]], train))
         fcast <- suppressWarnings(fc_forecast(tbl_1, new_data = test))
-        expect_equal(fcast$.index, test$date, info = nm)
+        expect_equal(fcast$.index, dates[[nm]], info = nm)
         calib <- suppressWarnings(fc_calibrate(tbl_1, test, id = "id"))$.calibration_data[[1]]
-        expect_equal(calib$date, test$date, info = nm)
+        expect_equal(calib$date, dates[[nm]], info = nm)
     }
 })

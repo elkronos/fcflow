@@ -221,14 +221,14 @@ test_that("a calibrated table without new_data compares the changed calibration 
     cal <- suppressWarnings(suppressMessages(fc_calibrate(fc_table(fr_fit(fr_month(fr_train), fr_specs$arima)), fr_test[c(1, 20), ])))
     expect_match(fr_warning(fc_forecast(cal, h = 1)), "The dates skip periods after the training data")
 
-    # The calibration data has the date of the row when the recipe derives another
+    # The calibration data has the month when the recipe derives it and removes the date
     rec <- recipes::recipe(value ~ date, fr_train) %>%
         recipes::step_mutate(month = lubridate::floor_date(date, "month")) %>%
         recipes::step_rm(date)
     tbl <- fc_table(fr_fit(rec, fr_specs$arima))
     cal <- function(data) suppressWarnings(suppressMessages(fc_calibrate(tbl, data)))
     expect_identical(fr_warning(fc_forecast(cal(fr_test))), "")
-    expect_match(fr_warning(fc_forecast(cal(fr_tbl))), "80 of 100 rows")
+    expect_match(fr_warning(fc_forecast(cal(fr_tbl))), "At least 60 of 100 rows")
 })
 
 test_that("a date derived from one of several date columns is not compared with another", {
