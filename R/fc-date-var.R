@@ -107,8 +107,43 @@ find_built_date <- function(object, data, named) {
     # The recipe did not make the date when the training data had it
     out$trained_date <- named %in% names(data) && named %in% date_columns(trained_column(out$mold$blueprint, named))
     out$ok           <- !out$trained_date && !is.null(built_dates(out$mold, named))
+
+    # The mold shows the training data. When `data` lacks the column, the recipe has to make it from `data`.
+    if (out$ok && isTRUE(object$trained) && !named %in% names(data)) {
+        out$mold <- forge_without_outcomes(data, stored_blueprint(object))
+        out$ok   <- !is.null(built_dates(out$mold, named)) || !needs_missing_columns(object, data, named)
+    }
     out
 }
+
+# forge_again() for data that can lack the outcomes
+forge_without_outcomes <- function(data, blueprint) {
+    outcomes <- blueprint$ptypes$outcomes
+    for (nm in setdiff(names(outcomes), names(data))) data[[nm]] <- vctrs::vec_init(outcomes[[nm]], nrow(data))
+    forge_again(data, blueprint)
+}
+
+# Does the date `named` after the recipe come from columns that `data` lacks? It does when it
+# was such a column in the training data, or when it changes with them. A recipe that fails
+# for another missing column keeps its own error.
+needs_missing_columns <- function(object, data, named) {
+    blueprint <- stored_blueprint(object)
+    if (!is.null(trained_column(blueprint, named))) return(TRUE)
+
+    rows <- recipe_template(object)
+    if (!is.data.frame(rows) || nrow(rows) == 0) return(FALSE)
+    rows   <- posixlt_to_posixct(utils::head(dplyr::ungroup(rows), 50))
+    before <- built_dates(forge_again(rows, blueprint), named)
+    dates  <- date_columns(rows)
+    for (nm in setdiff(names(rows), c(names(data), names(blueprint$ptypes$outcomes)))) {
+        rows[[nm]] <- if (nm %in% dates) move_dates(rows[[nm]]) else vctrs::vec_init(rows[[nm]], nrow(rows))
+    }
+    after <- built_dates(forge_again(rows, blueprint), named)
+    !is.null(before) && !is.null(after) && !identical(after, before)
+}
+
+# Other dates than `x`
+move_dates <- function(x) x + if (inherits(x, "POSIXct")) 400 * 86400 else 400
 
 # The empty table that holds the training type of the column `name`, before the recipe. NULL
 # when no table has it. hardhat keeps columns with a role of their own, such as "ID", apart
@@ -309,9 +344,11 @@ date_code <- function(values, name) {
     NULL
 }
 
-# The processed columns of a mold or forge: the predictors, and those with a role of their own
+# The processed columns of a mold or forge: the predictors, and those with a role of their own.
+# timetk cannot look for dates in a table without columns, such as a role that new data lacks.
 mold_tables <- function(forged) {
-    purrr::keep(c(list(forged$predictors), unname(as.list(forged$extras$roles))), is.data.frame)
+    tables <- c(list(forged$predictors), unname(as.list(forged$extras$roles)))
+    purrr::keep(tables, function(tbl) is.data.frame(tbl) && ncol(tbl) > 0)
 }
 
 # The dates `name` after the recipe, NULL when it is not a date column there
@@ -350,7 +387,7 @@ built_from <- function(object, name, data = NULL) {
 
     for (col in intersect(date_columns(rows), blueprint$recipe$var_info$variable)) {
         moved        <- rows
-        moved[[col]] <- moved[[col]] + if (inherits(moved[[col]], "POSIXct")) 400 * 86400 else 400
+        moved[[col]] <- move_dates(moved[[col]])
         if (!identical(built_dates(forge_again(moved, blueprint), name), before)) return(col)
     }
     NA_character_
