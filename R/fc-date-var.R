@@ -60,11 +60,12 @@ check_date_var_arg <- function(date_var, call = rlang::caller_env()) {
 # Stops unless each model finds its named date in `data` or builds it in its recipe. One
 # model without a date stops the call for all of them: a model that fails later would only be
 # left out, or be one of "all models failed". `all_data` is a list with the data of all series
-# when `data` has only the first one.
+# when `data` has only the first one. Without a named date nothing here looks at `data`, and data
+# that is not a data frame is left to the checks of the caller.
 check_named_dates <- function(models, data, data_name, model_ids = seq_along(models), all_data = list(data),
                               call = rlang::caller_env()) {
-    if (!is.data.frame(data)) return(invisible(NULL))
-    data  <- posixlt_to_posixct(data)
+    if (!has_named_dates(models) || !is.data.frame(data)) return(invisible(NULL))
+    data  <- posixlt_to_posixct(dplyr::ungroup(data))
     dates <- date_columns(data)
     found <- purrr::map(models, function(object) {
         named <- named_date(object)

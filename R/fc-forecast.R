@@ -287,8 +287,10 @@ fc_forecast <- function(object, new_data = NULL, h = NULL, actual_data = NULL,
     # Horizon, h: Checks
     if (!is.null(h)) {
 
+        has_models <- is.list(object) && ".model" %in% names(object)
+
         # The methods get the models as they are, so this copy is for the checks only
-        if (!is.null(date_var) && is.list(object) && ".model" %in% names(object)) object$.model <- set_named_dates(object$.model, date_var)
+        if (!is.null(date_var) && has_models) object$.model <- set_named_dates(object$.model, date_var)
 
         # Check for .calibration data or actual data if using `h`
         # - h needs this to extend from
@@ -303,18 +305,22 @@ fc_forecast <- function(object, new_data = NULL, h = NULL, actual_data = NULL,
         # Ensure no overlapping timestamps if using `h`
         # - `h` doesn't know how to handle overlapping time series
         abort_msg <- "fc_forecast(): Overlapping dates detected indicating time series groups. 'h' cannot be used to forecast. Try using 'new_data' that has been extended using `timetk::future_frame()`."
-        if (is.list(object) && ".model" %in% names(object)) {
+        if (has_models) {
             check_named_dates(object$.model, actual_data, "actual_data", model_ids = object$.model_id)
         }
         if (using_actual) {
-            extended <- model_index_name(object$.model[[1]], actual_data)
-            if (!is.null(named_date(object$.model[[1]])) && !extended %in% date_columns(actual_data)) {
-                abort_no_dates_to_extend(named_date(object$.model[[1]]))
+            if (has_models && is.data.frame(actual_data) && has_named_dates(object$.model[1])) {
+                first <- object$.model[[1]]
+                if (!named_index_name(first, actual_data) %in% date_columns(actual_data)) {
+                    abort_no_dates_to_extend(named_date(first))
+                }
             }
+            # The only date column needs no model to choose it. fc_forecast() can still get an
+            # object without models here, which the default method stops.
             validate_no_overlapping_dates(
                 data          = actual_data,
                 abort_message = abort_msg,
-                date_var      = extended
+                date_var      = if (length(date_columns(actual_data)) > 1) model_index_name(object$.model[[1]], actual_data)
             )
         } else {
             calib_data <- if (has_named_dates(object$.model)) {
