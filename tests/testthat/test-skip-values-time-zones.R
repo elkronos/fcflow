@@ -122,6 +122,47 @@ test_that("requests that are applied keep their dates", {
     expect_equal(svt_new(ny[1:24], 1, .skip_values = as.POSIXct(svt_months[26])), ny[25])
 })
 
+test_that("inserted dates can take all rows of the horizon", {
+    # The next regular date is then after the last row. It is not missing.
+    years  <- seq(as.Date("2000-01-01"), by = "year", length.out = 24)
+    insert <- as.Date(c("2023-05-01", "2023-07-01"))
+    for (tz in c("Date", "UTC", "America/New_York")) {
+        zone <- function(days) if (tz == "Date") days else svt_time(days, tz)
+        expect_equal(svt_new(zone(years), 1, .insert_values = zone(insert[2])), zone(insert[2]), info = tz)
+        expect_equal(svt_new(zone(years), 2, .insert_values = zone(insert)), zone(insert), info = tz)
+        expect_equal(svt_new(zone(years), 2, .insert_values = zone(insert[2])), zone(c(insert[2], as.Date("2024-01-01"))), info = tz)
+        # The regular date is skipped as well
+        new <- svt_new(zone(years), 1, .insert_values = zone(insert[2]), .skip_values = zone(as.Date("2024-01-01")))
+        expect_equal(new, zone(insert[2]), info = tz)
+    }
+    weeks <- seq(as.Date("2022-01-03"), by = "28 days", length.out = 20)
+    for (h in list(1, "2 weeks")) expect_equal(svt_new(weeks, h, .insert_values = max(weeks) + 10), max(weeks) + 10)
+    hours <- svt_time("2024-01-01", "UTC") + 3600 * 0:47
+    for (h in list(1, "30 minutes")) expect_equal(svt_new(hours, h, .insert_values = max(hours) + 1800), max(hours) + 1800)
+
+    # Not in Paris, where timetk reads the first of the month as the month before
+    paris <- svt_time(years, "Europe/Paris")
+    svt_stops(paris, 1, .insert_values = svt_time(insert[2], "Europe/Paris"))
+
+    data  <- tibble::tibble(date = years, value = 1:24 + sin(1:24))
+    table <- fc_table(parsnip::fit(parsnip::set_engine(parsnip::linear_reg(), "lm"), value ~ date, data))
+    fc    <- suppressMessages(fc_forecast(table, h = 1, actual_data = data, .insert_values = insert[2]))
+    expect_equal(fc$.index[fc$.key == "prediction"], insert[2])
+})
+
+test_that("a text horizon that ends between two dates is checked to its end", {
+    # Also when the clocks change within the horizon
+    for (start in c("2024-01-01", "2024-03-09")) {
+        hours <- svt_time(start, "America/New_York") + 3600 * 0:24
+        last  <- max(hours)
+        svt_stops(hours, "30 minutes", .insert_values = last + 900)
+        svt_stops(hours, "90 minutes", .insert_values = last + 4500)
+        # After the end
+        expect_length(svt_new(hours, "30 minutes", .insert_values = last + 4500), 0)
+        expect_equal(svt_new(hours, "90 minutes", .insert_values = last + 6000), last + 3600)
+    }
+})
+
 test_that("only the series of a panel that are not right are reported", {
     # Repeated dates within a series are kept
     panel <- tibble::tibble(

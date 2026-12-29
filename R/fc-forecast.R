@@ -1768,7 +1768,7 @@ series_future_dates <- function(idx, future, dots = list(), h = NULL) {
     # Future dates never repeat, and are later than those of the series
     given <- future[!is.na(future)]
     if (!anyDuplicated(given) && all(given > idx[length(idx)])) {
-        return(out(future, if (edited && !is.null(h)) edits_status(known, given, missed$dates, dots, h) else "ok"))
+        return(out(future, if (edited && !is.null(h)) edits_status(known, future, missed$dates, dots, h) else "ok"))
     }
     if (!counted) return(out(future, "invalid"))
 
@@ -1860,16 +1860,32 @@ edits_status <- function(known, future, counted, dots, h) {
         plain <- suppressWarnings(suppressMessages(timetk::tk_make_future_timeseries(known, length_out = n)))
         plain <- exact_future_dates(idx, plain, counted = FALSE)
     }
-    plain  <- plain[!is.na(plain)]
     dates  <- c(as.numeric(idx), as.numeric(plain))
     skip   <- asked_dates(dots$.skip_values, idx, by_day, dates)
     insert <- asked_dates(dots$.insert_values, idx, by_day, dates)
-    if (is.null(skip) || is.null(insert) || length(plain) == 0) return("ok")
+    if (is.null(skip) || is.null(insert)) return("ok")
 
     number <- function(x) as.numeric(if (by_day) clock_day(x) else x)
     plain  <- number(plain)
     future <- number(future)
-    end    <- if (is.character(h) && is.null(counted)) max(plain, future) else max(future, plain[1])
+
+    # The last date to compare. A text gives the end itself. A number of rows ends at the
+    # last row: inserted dates can take all of them, and the next regular date is then
+    # not one that is missing. With too few rows, at least that date is.
+    limit <- if (is.character(h)) {
+        last <- idx[length(idx)]
+        last <- if (by_day) clock_day(last) else lubridate::with_tz(last, "UTC")
+        # timetk warns about a day that a month does not have
+        end  <- suppressWarnings(horizon_end(last, h))
+        c(if (is.null(counted)) plain, as.numeric(end))
+    } else if (length(future) < max(1, floor(h))) {
+        plain[1]
+    }
+    end    <- max(-Inf, future, limit, na.rm = TRUE)
+    plain  <- plain[!is.na(plain)]
+    future <- future[!is.na(future)]
+    # When the clocks change, counted dates can end an hour before the text does
+    rows   <- if (is.null(counted) || length(future) == 0) end else max(future)
 
     # A skipped date stands for its month, and in timetk also for its quarter
     month  <- function(x) {
@@ -1894,8 +1910,8 @@ edits_status <- function(known, future, counted, dots, h) {
         if (any(!there(insert$series) & !there(insert$own) & pmax(insert$series, insert$own) <= end)) return(TRUE)
 
         # Dates that nobody asked to leave out or to add
-        left_out <- setdiff(period(plain[plain <= end]), period(c(future, unlist(skip))))
-        extra    <- setdiff(added(future[future <= max(plain)]), added(c(plain, unlist(insert))))
+        left_out <- setdiff(period(plain[plain <= rows]), period(c(future, unlist(skip))))
+        extra    <- setdiff(added(future[future <= max(-Inf, plain)]), added(c(plain, unlist(insert))))
         length(left_out) > 0 || length(extra) > 0
     }
     if (wrong(skip, insert)) return("misapplied")
@@ -2148,19 +2164,12 @@ exact_horizon <- function(idx, h, dots = list()) {
     if (!rlang::is_string(h) || !inherits(idx, c("Date", "POSIXct"))) return(h)
     idx    <- idx[!is.na(idx)]
     edited <- skips_or_inserts(dots)
-    end_after <- function(last) {
-        end <- tryCatch(seq(last, by = h, length.out = 2)[2], error = function(e) NULL)
-        # Texts such as "1 year 6 months"
-        if (is.null(end) && edited) end <- tryCatch(timetk::`%+time%`(last, h), error = function(e) NULL)
-        # Dates plus hours are date-times. timetk has an error for this horizon.
-        if (!is.null(end) && !is.na(end) && inherits(end, "Date") == inherits(last, "Date")) end
-    }
 
     idx <- sort(unique(idx))
     if (length(idx) < 2) return(h)
     step <- if (inherits(idx, "POSIXct") && !has_one_clock_time(idx)) long_time_step(idx)
     if (!is.null(step)) {
-        end <- end_after(step$last)
+        end <- horizon_end(step$last, h, edited)
         if (is.null(end)) return(h)
         n <- ceiling(as.numeric(end - step$last, units = "secs") / step$step) + 1
         times <- count_times(step, max(1, n))
@@ -2177,7 +2186,7 @@ exact_horizon <- function(idx, h, dots = list()) {
     common <- if (step$unit == "day") c(1, 7) else if (length(step$days) == 1) c(1, 3, 12)
     if (!edited && step$typical && step$step %in% common) return(h)
     last <- max(idx)
-    end  <- end_after(last)
+    end  <- horizon_end(last, h, edited)
     if (is.null(end)) return(h)
     days  <- if (step$unit == "day") step$step else 28 * step$step / length(step$days)
     dates <- count_dates(step, max(1, ceiling(as.numeric(end - last) / days) + 1))
@@ -2185,6 +2194,15 @@ exact_horizon <- function(idx, h, dots = list()) {
     # The end of a month can be some days after the same day of an earlier one
     end   <- end + if (step$unit == "month") 3 else 0
     max(1L, sum(edit_dates(dates[dates <= end], series, dots) <= end))
+}
+
+# The date that is the text `h` after `last`, or NULL when it is not clear. `long` also
+# reads texts such as "1 year 6 months".
+horizon_end <- function(last, h, long = TRUE) {
+    end <- tryCatch(seq(last, by = h, length.out = 2)[2], error = function(e) NULL)
+    if (is.null(end) && long) end <- tryCatch(timetk::`%+time%`(last, h), error = function(e) NULL)
+    # Dates plus hours are date-times. timetk has an error for this horizon.
+    if (!is.null(end) && !is.na(end) && inherits(end, "Date") == inherits(last, "Date")) end
 }
 
 # `future`, counted in elapsed time after the dates `idx` when these have one
