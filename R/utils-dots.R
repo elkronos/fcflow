@@ -65,9 +65,9 @@ future_frame_dots <- function(dots, h, call = rlang::caller_env()) {
 # does not take itself) are passed on, and only when `calibrates` is TRUE.
 # A warning under the function's own name lists the other arguments. Returns
 # the arguments to pass on as quosures, unevaluated: fc_calibrate() evaluates
-# `id` itself and explains an unquoted column name, so the caller must pass
+# `id` and `date_var` itself and explains an unquoted column name, so the caller must pass
 # them on with rlang::eval_tidy(rlang::quo(fc_calibrate(..., !!!args))).
-calibrate_dots <- function(dots, fn, calibrates, used = "id",
+calibrate_dots <- function(dots, fn, calibrates, used = c("id", "date_var"),
                            when = "With {.arg new_data}", call = rlang::caller_env()) {
     used_text <- paste0("{.arg ", used, "}", collapse = " and ")
     use_dots(
@@ -76,7 +76,7 @@ calibrate_dots <- function(dots, fn, calibrates, used = "id",
         used = if (calibrates) used else character(),
         info = c(i = paste0(
             when, ", {.arg ...} passes ", used_text, " to {.fn fc_calibrate}. ",
-            "Otherwise it is not used."
+            if (length(used) > 1) "Otherwise they are not used." else "Otherwise it is not used."
         )),
         call = call
     )

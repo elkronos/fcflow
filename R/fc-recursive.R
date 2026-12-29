@@ -36,6 +36,9 @@
 #' earlier row of the same chunk is `NA`. Models that propagate missing values then return `NA`
 #' for those rows, and for later rows that depend on them, with a warning. Models that accept
 #' missing predictors (for example xgboost) return predictions without a warning.
+#' @param date_var The name of the date column of the rows, as a string. The models keep it.
+#'  It also tells the order of the rows, from which the lags are computed. `NULL` (the default)
+#'  keeps the choice made earlier, if any. See [fc_calibrate()].
 #'
 #' @return The model with the added class `recursive`, or `recursive_panel` if you give an
 #'  `id`.
@@ -238,18 +241,28 @@
 #' }
 #'
 #' @export
-recursive <- function(object, transform, train_tail, id = NULL, chunk_size = 1, ...){
+recursive <- function(object, transform, train_tail, id = NULL, chunk_size = 1, ..., date_var = NULL){
+    check_date_var_arg(date_var)
     UseMethod("recursive")
+}
+
+# The model with the name `date_var`. This name, or an earlier one, has to be a date of
+# `train_tail` or one that the recipe makes.
+name_recursive_date <- function(object, date_var, train_tail, call = rlang::caller_env()) {
+    if (!is.null(date_var)) attr(object, "fc_date_var") <- date_var
+    check_named_dates(list(object), train_tail, "train_tail", call = call)
+    object
 }
 
 # Classes that recursive() adds
 recursive_classes <- c("recursive", "recursive_panel")
 
 #' @export
-recursive.model_fit <- function(object, transform, train_tail, id = NULL, chunk_size = 1, ...) {
+recursive.model_fit <- function(object, transform, train_tail, id = NULL, chunk_size = 1, ..., date_var = NULL) {
 
     dot_list   <- list(...)
     train_tail <- posixlt_to_posixct(train_tail)
+    object     <- name_recursive_date(object, date_var, train_tail)
 
     .class_obj <- if(!is.null(id)){"recursive_panel"} else {"recursive"}
 
@@ -287,7 +300,7 @@ recursive.model_fit <- function(object, transform, train_tail, id = NULL, chunk_
 }
 
 #' @export
-recursive.workflow <- function(object, transform, train_tail, id = NULL, chunk_size = 1, ...) {
+recursive.workflow <- function(object, transform, train_tail, id = NULL, chunk_size = 1, ..., date_var = NULL) {
 
     # object$fit$fit$fit$spec[["forecast"]] <- "recursive"
     # object$fit$fit$fit$spec[["transform"]] <- .prepare_transform(transform)
@@ -298,6 +311,7 @@ recursive.workflow <- function(object, transform, train_tail, id = NULL, chunk_s
     mld         <- object %>% workflows::extract_mold()
     y_var       <- names(mld$outcomes)
     train_tail  <- posixlt_to_posixct(train_tail)
+    object      <- name_recursive_date(object, date_var, train_tail)
 
     check_recursive_id(id, train_tail)
 
@@ -1581,6 +1595,10 @@ recursive_model_index_col <- function(object, train_tail, id = NULL) {
 
     idx_cols <- timetk::tk_get_timeseries_variables(train_tail)
     if (length(idx_cols) <= 1) return(recursive_index_col(train_tail))
+    if (!is.null(named_date(object))) {
+        named <- named_index_name(object, train_tail)
+        if (named %in% idx_cols) return(named)
+    }
 
     used       <- model_date_columns(object, idx_cols)
     candidates <- if (length(used) > 0) used else idx_cols

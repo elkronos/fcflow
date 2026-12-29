@@ -44,6 +44,8 @@
 #'  `.inspect_weekdays`, `.inspect_months`, `.skip_values` and
 #'  `.insert_values`. `fc_forecast()` ignores any other argument, and any
 #'  argument when you do not use `h`, with a warning.
+#' @param date_var The name of the date column of the rows, as a string. The models keep it.
+#'  `NULL` (the default) keeps the choice made earlier, if any. See [fc_calibrate()].
 #'
 #' @return
 #' A tibble with one row per model and forecast date, plus the rows of `actual_data`:
@@ -254,7 +256,9 @@ NULL
 #' @rdname fc_forecast
 fc_forecast <- function(object, new_data = NULL, h = NULL, actual_data = NULL,
                                conf_interval = 0.95, conf_by_id = FALSE, conf_method = "conformal_default",
-                               keep_data = FALSE, arrange_index = FALSE, ...) {
+                               keep_data = FALSE, arrange_index = FALSE, ..., date_var = NULL) {
+
+    check_date_var_arg(date_var)
 
     # `h` builds its own new data, so new_data (and its regressors) would be ignored
     if (!is.null(new_data) && !is.null(h)) {
@@ -283,6 +287,11 @@ fc_forecast <- function(object, new_data = NULL, h = NULL, actual_data = NULL,
     # Horizon, h: Checks
     if (!is.null(h)) {
 
+        has_models <- is.list(object) && ".model" %in% names(object)
+
+        # The methods get the models as they are, so this copy is for the checks only
+        if (!is.null(date_var) && has_models) object$.model <- set_named_dates(object$.model, date_var)
+
         # Check for .calibration data or actual data if using `h`
         # - h needs this to extend from
         using_actual <- FALSE
@@ -296,14 +305,27 @@ fc_forecast <- function(object, new_data = NULL, h = NULL, actual_data = NULL,
         # Ensure no overlapping timestamps if using `h`
         # - `h` doesn't know how to handle overlapping time series
         abort_msg <- "fc_forecast(): Overlapping dates detected indicating time series groups. 'h' cannot be used to forecast. Try using 'new_data' that has been extended using `timetk::future_frame()`."
+        if (has_models) {
+            check_named_dates(object$.model, actual_data, "actual_data", model_ids = object$.model_id)
+        }
         if (using_actual) {
+            if (has_models && is.data.frame(actual_data) && has_named_dates(object$.model[1])) {
+                first <- object$.model[[1]]
+                if (!named_index_name(first, actual_data) %in% date_columns(actual_data)) {
+                    abort_no_dates_to_extend(named_date(first))
+                }
+            }
+            # The only date column needs no model to choose it. fc_forecast() can still get an
+            # object without models here, which the default method stops.
             validate_no_overlapping_dates(
                 data          = actual_data,
                 abort_message = abort_msg,
-                date_var      = model_index_name(object$.model[[1]], actual_data)
+                date_var      = if (length(date_columns(actual_data)) > 1) model_index_name(object$.model[[1]], actual_data)
             )
         } else {
-            calib_data <- if (is_calibrated_on_resamples(object)) {
+            calib_data <- if (has_named_dates(object$.model)) {
+                purrr::detect(named_calibrations(object, h = h), is.data.frame)
+            } else if (is_calibrated_on_resamples(object)) {
                 latest_resample_window(object)
             } else {
                 first_calibration_data(object)
@@ -376,7 +398,7 @@ check_conf_settings <- function(conf_interval, conf_method, call = rlang::caller
 #' @export
 fc_forecast.default <- function(object, new_data = NULL, h = NULL, actual_data = NULL,
                                        conf_interval = 0.95, conf_by_id = FALSE,  conf_method = "conformal_default",
-                                       keep_data = FALSE, arrange_index = FALSE, ...) {
+                                       keep_data = FALSE, arrange_index = FALSE, ..., date_var = NULL) {
     cli::cli_abort(c("Received an object of class: {.obj_type_friendly {object}}.",
                      "Expected an object of class:",
                      "1. 'fc_tbl' - A Model Table made with 'fc_table()' and calibrated with 'fc_calibrate()'."))
@@ -385,7 +407,11 @@ fc_forecast.default <- function(object, new_data = NULL, h = NULL, actual_data =
 #' @export
 fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = NULL,
                                             conf_interval = 0.95, conf_by_id = FALSE, conf_method = "conformal_default",
-                                            keep_data = FALSE, arrange_index = FALSE, ...) {
+                                            keep_data = FALSE, arrange_index = FALSE, ..., date_var = NULL) {
+
+    if (!is.null(date_var)) object$.model <- set_named_dates(object$.model, date_var)
+    check_named_dates(object$.model, new_data, "new_data", model_ids = object$.model_id)
+    check_named_dates(object$.model, actual_data, "actual_data", model_ids = object$.model_id)
 
     data <- object
 
@@ -427,10 +453,15 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
         data_calibration <- data %>%
             dplyr::select(.model_id, .calibration_data)
 
+        # Without new data, the models get the calibration data. The dates in it that
+        # `date_var` names are changed back to those before the recipe.
+        named_cals <- if (is.null(new_data) && has_named_dates(data$.model)) named_calibrations(data, h = h)
+
         # `h` extends the latest resample
         if (is_calibrated_on_resamples(data)) {
             data$.calibration_data <- rep(list(latest_resample_window(data)), nrow(data))
         }
+        if (!is.null(named_cals)) data$.calibration_data <- named_cals
         if (!is.null(h)) {
             data$.calibration_data <- purrr::map(data$.calibration_data, match_data_dates)
             data$.calibration_data <- fill_short_indexes(data$.model, data$.calibration_data, actual_data)
@@ -1358,15 +1389,20 @@ conformal_interval_cols <- function(value, residuals, set, conf_interval, conf_m
 future_frame_cache <- new.env(parent = emptyenv())
 
 # The date column of `data` that a model uses. Data can have several, such as
-# the date a row was loaded. The first date column when the model does not tell.
+# the date a row was loaded. The first date column when the model does not tell. For a
+# model with a named date, see named_index_name().
 model_index_name <- function(object, data) {
+    if (!is.null(named_date(object))) return(named_index_name(object, data))
     idx_cols <- timetk::tk_get_timeseries_variables(data)
     if (length(idx_cols) <= 1) return(idx_cols[1])
     c(model_date_columns(object, idx_cols), idx_cols)[1]
 }
 
-# Same, for the models of a table: the first one that tells
+# Same, for the models of a table: the first one with a named date, or else the first one
+# that tells
 table_index_name <- function(models, data) {
+    named <- purrr::detect(models, function(object) !is.null(named_date(object)))
+    if (!is.null(named)) return(named_index_name(named, data))
     idx_cols <- timetk::tk_get_timeseries_variables(data)
     if (length(idx_cols) <= 1) return(idx_cols[1])
     for (object in models) {
@@ -1379,7 +1415,10 @@ table_index_name <- function(models, data) {
 table_index <- function(models, data) {
     data <- posixlt_to_posixct(data)
     name <- table_index_name(models, data)
-    if (is.na(name)) timetk::tk_index(data) else data[[name]]
+    if (is.na(name)) return(timetk::tk_index(data))
+    if (name %in% date_columns(data)) return(data[[name]])
+    # A date that a recipe builds from other columns, such as text
+    model_seen_dates(purrr::detect(models, function(object) !is.null(named_date(object))), data, name)$shown
 }
 
 # Those of the date columns `idx_cols` that a model uses: an fcflow model stores
@@ -1434,7 +1473,7 @@ table_index_first <- function(models, data) {
     idx_cols <- timetk::tk_get_timeseries_variables(data)
     if (length(idx_cols) <= 1) return(data)
     name <- table_index_name(models, data)
-    if (name == idx_cols[1]) return(data)
+    if (name == idx_cols[1] || !name %in% idx_cols) return(data)
     others <- setdiff(names(data), name)
     data[append(others, name, match(idx_cols[1], others) - 1)]
 }
@@ -1443,6 +1482,10 @@ model_index <- function(object, data) {
     name <- model_index_name(object, data)
     if (is.na(name)) timetk::tk_index(data) else data[[name]]
 }
+
+# The dates of `data` that the model itself uses, whatever `date_var` names. They tell
+# which rows are training rows, and the order of the rows.
+model_own_index <- function(object, data) model_index(without_named_date(object), data)
 
 # COMPARING DATES ----
 
@@ -1524,8 +1567,11 @@ extend_by_h <- function(object, calibration_data, actual_data, h, ...) {
         data <- actual_data
         # future_frame() extends the first date column
         idx_cols <- timetk::tk_get_timeseries_variables(data)
-        if (length(idx_cols) > 1 && !dplyr::is_grouped_df(data)) {
-            data <- data[setdiff(names(data), setdiff(idx_cols, model_index_name(object, data)))]
+        is_named <- !is.null(named_date(object))
+        if (is_named || (length(idx_cols) > 1 && !dplyr::is_grouped_df(data))) {
+            index_name <- model_index_name(object, data)
+            if (is_named && !index_name %in% idx_cols) abort_no_dates_to_extend(index_name)
+            data <- data[setdiff(names(data), setdiff(idx_cols, index_name))]
         }
     } else {
         rlang::abort("Forecast requires 'new_data', '.calibration_data', or 'actual_data'.")
@@ -1552,6 +1598,7 @@ extend_by_h <- function(object, calibration_data, actual_data, h, ...) {
 # extend_data_dates(). `dates` are in the order of the sorted dates `seen` of the rows.
 keep_data_dates <- function(object, cal, data) {
 
+    if (!is.null(named_date(object))) return(keep_named_dates(object, cal, data))
     if (!inherits(stored_blueprint(object), "recipe_blueprint") || nrow(cal) != nrow(data)) return(cal)
     name <- model_index_name(object, data)
     if (is.na(name)) return(cal)
@@ -1641,7 +1688,10 @@ fill_short_index <- function(object, calibration_data, actual_data) {
     if (length(idx) == 0 || anyNA(idx)) return(calibration_data)
 
     fit_obj <- if (inherits(object, "workflow")) object$fit$fit else object
-    sources <- list(
+    named   <- if (!is.null(named_date(object))) names(calibration_data)[1]
+    sources <- if (!is.null(named)) {
+        named_date_sources(object, calibration_data, named, actual_data)
+    } else list(
         if (is_fc_model(object)) fit_obj$fit$data,
         if (inherits(object, "workflow")) get_workflow_mold(object)$predictors,
         actual_data
@@ -1649,7 +1699,7 @@ fill_short_index <- function(object, calibration_data, actual_data) {
     for (data in sources) {
         if (!is.data.frame(data)) next
         data <- posixlt_to_posixct(data)
-        name <- model_index_name(object, data)
+        name <- if (is.null(named)) model_index_name(object, data) else intersect(named, date_columns(data))[1]
         known <- if (!is.na(name)) dates_like(data[[name]], idx)
         if (is.null(known)) next
         earlier <- sort(unique(known[known < min(idx)]))
@@ -2245,10 +2295,11 @@ fc_model_forecast.model_fit <- function(object, calibration_data, new_data = NUL
     # Single-series bridges ignore the dates of new_data. They stored the date
     # that the formula gave them, such as floor_date(date, "month").
     model_dates <- formula_dates(object, new_data)
+    own_dates   <- if (is.null(named_date(object))) time_stamp_predictors_tbl$.index else model_own_index(object, new_data)
     if (is.null(model_dates)) {
-        warn_positional_bridge_dates(object, time_stamp_predictors_tbl$.index)
+        warn_positional_bridge_dates(object, own_dates)
     } else {
-        warn_positional_bridge_dates(object, model_dates, raw = list(new = time_stamp_predictors_tbl$.index))
+        warn_positional_bridge_dates(object, model_dates, raw = list(new = own_dates))
     }
 
     # PREDICTIONS ----
@@ -2501,7 +2552,7 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
         new_data   <- extend_by_h(object, calibration_data, actual_data, h, ...)
         h_provided <- TRUE
         # These dates continue the ones in the calibration data
-        calib_provided <- is.data.frame(calibration_data)
+        calib_provided <- is.data.frame(calibration_data) && is.null(named_date(object))
         stored <- attr(calibration_data, "fc_data_dates", exact = TRUE)
         given  <- if (!is.null(stored)) extend_data_dates(new_data, stored, mld$blueprint, h, ...)
         if (!is.null(given)) {
@@ -2574,7 +2625,7 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
         idx_actual <- NULL
         vctrs_bind <- is_simple_actual_forge(actual_data_forged, new_data_forged, data_formatted)
         if (vctrs_bind) {
-            idx_actual <- model_index(object, actual_data)
+            idx_actual <- actual_dates(object, actual_data, actual_data_forged)
             vctrs_bind <- index_types_combine(idx_actual, data_formatted$.index)
         }
 
@@ -2592,7 +2643,8 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
 
         nrow_before <- nrow(actual_data)
         nrow_after  <- nrow(actual_data_forged$outcomes)
-        if (is.null(idx_actual)) idx_actual <- model_index(object, actual_data)
+        if (is.null(idx_actual)) idx_actual <- actual_dates(object, actual_data, actual_data_forged)
+        has_named  <- !is.null(named_date(object))
 
         if (nrow_after == nrow_before) {
 
@@ -2617,11 +2669,18 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
             # predictor, as the prediction rows do. Without one, or when their
             # columns are kept, they are left out as below: a position says
             # nothing about their date.
+            # With a named date, no other date takes its place.
             actual_index <- NULL
-            if (!is.null(actual_map)) {
+            if (has_named && is.null(actual_map)) {
+                actual_map <- follow_rows(actual_data, actual_data_forged$predictors, mld$blueprint)
+            }
+            if (has_named && (!is.null(actual_map) || !keep_data)) {
+                actual_index <- named_row_dates(object, actual_data, actual_data_forged, actual_map)
+                if (!is.null(actual_map)) actual_data_unprocessed <- actual_data_unprocessed[actual_map, , drop = FALSE]
+            } else if (!is.null(actual_map)) {
                 actual_index <- idx_actual[actual_map]
                 actual_data_unprocessed <- actual_data_unprocessed[actual_map, , drop = FALSE]
-            } else if (!keep_data) {
+            } else if (!keep_data && !has_named) {
                 actual_date  <- row_date_name(actual_data_forged$predictors)
                 actual_index <- if (!is.na(actual_date)) posixlt_to_posixct(actual_data_forged$predictors[[actual_date]])
             }
@@ -2675,12 +2734,20 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
                     row_date_name(actual_data_reconcile_forged$predictors),
                     mld$blueprint
                 )
+                if (has_named && is.null(actual_map)) {
+                    actual_map <- follow_rows(
+                        actual_data_fill_missing, actual_data_reconcile_forged$predictors, mld$blueprint
+                    )
+                }
             }
 
             if (!is.null(actual_map)) {
 
+                actual_index <- if (has_named) {
+                    named_row_dates(object, actual_data, actual_data_reconcile_forged, actual_map)
+                } else idx_actual[actual_map]
                 actual_data_prepped <- actual_data_reconcile_prepped %>%
-                    dplyr::mutate(.index = .env$idx_actual[.env$actual_map])
+                    dplyr::mutate(.index = .env$actual_index)
                 actual_data_unprocessed <- actual_data_unprocessed[actual_map, , drop = FALSE]
 
             } else {
@@ -2843,7 +2910,12 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
 
     predictors_tbl_df <- is_tbl_df_class(new_data_forged$predictors)
 
-    if (!is.na(nms_time_stamp_predictors)) {
+    if (!is.null(named_date(object))) {
+        if (is.null(row_map)) row_map <- follow_rows(new_data, new_data_forged$predictors, mld$blueprint)
+        index <- named_row_dates(object, new_data, new_data_forged, row_map)
+        if (is.null(index)) abort_unmatched_rows(call)
+        time_stamp_predictors_tbl <- tibble::tibble(.index = index)
+    } else if (!is.na(nms_time_stamp_predictors)) {
         if (predictors_tbl_df) {
             time_stamp_predictors_tbl <- tibble::new_tibble(
                 list(.index = posixlt_to_posixct(new_data_forged$predictors[[nms_time_stamp_predictors]])),
@@ -2937,9 +3009,14 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
     }
 
     # Single-series bridges ignore the dates of new_data
+    own_dates <- if (is.null(named_date(object)) || is.na(nms_time_stamp_predictors)) {
+        time_stamp_predictors_tbl$.index
+    } else {
+        posixlt_to_posixct(new_data[[nms_time_stamp_predictors]])
+    }
     warn_positional_bridge_dates(
         fit,
-        time_stamp_predictors_tbl$.index,
+        own_dates,
         raw = dates_before_recipe(
             object, new_data_unprocessed, row_map, nms_time_stamp_predictors, calibrated = calib_provided
         )
@@ -2973,6 +3050,14 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
 
 
 # FORECAST ROW HELPERS ----
+
+# The dates of the rows of `data` for the actual rows. Those with a named date come from
+# named_row_dates(); here they only give the type.
+actual_dates <- function(object, data, forged) {
+    named <- named_date(object)
+    if (is.null(named)) return(model_index(object, data))
+    if (named %in% date_columns(data)) data[[named]] else built_dates(forged, named)
+}
 
 warn_actual_not_reconciled <- function() {
     rlang::warn("Could not reconcile actual data. To reconcile, please remove actual data from fc_forecast() and add manually using bind_rows().")
@@ -3781,7 +3866,7 @@ dates_before_recipe <- function(object, new_data, row_map, date_name, calibrated
 
     train <- raw_training_rows(object, pull_fc_residuals(object))$dates
     list(
-        new   = if (!is.null(row_map)) tryCatch(posixlt_to_posixct(model_index(object, new_data)[row_map]), error = function(e) NULL),
+        new   = if (!is.null(row_map)) tryCatch(dates_before_model(object, new_data)[row_map], error = function(e) NULL),
         train = if (!anyNA(train)) train
     )
 }

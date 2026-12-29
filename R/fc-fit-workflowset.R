@@ -11,6 +11,8 @@
 #' @param control Settings for printing and parallel processing. See
 #'  [control_fit_workflowset()].
 #' @param ... Not used.
+#' @param date_var The name of the date column of the rows, as a string. The models keep it.
+#'  `NULL` (the default) keeps the choice made earlier, if any. See [fc_calibrate()].
 #'
 #' @details
 #' `fc_fit_workflowset()` does not tune. If a workflow has parameters marked with
@@ -60,7 +62,9 @@
 #' upper case. A workflow that fails to fit has `NULL` in `.model`, and a message
 #' gives the error.
 #' @export
-fc_fit_workflowset <- function(object, data, ..., control = control_fit_workflowset()) {
+fc_fit_workflowset <- function(object, data, ..., control = control_fit_workflowset(), date_var = NULL) {
+
+    check_date_var_arg(date_var)
 
     if (!inherits(object, "workflow_set")){
         cli::cli_abort("object argument must be a `workflow_set` object created with {.fn workflowsets::workflow_set}.")
@@ -74,6 +78,12 @@ fc_fit_workflowset <- function(object, data, ..., control = control_fit_workflow
         info
     })
 
+    # A wrong name would otherwise show only after every model was fitted
+    if (!is.null(date_var)) {
+        workflows <- purrr::map(as.character(object$wflow_id), function(id) workflowsets::extract_workflow(object, id = id))
+        check_named_dates(set_named_dates(workflows, date_var), data, "data")
+    }
+
     # Parallel or Sequential
     if ((control$cores > 1) && control$allow_par) {
         models <- fc_fit_workflowset_parallel(object, data = data, control = control, ...)
@@ -82,6 +92,7 @@ fc_fit_workflowset <- function(object, data, ..., control = control_fit_workflow
     }
 
     names(models) <- NULL
+    models        <- set_named_dates(models, date_var)
 
     .model_desc <- toupper(object$wflow_id)
 

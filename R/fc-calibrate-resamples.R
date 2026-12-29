@@ -50,7 +50,16 @@ latest_resample_window <- function(object) {
 
     # Rows of the latest origin can have been removed since the calibration
     origin <- attr(cal, "fc_origin_dates", exact = TRUE)
-    if (identical(origin$resample, last)) return(tibble::tibble(!!names(cal)[1] := origin$dates))
+    is_named <- !is.null(attr(cal, "fc_date_var", exact = TRUE)) && isTRUE(origin$resample %in% cal$.resample)
+    if (is_named || identical(origin$resample, last)) {
+        window <- tibble::tibble(!!names(cal)[1] := origin$dates)
+        # See named_calibration(). Without a name at the calibration, the latest origin is
+        # not known when several end with the same date, such as the month.
+        at_end <- cal$.resample[as.numeric(cal[[1]]) %in% max(as.numeric(cal[[1]]), na.rm = TRUE)]
+        attr(window, "fc_date_var")  <- attr(cal, "fc_date_var", exact = TRUE)
+        attr(window, "fc_raw_dates") <- if (has_named_dates(object$.model) && (is_named || length(unique(at_end)) == 1)) TRUE
+        return(window)
+    }
 
     cal[cal$.resample %in% last, setdiff(names(cal), resample_cols), drop = FALSE]
 }
@@ -160,15 +169,28 @@ calibrate_on_resamples <- function(object, resamples, id = NULL, quiet = TRUE,
     }
 
     # Stack the origins of each model
-    cals <- purrr::map(seq_len(nrow(data)), function(i) {
+    named <- purrr::map(data$.model, named_date)
+    cals  <- purrr::map(seq_len(nrow(data)), function(i) {
         rows <- purrr::compact(purrr::map(origins, function(origin) origin$rows[[i]]))
         if (length(rows) == 0) return(NA)
         cal  <- dplyr::bind_rows(rows)
         last <- cal$.resample[which.max(as.numeric(cal[[1]]))]
+        if (!is.null(named[[i]])) {
+            # Dates that a recipe builds, such as the month, can be the same in several resamples
+            used <- match(unique(cal$.resample), labels)
+            ends <- purrr::map_dbl(resamples$splits[used], function(split) {
+                max(as.numeric(table_index(data$.model[i], rsample::assessment(split))), na.rm = TRUE)
+            })
+            last <- labels[used[which.max(ends)]]
+        }
         attr(cal, "fc_origin_dates") <- list(
             resample = last,
-            dates    = origin_dates(resamples$splits[[match(last, labels)]], data$.model)
+            dates    = origin_dates(
+                resamples$splits[[match(last, labels)]],
+                if (is.null(named[[i]])) data$.model[lengths(named) == 0] else data$.model[i]
+            )
         )
+        attr(cal, "fc_date_var") <- named[[i]]
         cal
     })
     ok <- purrr::map_lgl(cals, is.data.frame)
@@ -244,21 +266,25 @@ calibrate_one_origin <- function(data, split, label, id, quiet, control) {
     # recipe removed. When the recipe changed the dates (step_mutate(date =
     # floor_date(date, "month"))), it counts the new ones, as
     # horizon_interval_cols() does for a forecast.
-    idx     <- table_index(data$.model, test)
     groups  <- if (is.null(id)) NULL else refit_key_string(test[[id]])
-    ref     <- date_rank(idx, groups)
-    ref_key <- paste(as.numeric(idx), groups)
+    named   <- purrr::map(data$.model, named_date)
+    dates_of <- function(models) {
+        idx <- table_index(models, test)
+        list(rank = date_rank(idx, groups), key = paste(as.numeric(idx), groups))
+    }
+    shared <- if (any(lengths(named) == 0)) dates_of(data$.model[lengths(named) == 0])
     # Each key with how often it occurred so far: the calibration rows are
     # assessment rows only if they repeat no date more often than those
     numbered <- function(key) paste(key, stats::ave(seq_along(key), key, FUN = seq_along))
-    rows <- purrr::map(results, function(r) {
-        cal <- r$rows
+    rows <- purrr::map(seq_along(results), function(i) {
+        cal <- results[[i]]$rows
         if (is.null(cal)) return(NULL)
+        ref           <- if (is.null(named[[i]])) shared else dates_of(models[i])
         cal_groups    <- if (is.null(id)) NULL else refit_key_string(cal[[id]])
         key           <- paste(as.numeric(cal[[1]]), cal_groups)
-        same_dates    <- all(numbered(key) %in% numbered(ref_key))
+        same_dates    <- all(numbered(key) %in% numbered(ref$key))
         cal$.resample <- rep(label, nrow(cal))
-        cal$.horizon  <- if (same_dates) ref[match(key, ref_key)] else date_rank(cal[[1]], cal_groups)
+        cal$.horizon  <- if (same_dates) ref$rank[match(key, ref$key)] else date_rank(cal[[1]], cal_groups)
         cal
     })
 

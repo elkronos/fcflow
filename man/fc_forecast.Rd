@@ -14,7 +14,8 @@ fc_forecast(
   conf_method = "conformal_default",
   keep_data = FALSE,
   arrange_index = FALSE,
-  ...
+  ...,
+  date_var = NULL
 )
 }
 \arguments{
@@ -64,6 +65,9 @@ first. \code{FALSE} (the default) keeps the order of the data.}
 \code{.inspect_weekdays}, \code{.inspect_months}, \code{.skip_values} and
 \code{.insert_values}. \code{fc_forecast()} ignores any other argument, and any
 argument when you do not use \code{h}, with a warning.}
+
+\item{date_var}{The name of the date column of the rows, as a string. The models keep it.
+\code{NULL} (the default) keeps the choice made earlier, if any. See \code{\link[=fc_calibrate]{fc_calibrate()}}.}
 }
 \value{
 A tibble with one row per model and forecast date, plus the rows of \code{actual_data}:

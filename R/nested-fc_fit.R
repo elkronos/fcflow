@@ -24,6 +24,8 @@
 #'  `...`. The names of the list become the descriptions of the models.
 #' @param control Settings for printing and parallel processing. See
 #'  [control_nested_fit()].
+#' @param date_var The name of the date column of the rows, as a string. The models keep it.
+#'  `NULL` (the default) keeps the choice made earlier, if any. See [fc_calibrate()].
 #'
 #' @return A Nested Model Table: the id, `.actual_data`, `.future_data` and `.splits`
 #'  columns of `nested_data`, and a new column `.model_tables` with a Model Table of
@@ -57,10 +59,13 @@ fc_nested_fit <- function(nested_data, ...,
                                  metric_set = default_forecast_accuracy_metric_set(),
                                  conf_interval = 0.95,
                                  conf_method = "conformal_default",
-                                 control = control_nested_fit()) {
+                                 control = control_nested_fit(),
+                                 date_var = NULL) {
 
 
     # CHECKS ----
+    check_date_var_arg(date_var)
+
     # TODO:
     # - Nested Data Structure
     # - Requires .splits column
@@ -78,6 +83,13 @@ fc_nested_fit <- function(nested_data, ...,
     # Wrong settings would otherwise show only after every model was fitted
     check_conf_settings(conf_interval, conf_method)
     check_nested_conf_method(conf_method)
+    model_list <- set_named_dates(model_list, date_var)
+    if (has_named_dates(model_list) && ".actual_data" %in% names(nested_data)) {
+        check_named_dates(
+            model_list, purrr::detect(nested_data$.actual_data, is.data.frame), "nested_data",
+            all_data = nested_data$.actual_data
+        )
+    }
 
     # Parallel or Sequential
     if ((control$cores > 1) && control$allow_par) {
@@ -293,7 +305,7 @@ nested_fit_id <- function(x, d, id, id_text, model_list, metric_set,
 
     } else {
 
-        safe_fit   <- purrr::safely(fc_model_refit, otherwise = NULL, quiet = TRUE)
+        safe_fit   <- purrr::safely(refit_named, otherwise = NULL, quiet = TRUE)
         train_data <- dplyr::slice(d, .env$x$idx_train)
 
         fitted <- purrr::map(model_ids, function(i) {

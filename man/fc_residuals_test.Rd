@@ -20,8 +20,8 @@ message.}
 Default: 0}
 
 \item{...}{Passed to \code{\link[=fc_calibrate]{fc_calibrate()}} if \code{object} is a Model Table
-and you give \code{new_data}: only \code{id} and \code{quiet}. \code{fc_residuals_test()} ignores other
-arguments, and \code{id} and \code{quiet} when it does not calibrate, with a warning.}
+and you give \code{new_data}: only \code{id}, \code{date_var} and \code{quiet}. \code{fc_residuals_test()} ignores
+other arguments, and these three when it does not calibrate, with a warning.}
 }
 \value{
 A tibble with one row per model, or per model and id if the residuals

@@ -11,7 +11,8 @@ fc_nested_fit(
   metric_set = default_forecast_accuracy_metric_set(),
   conf_interval = 0.95,
   conf_method = "conformal_default",
-  control = control_nested_fit()
+  control = control_nested_fit(),
+  date_var = NULL
 )
 }
 \arguments{
@@ -42,6 +43,9 @@ so intervals widen with the horizon. Needs a table calibrated on resamples (see
 
 \item{control}{Settings for printing and parallel processing. See
 \code{\link[=control_nested_fit]{control_nested_fit()}}.}
+
+\item{date_var}{The name of the date column of the rows, as a string. The models keep it.
+\code{NULL} (the default) keeps the choice made earlier, if any. See \code{\link[=fc_calibrate]{fc_calibrate()}}.}
 }
 \value{
 A Nested Model Table: the id, \code{.actual_data}, \code{.future_data} and \code{.splits}

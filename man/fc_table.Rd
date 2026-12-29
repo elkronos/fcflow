@@ -5,14 +5,18 @@
 \alias{as_fc_table}
 \title{Create a Model Table}
 \usage{
-fc_table(...)
+fc_table(..., date_var = NULL)
 
-as_fc_table(.l)
+as_fc_table(.l, date_var = NULL)
 }
 \arguments{
 \item{...}{Fitted parsnip models or workflows. The name of an
 argument, such as \code{fc_table(arima = model_fit_arima)}, becomes the description
 of its model.}
+
+\item{date_var}{The name of the date column of the rows, as a string. All models keep it.
+There is no data yet, so the first function that gets some checks the name. \code{NULL} (the
+default) keeps the choice of each model, if any. See \code{\link[=fc_calibrate]{fc_calibrate()}}.}
 
 \item{.l}{A list of fitted parsnip models or workflows.
 The names of the list become the descriptions of the models.}

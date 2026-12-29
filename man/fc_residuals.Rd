@@ -16,8 +16,8 @@ fc_residuals(object, new_data = NULL, quiet = TRUE, ...)
 Passed to \code{\link[=fc_calibrate]{fc_calibrate()}} if you give \code{new_data}.}
 
 \item{...}{Passed to \code{\link[=fc_calibrate]{fc_calibrate()}} if you give \code{new_data}: only
-\code{id}, the series identifier column. \code{fc_residuals()} ignores other arguments, and \code{id}
-without \code{new_data}, with a warning.}
+\code{id}, the series identifier column, and \code{date_var}, the date column. \code{fc_residuals()}
+ignores other arguments, and these two without \code{new_data}, with a warning.}
 }
 \value{
 A tibble with the columns \code{.model_id}, \code{.model_desc}, \code{.type}, \code{.index}, \code{.actual},
