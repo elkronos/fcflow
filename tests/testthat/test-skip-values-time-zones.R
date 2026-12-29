@@ -517,4 +517,12 @@ test_that("the warning on moved days finds holidays in a row, and leaves out day
     dates  <- lubridate::with_tz(svt_time(months + 14, "Europe/Paris"), "UTC")
     expect_no_warning(new <- svt_recipe(dates, 48, zoned, 3, .skip_values = months[50] + 14))
     expect_equal(svt_days(new), svt_days(months[c(49, 51, 52)] + 14))
+    # The data has the day, and only the forecast shows another
+    utc <- quote(lubridate::with_tz(date, "UTC"))
+    for (by in c("week", "month", "quarter")) {
+        days  <- seq(as.Date("2010-01-01"), by = by, length.out = 60)
+        dates <- svt_time(days, "Europe/Paris")
+        expect_no_warning(new <- svt_recipe(dates, 48, utc, 3, .skip_values = days[50]))
+        expect_equal(svt_days(lubridate::with_tz(new, "Europe/Paris")), svt_days(days[c(49, 51, 52)]), info = by)
+    }
 })
