@@ -49,7 +49,9 @@
 #'  the day, convert the dates of the series and the values to UTC. Values in another time
 #'  zone than the series can be used by their clock time, with a warning. For monthly and
 #'  longer steps, a value stands for its month or quarter, not for its day: a date inserted
-#'  into a month or quarter that already has one is left out without a message.
+#'  into a month or quarter that already has one is left out without a message. The values
+#'  are dates of the data, before the recipe, also when the forecast shows another date that
+#'  the recipe makes, such as `due = date + 30`.
 #' @param date_var The name of the date column of the rows, as a string. The models keep it.
 #'  `NULL` (the default) keeps the choice made earlier, if any. See [fc_calibrate()].
 #'
@@ -1595,6 +1597,11 @@ extend_by_h <- function(object, calibration_data, actual_data, h, ...) {
         ))
     }
 
+    extend_named(data, name, h, ...)
+}
+
+# future_frame_h() with an error that names the `data`
+extend_named <- function(data, name, h, ...) {
     tryCatch(
         future_frame_h(data, h, ...),
         error = function(e) {
@@ -1666,28 +1673,133 @@ match_data_dates <- function(cal) {
 # recipe keeps the dates of `future`, such as the first of a month, or when the dates of
 # the data do not lead to later ones.
 extend_data_dates <- function(future, stored, blueprint, h, ...) {
+    if (same_dates(dates_after_recipe(future, blueprint), future[[1]])) return(NULL)
+    given <- tryCatch(future_frame_h(known_data_dates(stored), h, ...), error = function(e) NULL)
+    if (continues_dates(dates_after_recipe(given, blueprint), stored)) given
+}
 
-    after_recipe <- function(data) {
-        data[setdiff(names(blueprint$ptypes$outcomes), names(data))] <- 1000
-        predictors <- forge_again(data, blueprint)$predictors
-        name       <- if (is.data.frame(predictors)) row_date_name(predictors) else NA
-        dates      <- if (!is.na(name)) posixlt_to_posixct(predictors[[name]])
-        if (length(dates) > 0 && !anyNA(dates)) sort(dates)
-    }
-    dates <- after_recipe(future)
-    pair  <- comparable_dates(dates, future[[1]])
-    if (length(dates) == nrow(future) && all(pair[[1]] == pair[[2]])) return(NULL)
-
+known_data_dates <- function(stored) {
     # c() keeps the time zone of the first dates only
     index <- c(utils::tail(stored$earlier, max(0, 10 - length(stored$dates))), stored$dates)
     attr(index, "tzone") <- attr(stored$dates, "tzone")
-    given <- tryCatch(
-        future_frame_h(tibble::tibble(!!stored$name := index), h, ...),
-        error = function(e) if (inherits(e, "fc_skip_values_misapplied")) rlang::cnd_signal(e)
-    )
-    dates <- if (!is.null(given)) after_recipe(given)
-    pair  <- comparable_dates(dates, max(stored$seen))
-    if (length(dates) > 0 && pair[[1]][1] > pair[[2]]) given
+    tibble::tibble(!!stored$name := index)
+}
+
+# The sorted dates that the recipe makes of those of `data`, or NULL
+dates_after_recipe <- function(data, blueprint) {
+    if (is.null(data)) return(NULL)
+    data[setdiff(names(blueprint$ptypes$outcomes), names(data))] <- 1000
+    predictors <- forge_again(data, blueprint)$predictors
+    name       <- if (is.data.frame(predictors)) row_date_name(predictors) else NA
+    dates      <- if (!is.na(name)) posixlt_to_posixct(predictors[[name]])
+    if (length(dates) > 0 && !anyNA(dates)) sort(dates)
+}
+
+same_dates <- function(x, y) {
+    pair <- comparable_dates(x, y)
+    length(x) == length(y) && all(pair[[1]] == pair[[2]])
+}
+
+continues_dates <- function(dates, stored) {
+    pair <- comparable_dates(dates, max(stored$seen))
+    length(dates) > 0 && pair[[1]][1] > pair[[2]]
+}
+
+# The new data for `h` when `dots` has `.skip_values` or `.insert_values`, which are dates of
+# the data, and the recipe changes these. `extend` extends the calibration data, which has the
+# dates after the recipe. When the recipe keeps such dates, they are extended as without the
+# two arguments, but the values go through the recipe first. Otherwise the dates of the data
+# are extended. `continues` tells which of the two `data` has. The dates of the data also
+# show whether the values were understood. When they were not, it warns or stops.
+extend_edited_dates <- function(extend, stored, blueprint, h, dots) {
+
+    from_cal  <- function(dots, n = h) rlang::inject(extend(n, !!!dots))
+    from_data <- function(dots, n = h) {
+        rlang::inject(extend_named(known_data_dates(stored), "'.calibration_data'", n, !!!dots))
+    }
+    shown     <- function(data) dates_after_recipe(data, blueprint)
+    # NULL when the values were not applied, or not at their moments. The chosen dates are
+    # made again, to give their warnings.
+    attempt   <- function(expr) {
+        suppressWarnings(tryCatch(expr, error = function(e) NULL, fc_skip_values_unclear = function(w) NULL))
+    }
+    # A text horizon can end earlier for the dates of the data than for those after the recipe
+    agree     <- function(x, y) {
+        n <- if (is.character(h)) min(length(x), length(y)) else max(length(x), length(y))
+        same_dates(utils::head(x, n), utils::head(y, n))
+    }
+
+    unedited <- without_skips_or_inserts(dots)
+    plain    <- attempt(from_cal(unedited))
+    regular  <- shown(plain)
+
+    if (!is.null(regular) && same_dates(regular, plain[[1]])) {
+
+        given <- shown(attempt(from_data(dots)))
+        if (!continues_dates(given, stored)) given <- NULL
+
+        # The regular dates of the data and of the calibration, also those after skipped ones
+        longer <- if (is.numeric(h)) h + length(dots$.skip_values) else h
+        known  <- c(stored$dates, attempt(from_data(unedited, longer))[[1]])
+        attr(known, "tzone") <- attr(stored$dates, "tzone")
+        others <- c(stored$seen, attempt(from_cal(unedited, longer))[[1]])
+        values <- dots
+        for (name in intersect(c(".skip_values", ".insert_values"), names(dots))) {
+            values[[name]] <- values_after_recipe(dots[[name]], known, others, stored$name, blueprint)
+        }
+        applied <- shown(attempt(from_cal(values)))
+        # The values can also be dates after the recipe, such as those of an earlier forecast
+        ignored <- !is.null(given) && agree(given, regular)
+        if (!is.null(applied) || ignored) {
+            data <- from_cal(values)
+            if (!is.null(given) && !ignored && !agree(given, applied)) warn_edits_after_recipe()
+            return(list(data = data, continues = TRUE))
+        }
+    }
+
+    data <- from_data(dots)
+    if (nrow(data) > 0 && !continues_dates(shown(data), stored)) {
+        rlang::abort(c(
+            "`.skip_values` and `.insert_values` cannot be applied, because the recipe changes the dates in a way that `h` cannot continue.",
+            i = "Use `new_data` with the dates that you want, instead of `h`."
+        ), class = "fc_skip_values_misapplied")
+    }
+    list(data = data, continues = FALSE)
+}
+
+# The skipped or inserted dates `x` as the recipe gives them. `known` are the regular dates of
+# the data, in the column `name`, and `others` those after the recipe. A day stands for the
+# date of the data on that day. A value that is not a regular date stays as it is when the
+# recipe would make it one: a holiday is not the first day of its week. So do values that
+# the recipe cannot read, such as months.
+values_after_recipe <- function(x, known, others, name, blueprint) {
+    dates <- posixlt_to_posixct(x)
+    dates <- sort(unique(dates[!is.na(dates)]))
+    if (is.character(dates) && all(grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", dates))) {
+        dates <- as.Date(dates, format = "%Y-%m-%d")
+    }
+    if (length(dates) == 0 || anyNA(dates) || !inherits(dates, c("Date", "POSIXct"))) return(x)
+
+    after <- function(dates) dates_after_recipe(tibble::tibble(!!name := dates), blueprint)
+    days  <- inherits(dates, "Date") && inherits(known, "POSIXct") && !anyDuplicated(clock_day(known))
+    at    <- if (days) match(dates, clock_day(known)) else match_dates(dates, known)
+    given <- dates[is.na(at)]
+    out   <- list(if (!all(is.na(at))) after(known[at[!is.na(at)]]), if (length(given) > 0) after(given))
+    if (length(out[[1]]) + length(out[[2]]) != length(dates)) return(x)
+
+    stays <- !is.na(match_dates(out[[2]], others))
+    if (any(stays)) {
+        if (!same_date_type(given, out[[2]])) return(x)
+        out[[2]][stays] <- given[stays]
+    }
+    if (is.null(out[[1]])) out[[2]] else if (is.null(out[[2]])) out[[1]] else c(out[[1]], out[[2]])
+}
+
+warn_edits_after_recipe <- function() {
+    rlang::warn(c(
+        "`.skip_values` or `.insert_values` were compared with the dates after the recipe, and stand for other dates in the data.",
+        i = "Check the dates of the forecast. To avoid this, give dates that the data has or would have, in the same class and time zone, or use `new_data`."
+    ), class = "fc_skip_values_unclear")
 }
 
 # A test set of a few dates does not show the frequency of the series: a Friday
@@ -2283,9 +2395,8 @@ warn_missing_future_dates <- function() {
 # ungrouped data frame, future_frame() reads only the date column, so within
 # fc_forecast() the result is reused for data with the same date
 # column name and values. Other future_frame() arguments skip the reuse.
-# With `check_edits`, it stops or warns when `.skip_values` or `.insert_values` were not
-# applied.
-future_frame_h <- function(data, h, ..., check_edits = TRUE) {
+# It stops or warns when `.skip_values` or `.insert_values` were not applied.
+future_frame_h <- function(data, h, ...) {
 
     # The calibration data of a table from an older version can have POSIXlt dates
     data <- posixlt_to_posixct(data)
@@ -2295,7 +2406,7 @@ future_frame_h <- function(data, h, ..., check_edits = TRUE) {
         # Each series on its own, as in timetk
         groups <- dplyr::group_vars(data)
         out    <- tidyr::nest(dplyr::ungroup(data), .future = -dplyr::all_of(groups))
-        out$.future <- lapply(out$.future, future_frame_h, h = h, ..., check_edits = check_edits)
+        out$.future <- lapply(out$.future, future_frame_h, h = h, ...)
         return(dplyr::group_by(tidyr::unnest(out, ".future"), dplyr::across(dplyr::all_of(groups))))
     }
     if ((is.character(h) || edited) && !dplyr::is_grouped_df(data) && all(names(dots) %in% future_date_args)) {
@@ -2313,7 +2424,7 @@ future_frame_h <- function(data, h, ..., check_edits = TRUE) {
 
     if (is.na(date_col)) {
         value <- suppressMessages(rlang::inject(timetk::future_frame(data, .length_out = h, !!!dots)))
-        return(repair_future_dates(data, value, ..., h = if (check_edits) h))
+        return(repair_future_dates(data, value, ..., h = h))
     }
 
     key <- list(date_col, data[[date_col]], h)
@@ -2708,20 +2819,21 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
 
     # Convert 'h' to 'new_data'
     if (!is.null(h)) {
-        stored     <- attr(calibration_data, "fc_data_dates", exact = TRUE)
-        # Dates that are replaced below can be in another time zone, so that only those
-        # that are used are checked
-        new_data   <- extend_by_h(object, calibration_data, actual_data, h, ..., check_edits = is.null(stored))
+        stored <- attr(calibration_data, "fc_data_dates", exact = TRUE)
+        extend <- function(...) extend_by_h(object, calibration_data, actual_data, ...)
+        edited <- !is.null(stored) && skips_or_inserts(list(...))
+        if (edited) {
+            edited_dates <- extend_edited_dates(extend, stored, mld$blueprint, h, list(...))
+            new_data     <- edited_dates$data
+        } else {
+            new_data <- extend(h, ...)
+        }
         h_provided <- TRUE
         # These dates continue the ones in the calibration data
         calib_provided <- is.data.frame(calibration_data) && is.null(named_date(object))
-        given  <- if (!is.null(stored)) extend_data_dates(new_data, stored, mld$blueprint, h, ...)
-        if (!is.null(given)) {
-            new_data       <- given
-            calib_provided <- FALSE
-        } else if (!is.null(stored) && skips_or_inserts(list(...))) {
-            new_data <- extend_by_h(object, calibration_data, actual_data, h, ...)
-        }
+        given <- if (!is.null(stored) && !edited) extend_data_dates(new_data, stored, mld$blueprint, h, ...)
+        if (!is.null(given)) new_data <- given
+        if (!is.null(given) || (edited && !edited_dates$continues)) calib_provided <- FALSE
     }
 
     # For combining new data

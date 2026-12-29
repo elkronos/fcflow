@@ -219,3 +219,85 @@ test_that("the dates before the recipe are checked when these are continued", {
     expect_equal(format(fc$.index[fc$.key == "prediction"], "%Y-%m"), c("2020-01", "2020-03", "2020-04"))
     expect_error(make("Europe/Paris", "UTC"), class = svt_class)
 })
+
+# A calibrated table keeps the dates after the recipe, and `h` extends these when the recipe
+# keeps them. The values are dates of the data.
+svt_recipe <- function(dates, n, change, h, ..., new = "date") {
+    data <- tibble::tibble(date = dates[seq_len(n)], value = seq_len(n) + sin(seq_len(n)))
+    rec  <- recipes::step_mutate(recipes::recipe(value ~ date, data), !!new := !!change)
+    if (new != "date") rec <- recipes::step_rm(rec, date)
+    wf   <- workflows::workflow(rec, parsnip::set_engine(parsnip::linear_reg(), "lm"))
+    cal  <- suppressMessages(fc_calibrate(fc_table(parsnip::fit(wf, data)), data[(n - 11):n, ], quiet = TRUE))
+    fc   <- suppressMessages(fc_forecast(cal, h = h, ...))
+    fc$.index[fc$.key == "prediction"]
+}
+svt_days <- function(x) format(x, "%Y-%m-%d")
+
+test_that("a recipe that turns date-times into days gets the dates of the data", {
+    skip_if_not_installed("workflows")
+    skip_if_not_installed("recipes")
+    months <- seq(as.Date("2018-01-01"), by = "month", length.out = 40)
+    want   <- c("2021-01-01", "2021-03-01", "2021-04-01")
+    cases  <- list(
+        list(lubridate::with_tz(svt_time(months, "Asia/Tokyo"), "UTC"), "Asia/Tokyo"),
+        list(lubridate::with_tz(svt_time(months, "Europe/Paris"), "UTC"), "Europe/Paris"),
+        list(svt_time(months - 1, "America/New_York", "20:00:00"), "UTC")
+    )
+    for (case in cases) {
+        dates  <- case[[1]]
+        change <- rlang::expr(as.Date(date, tz = !!case[[2]]))
+        # The day on the clock of the data is that date as well
+        for (skip in list(dates[38], c(dates[38], NA, dates[3]), clock_day(dates[38]))) {
+            expect_no_warning(new <- svt_recipe(dates, 36, change, 3, .skip_values = skip))
+            expect_equal(svt_days(new), want, info = case[[2]])
+        }
+        expect_equal(svt_days(svt_recipe(dates, 36, change, "3 months", .skip_values = dates[38])), want[1:2])
+        # February after the recipe is January in the data
+        expect_warning(new <- svt_recipe(dates, 36, change, 3, .skip_values = "2021-02"), class = "fc_skip_values_unclear")
+        expect_equal(svt_days(new), want)
+    }
+    ends <- months - 1
+    expect_equal(
+        svt_days(svt_recipe(svt_time(ends, "UTC"), 36, quote(lubridate::ceiling_date(date, "month")), 3, .skip_values = svt_time(ends[38], "UTC"))),
+        want
+    )
+})
+
+test_that("a recipe that floors the dates gets the dates of the data", {
+    skip_if_not_installed("workflows")
+    skip_if_not_installed("recipes")
+    weeks <- as.Date("2023-01-04") + 7 * 0:59
+    floor <- quote(lubridate::floor_date(date, "week", week_start = 1))
+    # Also the Monday that an earlier forecast shows. A Saturday is no date of either.
+    for (skip in list(weeks[50], weeks[50] - 2, c(weeks[50], weeks[51] + 3))) {
+        expect_no_warning(new <- svt_recipe(weeks, 48, floor, 3, .skip_values = skip))
+        expect_equal(as.Date(new), weeks[c(49, 51, 52)] - 2)
+    }
+    expect_no_warning(new <- svt_recipe(weeks, 48, floor, 3, .skip_values = as.Date("2023-12-16")))
+    expect_equal(as.Date(new), weeks[49:51] - 2)
+
+    hour <- quote(lubridate::floor_date(date, "hour"))
+    for (tz in c("UTC", "America/New_York", "Asia/Tokyo")) {
+        hours <- svt_time("2024-01-01", tz, "00:10:00") + 3600 * 0:59
+        for (skip in list(hours[50], hours[50] - 600)) {
+            if (tz == "UTC") {
+                expect_equal(svt_recipe(hours, 48, hour, 3, .skip_values = skip), hours[c(49, 51, 52)] - 600)
+            } else {
+                expect_error(svt_recipe(hours, 48, hour, 3, .skip_values = skip), class = svt_class)
+            }
+        }
+    }
+})
+
+test_that("a recipe that moves the dates gets the inserted dates of the data", {
+    skip_if_not_installed("workflows")
+    skip_if_not_installed("recipes")
+    hours <- svt_time("2024-01-01", "UTC") + 3600 * 0:59
+    due   <- quote(date + 30 * 86400)
+    new   <- svt_recipe(hours, 48, due, 3, .insert_values = hours[50] + 1800, new = "due")
+    expect_equal(new, sort(c(hours[49:50], hours[50] + 1800)) + 30 * 86400)
+
+    # The dates after this recipe go back in time
+    back <- quote(as.Date("2030-01-01") - as.numeric(date - as.Date("2018-01-01")))
+    expect_error(svt_recipe(svt_months, 24, back, 3, .skip_values = svt_months[26]), class = svt_class)
+})

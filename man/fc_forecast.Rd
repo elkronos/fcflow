@@ -70,7 +70,9 @@ date-times outside UTC. Use \code{Date} columns for daily or longer steps. For s
 the day, convert the dates of the series and the values to UTC. Values in another time
 zone than the series can be used by their clock time, with a warning. For monthly and
 longer steps, a value stands for its month or quarter, not for its day: a date inserted
-into a month or quarter that already has one is left out without a message.}
+into a month or quarter that already has one is left out without a message. The values
+are dates of the data, before the recipe, also when the forecast shows another date that
+the recipe makes, such as \code{due = date + 30}.}
 
 \item{date_var}{The name of the date column of the rows, as a string. The models keep it.
 \code{NULL} (the default) keeps the choice made earlier, if any. See \code{\link[=fc_calibrate]{fc_calibrate()}}.}
