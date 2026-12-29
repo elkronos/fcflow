@@ -348,3 +348,87 @@ test_that("skipped dates outside the horizon work when a recipe turns dates into
         }
     }
 })
+
+test_that("days and texts for hours are an error when the clocks change in the horizon", {
+    # timetk stops for these values, but fcflow counts the dates when the clocks change
+    ny    <- "America/New_York"
+    hours <- svt_time("2024-02-20", ny) + 3600 * 0:335
+    for (h in c(168, 720)) {
+        svt_stops(hours, h, .skip_values = "2024-03-06 12:00:00")
+        svt_stops(hours, h, .skip_values = as.Date("2024-03-06"))
+        svt_stops(hours, h, .skip_values = c("2023-01-01", "2024-03-06"))
+        svt_stops(hours, h, .insert_values = "2024-03-06 12:30:00")
+        svt_stops(hours, h, .skip_values = zoo::as.yearmon("2024-03"))
+    }
+    # In autumn
+    svt_stops(svt_time("2024-10-15", ny) + 3600 * 0:335, 168, .skip_values = "2024-10-30 12:00:00")
+
+    # Nothing to skip or to insert in the horizon. The start of 6 March is there already.
+    want <- max(hours) + 3600 * 1:168
+    for (out in list("2024-02-21 12:00:00", as.Date(c("2024-02-21", NA)), as.Date("2024-03-13"), NA)) {
+        expect_equal(svt_new(hours, 168, .skip_values = out), want)
+    }
+    for (out in list("2024-03-12 12:30:00", as.Date(c("2024-03-06", "2024-03-13")), NA)) {
+        expect_equal(svt_new(hours, 168, .insert_values = out), want)
+    }
+
+    # The time of a text is also lost for steps of 36 hours, which are always counted
+    steps <- svt_time("2024-02-01", "UTC") + 36 * 3600 * 0:40
+    svt_stops(steps, 4, .insert_values = "2024-04-03 12:30:00")
+    expect_equal(svt_new(steps, 2, .insert_values = "2024-04-03 00:00:00"), max(steps) + 3600 * c(36, 48))
+    expect_equal(svt_new(steps, 2, .insert_values = "2024-06-03 12:30:00"), max(steps) + 3600 * c(36, 72))
+
+    data  <- tibble::tibble(date = hours, value = sin(seq_along(hours) / 4))
+    table <- fc_table(parsnip::fit(parsnip::set_engine(parsnip::linear_reg(), "lm"), value ~ date, data))
+    expect_error(
+        suppressMessages(fc_forecast(table, h = 168, actual_data = data, .skip_values = "2024-03-06 12:00:00")),
+        class = svt_class
+    )
+})
+
+test_that("days outside the horizon give no warning when a recipe floors date-times to days", {
+    skip_if_not_installed("workflows")
+    skip_if_not_installed("recipes")
+    days  <- as.Date("2023-01-02") + 0:89
+    days  <- days[!format(days, "%u") %in% c("6", "7")]
+    floor <- quote(lubridate::floor_date(date, "day"))
+    for (tz in c("UTC", "America/New_York")) {
+        dates <- svt_time(days, tz, "08:30:00")
+        make  <- function(...) {
+            warned <- character()
+            new <- withCallingHandlers(
+                svt_recipe(dates, 60, floor, 3, ..., .inspect_weekdays = TRUE),
+                warning = function(w) {
+                    warned <<- c(warned, conditionMessage(w))
+                    invokeRestart("muffleWarning")
+                }
+            )
+            expect_false(any(grepl("does not match class", warned)))
+            svt_days(new)
+        }
+        holidays <- as.Date(c("2023-01-16", "2023-04-10", "2023-12-25"))
+        # Also a Saturday in the horizon
+        expect_equal(make(.skip_values = holidays), svt_days(days[61:63]))
+        expect_equal(make(.skip_values = days[60] + 1), svt_days(days[61:63]))
+        expect_equal(make(.insert_values = as.Date("2023-04-15")), svt_days(days[61:63]))
+        # And in it
+        expect_equal(make(.skip_values = c(holidays, days[62])), svt_days(days[c(61, 63, 64)]))
+    }
+})
+
+test_that("hours outside the horizon can be skipped when a recipe floors them", {
+    skip_if_not_installed("workflows")
+    skip_if_not_installed("recipes")
+    hour <- quote(lubridate::floor_date(date, "hour"))
+    for (tz in c("Europe/Paris", "America/New_York", "UTC")) {
+        hours <- svt_time("2024-01-01", tz, "00:20:00") + 3600 * 0:79
+        for (h in list(3, 12, "12 hours")) {
+            want <- hours[48 + seq_len(if (is.character(h)) 12 else h)] - 1200
+            for (i in c(20, 44:47, 61:65)) {
+                expect_no_warning(new <- svt_recipe(hours, 48, hour, h, .skip_values = hours[i]))
+                expect_equal(new, want, info = paste(tz, h, i))
+            }
+        }
+        expect_equal(svt_recipe(hours, 48, hour, 12, .skip_values = hours[61], .insert_values = NULL), hours[49:60] - 1200)
+    }
+})

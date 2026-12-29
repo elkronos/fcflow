@@ -1770,6 +1770,18 @@ extend_edited_dates <- function(extend, stored, blueprint, h, dots) {
             if (unclear) warn_edits_after_recipe()
             return(list(data = data, continues = TRUE))
         }
+        # Nothing to skip or to insert: the values change no dates of the data, or are outside
+        # the horizon, and are no dates after the recipe either. timetk could still read
+        # them as other dates, or warn about their class.
+        ahead <- if (is.numeric(h)) utils::head(later[[1]], h) else later[[1]]
+        idle  <- function(x) {
+            all(is.na(x)) || (!fit_after_recipe(x, known, others, unread = TRUE) &&
+                (same_dates(given, regular) || outside_dates(x, stored$dates, ahead)))
+        }
+        if (same_dates(utils::head(shown(later), length(ahead)), regular) &&
+            all(vapply(dots[names(dots) %in% edits], idle, NA))) {
+            return(list(data = from_cal(unedited), continues = TRUE))
+        }
         if (!is.null(given) && agree(given, regular)) {
             # The values are no future dates of the data. They can still be read as others of the
             # calibration, which warns or stops. Other errors do not matter, such as for values
@@ -1830,10 +1842,29 @@ match_edited <- function(dates, known) {
     if (days) match(dates, clock_day(known)) else match_dates(dates, known)
 }
 
-# TRUE when one of the values `x` is a date after the recipe, but not one of the data
-fit_after_recipe <- function(x, known, others) {
+# TRUE when one of the values `x` is a date after the recipe, but not one of the data, and
+# `unread` when they are not dates
+fit_after_recipe <- function(x, known, others, unread = FALSE) {
     dates <- edited_values(x)
-    !is.null(dates) && any(is.na(match_edited(dates, known)) & !is.na(match_edited(dates, others)))
+    if (is.null(dates)) return(unread)
+    any(is.na(match_edited(dates, known)) & !is.na(match_edited(dates, others)))
+}
+
+# TRUE when all values `x` are before or after the future dates `ahead` of the data with the
+# dates `known`, both as moments and by their clock time
+outside_dates <- function(x, known, ahead) {
+    dates <- edited_values(x)
+    if (is.null(dates) || length(ahead) == 0) return(FALSE)
+    last <- max(known)
+    end  <- max(ahead)
+    if (inherits(dates, "Date") && inherits(last, "POSIXct")) {
+        # The last day can have more times
+        last <- clock_day(last) - (clock_day(ahead[1]) == clock_day(last))
+        end  <- clock_day(end)
+    }
+    if (!same_date_type(dates, last)) return(FALSE)
+    clock <- if (inherits(dates, "POSIXct")) lubridate::force_tz(dates, attr(last, "tzone")[1] %||% "") else dates
+    all((dates <= last | dates > end) & (clock <= last | clock > end), !is.na(clock))
 }
 
 warn_edits_after_recipe <- function() {
@@ -2066,9 +2097,16 @@ edits_status <- function(known, future, counted, dots, h) {
         plain <- exact_future_dates(idx, plain, counted = FALSE)
     }
     dates  <- c(as.numeric(idx), as.numeric(plain))
-    skip   <- asked_dates(dots$.skip_values, idx, by_day, dates)
+    skip   <- asked_dates(dots$.skip_values, idx, by_day, dates, skip = TRUE)
     insert <- asked_dates(dots$.insert_values, idx, by_day, dates)
     if (is.null(skip) || is.null(insert)) return("ok")
+    if (anyNA(c(skip$series, insert$series))) return("misapplied")
+    # Counted dates get the day of a text only, without its time
+    texts  <- dots$.insert_values
+    if (by_day && !is.null(counted) && inherits(idx, "POSIXct") && is.character(texts) && any(grepl(":", texts))) {
+        times <- asked_dates(texts, idx, by_day = FALSE, dates)$series
+        if (any(is.na(times) | (!times %in% as.numeric(future) & times <= max(-Inf, future, na.rm = TRUE)))) return("misapplied")
+    }
 
     number <- function(x) as.numeric(if (by_day) clock_day(x) else x)
     plain  <- number(plain)
@@ -2129,11 +2167,24 @@ edits_status <- function(known, future, counted, dots, h) {
 # The skipped or inserted dates `x` as numbers, of days if `by_day` and of seconds
 # otherwise: in the time zone of the series `idx`, and as the clock shows them in their
 # `own`, because as.POSIXct(<Date>) gives a day in UTC. A value that is exactly one of the
-# `dates` of the series, given as numbers, is that date. NULL when they are not clear.
-asked_dates <- function(x, idx, by_day, dates) {
+# `dates` of the series, given as numbers, is that date. NULL when they are not clear, and
+# NA for a value that is no time within the day.
+asked_dates <- function(x, idx, by_day, dates, skip = FALSE) {
     if (is.null(x)) return(list(series = numeric(), own = numeric()))
     x <- posixlt_to_posixct(x)
     x <- x[!is.na(x)]
+    if (!by_day && !inherits(x, "POSIXct")) {
+        if (is.numeric(x) && !is.object(x)) return(NULL)
+        # Dates and texts. timetk stops for these, but not when the dates are counted here,
+        # and edit_dates() then uses the start of a day in UTC. To skip a day is to skip all
+        # its times.
+        zone  <- attr(idx, "tzone")[1] %||% ""
+        text  <- as.character(x)
+        day   <- skip & grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", text)
+        times <- as.numeric(lubridate::ymd_hms(text[!day], truncated = 3, tz = zone, quiet = TRUE))
+        times <- c(times, dates[format(.POSIXct(dates, zone), "%Y-%m-%d") %in% text[day]])
+        return(list(series = times, own = times))
+    }
     if (is.character(x)) {
         if (!all(grepl("^[0-9]{4}-[0-9]{2}(-[0-9]{2}|$)", x))) return(NULL)
         x <- as.Date(paste0(substr(x, 1, 7), ifelse(nchar(x) > 7, substr(x, 8, 10), "-01")), format = "%Y-%m-%d")
@@ -2168,7 +2219,7 @@ report_future_dates <- function(status, ids = NULL) {
             "The future dates are not the ones that `.skip_values` or `.insert_values` ask for.",
             shown("misapplied"),
             i = "timetk reads date-times in UTC, so in another time zone it can skip or insert another month or hour. It also ignores some text, such as dates for quarters.",
-            i = "For daily or longer steps, use `Date` columns, such as `as.Date(date, tz = \"Europe/Paris\")`, and `Date` values. For steps within the day, convert both the dates of the series and the values to UTC, with `lubridate::with_tz()`."
+            i = "For daily or longer steps, use `Date` columns, such as `as.Date(date, tz = \"Europe/Paris\")`, and `Date` values. For steps within the day, use date-time values, and convert both the dates of the series and the values to UTC, with `lubridate::with_tz()`."
         ), class = "fc_skip_values_misapplied")
     }
     if (any(status == "unclear")) {
