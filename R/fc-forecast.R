@@ -53,9 +53,10 @@
 #'  except when the step is two months. The values
 #'  are dates of the data, before the recipe, also when the forecast shows another date that
 #'  the recipe makes, such as `due = date + 30`. On a calibrated table, values that are only
-#'  dates after the recipe can still be applied to those, with a warning. There is also a
-#'  warning when a day is that of one date in the data and, after the recipe, of another.
-#'  Then check which of the two the forecast leaves out.
+#'  dates after the recipe can still be applied to those, with a warning. When the
+#'  recipe gives date-times another day, such as midnights in Paris that are stored in UTC, a
+#'  `Date` can change the date next to the one that you mean, often without a warning. Use a
+#'  `Date` column for daily or longer steps to avoid this.
 #' @param date_var The name of the date column of the rows, as a string. The models keep it.
 #'  `NULL` (the default) keeps the choice made earlier, if any. See [fc_calibrate()].
 #'
@@ -1811,15 +1812,22 @@ extend_edited_dates <- function(extend, stored, blueprint, h, dots) {
 # the data, in the column `name`, `made` what the recipe makes of each, and `others` all
 # dates after the recipe. A day stands for the date of the data on that day. A value that is not a regular date stays as it is when the
 # recipe would make it one: a holiday is not the first day of its week. So do values that
-# the recipe cannot read, such as months.
+# the recipe cannot read, such as months, and those that are dates after the recipe.
 values_after_recipe <- function(x, known, others, made, name, blueprint) {
     dates <- edited_values(x)
     if (is.null(dates)) return(x)
 
     after <- function(dates) dates_after_recipe(tibble::tibble(!!name := dates), blueprint)
     at    <- match_data_days(dates, known, others, made)
-    given <- dates[is.na(at)]
-    out   <- list(if (!all(is.na(at))) after(known[at[!is.na(at)]]), if (length(given) > 0) after(given))
+    # Dates after the recipe are not run through it again: it could move them once more
+    shown <- match_edited(dates, others)
+    shown[!is.na(at)] <- NA
+    if (all(is.na(at)) && !all(is.na(shown))) return(dates)
+    given <- dates[is.na(at) & is.na(shown)]
+    out   <- list(
+        c(if (!all(is.na(at))) after(known[at[!is.na(at)]]), if (!all(is.na(shown))) others[shown[!is.na(shown)]]),
+        if (length(given) > 0) after(given)
+    )
     if (length(out[[1]]) + length(out[[2]]) != length(dates)) return(x)
 
     stays <- !is.na(match_dates(out[[2]], others))
@@ -1886,71 +1894,6 @@ warn_edits_after_recipe <- function() {
         "`.skip_values` or `.insert_values` were compared with the dates after the recipe, and stand for other dates in the data, or for none.",
         i = "Check the dates of the forecast. To avoid this, give dates that the data has or would have, in the same class and time zone, or use `new_data`."
     ), class = "fc_skip_values_unclear")
-}
-
-# A recipe can give the dates of the data another day by their time zone: 15:00 UTC is the
-# next day in Tokyo. A day in `dots`, a value without a time, was then used as one of the
-# data. This warns when a skipped day is that of one date in the data and, after the recipe,
-# of another, and when an inserted day is not in the forecast. `new_data` has the future
-# dates, `known` those before them, and `extend` makes the dates for a horizon.
-warn_days_moved <- function(new_data, known, extend, blueprint, h, dots) {
-    days_of <- function(name) {
-        dates <- edited_values(dots[[name]])
-        if (inherits(dates, "Date")) dates
-    }
-    skipped <- days_of(".skip_values")
-    added   <- days_of(".insert_values")
-    name    <- timetk::tk_get_timeseries_variables(new_data)[1]
-    if (length(skipped) + length(added) == 0 || is.na(name) || !inherits(new_data[[name]], "POSIXct")) return(invisible())
-
-    data  <- clock_day(sort(new_data[[name]]))
-    shown <- dates_after_recipe(new_data, blueprint)
-    if (length(data) == 0 || anyDuplicated(data) || length(shown) != length(data)) return(invisible())
-    shown <- clock_day(shown)
-    if (all(shown == data) || any(abs(shown - data) > 1)) return(invisible())
-
-    unclear <- any(added > shown[1] & added < max(shown) & !added %in% shown)
-    if (length(skipped) > 0 && !unclear) {
-        # The last known date and the future ones without these values
-        longer <- if (is.numeric(h)) h + length(dots$.skip_values) else h
-        plain  <- suppressWarnings(tryCatch(
-            rlang::inject(extend(longer, !!!without_skips_or_inserts(dots)))[[name]],
-            error = function(e) NULL
-        ))
-        last <- if (inherits(known, "POSIXct")) max(known, na.rm = TRUE)
-        all_dates <- c(last, sort(plain))
-        attr(all_dates, "tzone") <- attr(new_data[[name]], "tzone")
-        after <- dates_after_recipe(tibble::tibble(!!name := all_dates), blueprint)
-        if (length(plain) > 0 && length(after) == length(all_dates)) {
-            unclear <- skips_moved_day(skipped, clock_day(all_dates), clock_day(after), length(last), max(data))
-        }
-    }
-    if (unclear) {
-        rlang::warn(c(
-            "A day in `.skip_values` or `.insert_values` was used as a day of the data, before the recipe. The recipe gives that date another day.",
-            i = "Check the dates of the forecast. To avoid this, use a `Date` column for days."
-        ), class = "fc_skip_values_unclear")
-    }
-}
-
-# TRUE when one of the days `skipped` is that of one row in `before` and of another in `after`,
-# the days of the same rows before and after the recipe, and one of the two is a future date
-# up to the day `end`. The first `past` rows are known dates. With steps of a month or
-# longer, a day stands for its month, unless it is a day of `before`.
-skips_moved_day <- function(skipped, before, after, past, end) {
-    month  <- function(days) format(days, "%Y-%m")
-    used   <- match(skipped, before)
-    asked  <- match(skipped, after)
-    if (length(before) > 1 && all(diff(before) >= 28)) {
-        by_month <- is.na(used) & is.na(asked)
-        used     <- match(month(skipped), month(before))
-        asked[by_month] <- match(month(skipped), month(after))[by_month]
-        # The month is right when the date stays in it
-        same     <- by_month & !is.na(used) & month(after)[used] == month(skipped)
-        asked[same] <- used[same]
-    }
-    future <- function(row) !is.na(row) & row > past & before[row] <= end
-    any(!is.na(asked) & (is.na(used) | used != asked) & (future(used) | future(asked)))
 }
 
 # A test set of a few dates does not show the frequency of the series: a Friday
@@ -3005,15 +2948,6 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
         given <- if (!is.null(stored) && !edited) extend_data_dates(new_data, stored, mld$blueprint, h, ...)
         if (!is.null(given)) new_data <- given
         if (!is.null(given) || (edited && !edited_dates$continues)) calib_provided <- FALSE
-        # extend_edited_dates() warns itself for the dates after the recipe
-        if (skips_or_inserts(list(...)) && !(edited && edited_dates$continues)) {
-            known <- stored$dates %||% if (is.data.frame(calibration_data)) {
-                calibration_data[[1]]
-            } else {
-                actual_data[[timetk::tk_get_timeseries_variables(new_data)[1]]]
-            }
-            warn_days_moved(new_data, known, extend, mld$blueprint, h, list(...))
-        }
     }
 
     # For combining new data
