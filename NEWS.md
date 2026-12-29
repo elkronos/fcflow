@@ -296,7 +296,6 @@ New warnings and messages:
 - `fc_forecast()` warns when a calibrated model gets no intervals because its calibration has no rows, or no horizons for `conf_method = "normal_by_horizon"`.
 - `fc_forecast()` and `fc_calibrate()` also warn about rows on or before the last training date, out of order or after a gap when training dates repeat, for example after `floor_date()`.
 - In-sample calibration of grouped naive, snaive and window models warns when `new_data` has other outcome values than the training data. The warning about MASE over pooled series looks at every resample.
-- `fc_calibrate()`, `fc_forecast()`, `fc_nested_fit()` and `fc_nested_refit()` warn when the recipe made the date of the predictions, such as `due = date + 30`, and it differs from the date of the actual rows. The warning names the columns, and `date_var` settles the choice.
 
 Parallel processing:
 
@@ -350,8 +349,8 @@ Requirements and installation:
 
 Known issues:
 
-- Without `date_var`, forecast and calibration rows get the first date column after the recipe. This can be a date that the recipe derives, such as `due = date + 30`, or an unrelated one, such as a load date. `fc_calibrate()` and `fc_forecast()` warn about a derived date, but not about an unrelated one. Set `date_var = "date"` to name the column.
-- Without `date_var`, `fc_forecast()` can give the actual rows the dates of an unrelated date column of the data, for example when the recipe builds the real date from text. Set `date_var` to the name of the real date. `h` cannot extend a date that is built from text: use `new_data`.
+- Without `date_var`, fcflow can pick another date column than the one you mean, with no warning. Forecast and calibration rows get the first date column after the recipe. This can be a date that the recipe makes, such as `due = date + 30`, or an unrelated one, such as a load or launch date. Actual rows get a date column of the data, which can also be an unrelated one, for example when the recipe builds the real date from text. To avoid this, set `date_var` to the name of the real date, such as `date_var = "date"`.
+- `h` cannot extend a date that the recipe builds from text. Use `new_data`, or make it a date column before the recipe.
 - `.skip_values` and `.insert_values` can apply to the wrong month, or to none, for date-times in time zones ahead of UTC, such as Europe/Paris. Use `Date` columns for daily and longer series.
 - `fc_forecast()` and `fc_calibrate()` stop for recipes that drop rows, sort them and transform the outcome, because the rows can no longer be matched to their dates.
 - `fc_calibrate()` reports a wrong accuracy, without a warning, for a recipe that rescales the outcome with a statistic per series, such as `value / ave(value, id, FUN = max)`, when the id is a number. Store the id as text or a factor.

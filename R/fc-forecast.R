@@ -472,9 +472,6 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
     # Rows are taken with dplyr_row_slice(), which dplyr::slice() calls
     data <- dplyr::ungroup(data)
 
-    # Models without `date_var` whose dates can be the wrong ones
-    guesses <- date_guess_log()
-
     # Compute first model with actual data
     ret_1 <- data %>%
         dplyr::dplyr_row_slice(seq_len(min(nrow(data), 1L))) %>%
@@ -485,8 +482,7 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
             keep_data     = if (conf_by_id) TRUE else keep_data,
             arrange_index = arrange_index,
             bind_actual   = TRUE, # Rowwise binds the actual data during the forecast
-            future_frame_args = future_frame_args,
-            guesses       = guesses
+            future_frame_args = future_frame_args
         )
 
     forecast_errors <- attr(ret_1, "forecast_errors")
@@ -510,8 +506,7 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
                 keep_data     = if (conf_by_id) TRUE else keep_data,
                 arrange_index = arrange_index,
                 bind_actual   = FALSE, # Skips iterative rowwise binding of actual_data
-                future_frame_args = future_frame_args,
-                guesses       = guesses
+                future_frame_args = future_frame_args
             )
 
         forecast_errors <- dplyr::bind_rows(forecast_errors, attr(ret_2, "forecast_errors"))
@@ -561,8 +556,6 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
 
         rlang::warn(c("Some models failed to forecast and are not in the results:", error_lines), class = "fc_models_failed")
     }
-
-    warn_date_guesses(guesses)
 
     # If errors occur, .nested.col remains - needs removed
     if (".nested.col" %in% names(ret_1)) {
@@ -953,16 +946,16 @@ print.fc_forecast_tbl <- function(x, ...) {
 
 # SAFE FORECAST MAPPERS ----
 
-# `future_frame_args`: arguments for timetk::future_frame() when `h` is used. `guesses`: the
-# date_guess_log() of the call.
-safe_fc_forecast_map <- function(data, new_data = NULL, h = NULL, actual_data = NULL, bind_actual = TRUE, keep_data = FALSE, arrange_index = FALSE, future_frame_args = list(), guesses = date_guess_log(), ...) {
+# `future_frame_args`: arguments for timetk::future_frame() when `h` is used
+safe_fc_forecast_map <- function(data, new_data = NULL, h = NULL, actual_data = NULL, bind_actual = TRUE, keep_data = FALSE, arrange_index = FALSE, future_frame_args = list(), ...) {
 
     safe_fc_forecast <- purrr::safely(fc_model_forecast, otherwise = NA, quiet = TRUE)
 
-    results <- purrr::pmap(
-        list(data$.model, data$.calibration_data, data$.model_id),
-        function(obj, cal, model_id) {
-            guesses$watch(model_id, rlang::inject(safe_fc_forecast(
+    results <- purrr::map2(
+        .x = data$.model,
+        .y = data$.calibration_data,
+        .f = function(obj, cal) {
+            rlang::inject(safe_fc_forecast(
                 obj, cal,
                 new_data      = new_data,
                 h             = h,
@@ -971,7 +964,7 @@ safe_fc_forecast_map <- function(data, new_data = NULL, h = NULL, actual_data = 
                 keep_data     = keep_data,
                 arrange_index = arrange_index,
                 !!!future_frame_args
-            )))
+            ))
         }
     )
 
@@ -2908,7 +2901,6 @@ workflow_prediction_rows <- function(object, mld, new_data, h_provided, calib_pr
     row_map <- forged_row_map(new_data, new_data_forged$predictors, nms_time_stamp_predictors, mld$blueprint)
 
     predictors_tbl_df <- is_tbl_df_class(new_data_forged$predictors)
-    signal_created_date(object, new_data_unprocessed, new_data_forged$predictors, row_map)
 
     if (!is.null(named_date(object))) {
         if (is.null(row_map)) row_map <- follow_rows(new_data, new_data_forged$predictors, mld$blueprint)

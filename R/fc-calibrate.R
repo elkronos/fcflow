@@ -89,12 +89,15 @@
 #'
 #' Each row of a calibration or forecast has a date. Without `date_var`, predicted rows get
 #' the first date column after the recipe, and actual rows a date column of the data. These
-#' can differ when the data has several date columns, or when the recipe makes a new date and
-#' removes the old one. `fc_calibrate()` and `fc_forecast()` warn when the recipe made the date
-#' and it differs from that of the actual rows. They do not warn when the predicted rows get an
-#' unrelated date column of the data, such as a load date.
+#' can be the wrong date, or two different ones, and there is no warning.
 #'
-#' `date_var` names the column to use for all rows:
+#' Use `date_var` when:
+#'
+#' - the data has more than one date column, such as a load or launch date, or
+#' - the recipe makes a new date, such as `due = date + 30`, or it removes, renames or converts
+#'   the date of the rows.
+#'
+#' It names the column to use for all rows:
 #'
 #' - If the data has this date column, each row gets its value in the data. Changes that the
 #'   recipe makes to it do not show.
@@ -292,14 +295,13 @@ fc_calibrate.fc_tbl <- function(object, new_data, id = NULL,
 
     # Calibrate outside dplyr::mutate(), so that warnings from the models reach
     # the user as they are instead of wrapped in a dplyr warning
-    guesses <- date_guess_log()
-    calibration_results <- purrr::map2(data$.model, data$.model_id, function(obj, model_id) {
-        guesses$watch(model_id, safe_calc_residuals(
+    calibration_results <- purrr::map(data$.model, function(obj) {
+        safe_calc_residuals(
             obj,
             test_data  = new_data,
             id         = id,
             refit_data = refit_data
-        ))
+        )
     })
     calibration_list <- purrr::map(calibration_results, "result")
 
@@ -348,8 +350,6 @@ fc_calibrate.fc_tbl <- function(object, new_data, id = NULL,
         actual    = purrr::map(ret$.calibration_data[calibrated], ".actual"),
         new_data  = new_data
     )
-
-    warn_date_guesses(guesses)
 
     # Alert Failures
     if (!quiet) {
@@ -1138,9 +1138,6 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ..., refit_data 
                 # no `id` is requested. The residuals are then the stored ones,
                 # and no id has to be attached to them by position.
                 seen      <- model_seen_dates(object, test_data, names(residual_tbl)[1])
-                if (!is.null(seen$forged)) {
-                    signal_created_date(object, test_data, seen$forged$predictors, seen$map)
-                }
                 dates     <- comparable_dates(seen$dates, timetk::tk_index(residual_tbl))
                 idx_test  <- dates[[1]]
                 idx_resid <- dates[[2]]
@@ -1759,9 +1756,6 @@ calibrate_grouped_baseline <- function(object, test_data, id, idx_var_text, resi
     date_name <- names(residual_tbl)[1]
     test_rows <- grouped_baseline_test_rows(object, test_data, extras$id, date_name)
     row_map   <- test_rows$map
-    if (!is.null(test_rows$forged)) {
-        signal_created_date(object, test_data, test_rows$forged$predictors, row_map)
-    }
     test_ids  <- test_rows$ids
     idx_test  <- test_rows$dates
 

@@ -577,8 +577,6 @@ bind_nested_warnings <- function(results, id_text, id_values) {
 # Other warnings, such as those of a model fit, are only announced.
 signal_nested_warnings <- function(warning_tbl) {
 
-    warning_tbl <- warn_nested_date_guesses(warning_tbl)
-
     if (nrow(warning_tbl) == 0) return(invisible(NULL))
 
     what <- c(
@@ -600,24 +598,6 @@ signal_nested_warnings <- function(warning_tbl) {
         rlang::inform("Some models gave warnings. Use `extract_nested_warning_report()` to review them.")
     }
     invisible(NULL)
-}
-
-# One warning for the models of all ids whose date column is a guess. Returns the other rows.
-warn_nested_date_guesses <- function(warning_tbl) {
-    is_guess <- warning_tbl$.class %in% "fc_date_column_guessed"
-    if (any(is_guess)) {
-        lines <- unique(warning_tbl$.warning_desc[is_guess])
-        more  <- length(lines) - 1
-        rlang::warn(c(
-            lines[1],
-            "i" = if (more > 0) paste0("Other ids have ", more, " other warning(s) of this kind."),
-            "i" = paste0(
-                "Ids: ", length(unique(warning_tbl[[1]][is_guess])),
-                ". Use `extract_nested_warning_report()` to review the warnings."
-            )
-        ), class = "fc_date_column_guessed")
-    }
-    warning_tbl[!is_guess, ]
 }
 
 nested_error_text <- function(e) {

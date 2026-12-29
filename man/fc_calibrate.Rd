@@ -116,12 +116,16 @@ whole-number columns of the refit data).
 
 Each row of a calibration or forecast has a date. Without \code{date_var}, predicted rows get
 the first date column after the recipe, and actual rows a date column of the data. These
-can differ when the data has several date columns, or when the recipe makes a new date and
-removes the old one. \code{fc_calibrate()} and \code{fc_forecast()} warn when the recipe made the date
-and it differs from that of the actual rows. They do not warn when the predicted rows get an
-unrelated date column of the data, such as a load date.
+can be the wrong date, or two different ones, and there is no warning.
 
-\code{date_var} names the column to use for all rows:
+Use \code{date_var} when:
+\itemize{
+\item the data has more than one date column, such as a load or launch date, or
+\item the recipe makes a new date, such as \code{due = date + 30}, or it removes, renames or converts
+the date of the rows.
+}
+
+It names the column to use for all rows:
 \itemize{
 \item If the data has this date column, each row gets its value in the data. Changes that the
 recipe makes to it do not show.

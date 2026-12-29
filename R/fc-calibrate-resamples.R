@@ -154,12 +154,11 @@ calibrate_on_resamples <- function(object, resamples, id = NULL, quiet = TRUE,
         refit_control$shared_workers <- TRUE
     }
 
-    guesses <- date_guess_log()
     origins <- signal_once(messages = !control$verbose, {
         warn_dropped_case_weights(data$.model, data$.model_id)
         purrr::map2(resamples$splits, labels, function(split, label) {
             if (control$verbose) cli::cli_alert_info("Resample {label}")
-            calibrate_one_origin(data, split, label, id = id, quiet = quiet, control = refit_control, guesses = guesses)
+            calibrate_one_origin(data, split, label, id = id, quiet = quiet, control = refit_control)
         })
     })
     if (is_parallel) {
@@ -207,8 +206,6 @@ calibrate_on_resamples <- function(object, resamples, id = NULL, quiet = TRUE,
         ), class = "fc_models_failed")
     }
 
-    warn_date_guesses(guesses)
-
     ret <- dplyr::mutate(
         data,
         .type             = ifelse(.env$ok, "Test", NA_character_),
@@ -230,7 +227,7 @@ calibrate_on_resamples <- function(object, resamples, id = NULL, quiet = TRUE,
 # Refits all models on one origin and predicts its assessment rows. Returns the
 # calibration rows of each model (NULL for one that failed) and a character
 # matrix of errors with the columns row, resample and text.
-calibrate_one_origin <- function(data, split, label, id, quiet, control, guesses = date_guess_log()) {
+calibrate_one_origin <- function(data, split, label, id, quiet, control) {
 
     train <- dplyr::ungroup(rsample::analysis(split))
     test  <- table_index_first(data$.model, posixlt_to_posixct(dplyr::ungroup(rsample::assessment(split))))
@@ -241,12 +238,12 @@ calibrate_one_origin <- function(data, split, label, id, quiet, control, guesses
     one_line <- function(error) gsub("\\s*\n\\s*", " ", cli::ansi_strip(conditionMessage(error)))
 
     safe_residuals <- purrr::safely(calc_residuals, otherwise = NULL, quiet = quiet)
-    results <- purrr::pmap(list(models, attr(refits, "refit_errors"), data$.model_id), function(model, refit_error, model_id) {
+    results <- purrr::map2(models, attr(refits, "refit_errors"), function(model, refit_error) {
         if (is.null(model)) {
             reason <- if (is.null(refit_error)) "No model." else one_line(refit_error)
             return(list(error = paste("The refit failed.", reason)))
         }
-        res <- guesses$watch(model_id, safe_residuals(model, test_data = test, id = id, refit_data = list(train)))
+        res <- safe_residuals(model, test_data = test, id = id, refit_data = list(train))
         cal <- res$result$.calibration_data[[1]]
         if (!is.data.frame(cal)) {
             return(list(error = if (is.null(res$error)) "No predictions." else one_line(res$error)))
