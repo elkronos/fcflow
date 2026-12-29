@@ -246,11 +246,10 @@ recursive <- function(object, transform, train_tail, id = NULL, chunk_size = 1, 
     UseMethod("recursive")
 }
 
-# The model with the name `date_var`, which has to be a date of `train_tail` or one that
-# the recipe makes
+# The model with the name `date_var`. This name, or an earlier one, has to be a date of
+# `train_tail` or one that the recipe makes.
 name_recursive_date <- function(object, date_var, train_tail, call = rlang::caller_env()) {
-    if (is.null(date_var)) return(object)
-    attr(object, "fc_date_var") <- date_var
+    if (!is.null(date_var)) attr(object, "fc_date_var") <- date_var
     check_named_dates(list(object), dplyr::ungroup(train_tail), "train_tail", call = call)
     object
 }

@@ -133,6 +133,12 @@ recipe makes to it do not show.
 date made from text.
 }
 
+The column has to be a date or date-time in the data, or after the recipe. fcflow does not
+convert text, factors or numbers. It stops with an error of class \code{fc_date_var_not_a_date},
+which says how to convert the column before you make the recipe and fit the model, such as
+\code{data$date <- as.Date(data$date)}. If one model of a table does not have the date, the function
+stops for the whole table and names the model.
+
 \code{date_var} does not change what the model predicts for given data. With \code{h},
 \code{\link[=fc_forecast]{fc_forecast()}} extends the dates of this column. Each model keeps the name, also when you
 save, combine or refit it. Give \code{date_var} again to replace it. If you change it after the

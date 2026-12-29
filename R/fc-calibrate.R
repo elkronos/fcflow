@@ -104,6 +104,12 @@
 #' - Otherwise, each row gets the column of this name that the recipe makes, for example a
 #'   date made from text.
 #'
+#' The column has to be a date or date-time in the data, or after the recipe. fcflow does not
+#' convert text, factors or numbers. It stops with an error of class `fc_date_var_not_a_date`,
+#' which says how to convert the column before you make the recipe and fit the model, such as
+#' `data$date <- as.Date(data$date)`. If one model of a table does not have the date, the function
+#' stops for the whole table and names the model.
+#'
 #' `date_var` does not change what the model predicts for given data. With `h`,
 #' [fc_forecast()] extends the dates of this column. Each model keeps the name, also when you
 #' save, combine or refit it. Give `date_var` again to replace it. If you change it after the
@@ -268,7 +274,10 @@ fc_calibrate.default <- function(object, new_data, id = NULL,
 fc_calibrate.fc_tbl <- function(object, new_data, id = NULL,
                                              quiet = TRUE, ..., control = control_refit(), date_var = NULL) {
     if (!is.null(date_var)) object$.model <- set_named_dates(object$.model, date_var)
-    check_named_dates(object$.model, if (is_resamples(new_data)) new_data$splits[[1]]$data else new_data, "new_data")
+    check_named_dates(
+        object$.model, if (is_resamples(new_data)) new_data$splits[[1]]$data else new_data, "new_data",
+        model_ids = object$.model_id
+    )
 
     if (is_resamples(new_data)) {
         return(calibrate_on_resamples(object, new_data, id = id, quiet = quiet, control = control))

@@ -131,7 +131,7 @@ fc_refit <- function(object, data, ..., control = control_refit(), date_var = NU
 fc_refit.fc_tbl <- function(object, data, ..., control = control_refit(), date_var = NULL) {
 
     if (!is.null(date_var)) object$.model <- set_named_dates(object$.model, date_var)
-    check_named_dates(object$.model, data, "data")
+    check_named_dates(object$.model, data, "data", model_ids = object$.model_id)
 
     new_data <- data
     data     <- object # object is a Model Table

@@ -57,28 +57,60 @@ check_date_var_arg <- function(date_var, call = rlang::caller_env()) {
     invisible(date_var)
 }
 
-# Stops unless each model finds its named date in `data` or builds it in its recipe
-check_named_dates <- function(models, data, data_name, call = rlang::caller_env()) {
+# Stops unless each model finds its named date in `data` or builds it in its recipe. One
+# model without a date stops the call for all of them: a model that fails later would only be
+# left out, or be one of "all models failed". `all_data` is a list with the data of all series
+# when `data` has only the first one.
+check_named_dates <- function(models, data, data_name, model_ids = seq_along(models), all_data = list(data),
+                              call = rlang::caller_env()) {
     if (!is.data.frame(data)) return(invisible(NULL))
     data  <- posixlt_to_posixct(data)
     dates <- date_columns(data)
-    for (object in models) {
+    found <- purrr::map(models, function(object) {
         named <- named_date(object)
-        if (is.null(named) || named %in% dates) next
-        mold <- mold_or_prepared(object, data)
-        if (is.null(built_dates(mold, named))) abort_named_date(named, data, mold, data_name, call)
-    }
-    invisible(NULL)
+        if (is.null(named) || named %in% dates) list(ok = TRUE) else find_built_date(object, data, named)
+    })
+    bad <- which(!purrr::map_lgl(found, "ok"))
+    if (length(bad) == 0) return(invisible(NULL))
+
+    first <- found[[bad[1]]]
+    named <- named_date(models[[bad[1]]])
+    if (!named %in% names(data)) abort_named_date(named, data, first$mold, data_name, call)
+    same <- bad[purrr::map_lgl(models[bad], function(object) identical(named_date(object), named))]
+    abort_not_a_date(
+        named, data, first, data_name,
+        values    = purrr::map(purrr::keep(all_data, is.data.frame), named),
+        model_ids = if (length(same) < length(models)) model_ids[same],
+        call      = call
+    )
 }
 
-# The mold of a workflow. One that is not fitted yet only runs its recipe.
-mold_or_prepared <- function(object, data) {
-    if (!inherits(object, "workflow")) return(NULL)
-    if (isTRUE(object$trained)) return(tryCatch(get_workflow_mold(object), error = function(e) NULL))
-    withr::with_preserve_seed(tryCatch(
-        suppressWarnings(suppressMessages(workflows::.fit_pre(object, data)$pre$mold)),
-        error = function(e) NULL
-    ))
+# Does the recipe of a model make the date `named`, which is not a date in `data`? Returns
+# `ok`, the `mold` that tells, whether the model was trained on a real date (`trained_date`)
+# and the `error` of a recipe that fails. A refit needs the column types of the first fit, so
+# the mold of a fitted workflow tells for it as well.
+find_built_date <- function(object, data, named) {
+
+    out <- list(ok = FALSE)
+    if (!inherits(object, "workflow")) return(out)
+    if (isTRUE(object$trained)) {
+        out$mold <- tryCatch(get_workflow_mold(object), error = function(e) NULL)
+    } else {
+        # A workflow that is not fitted yet only runs its recipe
+        withr::with_preserve_seed(tryCatch(
+            out$mold <- suppressWarnings(suppressMessages(workflows::.fit_pre(object, data)$pre$mold)),
+            error = function(e) out$error <<- e
+        ))
+    }
+
+    # The recipe did not make the date when the training data had it
+    out$ok <- !is.null(built_dates(out$mold, named))
+    ptypes <- out$mold$blueprint$ptypes
+    if (out$ok && named %in% names(data) && !is.null(built_dates(ptypes, named))) {
+        out$ok           <- FALSE
+        out$trained_date <- TRUE
+    }
+    out
 }
 
 abort_named_date <- function(named, data, mold, data_name, call = rlang::caller_env()) {
@@ -86,7 +118,6 @@ abort_named_date <- function(named, data, mold, data_name, call = rlang::caller_
     built <- setdiff(unlist(purrr::map(mold_tables(mold), date_columns)), dates)
     cli::cli_abort(c(
         "{.arg date_var} is not a date column of {.arg {data_name}}: {.val {named}}.",
-        "x" = if (named %in% names(data)) "It holds {.obj_type_friendly {data[[named]]}}, and no date after preprocessing.",
         "i" = if (length(dates) > 0) {
             "The date columns of {.arg {data_name}} are {.val {dates}}."
         } else {
@@ -94,6 +125,182 @@ abort_named_date <- function(named, data, mold, data_name, call = rlang::caller_
         },
         "i" = if (length(built) > 0) "The recipe makes the date columns {.val {built}}."
     ), class = "fc_date_var_not_found", call = call)
+}
+
+
+# A NAMED COLUMN THAT IS NOT A DATE ----
+#
+# The user converts the column: text such as 05/01/2024 has several meanings. The message
+# only shows code or functions that were tried on the values. rlang::abort() keeps the code
+# as it is, while cli would wrap it and join spaces in names.
+
+abort_not_a_date <- function(named, data, found, data_name, values, model_ids = NULL, call = rlang::caller_env()) {
+
+    dates  <- date_columns(data)
+    built  <- setdiff(unlist(purrr::map(mold_tables(found$mold), date_columns)), c(dates, named))
+    quoted <- function(x) paste0("\"", x, "\"", collapse = ", ")
+    advice <- tryCatch(date_advice(values, named), error = function(e) list(fix = general_date_fix))
+
+    rlang::abort(c(
+        paste0("`date_var` names a column that is not a date: \"", named, "\" in `", data_name, "` is ", column_type(data[[named]]), "."),
+        "x" = if (isTRUE(found$trained_date)) {
+            "The model was trained on data with real dates in this column."
+        } else if (!is.null(found$error)) {
+            paste0("The recipe stopped with this column: ", gsub("\\s*\n\\s*", " ", cli::ansi_strip(conditionMessage(found$error))))
+        } else if (inherits(found$mold$blueprint, "recipe_blueprint")) {
+            "The recipe does not turn it into a date."
+        },
+        "x" = advice$reason,
+        "i" = advice$fix,
+        " " = advice$code,
+        "i" = if (isTRUE(found$trained_date)) {
+            paste0("Do this in `", data_name, "`, and then run the function again.")
+        } else if (identical(data_name, "nested_data")) {
+            "Do this before `extend_timeseries()` and `nest_timeseries()`, and before you make the recipes."
+        } else {
+            "Do this in all your data before you make the recipes and fit the models. Make existing ones again."
+        },
+        "i" = if (length(dates) > 0) paste0("The date columns of `", data_name, "` are ", quoted(dates), "."),
+        "i" = if (length(built) > 0) paste0("The recipe makes the date columns ", quoted(built), "."),
+        "i" = if (length(model_ids) > 0) paste0("Models without this date: ", paste(model_ids, collapse = ", "), ".")
+    ), class = c("fc_date_var_not_a_date", "fc_date_var_not_found"), call = call)
+}
+
+column_type <- function(x) {
+    if (is.factor(x)) return("a factor")
+    if (is.character(x)) return("text (character)")
+    if (is.numeric(x) && !is.object(x)) return(paste0("numbers (", typeof(x), ")"))
+    paste0("of class ", paste(class(x), collapse = "/"))
+}
+
+general_date_fix <- "Convert the column to a date."
+
+# What is wrong with the values of the column `name`, and how to make them dates: `reason`,
+# `fix` and `code`. `values` is a list with the column of each data set.
+date_advice <- function(values, name) {
+
+    n_values <- sum(lengths(values))
+    if (n_values == 0) return(list(reason = "It has no values.", fix = general_date_fix))
+    if (all(purrr::map_lgl(values, function(x) all(is.na(x))))) {
+        return(list(reason = "All its values are missing.", fix = "Fill in the dates, as a date column."))
+    }
+    is_text <- function(x) is.character(x) || is.factor(x)
+    if (!all(purrr::map_lgl(values, is_text))) {
+        is_number <- all(purrr::map_lgl(values, is.numeric))
+        return(list(
+            reason = if (is_number) "Numbers do not tell what they count, such as days, seconds or years, and from which date.",
+            fix    = if (is_number) "If the numbers stand for dates, convert the column to a date." else general_date_fix
+        ))
+    }
+
+    text    <- unlist(purrr::map(values, as.character))
+    text    <- text[!is.na(text)]
+    value   <- unique(text)
+    such_as <- function(x) {
+        x <- utils::head(unique(x), 3)
+        x <- ifelse(nchar(x) > 40, paste0(substr(x, 1, 40), "..."), x)
+        paste0("such as ", paste(encodeString(x, quote = "\""), collapse = ", "))
+    }
+    count <- function(bad) paste0(sum(text %in% bad), " of ", length(text), " values")
+    correct_fix <- "Correct these values or replace them with `NA`. Then convert the column to a date."
+
+    # yyyy-mm-dd
+    iso  <- grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", value)
+    real <- iso & !is.na(as.Date(value, format = "%Y-%m-%d"))
+    if (all(real)) {
+        code <- date_code(values, name)
+        return(list(
+            reason = if (!is.null(code)) "Its values are dates written as text.",
+            fix    = if (is.null(code)) general_date_fix else "Convert the column to a date (`data` stands for your data):",
+            code   = code
+        ))
+    }
+    if (any(iso)) {
+        bad <- value[!real]
+        return(list(
+            reason = paste0(count(bad), " are not real dates in the form yyyy-mm-dd, ", such_as(bad), "."),
+            fix    = correct_fix
+        ))
+    }
+
+    # Other formats, with the lubridate functions that read all values
+    reads <- function(fn) purrr::map_lgl(fn, function(f) !anyNA(read_dates(value, f)))
+    all_like <- function(pattern) all(grepl(pattern, value))
+    use  <- function(fn, what) list(
+        reason = paste0("Its values are text, ", such_as(value), "."),
+        fix    = paste0("If the values are ", what, ", convert the column with `lubridate::", fn, "()`.")
+    )
+    sep <- "[-/. ]"
+    if (all_like(paste0("^([0-9]{4}", sep, "[0-9]{1,2}", sep, "[0-9]{1,2}|[0-9]{8})$")) && reads("ymd")) {
+        return(use("ymd", "year, month and day"))
+    }
+    if (all_like(paste0("^[0-9]{4}", sep, "[0-9]{1,2}$")) && reads("ym")) return(use("ym", "year and month"))
+    if (all_like(paste0("^([0-9]{1,2}|[[:alpha:]]+)", sep, "[0-9]{4}$")) && reads("my")) return(use("my", "month and year"))
+
+    # The function for a time has to fit: others can read a wrong date
+    has_time <- grepl(":", value)
+    time <- if (!any(has_time)) "" else if (all_like("^[^:]+[0-9]:[0-9]{2}:[0-9]{2}")) "_hms" else
+        if (all_like("^[^:]+[0-9]:[0-9]{2}[^:]*$")) "_hm"
+    fn <- paste0("ymd", time)
+    if (isTRUE(nzchar(time)) && all_like("^[0-9]{4}-[0-9]{2}-[0-9]{2}[T ]") && reads(fn)) {
+        out     <- use(fn, "dates with a time")
+        out$fix <- paste(out$fix, "Its argument `tz` sets the time zone.")
+        return(out)
+    }
+
+    # Three parts, such as 05/01/2024 or 5 Jan 2024
+    end   <- if (isTRUE(nzchar(time))) "[T ]" else "$"
+    parts <- paste0(
+        "^[0-9]{8}$|^[0-9]{1,2}", sep, "[0-9]{1,2}", sep, "([0-9]{4}|[0-9]{2})", end,
+        "|^([0-9]{1,2}[-/. ]+[[:alpha:]]+|[[:alpha:]]+[-/. ]+[0-9]{1,2})[-/., ]+([0-9]{4}|[0-9]{2})", end
+    )
+    if (!is.null(time) && all_like(parts)) {
+        fn    <- paste0(c("dmy", "mdy"), time)
+        dates <- purrr::map(fn, function(f) !is.na(read_dates(value, f)))
+        read  <- dates[[1]] | dates[[2]]
+        if (any(read)) {
+            if (!all(read)) return(list(
+                reason = paste0(count(value[!read]), " cannot be read as a date, ", such_as(value[!read]), "."),
+                fix    = correct_fix
+            ))
+            fits <- purrr::map_lgl(dates, all)
+            if (!any(fits)) return(list(
+                reason = paste0("Its values mix several orders of day and month, ", such_as(value), "."),
+                fix    = "Write all values in one format, such as yyyy-mm-dd. Then convert the column to a date."
+            ))
+            return(list(
+                reason = paste0("The order of day and month cannot be determined safely from text, ", such_as(value), "."),
+                fix    = paste0(
+                    "Convert the column with `lubridate::", fn[1], "()` if the day comes first, or with `lubridate::",
+                    fn[2], "()` if the month comes first.",
+                    if (!all(fits)) paste0(" `", fn[!fits], "()` cannot read all of these values.")
+                )
+            ))
+        }
+    }
+    list(
+        reason = paste0("Its values are not dates in one known format, ", such_as(value), "."),
+        fix    = "Write all values in one format, such as yyyy-mm-dd. Then convert the column to a date."
+    )
+}
+
+read_dates <- function(x, fn) {
+    suppressWarnings(tryCatch(getExportedValue("lubridate", fn)(x, quiet = TRUE), error = function(e) rep(NA, length(x))))
+}
+
+# The line that converts a column with text such as 2024-01-31, NULL when none works for all `values`
+date_code <- function(values, name) {
+    column <- if (make.names(name) == name) name else paste0("`", gsub("([`\\\\])", "\\\\\\1", name), "`")
+    column <- paste0("data$", column)
+    for (code in c("as.Date(%s)", "as.Date(as.character(%s))")) {
+        works <- purrr::map_lgl(values, function(x) {
+            expected <- as.Date(as.character(x), format = "%Y-%m-%d")
+            made     <- tryCatch(eval(str2lang(sprintf(code, "x"))), error = function(e) NULL)
+            identical(as.numeric(made), as.numeric(expected))
+        })
+        if (all(works)) return(paste0(column, " <- ", sprintf(code, column)))
+    }
+    NULL
 }
 
 # The processed columns of a mold or forge: the predictors, and those with a role of their own

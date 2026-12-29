@@ -85,7 +85,10 @@ fc_nested_fit <- function(nested_data, ...,
     check_nested_conf_method(conf_method)
     model_list <- set_named_dates(model_list, date_var)
     if (has_named_dates(model_list) && ".actual_data" %in% names(nested_data)) {
-        check_named_dates(model_list, purrr::detect(nested_data$.actual_data, is.data.frame), "nested_data")
+        check_named_dates(
+            model_list, purrr::detect(nested_data$.actual_data, is.data.frame), "nested_data",
+            all_data = nested_data$.actual_data
+        )
     }
 
     # Parallel or Sequential

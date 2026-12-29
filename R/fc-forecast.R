@@ -303,8 +303,10 @@ fc_forecast <- function(object, new_data = NULL, h = NULL, actual_data = NULL,
         # Ensure no overlapping timestamps if using `h`
         # - `h` doesn't know how to handle overlapping time series
         abort_msg <- "fc_forecast(): Overlapping dates detected indicating time series groups. 'h' cannot be used to forecast. Try using 'new_data' that has been extended using `timetk::future_frame()`."
+        if (is.list(object) && ".model" %in% names(object)) {
+            check_named_dates(object$.model, actual_data, "actual_data", model_ids = object$.model_id)
+        }
         if (using_actual) {
-            check_named_dates(object$.model, actual_data, "actual_data")
             extended <- model_index_name(object$.model[[1]], actual_data)
             if (!is.null(named_date(object$.model[[1]])) && !extended %in% date_columns(actual_data)) {
                 abort_no_dates_to_extend(named_date(object$.model[[1]]))
@@ -402,8 +404,8 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
                                             keep_data = FALSE, arrange_index = FALSE, ..., date_var = NULL) {
 
     if (!is.null(date_var)) object$.model <- set_named_dates(object$.model, date_var)
-    check_named_dates(object$.model, new_data, "new_data")
-    check_named_dates(object$.model, actual_data, "actual_data")
+    check_named_dates(object$.model, new_data, "new_data", model_ids = object$.model_id)
+    check_named_dates(object$.model, actual_data, "actual_data", model_ids = object$.model_id)
 
     data <- object
 
