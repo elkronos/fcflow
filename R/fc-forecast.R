@@ -2166,7 +2166,11 @@ edits_status <- function(known, future, counted, dots, h) {
     wrong <- function(skip, insert) {
         # A skipped date that is still there. The other reading of it can be the one used.
         kept  <- function(x) exact(x) %in% exact(future)
-        used  <- function(x) !period(x) %in% period(future) & (period(x) %in% period(plain) | x > end)
+        used  <- function(x) {
+            # Within the day, a moment of the past has nothing to skip
+            past <- !by_day & x <= as.numeric(idx[length(idx)])
+            !period(x) %in% period(future) & (period(x) %in% period(plain) | x > end | past)
+        }
         again <- period(skip$series) %in% period(unlist(insert)) | period(skip$own) %in% period(unlist(insert))
         if (any((kept(skip$series) | kept(skip$own)) & !used(skip$series) & !used(skip$own) & !again)) return(TRUE)
 

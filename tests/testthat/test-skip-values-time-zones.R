@@ -494,3 +494,28 @@ test_that("a day of the data that the recipe moves is skipped without a warning"
     expect_no_warning(new <- svt_recipe(dates, 48, local, 3, .skip_values = months[50] + 1))
     expect_equal(svt_days(new), svt_days(months[c(49, 51, 52)]))
 })
+
+test_that("hours of the past in another time zone do not stop an hourly series in UTC", {
+
+    date <- seq(as.POSIXct("2024-05-01 00:00", tz = "UTC"), as.POSIXct("2024-05-13 07:00", tz = "UTC"), by = "hour")
+    data <- dplyr::tibble(id = "a", date = date, value = sin(seq_along(date) / 4))
+    last <- max(date)
+    rows <- function(values) {
+        new <- extend_timeseries(data, id, date, 12, .skip_values = values)
+        as.numeric(new$date[is.na(new$value)] - last, units = "hours")
+    }
+
+    # 15:00 to 18:00 in Tokyo is 06:00 to 09:00 in UTC: two hours of the data and two after it
+    down <- as.POSIXct(paste("2024-05-13", c("15:00", "16:00", "17:00", "18:00")), tz = "Asia/Tokyo")
+    expect_no_warning(expect_equal(rows(down), 3:14))
+
+    # Only hours of the data
+    past <- as.POSIXct(paste("2024-05-13", c("08:00", "09:00")), tz = "Europe/Paris")
+    expect_no_warning(expect_equal(rows(past), 1:12))
+
+    fit <- fc_table(parsnip::fit(parsnip::set_engine(parsnip::linear_reg(), "lm"), value ~ date, data))
+    cal <- fc_calibrate(fit, utils::tail(data, 24), quiet = TRUE)
+    out <- fc_forecast(cal, h = 12, .skip_values = down)
+    out <- out$.index[out$.key == "prediction"]
+    expect_equal(as.numeric(out - last, units = "hours"), 3:14)
+})
