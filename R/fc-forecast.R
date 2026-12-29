@@ -45,7 +45,9 @@
 #'  `.insert_values`. `fc_forecast()` ignores any other argument, and any
 #'  argument when you do not use `h`, with a warning. It stops with an error when
 #'  `.skip_values` or `.insert_values` would change other dates, which can happen with
-#'  date-times outside UTC. Use `Date` columns for daily or longer steps.
+#'  date-times outside UTC. Use `Date` columns for daily or longer steps. For steps within
+#'  the day, convert the dates of the series and the values to UTC. Values in another time
+#'  zone than the series can be used by their clock time, with a warning.
 #'
 #' @return
 #' A tibble with one row per model and forecast date, plus the rows of `actual_data`:
@@ -1706,7 +1708,8 @@ fill_short_indexes <- function(models, calibration_data, actual_data) {
 # the hour that occurs twice. A series with a fixed step within the day
 # is counted in elapsed time instead.
 #
-# With `h`, the horizon, it stops when `.skip_values` and `.insert_values` were not applied.
+# With `h`, the horizon, it stops or warns when `.skip_values` and `.insert_values` were
+# not applied.
 repair_future_dates <- function(data, value, ..., h = NULL) {
 
     name <- timetk::tk_get_timeseries_variables(data)[1]
@@ -1736,7 +1739,8 @@ repair_future_dates <- function(data, value, ..., h = NULL) {
 # `dots` is a list of the other arguments that timetk got. The status is "median"
 # when the dates have no exact step and timetk's are not valid, so that they are
 # counted with the median step, and "invalid" when they cannot be corrected. With the
-# horizon `h`, it is "misapplied" when the dates are not the ones that were asked for.
+# horizon `h`, it is "misapplied" when the dates are not the ones that were asked for,
+# and "unclear" when that depends on how the values are read: see edits_status().
 series_future_dates <- function(idx, future, dots = list(), h = NULL) {
 
     known <- idx
@@ -1764,8 +1768,7 @@ series_future_dates <- function(idx, future, dots = list(), h = NULL) {
     # Future dates never repeat, and are later than those of the series
     given <- future[!is.na(future)]
     if (!anyDuplicated(given) && all(given > idx[length(idx)])) {
-        wrong <- edited && !is.null(h) && edits_misapplied(known, given, missed$dates, dots, h)
-        return(out(future, if (wrong) "misapplied" else "ok"))
+        return(out(future, if (edited && !is.null(h)) edits_status(known, given, missed$dates, dots, h) else "ok"))
     }
     if (!counted) return(out(future, "invalid"))
 
@@ -1835,18 +1838,16 @@ has_monthly_step <- function(idx) {
     !is.null(step) && step$unit == "month" && length(step$days) == 1
 }
 
-# TRUE when the future dates `future` of the series `known` are not what `.skip_values`
-# and `.insert_values` in `dots` ask for. timetk reads the clock of the series, but skips
-# and inserts date-times by their time in UTC. In other time zones this can be another
-# month or hour. `counted` are the dates without the arguments when timetk misses them.
-# FALSE when it is not clear what was asked for.
-edits_misapplied <- function(known, future, counted, dots, h) {
+# "misapplied" when the future dates `future` of the series `known` are not what
+# `.skip_values` and `.insert_values` in `dots` ask for. timetk reads the clock of the
+# series, but skips and inserts date-times by their time in UTC. In other time zones this
+# can be another month or hour. `counted` are the dates without the arguments when timetk
+# misses them. "unclear" when the dates are right only for the clock times of values in
+# another time zone, and not for their moments. "ok" also when the values cannot be read.
+edits_status <- function(known, future, counted, dots, h) {
 
     idx    <- sort(unique(known))
     by_day <- !inherits(idx, "POSIXct") || is_daily_or_longer(idx)
-    skip   <- asked_dates(dots$.skip_values, idx, by_day)
-    insert <- asked_dates(dots$.insert_values, idx, by_day)
-    if (is.null(skip) || is.null(insert)) return(FALSE)
 
     # The dates without the arguments. A numeric horizon goes on after skipped dates.
     plain <- counted
@@ -1854,15 +1855,20 @@ edits_misapplied <- function(known, future, counted, dots, h) {
     if (is.null(counted)) {
         # timetk compares days and weeks as they are, and stops for other classes
         scale <- timetk::tk_get_timeseries_summary(idx)$scale
-        if (scale %in% c("day", "week")) return(FALSE)
+        if (scale %in% c("day", "week")) return("ok")
         n     <- if (is.character(h)) h else max(1, length(future)) + length(dots$.skip_values)
         plain <- suppressWarnings(suppressMessages(timetk::tk_make_future_timeseries(known, length_out = n)))
         plain <- exact_future_dates(idx, plain, counted = FALSE)
     }
+    plain  <- plain[!is.na(plain)]
+    dates  <- c(as.numeric(idx), as.numeric(plain))
+    skip   <- asked_dates(dots$.skip_values, idx, by_day, dates)
+    insert <- asked_dates(dots$.insert_values, idx, by_day, dates)
+    if (is.null(skip) || is.null(insert) || length(plain) == 0) return("ok")
+
     number <- function(x) as.numeric(if (by_day) clock_day(x) else x)
-    plain  <- number(plain[!is.na(plain)])
+    plain  <- number(plain)
     future <- number(future)
-    if (length(plain) == 0) return(FALSE)
     end    <- if (is.character(h) && is.null(counted)) max(plain, future) else max(future, plain[1])
 
     # A skipped date stands for its month, and in timetk also for its quarter
@@ -1876,26 +1882,34 @@ edits_misapplied <- function(known, future, counted, dots, h) {
     # Counted dates get the inserted ones as they are
     added   <- if (is.null(counted)) period else identity
 
-    # A skipped date that is still there. The other reading of it can be the one used.
-    kept    <- function(x) exact(x) %in% exact(future)
-    used    <- function(x) !period(x) %in% period(future) & (period(x) %in% period(plain) | x > end)
-    again   <- period(skip$series) %in% period(unlist(insert)) | period(skip$own) %in% period(unlist(insert))
-    if (any((kept(skip$series) | kept(skip$own)) & !used(skip$series) & !used(skip$own) & !again)) return(TRUE)
+    wrong <- function(skip, insert) {
+        # A skipped date that is still there. The other reading of it can be the one used.
+        kept  <- function(x) exact(x) %in% exact(future)
+        used  <- function(x) !period(x) %in% period(future) & (period(x) %in% period(plain) | x > end)
+        again <- period(skip$series) %in% period(unlist(insert)) | period(skip$own) %in% period(unlist(insert))
+        if (any((kept(skip$series) | kept(skip$own)) & !used(skip$series) & !used(skip$own) & !again)) return(TRUE)
 
-    # An inserted date that is not there
-    there <- function(x) added(x) %in% added(future)
-    if (any(!there(insert$series) & !there(insert$own) & pmax(insert$series, insert$own) <= end)) return(TRUE)
+        # An inserted date that is not there
+        there <- function(x) added(x) %in% added(future)
+        if (any(!there(insert$series) & !there(insert$own) & pmax(insert$series, insert$own) <= end)) return(TRUE)
 
-    # Dates that nobody asked to leave out or to add
-    left_out <- setdiff(period(plain[plain <= end]), period(c(future, unlist(skip))))
-    extra    <- setdiff(added(future[future <= max(plain)]), added(c(plain, unlist(insert))))
-    length(left_out) > 0 || length(extra) > 0
+        # Dates that nobody asked to leave out or to add
+        left_out <- setdiff(period(plain[plain <= end]), period(c(future, unlist(skip))))
+        extra    <- setdiff(added(future[future <= max(plain)]), added(c(plain, unlist(insert))))
+        length(left_out) > 0 || length(extra) > 0
+    }
+    if (wrong(skip, insert)) return("misapplied")
+
+    # Within the day, 06:00 in UTC can be meant as 06:00 of the series or as that moment
+    moments <- function(x) list(series = x$series, own = x$series)
+    if (!by_day && wrong(moments(skip), moments(insert))) "unclear" else "ok"
 }
 
 # The skipped or inserted dates `x` as numbers, of days if `by_day` and of seconds
 # otherwise: in the time zone of the series `idx`, and as the clock shows them in their
-# `own`, because as.POSIXct(<Date>) gives a day in UTC. NULL when they are not clear.
-asked_dates <- function(x, idx, by_day) {
+# `own`, because as.POSIXct(<Date>) gives a day in UTC. A value that is exactly one of the
+# `dates` of the series, given as numbers, is that date. NULL when they are not clear.
+asked_dates <- function(x, idx, by_day, dates) {
     if (is.null(x)) return(list(series = numeric(), own = numeric()))
     x <- posixlt_to_posixct(x)
     x <- x[!is.na(x)]
@@ -1914,7 +1928,8 @@ asked_dates <- function(x, idx, by_day) {
     if (by_day) {
         series <- as.numeric(clock_day(lubridate::with_tz(x, zone)))
         # Another time than the start of a day is a moment, not a day
-        return(list(series = series, own = ifelse(is_day_start(x, own), as.numeric(clock_day(x)), series)))
+        day    <- is_day_start(x, own) & !(inherits(idx, "POSIXct") & as.numeric(x) %in% dates)
+        return(list(series = series, own = ifelse(day, as.numeric(clock_day(x)), series)))
     }
     clock <- as.numeric(lubridate::force_tz(x, zone))
     list(series = as.numeric(x), own = ifelse(is.na(clock), as.numeric(x), clock))
@@ -1931,9 +1946,17 @@ report_future_dates <- function(status, ids = NULL) {
         rlang::abort(c(
             "The future dates are not the ones that `.skip_values` or `.insert_values` ask for.",
             shown("misapplied"),
-            i = "timetk reads date-times in UTC, so in another time zone it can skip or insert another month or hour.",
-            i = "For daily or longer steps, use `Date` columns, such as `as.Date(date, tz = \"Europe/Paris\")`, and `Date` values. For steps within the day, use date-times in UTC."
+            i = "timetk reads date-times in UTC, so in another time zone it can skip or insert another month or hour. It also ignores some text, such as dates for quarters.",
+            i = "For daily or longer steps, use `Date` columns, such as `as.Date(date, tz = \"Europe/Paris\")`, and `Date` values. For steps within the day, convert both the dates of the series and the values to UTC, with `lubridate::with_tz()`."
         ), class = "fc_skip_values_misapplied")
+    }
+    if (any(status == "unclear")) {
+        rlang::warn(c(
+            "`.skip_values` or `.insert_values` were not applied at their exact moments, because their time zone is not that of the series.",
+            shown("unclear"),
+            i = "timetk uses the clock time: 06:00 in UTC stands for 06:00 in the time zone of the series. The dates are right if you meant that.",
+            i = "Otherwise, convert both the dates of the series and the values to UTC, with `lubridate::with_tz()`."
+        ), class = "fc_skip_values_unclear")
     }
     if (any(status == "invalid")) {
         rlang::abort(c(
@@ -2190,7 +2213,8 @@ warn_missing_future_dates <- function() {
 # ungrouped data frame, future_frame() reads only the date column, so within
 # fc_forecast() the result is reused for data with the same date
 # column name and values. Other future_frame() arguments skip the reuse.
-# With `check_edits`, it stops when `.skip_values` or `.insert_values` were not applied.
+# With `check_edits`, it stops or warns when `.skip_values` or `.insert_values` were not
+# applied.
 future_frame_h <- function(data, h, ..., check_edits = TRUE) {
 
     # The calibration data of a table from an older version can have POSIXlt dates

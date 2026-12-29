@@ -33,6 +33,8 @@
 #' @param ... For `extend_timeseries()`, more arguments for [timetk::future_frame()].
 #'  It stops with an error when `.skip_values` or `.insert_values` would change other dates,
 #'  which can happen with date-times outside UTC. Use `Date` columns for daily or longer steps.
+#'  For steps within the day, convert the dates of the series and the values to UTC. Values in
+#'  another time zone than the series can be used by their clock time, with a warning.
 #'  `split_nested_timeseries()` does not use them and warns about any you pass.
 #'
 #' @return

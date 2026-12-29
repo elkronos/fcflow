@@ -35,6 +35,11 @@ test_that("skipping another month than the one asked for is an error", {
     # Behind UTC, with a time late in the day
     ends <- svt_time(svt_months - 1, "America/New_York", "20:00:00")
     svt_stops(ends[1:24], 4, .skip_values = ends[26])
+    # In UTC this date is midnight of the next month, but it is a date of the series
+    april <- lubridate::with_tz(ends[29], "UTC")
+    expect_equal(format(april), "2020-05-01")
+    svt_stops(ends[1:24], 7, .skip_values = april)
+    svt_stops(ends[1:28], 7, .skip_values = april)
 })
 
 test_that("a date-time that skips another month of a Date column is an error", {
@@ -64,6 +69,31 @@ test_that("skipping or inserting another hour is an error outside UTC", {
     hours <- svt_time("2024-01-01", "UTC") + 3600 * 0:59
     expect_equal(svt_new(hours[1:48], 3, .skip_values = hours[50]), hours[c(49, 51, 52)])
     expect_equal(svt_new(hours[1:48], 3, .insert_values = hours[50] + 60), sort(c(hours[49:50], hours[50] + 60)))
+})
+
+test_that("a time in UTC that is used by its clock time gives a warning", {
+    warned <- function(dates, h, ...) {
+        data <- tibble::tibble(id = "a", date = dates, value = 1)
+        expect_warning(new <- suppressMessages(future_frame_h(data["date"], h, ...))$date, class = "fc_skip_values_unclear")
+        expect_warning(out <- suppressMessages(extend_timeseries(data, id, date, h, ...)), "Series: a", class = "fc_skip_values_unclear")
+        expect_equal(out$date[is.na(out$value)], new)
+        new
+    }
+    hours <- svt_time("2024-01-01", "America/New_York") + 3600 * 0:59
+    # The same moment as 01:00 in New York, and 06:00 on the clock
+    skip  <- lubridate::with_tz(hours[50], "UTC")
+    expect_equal(warned(hours[1:48], 8, .skip_values = skip), hours[c(49:54, 56, 57)])
+    expect_equal(warned(hours[1:48], 4, .skip_values = skip), hours[49:52])
+    expect_equal(warned(hours[1:48], 8, .insert_values = skip + 1800), c(hours[49:55], hours[55] + 1800))
+    # 01:00 on the clock can be what was meant, so its dates are kept
+    clock <- lubridate::force_tz(hours[50], "UTC")
+    expect_equal(warned(hours[1:48], 3, .skip_values = clock), hours[c(49, 51, 52)])
+
+    # What the warning advises, and a value that is not in the future
+    utc <- lubridate::with_tz(hours, "UTC")
+    expect_no_warning(new <- svt_new(utc[1:48], 3, .skip_values = skip))
+    expect_equal(new, utc[c(49, 51, 52)])
+    expect_no_warning(svt_new(hours[1:48], 3, .skip_values = lubridate::with_tz(hours[5], "UTC")))
 })
 
 test_that("requests that are applied keep their dates", {
@@ -119,6 +149,16 @@ test_that("fc_forecast(h = ) stops with the same error", {
     )
     calibrated <- suppressMessages(fc_calibrate(table, data[13:24, ], quiet = TRUE))
     expect_error(suppressMessages(fc_forecast(calibrated, h = 3, .skip_values = dates[26])), class = svt_class)
+})
+
+test_that("fc_forecast(h = ) gives the warning", {
+    hours <- svt_time("2024-01-01", "America/New_York") + 3600 * 0:59
+    data  <- tibble::tibble(date = hours[1:48], value = as.numeric(1:48))
+    table <- fc_table(parsnip::fit(parsnip::set_engine(parsnip::linear_reg(), "lm"), value ~ date, data))
+    expect_warning(
+        suppressMessages(fc_forecast(table, h = 8, actual_data = data, .skip_values = lubridate::with_tz(hours[50], "UTC"))),
+        class = "fc_skip_values_unclear"
+    )
 })
 
 test_that("the dates before the recipe are checked when these are continued", {
