@@ -64,7 +64,19 @@ first. \code{FALSE} (the default) keeps the order of the data.}
 \item{...}{Arguments passed to \code{\link[timetk:future_frame]{timetk::future_frame()}} when you use \code{h}:
 \code{.inspect_weekdays}, \code{.inspect_months}, \code{.skip_values} and
 \code{.insert_values}. \code{fc_forecast()} ignores any other argument, and any
-argument when you do not use \code{h}, with a warning.}
+argument when you do not use \code{h}, with a warning. It stops with an error when
+\code{.skip_values} or \code{.insert_values} would change other dates, which can happen with
+date-times outside UTC. Use \code{Date} columns for daily or longer steps. For steps within
+the day, convert the dates of the series and the values to UTC. Values in another time
+zone than the series can be used by their clock time, with a warning. For monthly and
+longer steps, a value usually stands for its month or quarter, not for its day: a date
+inserted into a month or quarter that already has one is left out without a message,
+except when the step is two months. The values
+are dates of the data, before the recipe, also when the forecast shows another date that
+the recipe makes, such as \code{due = date + 30}. On a calibrated table, values that are only
+dates after the recipe can still be applied to those, with a warning. There is also a
+warning when a day is that of one date in the data and, after the recipe, of another.
+Then check which of the two the forecast leaves out.}
 
 \item{date_var}{The name of the date column of the rows, as a string. The models keep it.
 \code{NULL} (the default) keeps the choice made earlier, if any. See \code{\link[=fc_calibrate]{fc_calibrate()}}.}

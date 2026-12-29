@@ -31,6 +31,13 @@
 #' @param .length_train Optional. The number of rows in the training split. `NULL`
 #'  (default) uses all rows before the test split.
 #' @param ... For `extend_timeseries()`, more arguments for [timetk::future_frame()].
+#'  It stops with an error when `.skip_values` or `.insert_values` would change other dates,
+#'  which can happen with date-times outside UTC. Use `Date` columns for daily or longer steps.
+#'  For steps within the day, convert the dates of the series and the values to UTC. Values in
+#'  another time zone than the series can be used by their clock time, with a warning.
+#'  For monthly and longer steps, a value usually stands for its month or quarter, not for its
+#'  day: a date inserted into a month or quarter that already has one is left out, except when
+#'  the step is two months.
 #'  `split_nested_timeseries()` does not use them and warns about any you pass.
 #'
 #' @return
@@ -204,7 +211,8 @@ extend_timeseries <- function(.data, .id_var, .date_var, .length_future, ...) {
         # Not the rows of the series whose date is missing
         new <- at[-seq_len(length(known[[key]]))]
         if (length(new) == 0 && !edited) next
-        fixed       <- series_future_dates(idx, dates[new], dots)
+        horizon     <- if (edited) exact_horizon(idx, .length_future, dots)
+        fixed       <- series_future_dates(idx, dates[new], dots, horizon)
         dates[new]  <- fixed$dates
         status[key] <- fixed$status
     }
