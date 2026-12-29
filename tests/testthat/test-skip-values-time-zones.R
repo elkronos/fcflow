@@ -268,11 +268,14 @@ test_that("a recipe that floors the dates gets the dates of the data", {
     skip_if_not_installed("recipes")
     weeks <- as.Date("2023-01-04") + 7 * 0:59
     floor <- quote(lubridate::floor_date(date, "week", week_start = 1))
-    # Also the Monday that an earlier forecast shows. A Saturday is no date of either.
-    for (skip in list(weeks[50], weeks[50] - 2, c(weeks[50], weeks[51] + 3))) {
+    # A Saturday is no date of either
+    for (skip in list(weeks[50], c(weeks[50], weeks[51] + 3))) {
         expect_no_warning(new <- svt_recipe(weeks, 48, floor, 3, .skip_values = skip))
         expect_equal(as.Date(new), weeks[c(49, 51, 52)] - 2)
     }
+    # The Monday that an earlier forecast shows is no date of the data
+    expect_warning(new <- svt_recipe(weeks, 48, floor, 3, .skip_values = weeks[50] - 2), class = "fc_skip_values_unclear")
+    expect_equal(as.Date(new), weeks[c(49, 51, 52)] - 2)
     expect_no_warning(new <- svt_recipe(weeks, 48, floor, 3, .skip_values = as.Date("2023-12-16")))
     expect_equal(as.Date(new), weeks[49:51] - 2)
 
@@ -281,7 +284,9 @@ test_that("a recipe that floors the dates gets the dates of the data", {
         hours <- svt_time("2024-01-01", tz, "00:10:00") + 3600 * 0:59
         for (skip in list(hours[50], hours[50] - 600)) {
             if (tz == "UTC") {
-                expect_equal(svt_recipe(hours, 48, hour, 3, .skip_values = skip), hours[c(49, 51, 52)] - 600)
+                clear <- if (skip == hours[50]) expect_no_warning else expect_warning
+                clear(new <- svt_recipe(hours, 48, hour, 3, .skip_values = skip))
+                expect_equal(new, hours[c(49, 51, 52)] - 600)
             } else {
                 expect_error(svt_recipe(hours, 48, hour, 3, .skip_values = skip), class = svt_class)
             }
@@ -300,4 +305,46 @@ test_that("a recipe that moves the dates gets the inserted dates of the data", {
     # The dates after this recipe go back in time
     back <- quote(as.Date("2030-01-01") - as.numeric(date - as.Date("2018-01-01")))
     expect_error(svt_recipe(svt_months, 24, back, 3, .skip_values = svt_months[26]), class = svt_class)
+})
+
+test_that("values that are only dates after the recipe give a warning", {
+    skip_if_not_installed("workflows")
+    skip_if_not_installed("recipes")
+    weeks  <- as.Date("2023-01-04") + 7 * 0:59
+    monday <- weeks - 2
+    warns  <- function(dates, change, h, ..., want) {
+        expect_warning(new <- svt_recipe(dates, 48, change, h, ...), class = "fc_skip_values_unclear")
+        expect_equal(svt_days(new), svt_days(want))
+    }
+    floor <- quote(lubridate::floor_date(date, "week", week_start = 1))
+    # Also when it is the last date of a text horizon
+    warns(weeks, floor, "3 weeks", .skip_values = monday[51], want = monday[49:50])
+    expect_no_warning(new <- svt_recipe(weeks, 48, floor, "3 weeks", .skip_values = weeks[51]))
+    expect_equal(as.Date(new), monday[49:50])
+
+    # Days, for a recipe that turns date-times into days
+    days <- quote(as.Date(lubridate::floor_date(date, "week", week_start = 1)))
+    warns(svt_time(weeks, "UTC"), days, 3, .skip_values = monday[50], want = monday[c(49, 51, 52)])
+    expect_no_warning(new <- svt_recipe(svt_time(weeks, "UTC"), 48, days, 3, .skip_values = weeks[50]))
+    expect_equal(as.Date(new), monday[c(49, 51, 52)])
+})
+
+test_that("skipped dates outside the horizon work when a recipe turns dates into date-times", {
+    skip_if_not_installed("workflows")
+    skip_if_not_installed("recipes")
+    for (by in c("day", "week", "month")) {
+        dates <- seq(as.Date("2023-01-01"), by = by, length.out = 70)
+        for (new in c("date", "stamp")) {
+            make <- function(...) {
+                expect_no_warning(out <- svt_recipe(dates, 60, quote(as.POSIXct(date, tz = "UTC")), 4, ..., new = new))
+                svt_days(out)
+            }
+            # Before the horizon, after it, and in it
+            expect_equal(make(.skip_values = dates[3]), svt_days(dates[61:64]))
+            expect_equal(make(.skip_values = dates[69]), svt_days(dates[61:64]))
+            expect_equal(make(.skip_values = dates[c(3, 62)]), svt_days(dates[c(61, 63:65)]))
+            # A holiday that is no date of the series
+            if (by == "week") expect_equal(make(.skip_values = dates[62] + 1), svt_days(dates[61:64]))
+        }
+    }
 })

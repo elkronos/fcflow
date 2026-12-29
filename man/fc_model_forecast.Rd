@@ -51,7 +51,8 @@ zone than the series can be used by their clock time, with a warning. For monthl
 longer steps, a value stands for its month or quarter, not for its day: a date inserted
 into a month or quarter that already has one is left out without a message. The values
 are dates of the data, before the recipe, also when the forecast shows another date that
-the recipe makes, such as \code{due = date + 30}.}
+the recipe makes, such as \code{due = date + 30}. On a calibrated table, values that are only
+dates after the recipe can still be applied to those, with a warning.}
 }
 \value{
 A tibble with the columns \code{.key}, \code{.index} and \code{.value}.

@@ -51,7 +51,8 @@
 #'  longer steps, a value stands for its month or quarter, not for its day: a date inserted
 #'  into a month or quarter that already has one is left out without a message. The values
 #'  are dates of the data, before the recipe, also when the forecast shows another date that
-#'  the recipe makes, such as `due = date + 30`.
+#'  the recipe makes, such as `due = date + 30`. On a calibrated table, values that are only
+#'  dates after the recipe can still be applied to those, with a warning.
 #' @param date_var The name of the date column of the rows, as a string. The models keep it.
 #'  `NULL` (the default) keeps the choice made earlier, if any. See [fc_calibrate()].
 #'
@@ -1723,12 +1724,6 @@ extend_edited_dates <- function(extend, stored, blueprint, h, dots) {
     attempt   <- function(expr) {
         suppressWarnings(tryCatch(expr, error = function(e) NULL, fc_skip_values_unclear = function(w) NULL))
     }
-    # A text horizon can end earlier for the dates of the data than for those after the recipe
-    agree     <- function(x, y) {
-        n <- if (is.character(h)) min(length(x), length(y)) else max(length(x), length(y))
-        same_dates(utils::head(x, n), utils::head(y, n))
-    }
-
     unedited <- without_skips_or_inserts(dots)
     plain    <- attempt(from_cal(unedited))
     regular  <- shown(plain)
@@ -1740,20 +1735,49 @@ extend_edited_dates <- function(extend, stored, blueprint, h, dots) {
 
         # The regular dates of the data and of the calibration, also those after skipped ones
         longer <- if (is.numeric(h)) h + length(dots$.skip_values) else h
-        known  <- c(stored$dates, attempt(from_data(unedited, longer))[[1]])
+        later  <- attempt(from_data(unedited, longer))
+        known  <- c(stored$dates, later[[1]])
         attr(known, "tzone") <- attr(stored$dates, "tzone")
         others <- c(stored$seen, attempt(from_cal(unedited, longer))[[1]])
         values <- dots
-        for (name in intersect(c(".skip_values", ".insert_values"), names(dots))) {
+        edits  <- c(".skip_values", ".insert_values")
+        for (name in intersect(edits, names(dots))) {
             values[[name]] <- values_after_recipe(dots[[name]], known, others, stored$name, blueprint)
         }
         applied <- shown(attempt(from_cal(values)))
-        # The values can also be dates after the recipe, such as those of an earlier forecast
-        ignored <- !is.null(given) && agree(given, regular)
-        if (!is.null(applied) || ignored) {
+
+        # A text horizon can end earlier for the dates of the data than for those after the
+        # recipe, or later. Only the dates that both can have are compared.
+        in_both <- identity
+        if (is.character(h)) {
+            last    <- list(max(regular), max(shown(later) %||% regular))
+            in_both <- function(x) {
+                for (end in last) x <- x[do.call("<=", comparable_dates(x, end))]
+                x
+            }
+        }
+        agree <- function(x, y) same_dates(in_both(x), in_both(y))
+
+        if (!is.null(applied)) {
+            # The values can also be dates after the recipe, such as those of an earlier forecast
+            unclear <- if (!is.null(given)) {
+                !agree(given, applied)
+            } else {
+                !same_dates(applied, regular) &&
+                    any(vapply(dots[names(dots) %in% edits], fit_after_recipe, NA, known, others))
+            }
             data <- from_cal(values)
-            if (!is.null(given) && !ignored && !agree(given, applied)) warn_edits_after_recipe()
+            if (unclear) warn_edits_after_recipe()
             return(list(data = data, continues = TRUE))
+        }
+        if (!is.null(given) && agree(given, regular)) {
+            # The values are no future dates of the data. They can still be read as others of the
+            # calibration, which warns or stops. Other errors do not matter, such as for values
+            # of another class than the dates after the recipe: the data show the dates.
+            data <- tryCatch(from_cal(values), error = function(e) {
+                if (inherits(e, "fc_skip_values_misapplied")) rlang::cnd_signal(e)
+            })
+            if (!is.null(data)) return(list(data = data, continues = TRUE))
         }
     }
 
@@ -1773,16 +1797,11 @@ extend_edited_dates <- function(extend, stored, blueprint, h, dots) {
 # recipe would make it one: a holiday is not the first day of its week. So do values that
 # the recipe cannot read, such as months.
 values_after_recipe <- function(x, known, others, name, blueprint) {
-    dates <- posixlt_to_posixct(x)
-    dates <- sort(unique(dates[!is.na(dates)]))
-    if (is.character(dates) && all(grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", dates))) {
-        dates <- as.Date(dates, format = "%Y-%m-%d")
-    }
-    if (length(dates) == 0 || anyNA(dates) || !inherits(dates, c("Date", "POSIXct"))) return(x)
+    dates <- edited_values(x)
+    if (is.null(dates)) return(x)
 
     after <- function(dates) dates_after_recipe(tibble::tibble(!!name := dates), blueprint)
-    days  <- inherits(dates, "Date") && inherits(known, "POSIXct") && !anyDuplicated(clock_day(known))
-    at    <- if (days) match(dates, clock_day(known)) else match_dates(dates, known)
+    at    <- match_edited(dates, known)
     given <- dates[is.na(at)]
     out   <- list(if (!all(is.na(at))) after(known[at[!is.na(at)]]), if (length(given) > 0) after(given))
     if (length(out[[1]]) + length(out[[2]]) != length(dates)) return(x)
@@ -1795,9 +1814,31 @@ values_after_recipe <- function(x, known, others, name, blueprint) {
     if (is.null(out[[1]])) out[[2]] else if (is.null(out[[2]])) out[[1]] else c(out[[1]], out[[2]])
 }
 
+# The sorted dates among the skipped or inserted values `x`. NULL when they are not dates.
+edited_values <- function(x) {
+    dates <- posixlt_to_posixct(x)
+    dates <- sort(unique(dates[!is.na(dates)]))
+    if (is.character(dates) && all(grepl("^[0-9]{4}-[0-9]{2}-[0-9]{2}$", dates))) {
+        dates <- as.Date(dates, format = "%Y-%m-%d")
+    }
+    if (length(dates) > 0 && !anyNA(dates) && inherits(dates, c("Date", "POSIXct"))) dates
+}
+
+# match() for these values, where a day also stands for the only date-time on that day
+match_edited <- function(dates, known) {
+    days <- inherits(dates, "Date") && inherits(known, "POSIXct") && !anyDuplicated(clock_day(known))
+    if (days) match(dates, clock_day(known)) else match_dates(dates, known)
+}
+
+# TRUE when one of the values `x` is a date after the recipe, but not one of the data
+fit_after_recipe <- function(x, known, others) {
+    dates <- edited_values(x)
+    !is.null(dates) && any(is.na(match_edited(dates, known)) & !is.na(match_edited(dates, others)))
+}
+
 warn_edits_after_recipe <- function() {
     rlang::warn(c(
-        "`.skip_values` or `.insert_values` were compared with the dates after the recipe, and stand for other dates in the data.",
+        "`.skip_values` or `.insert_values` were compared with the dates after the recipe, and stand for other dates in the data, or for none.",
         i = "Check the dates of the forecast. To avoid this, give dates that the data has or would have, in the same class and time zone, or use `new_data`."
     ), class = "fc_skip_values_unclear")
 }
