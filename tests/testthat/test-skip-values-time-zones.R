@@ -454,75 +454,86 @@ test_that("a day that fits one date of the data and another after the recipe is 
     }
 })
 
-test_that("a day that a recipe moves to another day by its time zone gives a warning", {
+test_that("a holiday that is only a day after the recipe is skipped", {
     skip_if_not_installed("workflows")
     skip_if_not_installed("recipes")
-    for (tz in c("Asia/Tokyo", "Europe/Paris")) {
-        zoned <- rlang::expr(lubridate::with_tz(date, !!tz))
-        for (by in c("day", "month")) {
-            days  <- seq(as.Date("2020-01-01"), by = by, length.out = 60)
-            dates <- lubridate::with_tz(svt_time(days, tz), "UTC")
-            # Also the last known day, which the data have as the first day of the horizon, and
-            # the last day of the horizon, which they have later
-            for (i in if (by == "day") 48:51 else 49:51) {
-                expect_warning(svt_recipe(dates, 48, zoned, 3, .skip_values = days[i]), class = "fc_skip_values_unclear")
-            }
-            expect_no_warning(new <- svt_recipe(dates, 48, zoned, 3, .skip_values = days[20]))
-            expect_equal(svt_days(new), svt_days(days[49:51]), info = paste(tz, by))
+    work     <- as.Date("2023-06-05") + 0:240
+    work     <- work[!format(work, "%u") %in% c("6", "7")]
+    n        <- which(work == as.Date("2023-12-22"))
+    holidays <- as.Date(c("2023-07-04", "2023-11-23", "2023-12-25", "2024-01-01"))
+    for (zone in list(c("America/New_York", "20:00:00"), c("America/Los_Angeles", "18:00:00"))) {
+        # An evening in America is the next day in UTC
+        floor <- rlang::expr(lubridate::floor_date(lubridate::with_tz(date, !!zone[1]), "day"))
+        dates <- lubridate::with_tz(svt_time(work, zone[1], zone[2]), "UTC")
+        for (skipped in list(holidays[3], holidays)) {
+            new  <- suppressWarnings(svt_recipe(dates, n, floor, 7, .skip_values = skipped, .inspect_weekdays = TRUE))
+            left <- work[-seq_len(n)]
+            expect_equal(svt_days(new), svt_days(left[!left %in% skipped][1:7]), info = zone[1])
         }
-        work  <- seq(as.Date("2023-01-02"), by = "day", length.out = 120)
-        work  <- work[!format(work, "%u") %in% c("6", "7")]
-        dates <- lubridate::with_tz(svt_time(work, tz), "UTC")
-        expect_warning(
-            svt_recipe(dates, 65, zoned, 5, .insert_values = as.Date("2023-04-08"), .inspect_weekdays = TRUE),
-            class = "fc_skip_values_unclear"
-        )
+        weeks <- as.Date("2022-08-29") + 7 * 0:90
+        dates <- lubridate::with_tz(svt_time(weeks, zone[1], zone[2]), "UTC")
+        new   <- suppressWarnings(svt_recipe(dates, 69, floor, 3, .skip_values = weeks[70]))
+        expect_equal(svt_days(new), svt_days(weeks[71:73]), info = zone[1])
     }
-    # West of UTC the day is the same
-    days  <- as.Date("2020-01-01") + 0:59
-    dates <- lubridate::with_tz(svt_time(days, "America/New_York"), "UTC")
-    zoned <- quote(lubridate::with_tz(date, "America/New_York"))
-    expect_no_warning(new <- svt_recipe(dates, 48, zoned, 3, .skip_values = days[50]))
-    expect_equal(svt_days(new), svt_days(days[c(49, 51, 52)]))
 })
 
-test_that("the warning on moved days finds holidays in a row, and leaves out days that are clear", {
+test_that("a day of the data that the recipe moves is skipped without a warning", {
     skip_if_not_installed("workflows")
     skip_if_not_installed("recipes")
-    work  <- as.Date("2023-08-07") + 0:200
-    work  <- work[!format(work, "%u") %in% c("6", "7")]
-    n     <- which(work == as.Date("2023-12-22"))
-    zoned <- quote(lubridate::with_tz(date, "Europe/Paris"))
-    dates <- lubridate::with_tz(svt_time(work, "Europe/Paris"), "UTC")
-    # The Sunday is the Monday before the recipe
-    expect_warning(
-        svt_recipe(dates, n, zoned, 5, .skip_values = as.Date(c("2023-12-24", "2023-12-25")), .inspect_weekdays = TRUE),
-        class = "fc_skip_values_unclear"
-    )
-    # At noon the day is the same. The last known day is no future one
-    noon  <- lubridate::with_tz(svt_time(work, "Europe/Paris", "12:00:00"), "UTC")
-    floor <- quote(lubridate::floor_date(lubridate::with_tz(date, "Europe/Paris"), "day"))
-    expect_no_warning(
-        # timetk also warns about the few dates
-        withCallingHandlers(
-            new <- svt_recipe(noon, n, floor, 5, .skip_values = work[c(20, n)], .inspect_weekdays = TRUE),
-            warning = function(w) if (!inherits(w, "fc_skip_values_unclear")) invokeRestart("muffleWarning")
-        )
-    )
-    expect_equal(svt_days(new), svt_days(work[n + 1:5]))
-    # A day stands for its month
-    months <- seq(as.Date("2019-01-01"), by = "month", length.out = 60)
-    dates  <- lubridate::with_tz(svt_time(months, "Europe/Paris"), "UTC")
-    expect_warning(svt_recipe(dates, 48, zoned, 3, .skip_values = months[50] + 14), class = "fc_skip_values_unclear")
-    dates  <- lubridate::with_tz(svt_time(months + 14, "Europe/Paris"), "UTC")
-    expect_no_warning(new <- svt_recipe(dates, 48, zoned, 3, .skip_values = months[50] + 14))
-    expect_equal(svt_days(new), svt_days(months[c(49, 51, 52)] + 14))
-    # The data has the day, and only the forecast shows another
-    utc <- quote(lubridate::with_tz(date, "UTC"))
+    utc   <- quote(lubridate::with_tz(date, "UTC"))
+    local <- quote(as.Date(date, tz = "America/New_York"))
     for (by in c("week", "month", "quarter")) {
         days  <- seq(as.Date("2010-01-01"), by = by, length.out = 60)
         dates <- svt_time(days, "Europe/Paris")
         expect_no_warning(new <- svt_recipe(dates, 48, utc, 3, .skip_values = days[50]))
         expect_equal(svt_days(lubridate::with_tz(new, "Europe/Paris")), svt_days(days[c(49, 51, 52)]), info = by)
     }
+    # The 2nd in UTC
+    months <- seq(as.Date("2017-01-01"), by = "month", length.out = 60)
+    dates  <- lubridate::with_tz(svt_time(months, "America/New_York", "20:00:00"), "UTC")
+    expect_no_warning(new <- svt_recipe(dates, 48, local, 3, .skip_values = months[50] + 1))
+    expect_equal(svt_days(new), svt_days(months[c(49, 51, 52)]))
+})
+
+test_that("hours of the past in another time zone do not stop an hourly series in UTC", {
+
+    date <- seq(as.POSIXct("2024-05-01 00:00", tz = "UTC"), as.POSIXct("2024-05-13 07:00", tz = "UTC"), by = "hour")
+    data <- dplyr::tibble(id = "a", date = date, value = sin(seq_along(date) / 4))
+    last <- max(date)
+    rows <- function(values) {
+        new <- extend_timeseries(data, id, date, 12, .skip_values = values)
+        as.numeric(new$date[is.na(new$value)] - last, units = "hours")
+    }
+
+    # 15:00 to 18:00 in Tokyo is 06:00 to 09:00 in UTC: two hours of the data and two after it
+    down <- as.POSIXct(paste("2024-05-13", c("15:00", "16:00", "17:00", "18:00")), tz = "Asia/Tokyo")
+    expect_no_warning(expect_equal(rows(down), 3:14))
+
+    # Only hours of the data
+    past <- as.POSIXct(paste("2024-05-13", c("08:00", "09:00")), tz = "Europe/Paris")
+    expect_no_warning(expect_equal(rows(past), 1:12))
+
+    fit <- fc_table(parsnip::fit(parsnip::set_engine(parsnip::linear_reg(), "lm"), value ~ date, data))
+    cal <- fc_calibrate(fit, utils::tail(data, 24), quiet = TRUE)
+    out <- fc_forecast(cal, h = 12, .skip_values = down)
+    out <- out$.index[out$.key == "prediction"]
+    expect_equal(as.numeric(out - last, units = "hours"), 3:14)
+})
+
+test_that("skipped hours between two rows do not stop a series in UTC", {
+
+    # Every two hours, and a list of local hours of which every second one is no row
+    rows <- function(by, last, values) {
+        date <- seq(as.POSIXct(last, tz = "UTC"), by = paste0("-", by, " hours"), length.out = 60)
+        data <- dplyr::tibble(id = "a", date = rev(date), value = seq_along(date))
+        new  <- extend_timeseries(data, id, date, 4, .skip_values = values)
+        as.numeric(new$date[is.na(new$value)] - max(date), units = "hours")
+    }
+
+    paris <- as.POSIXct(paste("2024-01-15", c("13:00", "14:00", "15:00", "16:00")), tz = "Europe/Paris")
+    expect_no_warning(expect_equal(rows(2, "2024-01-15 10:00", paris), c(6, 8, 10, 12)))
+
+    # 08:00 to 12:00 in Chicago is 14:00 to 18:00 in UTC, and only 16:00 is a row
+    chicago <- as.POSIXct(paste("2024-01-15", c("08:00", "09:00", "10:00", "11:00", "12:00")), tz = "America/Chicago")
+    expect_no_warning(expect_equal(rows(4, "2024-01-15 04:00", chicago), c(4, 8, 16, 20)))
 })
