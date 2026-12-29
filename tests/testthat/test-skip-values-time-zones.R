@@ -485,3 +485,36 @@ test_that("a day that a recipe moves to another day by its time zone gives a war
     expect_no_warning(new <- svt_recipe(dates, 48, zoned, 3, .skip_values = days[50]))
     expect_equal(svt_days(new), svt_days(days[c(49, 51, 52)]))
 })
+
+test_that("the warning on moved days finds holidays in a row, and leaves out days that are clear", {
+    skip_if_not_installed("workflows")
+    skip_if_not_installed("recipes")
+    work  <- as.Date("2023-08-07") + 0:200
+    work  <- work[!format(work, "%u") %in% c("6", "7")]
+    n     <- which(work == as.Date("2023-12-22"))
+    zoned <- quote(lubridate::with_tz(date, "Europe/Paris"))
+    dates <- lubridate::with_tz(svt_time(work, "Europe/Paris"), "UTC")
+    # The Sunday is the Monday before the recipe
+    expect_warning(
+        svt_recipe(dates, n, zoned, 5, .skip_values = as.Date(c("2023-12-24", "2023-12-25")), .inspect_weekdays = TRUE),
+        class = "fc_skip_values_unclear"
+    )
+    # At noon the day is the same. The last known day is no future one
+    noon  <- lubridate::with_tz(svt_time(work, "Europe/Paris", "12:00:00"), "UTC")
+    floor <- quote(lubridate::floor_date(lubridate::with_tz(date, "Europe/Paris"), "day"))
+    expect_no_warning(
+        # timetk also warns about the few dates
+        withCallingHandlers(
+            new <- svt_recipe(noon, n, floor, 5, .skip_values = work[c(20, n)], .inspect_weekdays = TRUE),
+            warning = function(w) if (!inherits(w, "fc_skip_values_unclear")) invokeRestart("muffleWarning")
+        )
+    )
+    expect_equal(svt_days(new), svt_days(work[n + 1:5]))
+    # A day stands for its month
+    months <- seq(as.Date("2019-01-01"), by = "month", length.out = 60)
+    dates  <- lubridate::with_tz(svt_time(months, "Europe/Paris"), "UTC")
+    expect_warning(svt_recipe(dates, 48, zoned, 3, .skip_values = months[50] + 14), class = "fc_skip_values_unclear")
+    dates  <- lubridate::with_tz(svt_time(months + 14, "Europe/Paris"), "UTC")
+    expect_no_warning(new <- svt_recipe(dates, 48, zoned, 3, .skip_values = months[50] + 14))
+    expect_equal(svt_days(new), svt_days(months[c(49, 51, 52)] + 14))
+})

@@ -1889,15 +1889,16 @@ warn_edits_after_recipe <- function() {
 }
 
 # A recipe can give the dates of the data another day by their time zone: 15:00 UTC is the
-# next day in Tokyo. This warns when the future dates `new_data` then still show a day that
-# `dots` skips, when they lack one that it inserts, or when the last known day was read as
-# the first future one. Days are values without a time.
-warn_days_moved <- function(new_data, calibration_data, actual_data, blueprint, dots) {
+# next day in Tokyo. A day in `dots`, a value without a time, was then used as one of the
+# data. This warns when the future dates `new_data` lack a date that shows as another day
+# than the skipped one, still show a skipped day, or lack an inserted one. `extend` makes the
+# dates for a horizon, here without these values.
+warn_days_moved <- function(new_data, extend, blueprint, h, dots) {
     days_of <- function(name) {
         dates <- edited_values(dots[[name]])
         if (inherits(dates, "Date")) dates
     }
-    skipped <- days_of(".skip_values")
+    skipped <- days_of(".skip_values") %||% as.Date(character())
     added   <- days_of(".insert_values")
     name    <- timetk::tk_get_timeseries_variables(new_data)[1]
     if (length(skipped) + length(added) == 0 || is.na(name) || !inherits(new_data[[name]], "POSIXct")) return(invisible())
@@ -1908,16 +1909,22 @@ warn_days_moved <- function(new_data, calibration_data, actual_data, blueprint, 
     shown <- clock_day(shown)
     if (all(shown == data) || any(abs(shown - data) > 1)) return(invisible())
 
-    # The last known date, with its day before and after the recipe
-    known <- if (is.data.frame(calibration_data)) calibration_data[[1]] else actual_data[[name]]
-    past  <- FALSE
-    if (inherits(known, "POSIXct") && !all(is.na(known))) {
-        last  <- new_data[1, ]
-        last[[name]] <- max(known, na.rm = TRUE)
-        after <- dates_after_recipe(last, blueprint)
-        past  <- length(after) == 1 && any(skipped > clock_day(last[[name]]) & skipped <= clock_day(after))
+    longer <- if (is.numeric(h)) h + length(dots$.skip_values) else h
+    plain  <- if (length(skipped) > 0) suppressWarnings(tryCatch(
+        rlang::inject(extend(longer, !!!without_skips_or_inserts(dots))),
+        error = function(e) NULL
+    ))
+    before <- plain[[name]]
+    after  <- dates_after_recipe(plain, blueprint)
+    # A skipped day stands for its month when the steps are a month or longer
+    period <- if (length(before) > 1 && all(diff(clock_day(sort(before))) >= 28)) {
+        function(days) format(days, "%Y-%m")
+    } else format
+    moved  <- if (length(before) > 0 && length(before) == length(after)) {
+        before <- period(clock_day(sort(before)))
+        before[before != period(clock_day(after))]
     }
-    if (past || any(skipped %in% shown) || any(added > shown[1] & added < max(shown) & !added %in% shown)) {
+    if (any(period(skipped) %in% c(moved, period(shown))) || any(added > shown[1] & added < max(shown) & !added %in% shown)) {
         rlang::warn(c(
             "A day in `.skip_values` or `.insert_values` was used as a day of the data, before the recipe. The recipe gives that date another day.",
             i = "Check the dates of the forecast. To avoid this, use a `Date` column for days."
@@ -2977,8 +2984,9 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
         given <- if (!is.null(stored) && !edited) extend_data_dates(new_data, stored, mld$blueprint, h, ...)
         if (!is.null(given)) new_data <- given
         if (!is.null(given) || (edited && !edited_dates$continues)) calib_provided <- FALSE
-        if (skips_or_inserts(list(...))) {
-            warn_days_moved(new_data, calibration_data, actual_data, mld$blueprint, list(...))
+        # extend_edited_dates() warns itself for the dates after the recipe
+        if (skips_or_inserts(list(...)) && !(edited && edited_dates$continues)) {
+            warn_days_moved(new_data, extend, mld$blueprint, h, list(...))
         }
     }
 
