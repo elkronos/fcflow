@@ -76,7 +76,7 @@ calibrate_dots <- function(dots, fn, calibrates, used = c("id", "date_var"),
         used = if (calibrates) used else character(),
         info = c(i = paste0(
             when, ", {.arg ...} passes ", used_text, " to {.fn fc_calibrate}. ",
-            "Otherwise it is not used."
+            if (length(used) > 1) "Otherwise they are not used." else "Otherwise it is not used."
         )),
         call = call
     )

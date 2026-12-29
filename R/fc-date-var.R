@@ -359,8 +359,10 @@ day_text <- function(x) {
     if (inherits(x, "POSIXt")) format(x, "%Y-%m-%d") else as.character(as.Date(x))
 }
 
-# The guess that a date column of the data is not the date of the series, NULL without one:
-# its dates have no regular step, while those of another date column that the recipe got do.
+# The guess that a date column of the data is not the date of the series, NULL without one.
+# It takes two signs. The dates have no regular step while those of another date column that
+# the recipe got do. And the rows do not follow these dates, but do follow the other ones: an
+# irregular series is in the order of its dates as well.
 # Judged on the data of the recipe, or `data` when it has too few rows.
 unlikely_date <- function(object, data) {
 
@@ -379,12 +381,62 @@ unlikely_date <- function(object, data) {
     if (!is.data.frame(rows) || nrow(rows) < 10 || !all(dates %in% date_columns(rows))) rows <- data
     if (nrow(rows) < 10 || is_regular_date(rows[[used]])) return(NULL)
 
-    for (other in setdiff(dates, used)) {
-        if (is_regular_date(rows[[other]]) && !follows_date(rows[[other]], rows[[used]])) {
+    others <- purrr::keep(setdiff(dates, used), function(other) {
+        is_regular_date(rows[[other]]) && !follows_date(rows[[other]], rows[[used]])
+    })
+    if (length(others) == 0) return(NULL)
+
+    groups <- row_groupings(dplyr::ungroup(rows))
+    for (other in others) {
+        if (rows_follow_other(rows[[used]], rows[[other]], groups)) {
             return(list(kind = "irregular", used = used, other = other, source = NA_character_))
         }
     }
     NULL
+}
+
+# The ways to split rows into series, as group numbers: all rows together, by each column
+# that repeats its values, and by all such text and factor columns together. The columns with
+# the ids are not known here.
+row_groupings <- function(rows) {
+    keep   <- setdiff(names(rows)[purrr::map_lgl(rows, function(x) is.atomic(x) && is.null(dim(x)))], date_columns(rows))
+    groups <- purrr::map(rows[keep], function(x) match(x, unique(x)))
+    groups <- purrr::keep(groups, function(g) max(g) <= nrow(rows) / 2)
+    labels <- groups[purrr::map_lgl(rows[names(groups)], function(x) is.character(x) || is.factor(x))]
+    if (length(labels) > 1) {
+        all_labels <- do.call(paste, labels)
+        groups     <- c(groups, list(match(all_labels, unique(all_labels))))
+    }
+    c(list(rep(1L, nrow(rows))), unname(groups))
+}
+
+# TRUE when the rows of each series go through the dates `other` in order, while `used` is
+# the same for a whole series, such as a launch date, or in no order. Any split into series
+# in which `used` can be the date counts for it.
+rows_follow_other <- function(used, other, groups) {
+
+    # The steps from row to row within the series, NULL for a split into too small groups
+    steps_of <- function(date) {
+        date <- as_days(date)
+        purrr::map(groups, function(g) {
+            rows  <- order(g)
+            steps <- diff(date[rows])[diff(g[rows]) == 0]
+            steps <- steps[!is.na(steps)]
+            if (length(steps) > 0 && length(steps) >= length(date) / 2) steps
+        })
+    }
+    # The share of the steps in the most common direction. Newest rows can come first.
+    one_way <- function(steps) if (length(steps) == 0) 0 else max(mean(steps > 0), mean(steps < 0))
+
+    used  <- steps_of(used)
+    if (any(purrr::map_dbl(used, one_way) >= 0.9)) return(FALSE)
+    other <- purrr::map_dbl(steps_of(other), one_way) >= 0.9
+    if (!any(other)) return(FALSE)
+
+    constant <- purrr::map_lgl(used, function(steps) !is.null(steps) && all(steps == 0))
+    if (any(constant & other)) return(TRUE)
+    # Rows sorted by date repeat a date for each series
+    all(purrr::map_dbl(used, function(steps) one_way(steps[steps != 0])) < 0.8)
 }
 
 # Dates in days
@@ -439,7 +491,7 @@ warn_date_guesses <- function(log) {
         } else {
             paste0(
                 models, ": the predictions get the date `", x$used, "`, which has no regular time step. The dates in `",
-                x$other, "` do."
+                x$other, "` have one, and the rows follow them."
             )
         }
     })

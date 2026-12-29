@@ -167,3 +167,62 @@ test_that("ordinary series and panels give no warning", {
     panel$date <- rep(as.Date("2020-01-01") + 0:39, each = 2)
     expect_silent_date(dg_fit(value ~ date + id, data = panel), panel, id = "id")
 })
+
+test_that("an irregular date that is used gives no warning for a second, regular date", {
+    set.seed(4)
+    irregular <- as.Date("2020-01-01") + cumsum(sample(1:9, 80, TRUE))
+    dat       <- dplyr::mutate(dg_data, date = irregular, loaded = as.Date("2023-01-01") + 0:79)
+    id_role   <- function(rec) update_role(rec, loaded, new_role = "ID")
+    removed   <- function(rec) step_rm(rec, loaded)
+    newest    <- function(data) dplyr::arrange(data, dplyr::desc(date))
+    for (steps in list(identity, id_role, removed)) {
+        expect_silent_date(dg_fit(value ~ date + loaded, steps, dat), dat)
+        fit <- dg_fit(value ~ date + loaded, steps, newest(dat))
+        expect_length(guesses(fc_calibrate(fc_table(fit), newest(dat)[51:60, ])), 0)
+    }
+
+    # The same dates in all series, with one launch date for each series
+    days  <- as.Date("2020-01-01") + 0:300
+    days  <- days[lubridate::wday(days) %in% c(2, 4, 6)]
+    panel <- function(n_series, n_dates) {
+        tidyr::expand_grid(series = seq_len(n_series), date = days[seq_len(n_dates)]) %>%
+            dplyr::mutate(
+                store  = factor(paste0("s", series)),
+                launch = seq(as.Date("2015-01-01"), by = "month", length.out = n_series)[series],
+                value  = series + seq_along(date) + rnorm(dplyr::n())
+            ) %>%
+            dplyr::select(-series)
+    }
+    launch_id <- function(rec) update_role(rec, launch, new_role = "ID")
+    launch_rm <- function(rec) step_rm(rec, launch)
+    for (dat in list(panel(6, 60), panel(30, 4))) {
+        for (dat in list(dat, dplyr::arrange(dat, date), dplyr::arrange(dat, launch, dplyr::desc(date)))) {
+            for (steps in list(identity, launch_id, launch_rm)) {
+                fit <- workflows::workflow() %>%
+                    workflows::add_recipe(steps(recipe(value ~ ., dat))) %>%
+                    workflows::add_model(dg_lm) %>%
+                    parsnip::fit(dat)
+                expect_length(guesses(fc_calibrate(fc_table(fit), dat, id = "store")), 0)
+                expect_length(guesses(suppressWarnings(fc_forecast(fc_table(fit), new_data = dat, actual_data = dat))), 0)
+            }
+        }
+    }
+})
+
+test_that("a launch date that is used gives a warning when the recipe removes the real date", {
+    panel <- tidyr::expand_grid(store = c("a", "b", "c", "d", "e"), date = as.Date("2020-01-01") + 0:29) %>%
+        dplyr::mutate(
+            launch = as.Date("2019-01-01") + c(0, 31, 200, 210, 340)[match(store, unique(store))],
+            value  = seq_along(date) + rnorm(150)
+        )
+    for (dat in list(panel, dplyr::arrange(panel, date), dplyr::filter(panel, store == "a"))) {
+        fit <- workflows::workflow() %>%
+            workflows::add_recipe(recipe(value ~ date + launch + store, dat) %>%
+                step_mutate(trend = as.numeric(date)) %>% step_rm(date, store)) %>%
+            workflows::add_model(dg_lm) %>%
+            parsnip::fit(dat)
+        msg <- guesses(fc_calibrate(fc_table(fit), dat))
+        expect_length(msg, 1)
+        expect_match(msg, "`launch`, which has no regular time step", fixed = TRUE)
+    }
+})

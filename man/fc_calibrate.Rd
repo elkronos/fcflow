@@ -131,7 +131,8 @@ date made from text.
 \code{date_var} does not change what the model predicts for given data. With \code{h},
 \code{\link[=fc_forecast]{fc_forecast()}} extends the dates of this column. Each model keeps the name, also when you
 save, combine or refit it. Give \code{date_var} again to replace it. If you change it after the
-calibration, calibrate again.
+calibration, calibrate again. A model that \code{\link[=update_fc_model]{update_fc_model()}} puts in its place does not
+get the name.
 
 A forecast has one set of actual rows for all models. They get the dates of the first model.
 }
@@ -188,7 +189,7 @@ calibration_tbl \%>\%
 # This recipe makes a second date and removes the first one. Without `date_var`, the
 # forecast would show the dates in `due`.
 recipe_due <- recipes::recipe(value ~ date, training(splits)) \%>\%
-    recipes::step_mutate(due = date + 30, trend = as.numeric(date)) \%>\%
+    recipes::step_mutate(due = date + 30) \%>\%
     recipes::step_rm(date)
 
 workflows::workflow() \%>\%
