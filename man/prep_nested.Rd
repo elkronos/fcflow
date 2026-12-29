@@ -42,7 +42,7 @@ For steps within the day, convert the dates of the series and the values to UTC.
 another time zone than the series can be used by their clock time, with a warning.
 For monthly and longer steps, a value usually stands for its month or quarter, not for its
 day: a date inserted into a month or quarter that already has one is left out, except when
-the step is two months.
+the step is two months or the dates are ends of quarters.
 \code{split_nested_timeseries()} does not use them and warns about any you pass.}
 
 \item{.length_actual}{Optional. Keeps only this number of the most recent rows in
