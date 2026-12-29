@@ -302,7 +302,7 @@ nested_fit_id <- function(x, d, id, id_text, model_list, metric_set,
 
     } else {
 
-        safe_fit   <- purrr::safely(fc_model_refit, otherwise = NULL, quiet = TRUE)
+        safe_fit   <- purrr::safely(refit_named, otherwise = NULL, quiet = TRUE)
         train_data <- dplyr::slice(d, .env$x$idx_train)
 
         fitted <- purrr::map(model_ids, function(i) {

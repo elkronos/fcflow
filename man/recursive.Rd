@@ -54,7 +54,8 @@ missing predictors (for example xgboost) return predictions without a warning.}
 \item{...}{Not used.}
 
 \item{date_var}{The name of the date column of the rows, as a string. The models keep it.
-\code{NULL} (the default) keeps the choice made earlier, if any. See \code{\link[=fc_calibrate]{fc_calibrate()}}.}
+It also tells the order of the rows, from which the lags are computed. \code{NULL} (the default)
+keeps the choice made earlier, if any. See \code{\link[=fc_calibrate]{fc_calibrate()}}.}
 }
 \value{
 The model with the added class \code{recursive}, or \code{recursive_panel} if you give an

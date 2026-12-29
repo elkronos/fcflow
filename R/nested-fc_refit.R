@@ -222,7 +222,7 @@ nested_refit_id <- function(x, d, f, id, id_text, conf_interval, conf_method, ve
         unname(model_names[as.character(model_ids)])
     }
 
-    safe_fit <- purrr::safely(fc_model_refit, otherwise = NULL, quiet = TRUE)
+    safe_fit <- purrr::safely(refit_named, otherwise = NULL, quiet = TRUE)
 
     if (length(model_list) == 0) {
         log$add(NA_integer_, NA_character_, "fit", "There are no models to refit for this id.")

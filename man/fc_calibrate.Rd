@@ -117,8 +117,9 @@ whole-number columns of the refit data).
 Each row of a calibration or forecast has a date. Without \code{date_var}, predicted rows get
 the first date column after the recipe, and actual rows a date column of the data. These
 can differ when the data has several date columns, or when the recipe makes a new date and
-removes the old one. \code{fc_calibrate()} and \code{fc_forecast()} warn about such models when they
-notice it.
+removes the old one. \code{fc_calibrate()} and \code{fc_forecast()} warn when the recipe made the date
+and it differs from that of the actual rows. They do not warn when the predicted rows get an
+unrelated date column of the data, such as a load date.
 
 \code{date_var} names the column to use for all rows:
 \itemize{

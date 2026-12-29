@@ -37,7 +37,8 @@
 #' for those rows, and for later rows that depend on them, with a warning. Models that accept
 #' missing predictors (for example xgboost) return predictions without a warning.
 #' @param date_var The name of the date column of the rows, as a string. The models keep it.
-#'  `NULL` (the default) keeps the choice made earlier, if any. See [fc_calibrate()].
+#'  It also tells the order of the rows, from which the lags are computed. `NULL` (the default)
+#'  keeps the choice made earlier, if any. See [fc_calibrate()].
 #'
 #' @return The model with the added class `recursive`, or `recursive_panel` if you give an
 #'  `id`.

@@ -117,22 +117,23 @@ named_index_name <- function(object, data) {
     dates <- date_columns(data)
     if (named %in% dates) return(named)
     source <- built_from(object, named, data)
-    if (source %in% dates) source else named
+    if (any(source %in% dates)) source else named
 }
 
-# The date column that the recipe computes the date `name` from, NA for none: `name`
-# changes when this column does
+# The date column that the recipe computes the date `name` from: `name` changes when this
+# column does. NA when it comes from no date column, such as from text, and character(0)
+# when the recipe does not make it.
 built_from <- function(object, name, data = NULL) {
 
     blueprint <- if (inherits(object, "workflow")) stored_blueprint(object)
-    if (!inherits(blueprint$recipe, "recipe")) return(NA_character_)
+    if (!inherits(blueprint$recipe, "recipe")) return(character())
 
     rows <- recipe_template(object)
     if (!is.data.frame(rows) || nrow(rows) == 0) rows <- data
-    if (!is.data.frame(rows)) return(NA_character_)
+    if (!is.data.frame(rows)) return(character())
     rows   <- posixlt_to_posixct(utils::head(dplyr::ungroup(rows), 50))
     before <- built_dates(forge_again(rows, blueprint), name)
-    if (is.null(before)) return(NA_character_)
+    if (is.null(before)) return(character())
 
     for (col in intersect(date_columns(rows), blueprint$recipe$var_info$variable)) {
         moved        <- rows
@@ -140,6 +141,20 @@ built_from <- function(object, name, data = NULL) {
         if (!identical(built_dates(forge_again(moved, blueprint), name), before)) return(col)
     }
     NA_character_
+}
+
+# The dates of `data` before the recipe that tell training rows from later ones, NULL when
+# the data has none. For a named date that the recipe builds, these are the dates that it is
+# computed from. Without such dates, an unrelated date column does not take their place.
+dates_before_model <- function(object, data) {
+    named <- named_date(object)
+    if (!is.null(named) && !named %in% date_columns(data)) {
+        source <- built_from(object, named, data)
+        if (length(source) == 1) {
+            return(if (source %in% date_columns(data)) posixlt_to_posixct(data[[source]]))
+        }
+    }
+    posixlt_to_posixct(model_own_index(object, data))
 }
 
 # The named dates of the rows that the recipe returned (`forged`) for `data`, NULL when they
@@ -203,6 +218,9 @@ named_calibration <- function(object, cal, raw = FALSE, h = NULL, call = rlang::
     named <- named_date(object)
     if (is.null(named) || !is.data.frame(cal)) return(cal)
     name  <- names(cal)[1]
+
+    # A date that the recipe builds from text, for example
+    if (!is.null(h) && name == named && anyNA(built_from(object, named))) abort_no_dates_to_extend(named, call)
 
     if (identical(attr(cal, "fc_date_var", exact = TRUE), named)) {
         if (raw || name == named) return(cal)
@@ -286,18 +304,21 @@ abort_no_dates_to_extend <- function(named, call = rlang::caller_env()) {
 # WARNING ABOUT A GUESSED DATE ----
 #
 # Without `date_var`, the date after the recipe can be another one than that of the actual
-# rows, or one that is not the date of the series. A model whose recipe created its date
-# tells this with a condition of class "fc_date_guess" where its data is processed anyway.
-# The calling function collects these for all models, and warns once.
+# rows. A model whose recipe created its date tells this with a condition of class
+# "fc_date_guess" where its data is processed anyway. The calling function collects these for
+# all models, and warns once.
+#
+# There is no warning when the predictions get an unrelated date column of the data. A load
+# date and the real date of an irregular series or a panel can look the same, so a rule for
+# this also warned about models with the right date.
 
 # A log of guesses. `watch()` evaluates an expression for a model and notes its conditions.
 date_guess_log <- function() {
     found <- list()
     add   <- function(model_id, guess) {
-        if (!is.null(guess)) found[[length(found) + 1]] <<- c(list(model_id = model_id), guess[c("kind", "used", "other", "source")])
+        found[[length(found) + 1]] <<- c(list(model_id = model_id), guess[c("used", "other", "source")])
     }
     list(
-        add   = add,
         get   = function() unique(found),
         watch = function(model_id, expr) {
             withCallingHandlers(expr, fc_date_guess = function(cnd) add(model_id, cnd))
@@ -331,7 +352,7 @@ created_date <- function(object, data, predictors, row_map) {
         same_row_dates(shown, given[row_map])
     }
     if (same) return(NULL)
-    list(kind = "created", used = used, other = other, source = built_from(object, used, data))
+    list(used = used, other = other, source = built_from(object, used, data)[1])
 }
 
 # TRUE when two dates of the same rows mean the same: equal, the same clock time in another
@@ -359,141 +380,20 @@ day_text <- function(x) {
     if (inherits(x, "POSIXt")) format(x, "%Y-%m-%d") else as.character(as.Date(x))
 }
 
-# The guess that a date column of the data is not the date of the series, NULL without one.
-# It takes two signs. The dates have no regular step while those of another date column that
-# the recipe got do. And the rows do not follow these dates, but do follow the other ones: an
-# irregular series is in the order of its dates as well.
-# Judged on the data of the recipe, or `data` when it has too few rows.
-unlikely_date <- function(object, data) {
-
-    if (!inherits(object, "workflow") || !is.null(named_date(object)) || !is.data.frame(data)) return(NULL)
-    mold    <- get_workflow_mold(object)
-    data    <- posixlt_to_posixct(dplyr::ungroup(data))
-    inputs  <- c(names(mold$blueprint$ptypes$predictors), mold$blueprint$recipe$var_info$variable)
-    dates   <- intersect(date_columns(data), inputs)
-    if (length(dates) < 2) return(NULL)
-
-    used <- row_date_name(mold$predictors)
-    used <- if (is.na(used)) model_index_name(object, data) else date_origins(used, mold$blueprint)
-    if (!used %in% dates) return(NULL)
-
-    rows <- posixlt_to_posixct(recipe_template(object))
-    if (!is.data.frame(rows) || nrow(rows) < 10 || !all(dates %in% date_columns(rows))) rows <- data
-    if (nrow(rows) < 10 || is_regular_date(rows[[used]])) return(NULL)
-
-    others <- purrr::keep(setdiff(dates, used), function(other) {
-        is_regular_date(rows[[other]]) && !follows_date(rows[[other]], rows[[used]])
-    })
-    if (length(others) == 0) return(NULL)
-
-    groups <- row_groupings(dplyr::ungroup(rows))
-    for (other in others) {
-        if (rows_follow_other(rows[[used]], rows[[other]], groups)) {
-            return(list(kind = "irregular", used = used, other = other, source = NA_character_))
-        }
-    }
-    NULL
-}
-
-# The ways to split rows into series, as group numbers: all rows together, by each column
-# that repeats its values, and by all such text and factor columns together. The columns with
-# the ids are not known here.
-row_groupings <- function(rows) {
-    keep   <- setdiff(names(rows)[purrr::map_lgl(rows, function(x) is.atomic(x) && is.null(dim(x)))], date_columns(rows))
-    groups <- purrr::map(rows[keep], function(x) match(x, unique(x)))
-    groups <- purrr::keep(groups, function(g) max(g) <= nrow(rows) / 2)
-    labels <- groups[purrr::map_lgl(rows[names(groups)], function(x) is.character(x) || is.factor(x))]
-    if (length(labels) > 1) {
-        all_labels <- do.call(paste, labels)
-        groups     <- c(groups, list(match(all_labels, unique(all_labels))))
-    }
-    c(list(rep(1L, nrow(rows))), unname(groups))
-}
-
-# TRUE when the rows of each series go through the dates `other` in order, while `used` is
-# the same for a whole series, such as a launch date, or in no order. Any split into series
-# in which `used` can be the date counts for it.
-rows_follow_other <- function(used, other, groups) {
-
-    # The steps from row to row within the series, NULL for a split into too small groups
-    steps_of <- function(date) {
-        date <- as_days(date)
-        purrr::map(groups, function(g) {
-            rows  <- order(g)
-            steps <- diff(date[rows])[diff(g[rows]) == 0]
-            steps <- steps[!is.na(steps)]
-            if (length(steps) > 0 && length(steps) >= length(date) / 2) steps
-        })
-    }
-    # The share of the steps in the most common direction. Newest rows can come first.
-    one_way <- function(steps) if (length(steps) == 0) 0 else max(mean(steps > 0), mean(steps < 0))
-
-    used  <- steps_of(used)
-    if (any(purrr::map_dbl(used, one_way) >= 0.9)) return(FALSE)
-    other <- purrr::map_dbl(steps_of(other), one_way) >= 0.9
-    if (!any(other)) return(FALSE)
-
-    constant <- purrr::map_lgl(used, function(steps) !is.null(steps) && all(steps == 0))
-    if (any(constant & other)) return(TRUE)
-    # Rows sorted by date repeat a date for each series
-    all(purrr::map_dbl(used, function(steps) one_way(steps[steps != 0])) < 0.8)
-}
-
-# Dates in days
-as_days <- function(x) {
-    as.numeric(x) * if (inherits(x, "POSIXct")) 1 / 86400 else if (inherits(x, c("yearmon", "yearqtr"))) 365.25 else 1
-}
-
-# TRUE when most steps between the distinct dates are about the same. Months have 28 to 31
-# days, and weekends or holidays interrupt a daily series.
-is_regular_date <- function(x) {
-    steps <- diff(sort(unique(as_days(x))))
-    if (length(steps) < 3) return(FALSE)
-    middle <- stats::median(steps)
-    mean(abs(steps - middle) <= 0.12 * middle) >= 0.7
-}
-
-# TRUE when the date `x` seems to be made from `date`, such as the day or month of a time.
-# It is regular also when the series is not.
-follows_date <- function(x, date) {
-    x    <- as_days(x)
-    date <- as_days(date)
-    x    <- x[order(date, x)]
-    date <- sort(date, na.last = TRUE)
-    if (is.unsorted(x, na.rm = TRUE)) return(FALSE)
-    step <- stats::median(diff(sort(unique(x))))
-    length(unique(x)) < length(unique(date)) || all(abs(x - date) <= step, na.rm = TRUE)
-}
-
-# The guesses of unlikely_date() for the models of a table. A failure here must not stop
-# the forecast.
-log_unlikely_dates <- function(log, models, model_ids, data) {
-    purrr::walk2(models, model_ids, function(object, model_id) {
-        log$add(model_id, tryCatch(unlikely_date(object, data), error = function(e) NULL))
-    })
-}
-
 warn_date_guesses <- function(log) {
 
     found <- log$get()
     if (length(found) == 0) return(invisible(NULL))
 
-    key   <- purrr::map_chr(found, function(x) paste(x$kind, x$used, x$other, sep = "\r"))
+    key   <- purrr::map_chr(found, function(x) paste(x$used, x$other, sep = "\r"))
     lines <- purrr::map(unique(key), function(k) {
         ids    <- sort(unique(unlist(purrr::map(found[key == k], "model_id"))))
         x      <- found[[match(k, key)]]
         models <- paste0(if (length(ids) > 1) "Models " else "Model ", paste(ids, collapse = ", "))
-        if (x$kind == "created") {
-            paste0(
-                models, ": the predictions get the date `", x$used, "`, which the recipe makes. The data has other dates in `",
-                x$other, "`, which the actual values get."
-            )
-        } else {
-            paste0(
-                models, ": the predictions get the date `", x$used, "`, which has no regular time step. The dates in `",
-                x$other, "` have one, and the rows follow them."
-            )
-        }
+        paste0(
+            models, ": the predictions get the date `", x$used, "`, which the recipe makes. The data has other dates in `",
+            x$other, "`, which the actual values get."
+        )
     })
     lines  <- unlist(lines)
     choice <- unique(unlist(purrr::map(found, function(x) stats::na.omit(c(x$source, x$other, x$used)))))

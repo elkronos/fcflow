@@ -90,8 +90,9 @@
 #' Each row of a calibration or forecast has a date. Without `date_var`, predicted rows get
 #' the first date column after the recipe, and actual rows a date column of the data. These
 #' can differ when the data has several date columns, or when the recipe makes a new date and
-#' removes the old one. `fc_calibrate()` and `fc_forecast()` warn about such models when they
-#' notice it.
+#' removes the old one. `fc_calibrate()` and `fc_forecast()` warn when the recipe made the date
+#' and it differs from that of the actual rows. They do not warn when the predicted rows get an
+#' unrelated date column of the data, such as a load date.
 #'
 #' `date_var` names the column to use for all rows:
 #'
@@ -348,7 +349,6 @@ fc_calibrate.fc_tbl <- function(object, new_data, id = NULL,
         new_data  = new_data
     )
 
-    log_unlikely_dates(guesses, ret$.model[calibrated], ret$.model_id[calibrated], new_data)
     warn_date_guesses(guesses)
 
     # Alert Failures
@@ -1158,7 +1158,7 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ..., refit_data 
                             in_unmatched_data(object, seen, refit_data)
                         )
                         certain <- all(found$in_sample & !is.na(found$rows))
-                    } else if (raw_dates_tell(raw_stored, idx_resid, seen$raw, idx_test)) {
+                    } else if (seen$raw_known && raw_dates_tell(raw_stored, idx_resid, seen$raw, idx_test)) {
                         dates     <- comparable_dates(seen$raw, raw_stored)
                         idx_test  <- dates[[1]]
                         idx_resid <- dates[[2]]
@@ -1250,21 +1250,20 @@ can_change_dates <- function(steps, date_name, data) {
 # positions in `data` (NULL when they cannot be told apart). `raw` holds the dates
 # before the recipe and `outcome` the processed outcome (NULL when not known), in the
 # same order. `forged` is the processed data (NULL when not needed), and `can_change`
-# tells whether the recipe has a step that can change the dates.
+# tells whether the recipe has a step that can change the dates. `raw_known` is FALSE when
+# the recipe builds the date of `date_var` from other columns, such as text: `raw` is then NA.
 model_seen_dates <- function(object, data, date_name, recipe_order = FALSE) {
 
     named   <- named_date(object)
     in_data <- !is.null(named) && named %in% date_columns(data)
     built   <- !is.null(named) && !in_data
-    raw     <- if (built && length(date_columns(data)) == 0) {
-        rep(as.Date(NA), nrow(data))
-    } else {
-        posixlt_to_posixct(model_own_index(object, data))
-    }
+    raw       <- dates_before_model(object, data)
+    raw_known <- !is.null(raw)
+    if (!raw_known) raw <- rep(as.Date(NA), nrow(data))
     given <- if (in_data) posixlt_to_posixct(data[[named]]) else raw
     out <- list(
         dates = raw, shown = given, raw = raw, outcome = NULL,
-        map = seq_len(nrow(data)), forged = NULL, can_change = FALSE
+        map = seq_len(nrow(data)), forged = NULL, can_change = FALSE, raw_known = raw_known
     )
     if (!inherits(object, "workflow")) return(out)
 
@@ -1599,7 +1598,7 @@ in_unmatched_data <- function(object, rows, refit_data = list(), id_col = NULL, 
     }
     found <- purrr::map(refit_data, function(data) {
         tryCatch({
-            dates  <- comparable_dates(rows$raw, posixlt_to_posixct(model_own_index(object, data)))
+            dates  <- comparable_dates(rows$raw, dates_before_model(object, data))
             series <- if (is.null(id_col)) rep("1", nrow(data)) else refit_key_string(data[[id_col]])
             keys   <- date_series_keys(dates[[2]], series, dates[[1]], ids %||% rep("1", length(rows$raw)))
             keys$given %in% keys$stored
@@ -1705,7 +1704,8 @@ match_changed_dates <- function(residual_tbl, stored_series, rows, series, in_da
         groups  <- split(which(possible), given[possible])
         trained <- split(residual_tbl$.actual, stored)[names(groups)]
         matches <- purrr::map2_lgl(groups, trained, function(i, trained) {
-            first <- rows$outcome[i[which.min(rows$raw[i])]]
+            # The first one in the data when their dates are not known
+            first <- rows$outcome[i[c(which.min(rows$raw[i]), 1L)[1]]]
             any(!outcome_values_differ(rep(first, length(trained)), trained) & !is.na(trained))
         })
         value    <- vctrs::vec_group_id(tibble::tibble(stored_series, signif(residual_tbl$.actual, 8)))
@@ -1776,8 +1776,8 @@ calibrate_grouped_baseline <- function(object, test_data, id, idx_var_text, resi
     unsure     <- test_rows$can_change && is.null(raw_stored)
     if (!is.null(raw_stored)) {
         seen <- comparable_dates(residual_tbl[[1]], idx_test)
-        if (is.null(test_ids) ||
-            raw_dates_tell(raw_stored, seen[[1]], test_rows$raw, seen[[2]], series, test_ids)) {
+        if (test_rows$raw_known && (is.null(test_ids) ||
+            raw_dates_tell(raw_stored, seen[[1]], test_rows$raw, seen[[2]], series, test_ids))) {
             idx_test          <- test_rows$raw
             residual_tbl[[1]] <- raw_stored
         } else {

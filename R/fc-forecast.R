@@ -562,7 +562,6 @@ fc_forecast.fc_tbl <- function(object, new_data = NULL, h = NULL, actual_data = 
         rlang::warn(c("Some models failed to forecast and are not in the results:", error_lines), class = "fc_models_failed")
     }
 
-    log_unlikely_dates(guesses, data$.model, data$.model_id, new_data %||% actual_data)
     warn_date_guesses(guesses)
 
     # If errors occur, .nested.col remains - needs removed
@@ -3867,7 +3866,7 @@ dates_before_recipe <- function(object, new_data, row_map, date_name, calibrated
 
     train <- raw_training_rows(object, pull_fc_residuals(object))$dates
     list(
-        new   = if (!is.null(row_map)) tryCatch(posixlt_to_posixct(model_own_index(object, new_data)[row_map]), error = function(e) NULL),
+        new   = if (!is.null(row_map)) tryCatch(dates_before_model(object, new_data)[row_map], error = function(e) NULL),
         train = if (!anyNA(train)) train
     )
 }

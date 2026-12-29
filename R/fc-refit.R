@@ -381,7 +381,7 @@ fc_refit_sequential <- function(object, data, ..., control) {
     data     <- object # object is a Model Table
 
     # Safely refit
-    safe_fc_refit <- purrr::safely(fc_model_refit, otherwise = NULL, quiet = TRUE)
+    safe_fc_refit <- purrr::safely(refit_named, otherwise = NULL, quiet = TRUE)
 
     # One seed per model, drawn as in the parallel path
     seeds    <- draw_task_seeds(nrow(data))
@@ -468,7 +468,7 @@ fc_refit_parallel <- function(object, data, ..., control) {
     `%op%` <- get_operator(allow_par = control$allow_par)
 
     # Safely refit
-    safe_fc_refit <- purrr::safely(fc_model_refit, otherwise = NULL, quiet = FALSE)
+    safe_fc_refit <- purrr::safely(refit_named, otherwise = NULL, quiet = FALSE)
 
     ret <- data %>% dplyr::ungroup()
 
@@ -662,6 +662,12 @@ fc_model_refit <- function(object, data, ..., control = NULL) {
 #' @export
 fc_model_refit.default <- function(object, data, ..., control = NULL) {
     cli::cli_abort("No method for an object of class: {.obj_type_friendly {object}}. .")
+}
+
+# fc_model_refit(), whose methods of other packages do not know `date_var`
+refit_named <- function(object, data, ...) {
+    ret <- fc_model_refit(object, data = data, ...)
+    if (identical(named_date(ret), named_date(object))) ret else set_named_date(ret, named_date(object))
 }
 
 #' @export

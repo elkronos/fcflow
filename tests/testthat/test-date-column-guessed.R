@@ -63,18 +63,10 @@ test_that("a date that the recipe makes gives one warning with the models and co
     expect_length(guesses(fc_calibrate(fc_table(dg_fit(value ~ date, id_role)), dg_data[51:60, ])), 1)
 })
 
-test_that("an irregular date gives a warning when another date is regular", {
-    for (steps in list(
-        function(rec) step_mutate(rec, date = as.numeric(date)),
-        function(rec) step_rename(rec, ds = date),
-        function(rec) step_rm(rec, date)
-    )) {
-        tbl <- fc_table(dg_fit(value ~ loaded + date, steps))
-        msg <- guesses(fc_calibrate(tbl, dg_data[51:60, ]))
-        expect_length(msg, 1)
-        expect_match(msg, "`loaded`, which has no regular time step", fixed = TRUE)
-        expect_length(guesses(fc_forecast(tbl, new_data = dg_data[51:52, ])), 1)
-    }
+# A load date can look like the real date of an irregular series, so there is no warning
+test_that("a date column of the data gives no warning, also when it is an unrelated one", {
+    expect_silent_date(dg_fit(value ~ loaded + date, function(rec) step_rm(rec, date)))
+    expect_silent_date(dg_fit(value ~ loaded + date, function(rec) step_mutate(rec, date = as.numeric(date))))
 })
 
 test_that("`date_var` settles the choice, for either column", {
@@ -84,8 +76,6 @@ test_that("`date_var` settles the choice, for either column", {
         expect_length(guesses(fc_forecast(cal, new_data = dg_data[51:60, ], actual_data = dg_data)), 0)
         expect_length(guesses(fc_forecast(cal, h = 3)), 0)
     }
-    tbl <- fc_table(dg_fit(value ~ loaded + date, function(rec) step_rm(rec, date)), date_var = "loaded")
-    expect_length(guesses(fc_calibrate(tbl, dg_data[51:60, ])), 0)
 })
 
 test_that("a nested fit gives one warning for all series", {
@@ -209,20 +199,27 @@ test_that("an irregular date that is used gives no warning for a second, regular
     }
 })
 
-test_that("a launch date that is used gives a warning when the recipe removes the real date", {
-    panel <- tidyr::expand_grid(store = c("a", "b", "c", "d", "e"), date = as.Date("2020-01-01") + 0:29) %>%
+test_that("a panel with one value per date and a load date per store gives no warning", {
+    set.seed(5)
+    days  <- as.Date("2023-01-02") + 0:139
+    days  <- days[lubridate::wday(days) %in% c(2, 4, 6)]
+    sales <- tidyr::expand_grid(date = days, item_nbr = 1:4, store_nbr = 1:10) %>%
         dplyr::mutate(
-            launch = as.Date("2019-01-01") + c(0, 31, 200, 210, 340)[match(store, unique(store))],
-            value  = seq_along(date) + rnorm(150)
+            week_index = as.numeric(date - min(date)) / 7,
+            loaded     = as.Date("2024-03-01") + store_nbr,
+            value      = store_nbr + week_index + rnorm(dplyr::n())
         )
-    for (dat in list(panel, dplyr::arrange(panel, date), dplyr::filter(panel, store == "a"))) {
+    train <- sales[sales$date < days[50], ]
+    test  <- sales[sales$date >= days[50], ]
+    for (steps in list(
+        function(rec) update_role(rec, loaded, new_role = "ID"),
+        function(rec) step_rm(rec, loaded)
+    )) {
         fit <- workflows::workflow() %>%
-            workflows::add_recipe(recipe(value ~ date + launch + store, dat) %>%
-                step_mutate(trend = as.numeric(date)) %>% step_rm(date, store)) %>%
+            workflows::add_recipe(steps(recipe(value ~ ., train))) %>%
             workflows::add_model(dg_lm) %>%
-            parsnip::fit(dat)
-        msg <- guesses(fc_calibrate(fc_table(fit), dat))
-        expect_length(msg, 1)
-        expect_match(msg, "`launch`, which has no regular time step", fixed = TRUE)
+            parsnip::fit(train)
+        expect_length(guesses(cal <- fc_calibrate(fc_table(fit), test, id = "store_nbr")), 0)
+        expect_length(guesses(fc_forecast(cal, new_data = test, actual_data = sales)), 0)
     }
 })

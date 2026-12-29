@@ -53,9 +53,11 @@ latest_resample_window <- function(object) {
     is_named <- !is.null(attr(cal, "fc_date_var", exact = TRUE)) && isTRUE(origin$resample %in% cal$.resample)
     if (is_named || identical(origin$resample, last)) {
         window <- tibble::tibble(!!names(cal)[1] := origin$dates)
-        # See named_calibration()
+        # See named_calibration(). Without a name at the calibration, the latest origin is
+        # not known when several end with the same date, such as the month.
+        at_end <- cal$.resample[as.numeric(cal[[1]]) %in% max(as.numeric(cal[[1]]), na.rm = TRUE)]
         attr(window, "fc_date_var")  <- attr(cal, "fc_date_var", exact = TRUE)
-        attr(window, "fc_raw_dates") <- if (has_named_dates(object$.model)) TRUE
+        attr(window, "fc_raw_dates") <- if (has_named_dates(object$.model) && (is_named || length(unique(at_end)) == 1)) TRUE
         return(window)
     }
 
@@ -205,7 +207,6 @@ calibrate_on_resamples <- function(object, resamples, id = NULL, quiet = TRUE,
         ), class = "fc_models_failed")
     }
 
-    log_unlikely_dates(guesses, data$.model[ok], data$.model_id[ok], dplyr::ungroup(rsample::analysis(resamples$splits[[1]])))
     warn_date_guesses(guesses)
 
     ret <- dplyr::mutate(
