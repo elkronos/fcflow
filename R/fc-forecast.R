@@ -47,7 +47,9 @@
 #'  `.skip_values` or `.insert_values` would change other dates, which can happen with
 #'  date-times outside UTC. Use `Date` columns for daily or longer steps. For steps within
 #'  the day, convert the dates of the series and the values to UTC. Values in another time
-#'  zone than the series can be used by their clock time, with a warning.
+#'  zone than the series can be used by their clock time, with a warning. For monthly and
+#'  longer steps, a value stands for its month or quarter, not for its day: a date inserted
+#'  into a month or quarter that already has one is left out without a message.
 #'
 #' @return
 #' A tibble with one row per model and forecast date, plus the rows of `actual_data`:
