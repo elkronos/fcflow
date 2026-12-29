@@ -453,3 +453,35 @@ test_that("a day that fits one date of the data and another after the recipe is 
         expect_equal(svt_days(new), svt_days(days[49:51]), info = tz)
     }
 })
+
+test_that("a day that a recipe moves to another day by its time zone gives a warning", {
+    skip_if_not_installed("workflows")
+    skip_if_not_installed("recipes")
+    for (tz in c("Asia/Tokyo", "Europe/Paris")) {
+        zoned <- rlang::expr(lubridate::with_tz(date, !!tz))
+        for (by in c("day", "month")) {
+            days  <- seq(as.Date("2020-01-01"), by = by, length.out = 60)
+            dates <- lubridate::with_tz(svt_time(days, tz), "UTC")
+            # Also the last known day, which the data have as the first day of the horizon, and
+            # the last day of the horizon, which they have later
+            for (i in if (by == "day") 48:51 else 49:51) {
+                expect_warning(svt_recipe(dates, 48, zoned, 3, .skip_values = days[i]), class = "fc_skip_values_unclear")
+            }
+            expect_no_warning(new <- svt_recipe(dates, 48, zoned, 3, .skip_values = days[20]))
+            expect_equal(svt_days(new), svt_days(days[49:51]), info = paste(tz, by))
+        }
+        work  <- seq(as.Date("2023-01-02"), by = "day", length.out = 120)
+        work  <- work[!format(work, "%u") %in% c("6", "7")]
+        dates <- lubridate::with_tz(svt_time(work, tz), "UTC")
+        expect_warning(
+            svt_recipe(dates, 65, zoned, 5, .insert_values = as.Date("2023-04-08"), .inspect_weekdays = TRUE),
+            class = "fc_skip_values_unclear"
+        )
+    }
+    # West of UTC the day is the same
+    days  <- as.Date("2020-01-01") + 0:59
+    dates <- lubridate::with_tz(svt_time(days, "America/New_York"), "UTC")
+    zoned <- quote(lubridate::with_tz(date, "America/New_York"))
+    expect_no_warning(new <- svt_recipe(dates, 48, zoned, 3, .skip_values = days[50]))
+    expect_equal(svt_days(new), svt_days(days[c(49, 51, 52)]))
+})

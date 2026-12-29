@@ -53,8 +53,9 @@ inserted into a month or quarter that already has one is left out without a mess
 except when the step is two months. The values
 are dates of the data, before the recipe, also when the forecast shows another date that
 the recipe makes, such as \code{due = date + 30}. On a calibrated table, values that are only
-dates after the recipe can still be applied to those, with a warning. So can a day that is
-the day of one date in the data and, after the recipe, of another.}
+dates after the recipe can still be applied to those, with a warning. There is also a
+warning when a day is that of one date in the data and, after the recipe, of another.
+Then check which of the two the forecast leaves out.}
 }
 \value{
 A tibble with the columns \code{.key}, \code{.index} and \code{.value}.

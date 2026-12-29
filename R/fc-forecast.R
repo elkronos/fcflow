@@ -53,8 +53,9 @@
 #'  except when the step is two months. The values
 #'  are dates of the data, before the recipe, also when the forecast shows another date that
 #'  the recipe makes, such as `due = date + 30`. On a calibrated table, values that are only
-#'  dates after the recipe can still be applied to those, with a warning. So can a day that is
-#'  the day of one date in the data and, after the recipe, of another.
+#'  dates after the recipe can still be applied to those, with a warning. There is also a
+#'  warning when a day is that of one date in the data and, after the recipe, of another.
+#'  Then check which of the two the forecast leaves out.
 #' @param date_var The name of the date column of the rows, as a string. The models keep it.
 #'  `NULL` (the default) keeps the choice made earlier, if any. See [fc_calibrate()].
 #'
@@ -1887,6 +1888,43 @@ warn_edits_after_recipe <- function() {
     ), class = "fc_skip_values_unclear")
 }
 
+# A recipe can give the dates of the data another day by their time zone: 15:00 UTC is the
+# next day in Tokyo. This warns when the future dates `new_data` then still show a day that
+# `dots` skips, when they lack one that it inserts, or when the last known day was read as
+# the first future one. Days are values without a time.
+warn_days_moved <- function(new_data, calibration_data, actual_data, blueprint, dots) {
+    days_of <- function(name) {
+        dates <- edited_values(dots[[name]])
+        if (inherits(dates, "Date")) dates
+    }
+    skipped <- days_of(".skip_values")
+    added   <- days_of(".insert_values")
+    name    <- timetk::tk_get_timeseries_variables(new_data)[1]
+    if (length(skipped) + length(added) == 0 || is.na(name) || !inherits(new_data[[name]], "POSIXct")) return(invisible())
+
+    data  <- clock_day(sort(new_data[[name]]))
+    shown <- dates_after_recipe(new_data, blueprint)
+    if (length(data) == 0 || anyDuplicated(data) || length(shown) != length(data)) return(invisible())
+    shown <- clock_day(shown)
+    if (all(shown == data) || any(abs(shown - data) > 1)) return(invisible())
+
+    # The last known date, with its day before and after the recipe
+    known <- if (is.data.frame(calibration_data)) calibration_data[[1]] else actual_data[[name]]
+    past  <- FALSE
+    if (inherits(known, "POSIXct") && !all(is.na(known))) {
+        last  <- new_data[1, ]
+        last[[name]] <- max(known, na.rm = TRUE)
+        after <- dates_after_recipe(last, blueprint)
+        past  <- length(after) == 1 && any(skipped > clock_day(last[[name]]) & skipped <= clock_day(after))
+    }
+    if (past || any(skipped %in% shown) || any(added > shown[1] & added < max(shown) & !added %in% shown)) {
+        rlang::warn(c(
+            "A day in `.skip_values` or `.insert_values` was used as a day of the data, before the recipe. The recipe gives that date another day.",
+            i = "Check the dates of the forecast. To avoid this, use a `Date` column for days."
+        ), class = "fc_skip_values_unclear")
+    }
+}
+
 # A test set of a few dates does not show the frequency of the series: a Friday
 # and a Monday look like steps of three days. Earlier dates of the training or
 # actual data fill it up to 10 dates, as origin_dates() does for resamples.
@@ -2939,6 +2977,9 @@ fc_model_forecast.workflow <- function(object, calibration_data, new_data = NULL
         given <- if (!is.null(stored) && !edited) extend_data_dates(new_data, stored, mld$blueprint, h, ...)
         if (!is.null(given)) new_data <- given
         if (!is.null(given) || (edited && !edited_dates$continues)) calib_provided <- FALSE
+        if (skips_or_inserts(list(...))) {
+            warn_days_moved(new_data, calibration_data, actual_data, mld$blueprint, list(...))
+        }
     }
 
     # For combining new data
