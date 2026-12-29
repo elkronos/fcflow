@@ -296,6 +296,7 @@ New warnings and messages:
 - `fc_forecast()` warns when a calibrated model gets no intervals because its calibration has no rows, or no horizons for `conf_method = "normal_by_horizon"`.
 - `fc_forecast()` and `fc_calibrate()` also warn about rows on or before the last training date, out of order or after a gap when training dates repeat, for example after `floor_date()`.
 - In-sample calibration of grouped naive, snaive and window models warns when `new_data` has other outcome values than the training data. The warning about MASE over pooled series looks at every resample.
+- `fc_calibrate()`, `fc_forecast()` and `fc_nested_fit()` warn when the date column of a model is a guess that can be wrong: the recipe made the date of the predictions and it differs from the date of the actual rows, or the predictions get a date column without a regular time step, such as a load date, while another one has one. The warning names the columns, and `date_var` settles the choice.
 
 Parallel processing:
 
@@ -325,6 +326,7 @@ New functions, arguments and attributes:
 - `prophet_reg()` and `prophet_boost()` accept `growth = "flat"` for a constant trend, which needs prophet 1.0 or later. Before, "flat" was replaced by "linear" with a message. The `growth()` tuning parameter keeps its values, "linear" and "logistic", so existing grids do not change; to tune a flat trend, add it with `growth(values = c("linear", "logistic", "flat"))`.
 - `fc_forecast()` passes the `timetk::future_frame()` arguments `.inspect_weekdays`, `.inspect_months`, `.skip_values` and `.insert_values` from `...` to the new data that `h` builds, for example to skip holidays. `.date_var` is not among them: the date column comes from the data.
 - `arima_args` engine argument for `arima_boost()`: a named list passed to `forecast::Arima()` or `forecast::auto.arima()`, for example `optim.control` or `fixed`. `set_engine()` sends the arguments that the engine does not name to XGBoost, so these options had no way to reach the ARIMA model. A value in `arima_args` takes precedence over an engine argument of the same name. The `arima_xgboost` engine still fits with `method = "CSS-ML"`, so existing fits do not change; `arima_args = list(method = "ML")` matches the `arima` engine of `arima_reg()`.
+- `date_var` names the date column that forecast, actual and calibration rows show, and that `h` extends. `fc_table()`, `as_fc_table()`, `fc_calibrate()`, `fc_forecast()`, `fc_refit()`, `fc_fit_workflowset()`, `fc_nested_fit()` and `recursive()` have this argument, and `fc_accuracy()`, `fc_residuals()` and `fc_residuals_test()` pass it on when they calibrate `new_data`. Each model keeps the name, also in saved tables and refits. Without `date_var`, results do not change. See `?fc_calibrate`.
 - `extract_nested_warning_report()` returns the warnings of a nested fit, refit or forecast per id, model and stage.
 - `window_function_fit()` is exported because parsnip calls it for the `window_function` engine. It is not meant to be called directly.
 
@@ -348,8 +350,8 @@ Requirements and installation:
 
 Known issues:
 
-- The first date column after the recipe is the date of the forecast and calibration rows. A date that the recipe derives, such as `due = date + 30`, takes that place when the recipe removes `date` or gives it an ID role. An unrelated date, such as a load date, can take it when the recipe renames or converts it. Keep `date` as a predictor before the others. For a model that needs no date column, you can also store the derived date as a number, such as `as.numeric(date + 30)`.
-- When the data has an unrelated date column, such as a load date, `fc_forecast()` can give the actual rows the dates of that column. This happens when the recipe builds the real date from text, or renames one of the date columns. Make the real date a date column before the recipe, and leave the unrelated one out of the data.
+- Without `date_var`, forecast and calibration rows get the first date column after the recipe. This can be a date that the recipe derives, such as `due = date + 30`, or an unrelated one, such as a load date. Not every such case gives a warning. Set `date_var = "date"` to name the column.
+- Without `date_var`, `fc_forecast()` can give the actual rows the dates of an unrelated date column of the data, for example when the recipe builds the real date from text. Set `date_var` to the name of the real date. `h` cannot extend a date that is built from text: use `new_data`.
 - `.skip_values` and `.insert_values` can apply to the wrong month, or to none, for date-times in time zones ahead of UTC, such as Europe/Paris. Use `Date` columns for daily and longer series.
 - `fc_forecast()` and `fc_calibrate()` stop for recipes that drop rows, sort them and transform the outcome, because the rows can no longer be matched to their dates.
 - `fc_calibrate()` reports a wrong accuracy, without a warning, for a recipe that rescales the outcome with a statistic per series, such as `value / ave(value, id, FUN = max)`, when the id is a number. Store the id as text or a factor.

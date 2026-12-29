@@ -4,7 +4,7 @@
 \alias{fc_refit}
 \title{Refit trained models on new data}
 \usage{
-fc_refit(object, data, ..., control = control_refit())
+fc_refit(object, data, ..., control = control_refit(), date_var = NULL)
 }
 \arguments{
 \item{object}{A Model Table}
@@ -16,6 +16,9 @@ model. Workflows and fitted parsnip models ignore them. A model class
 with its own \code{fc_model_refit()} method can use them.}
 
 \item{control}{Verbosity and parallel processing. See \code{\link[=control_refit]{control_refit()}}.}
+
+\item{date_var}{The name of the date column of the rows, as a string. The models keep it.
+\code{NULL} (the default) keeps the choice made earlier, if any. See \code{\link[=fc_calibrate]{fc_calibrate()}}.}
 }
 \value{
 A Model Table with the retrained models. A model that fails to refit is \code{NULL} in the

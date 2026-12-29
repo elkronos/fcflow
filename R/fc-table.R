@@ -8,6 +8,9 @@
 #'  of its model.
 #' @param .l A list of fitted parsnip models or workflows.
 #'  The names of the list become the descriptions of the models.
+#' @param date_var The name of the date column of the rows, as a string. All models keep it.
+#'  There is no data yet, so the first function that gets some checks the name. `NULL` (the
+#'  default) keeps the choice of each model, if any. See [fc_calibrate()].
 #'
 #' @return A Model Table: a tibble of class `fc_tbl` with one row per model and the columns
 #'  `.model_id`, `.model` and `.model_desc`.
@@ -71,8 +74,8 @@
 #'
 #' @export
 #' @name fc_table
-fc_table <- function(...) {
-    as_fc_table(list(...))
+fc_table <- function(..., date_var = NULL) {
+    as_fc_table(list(...), date_var = date_var)
 }
 
 # The names of a list of models, NA for the models without a name
@@ -94,7 +97,9 @@ print.fc_tbl <- function(x, ...) {
 
 #' @export
 #' @rdname fc_table
-as_fc_table <- function(.l) {
+as_fc_table <- function(.l, date_var = NULL) {
+
+    check_date_var_arg(date_var)
 
     ret <- tibble::tibble(
         .model = .l
@@ -104,6 +109,9 @@ as_fc_table <- function(.l) {
     # CHECKS
     validate_model_classes(ret, accept_classes = c("model_fit", "workflow", "fc_ensemble"))
     validate_models_are_trained(ret)
+
+    # There is no data yet: the functions that get some check the name
+    ret$.model <- set_named_dates(ret$.model, date_var)
 
     # CREATE FCFLOW OBJECT
     # A model with a name in the list is described by its name

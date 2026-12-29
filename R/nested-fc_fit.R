@@ -24,6 +24,8 @@
 #'  `...`. The names of the list become the descriptions of the models.
 #' @param control Settings for printing and parallel processing. See
 #'  [control_nested_fit()].
+#' @param date_var The name of the date column of the rows, as a string. The models keep it.
+#'  `NULL` (the default) keeps the choice made earlier, if any. See [fc_calibrate()].
 #'
 #' @return A Nested Model Table: the id, `.actual_data`, `.future_data` and `.splits`
 #'  columns of `nested_data`, and a new column `.model_tables` with a Model Table of
@@ -57,10 +59,13 @@ fc_nested_fit <- function(nested_data, ...,
                                  metric_set = default_forecast_accuracy_metric_set(),
                                  conf_interval = 0.95,
                                  conf_method = "conformal_default",
-                                 control = control_nested_fit()) {
+                                 control = control_nested_fit(),
+                                 date_var = NULL) {
 
 
     # CHECKS ----
+    check_date_var_arg(date_var)
+
     # TODO:
     # - Nested Data Structure
     # - Requires .splits column
@@ -78,6 +83,10 @@ fc_nested_fit <- function(nested_data, ...,
     # Wrong settings would otherwise show only after every model was fitted
     check_conf_settings(conf_interval, conf_method)
     check_nested_conf_method(conf_method)
+    model_list <- set_named_dates(model_list, date_var)
+    if (has_named_dates(model_list) && ".actual_data" %in% names(nested_data)) {
+        check_named_dates(model_list, purrr::detect(nested_data$.actual_data, is.data.frame), "nested_data")
+    }
 
     # Parallel or Sequential
     if ((control$cores > 1) && control$allow_par) {
@@ -568,6 +577,8 @@ bind_nested_warnings <- function(results, id_text, id_values) {
 # Other warnings, such as those of a model fit, are only announced.
 signal_nested_warnings <- function(warning_tbl) {
 
+    warning_tbl <- warn_nested_date_guesses(warning_tbl)
+
     if (nrow(warning_tbl) == 0) return(invisible(NULL))
 
     what <- c(
@@ -589,6 +600,24 @@ signal_nested_warnings <- function(warning_tbl) {
         rlang::inform("Some models gave warnings. Use `extract_nested_warning_report()` to review them.")
     }
     invisible(NULL)
+}
+
+# One warning for the models of all ids whose date column is a guess. Returns the other rows.
+warn_nested_date_guesses <- function(warning_tbl) {
+    is_guess <- warning_tbl$.class %in% "fc_date_column_guessed"
+    if (any(is_guess)) {
+        lines <- unique(warning_tbl$.warning_desc[is_guess])
+        more  <- length(lines) - 1
+        rlang::warn(c(
+            lines[1],
+            "i" = if (more > 0) paste0("Other ids have ", more, " other warning(s) of this kind."),
+            "i" = paste0(
+                "Ids: ", length(unique(warning_tbl[[1]][is_guess])),
+                ". Use `extract_nested_warning_report()` to review the warnings."
+            )
+        ), class = "fc_date_column_guessed")
+    }
+    warning_tbl[!is_guess, ]
 }
 
 nested_error_text <- function(e) {

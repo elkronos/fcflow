@@ -10,7 +10,8 @@ fc_calibrate(
   id = NULL,
   quiet = TRUE,
   ...,
-  control = control_refit()
+  control = control_refit(),
+  date_var = NULL
 )
 }
 \arguments{
@@ -38,6 +39,10 @@ Interval settings such as \code{conf_interval} are arguments of \code{\link[=fc_
 
 \item{control}{Verbosity and parallel processing of the refits. Used with resamples only.
 See \code{\link[=control_refit]{control_refit()}}.}
+
+\item{date_var}{The name of the date column of the rows, as a string, such as \code{"date"}.
+\code{NULL} (the default) keeps the choice made earlier, if any. See the section "The date
+column".}
 }
 \value{
 A Model Table (\code{fc_tbl}) with two more columns:
@@ -106,6 +111,31 @@ refit models were trained on those rows, so the residuals are in-sample. For pan
 compares each row with the dates of its own series (each value of the character, factor and
 whole-number columns of the refit data).
 }
+\section{The date column}{
+
+
+Each row of a calibration or forecast has a date. Without \code{date_var}, predicted rows get
+the first date column after the recipe, and actual rows a date column of the data. These
+can differ when the data has several date columns, or when the recipe makes a new date and
+removes the old one. \code{fc_calibrate()} and \code{fc_forecast()} warn about such models when they
+notice it.
+
+\code{date_var} names the column to use for all rows:
+\itemize{
+\item If the data has this date column, each row gets its value in the data. Changes that the
+recipe makes to it do not show.
+\item Otherwise, each row gets the column of this name that the recipe makes, for example a
+date made from text.
+}
+
+\code{date_var} does not change what the model predicts for given data. With \code{h},
+\code{\link[=fc_forecast]{fc_forecast()}} extends the dates of this column. Each model keeps the name, also when you
+save, combine or refit it. Give \code{date_var} again to replace it. If you change it after the
+calibration, calibrate again.
+
+A forecast has one set of actual rows for all models. They get the dates of the first model.
+}
+
 \examples{
 library(dplyr)
 library(lubridate)
@@ -152,6 +182,22 @@ calibration_tbl \%>\%
         new_data    = testing(splits),
         actual_data = m750
     )
+
+# Name the date column
+
+# This recipe makes a second date and removes the first one. Without `date_var`, the
+# forecast would show the dates in `due`.
+recipe_due <- recipes::recipe(value ~ date, training(splits)) \%>\%
+    recipes::step_mutate(due = date + 30, trend = as.numeric(date)) \%>\%
+    recipes::step_rm(date)
+
+workflows::workflow() \%>\%
+    workflows::add_recipe(recipe_due) \%>\%
+    workflows::add_model(linear_reg() \%>\% set_engine("lm")) \%>\%
+    fit(training(splits)) \%>\%
+    fc_table() \%>\%
+    fc_calibrate(testing(splits), date_var = "date") \%>\%
+    fc_forecast(new_data = testing(splits), actual_data = m750)
 
 # Several forecast origins
 

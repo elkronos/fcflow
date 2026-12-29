@@ -10,8 +10,8 @@
 #' @param quiet Hide errors (`TRUE`, the default), or display them as they occur?
 #'  Passed to [fc_calibrate()] if you give `new_data`.
 #' @param ... Passed to [fc_calibrate()] if you give `new_data`: only
-#'  `id`, the series identifier column. `fc_residuals()` ignores other arguments, and `id`
-#'  without `new_data`, with a warning.
+#'  `id`, the series identifier column, and `date_var`, the date column. `fc_residuals()`
+#'  ignores other arguments, and these two without `new_data`, with a warning.
 #'
 #' @return A tibble with the columns `.model_id`, `.model_desc`, `.type`, `.index`, `.actual`,
 #'  `.prediction` and `.residuals` (actual minus prediction).

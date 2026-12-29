@@ -4,7 +4,15 @@
 \alias{recursive}
 \title{Make a regression model recursive}
 \usage{
-recursive(object, transform, train_tail, id = NULL, chunk_size = 1, ...)
+recursive(
+  object,
+  transform,
+  train_tail,
+  id = NULL,
+  chunk_size = 1,
+  ...,
+  date_var = NULL
+)
 }
 \arguments{
 \item{object}{A fitted parsnip model (\code{model_fit}) or \code{workflow}. Fit a parsnip model with a
@@ -44,6 +52,9 @@ for those rows, and for later rows that depend on them, with a warning. Models t
 missing predictors (for example xgboost) return predictions without a warning.}
 
 \item{...}{Not used.}
+
+\item{date_var}{The name of the date column of the rows, as a string. The models keep it.
+\code{NULL} (the default) keeps the choice made earlier, if any. See \code{\link[=fc_calibrate]{fc_calibrate()}}.}
 }
 \value{
 The model with the added class \code{recursive}, or \code{recursive_panel} if you give an

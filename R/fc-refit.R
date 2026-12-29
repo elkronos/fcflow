@@ -12,6 +12,8 @@
 #'   with its own `fc_model_refit()` method can use them.
 #'
 #' @param control Verbosity and parallel processing. See [control_refit()].
+#' @param date_var The name of the date column of the rows, as a string. The models keep it.
+#'  `NULL` (the default) keeps the choice made earlier, if any. See [fc_calibrate()].
 #'
 #' @return
 #' A Model Table with the retrained models. A model that fails to refit is `NULL` in the
@@ -120,12 +122,16 @@ NULL
 
 #' @export
 #' @rdname fc_refit
-fc_refit <- function(object, data, ..., control = control_refit()) {
+fc_refit <- function(object, data, ..., control = control_refit(), date_var = NULL) {
+    check_date_var_arg(date_var)
     UseMethod("fc_refit", object)
 }
 
 #' @export
-fc_refit.fc_tbl <- function(object, data, ..., control = control_refit()) {
+fc_refit.fc_tbl <- function(object, data, ..., control = control_refit(), date_var = NULL) {
+
+    if (!is.null(date_var)) object$.model <- set_named_dates(object$.model, date_var)
+    check_named_dates(object$.model, data, "data")
 
     new_data <- data
     data     <- object # object is a Model Table
@@ -167,7 +173,7 @@ fc_refit.fc_tbl <- function(object, data, ..., control = control_refit()) {
     # The refits above got the classes that their recipes were made with.
     new_data         <- posixlt_to_posixct(new_data)
     refit_index_name <- table_index_name(ret$.model, new_data)
-    refit_index      <- if (!is.na(refit_index_name)) new_data[[refit_index_name]]
+    refit_index      <- if (!is.na(refit_index_name)) tryCatch(table_index(ret$.model, new_data), error = function(e) NULL)
     attr(ret, "fc_refit") <- list(
         index_range              = refit_index_range(refit_index),
         index_name               = refit_index_name,
@@ -284,11 +290,11 @@ refit_key_string <- function(x) {
 # Warn when calibration data falls inside the dates the models were refit on.
 # For panel data, a row counts only when its date is within the dates of its
 # own series, so new rows of a series that ended early do not count.
-warn_calibration_in_refit_data <- function(new_data, refit_info) {
+warn_calibration_in_refit_data <- function(new_data, refit_info, models = list()) {
 
     # Combined tables can hold models from several refits
     parts  <- refit_info$parts %||% list(refit_info)
-    inside <- purrr::map(parts, ~ rows_in_refit_data(new_data, .x))
+    inside <- purrr::map(parts, ~ rows_in_refit_data(new_data, .x, models))
     n_rows <- purrr::map_int(inside, sum)
     if (length(n_rows) == 0) return(invisible(NULL))
     worst       <- which.max(n_rows)
@@ -313,11 +319,15 @@ warn_calibration_in_refit_data <- function(new_data, refit_info) {
 }
 
 # TRUE for each row of new_data within the dates of one refit
-rows_in_refit_data <- function(new_data, refit_info) {
+rows_in_refit_data <- function(new_data, refit_info, models = list()) {
 
     index_range <- refit_info$index_range
+    is_named    <- has_named_dates(models) && !isTRUE(refit_info$index_name %in% date_columns(new_data))
     # Tables refit by earlier versions have no index_name
-    idx <- if (isTRUE(refit_info$index_name %in% names(new_data))) new_data[[refit_info$index_name]] else {
+    idx <- if (is_named) {
+        # The recipe builds the date that `date_var` names
+        tryCatch(table_index(models, new_data), error = function(e) NULL)
+    } else if (isTRUE(refit_info$index_name %in% names(new_data))) new_data[[refit_info$index_name]] else {
         tryCatch(timetk::tk_index(new_data), error = function(e) NULL)
     }
     if (is.null(index_range) || length(idx) == 0) return(rep(FALSE, length(idx)))
@@ -659,7 +669,7 @@ fc_model_refit.workflow <- function(object, data, ..., control = NULL) {
 
     ret <- pin_model_args(object, data) %>% fit(data)
 
-    return(ret)
+    return(set_named_date(ret, named_date(object)))
 
 }
 
@@ -680,7 +690,7 @@ fc_model_refit.model_fit <- function(object, data, ...,  control = NULL) {
     ret <- model_spec %>%
         parsnip::fit(form, data = posixlt_to_posixct(data))
 
-    return(ret)
+    return(set_named_date(ret, named_date(object)))
 
 }
 

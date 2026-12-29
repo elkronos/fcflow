@@ -4,7 +4,13 @@
 \alias{fc_fit_workflowset}
 \title{Fit the workflows of a workflow set}
 \usage{
-fc_fit_workflowset(object, data, ..., control = control_fit_workflowset())
+fc_fit_workflowset(
+  object,
+  data,
+  ...,
+  control = control_fit_workflowset(),
+  date_var = NULL
+)
 }
 \arguments{
 \item{object}{A \code{workflow_set}, created with \code{workflowsets::workflow_set()}.}
@@ -16,6 +22,9 @@ series.}
 
 \item{control}{Settings for printing and parallel processing. See
 \code{\link[=control_fit_workflowset]{control_fit_workflowset()}}.}
+
+\item{date_var}{The name of the date column of the rows, as a string. The models keep it.
+\code{NULL} (the default) keeps the choice made earlier, if any. See \code{\link[=fc_calibrate]{fc_calibrate()}}.}
 }
 \value{
 A Model Table with one row per workflow. \code{.model_desc} holds the workflow id in

@@ -20,6 +20,9 @@
 #'  Interval settings such as `conf_interval` are arguments of [fc_forecast()].
 #' @param control Verbosity and parallel processing of the refits. Used with resamples only.
 #'  See [control_refit()].
+#' @param date_var The name of the date column of the rows, as a string, such as `"date"`.
+#'  `NULL` (the default) keeps the choice made earlier, if any. See the section "The date
+#'  column".
 #'
 #' @return A Model Table (`fc_tbl`) with two more columns:
 #'
@@ -82,6 +85,28 @@
 #' compares each row with the dates of its own series (each value of the character, factor and
 #' whole-number columns of the refit data).
 #'
+#' @section The date column:
+#'
+#' Each row of a calibration or forecast has a date. Without `date_var`, predicted rows get
+#' the first date column after the recipe, and actual rows a date column of the data. These
+#' can differ when the data has several date columns, or when the recipe makes a new date and
+#' removes the old one. `fc_calibrate()` and `fc_forecast()` warn about such models when they
+#' notice it.
+#'
+#' `date_var` names the column to use for all rows:
+#'
+#' - If the data has this date column, each row gets its value in the data. Changes that the
+#'   recipe makes to it do not show.
+#' - Otherwise, each row gets the column of this name that the recipe makes, for example a
+#'   date made from text.
+#'
+#' `date_var` does not change what the model predicts for given data. With `h`,
+#' [fc_forecast()] extends the dates of this column. Each model keeps the name, also when you
+#' save, combine or refit it. Give `date_var` again to replace it. If you change it after the
+#' calibration, calibrate again.
+#'
+#' A forecast has one set of actual rows for all models. They get the dates of the first model.
+#'
 #' @examples
 #' library(dplyr)
 #' library(lubridate)
@@ -129,6 +154,22 @@
 #'         actual_data = m750
 #'     )
 #'
+#' # Name the date column
+#'
+#' # This recipe makes a second date and removes the first one. Without `date_var`, the
+#' # forecast would show the dates in `due`.
+#' recipe_due <- recipes::recipe(value ~ date, training(splits)) %>%
+#'     recipes::step_mutate(due = date + 30, trend = as.numeric(date)) %>%
+#'     recipes::step_rm(date)
+#'
+#' workflows::workflow() %>%
+#'     workflows::add_recipe(recipe_due) %>%
+#'     workflows::add_model(linear_reg() %>% set_engine("lm")) %>%
+#'     fit(training(splits)) %>%
+#'     fc_table() %>%
+#'     fc_calibrate(testing(splits), date_var = "date") %>%
+#'     fc_forecast(new_data = testing(splits), actual_data = m750)
+#'
 #' # Several forecast origins
 #'
 #' \donttest{
@@ -164,9 +205,10 @@ NULL
 #' @export
 #' @rdname fc_calibrate
 fc_calibrate <- function(object, new_data, id = NULL,
-                                quiet = TRUE, ..., control = control_refit()) {
+                                quiet = TRUE, ..., control = control_refit(), date_var = NULL) {
 
     # Checks
+    check_date_var_arg(date_var)
     if (rlang::is_missing(new_data)) {
         cli::cli_abort("Missing 'new_data'. Try adding a test data set using rsample::testing(splits). See help for more info: {.help fcflow::fc_calibrate}.")
     }
@@ -208,7 +250,7 @@ fc_calibrate <- function(object, new_data, id = NULL,
 
 #' @export
 fc_calibrate.default <- function(object, new_data, id = NULL,
-                                        quiet = TRUE, ..., control = control_refit()) {
+                                        quiet = TRUE, ..., control = control_refit(), date_var = NULL) {
     cli::cli_abort(c(
         x = "Received an object of class: {.obj_type_friendly {object}}.",
         i = "Expected an object of class:",
@@ -219,7 +261,10 @@ fc_calibrate.default <- function(object, new_data, id = NULL,
 
 #' @export
 fc_calibrate.fc_tbl <- function(object, new_data, id = NULL,
-                                             quiet = TRUE, ..., control = control_refit()) {
+                                             quiet = TRUE, ..., control = control_refit(), date_var = NULL) {
+    if (!is.null(date_var)) object$.model <- set_named_dates(object$.model, date_var)
+    check_named_dates(object$.model, if (is_resamples(new_data)) new_data$splits[[1]]$data else new_data, "new_data")
+
     if (is_resamples(new_data)) {
         return(calibrate_on_resamples(object, new_data, id = id, quiet = quiet, control = control))
     }
@@ -230,7 +275,7 @@ fc_calibrate.fc_tbl <- function(object, new_data, id = NULL,
 
     # After fc_refit(), warn when new_data overlaps the refit data
     refit_info <- attr(object, "fc_refit")
-    warn_calibration_in_refit_data(new_data, refit_info)
+    warn_calibration_in_refit_data(new_data, refit_info, data$.model)
     refit_data <- purrr::compact(purrr::map(refit_info$parts %||% list(refit_info), "training_rows"))
 
     # If object has already been calibrated, remove calibration
@@ -245,13 +290,14 @@ fc_calibrate.fc_tbl <- function(object, new_data, id = NULL,
 
     # Calibrate outside dplyr::mutate(), so that warnings from the models reach
     # the user as they are instead of wrapped in a dplyr warning
-    calibration_results <- purrr::map(data$.model, function(obj) {
-        safe_calc_residuals(
+    guesses <- date_guess_log()
+    calibration_results <- purrr::map2(data$.model, data$.model_id, function(obj, model_id) {
+        guesses$watch(model_id, safe_calc_residuals(
             obj,
             test_data  = new_data,
             id         = id,
             refit_data = refit_data
-        )
+        ))
     })
     calibration_list <- purrr::map(calibration_results, "result")
 
@@ -301,6 +347,9 @@ fc_calibrate.fc_tbl <- function(object, new_data, id = NULL,
         new_data  = new_data
     )
 
+    log_unlikely_dates(guesses, ret$.model[calibrated], ret$.model_id[calibrated], new_data)
+    warn_date_guesses(guesses)
+
     # Alert Failures
     if (!quiet) {
         alert_fc_calibration(ret)
@@ -329,16 +378,16 @@ fc_calibrate.fc_tbl <- function(object, new_data, id = NULL,
 
 #' @export
 fc_calibrate.model_spec <- function(object, new_data, id = NULL,
-                                           quiet = TRUE, ..., control = control_refit()) {
+                                           quiet = TRUE, ..., control = control_refit(), date_var = NULL) {
     rlang::abort("Model spec must be trained using the 'fit()' function.")
 }
 
 #' @export
 fc_calibrate.model_fit <- function(object, new_data, id = NULL,
-                                          quiet = TRUE, ..., control = control_refit()) {
+                                          quiet = TRUE, ..., control = control_refit(), date_var = NULL) {
 
     ret <- fc_table(object) %>%
-        fc_calibrate(new_data = new_data, id = id, quiet = quiet, control = control)
+        fc_calibrate(new_data = new_data, id = id, quiet = quiet, control = control, date_var = date_var)
 
     message("Converting to Model Table.")
 
@@ -348,7 +397,7 @@ fc_calibrate.model_fit <- function(object, new_data, id = NULL,
 
 #' @export
 fc_calibrate.workflow <- function(object, new_data, id = NULL,
-                                         quiet = TRUE, ..., control = control_refit()) {
+                                         quiet = TRUE, ..., control = control_refit(), date_var = NULL) {
 
     # Checks
     if (!object$trained) {
@@ -356,7 +405,7 @@ fc_calibrate.workflow <- function(object, new_data, id = NULL,
     }
 
     ret <- fc_table(object) %>%
-        fc_calibrate(new_data = new_data, id = id, quiet = quiet, control = control)
+        fc_calibrate(new_data = new_data, id = id, quiet = quiet, control = control, date_var = date_var)
 
     message("Converting to Model Table.")
 
@@ -813,7 +862,11 @@ outcome_scale_pairs <- function(models, calibration_data) {
     transforms <- vector("list", length(models))
     transforms[usable] <- purrr::map(models[usable], function(m) unname(outcome_transforms(m)))
     own_dates <- purrr::map_lgl(sets, function(set) {
-        all(purrr::map_lgl(set, function(i) recipe_changes_dates(models[[i]], names(calibration_data[[i]])[1])))
+        all(purrr::map_lgl(set, function(i) {
+            name  <- names(calibration_data[[i]])[1]
+            named <- named_date(models[[i]])
+            if (is.null(named)) recipe_changes_dates(models[[i]], name) else name != named
+        }))
     })
 
     pairs <- list()
@@ -1084,6 +1137,9 @@ calc_residuals <- function(object, test_data = NULL, id = NULL, ..., refit_data 
                 # no `id` is requested. The residuals are then the stored ones,
                 # and no id has to be attached to them by position.
                 seen      <- model_seen_dates(object, test_data, names(residual_tbl)[1])
+                if (!is.null(seen$forged)) {
+                    signal_created_date(object, test_data, seen$forged$predictors, seen$map)
+                }
                 dates     <- comparable_dates(seen$dates, timetk::tk_index(residual_tbl))
                 idx_test  <- dates[[1]]
                 idx_resid <- dates[[2]]
@@ -1187,8 +1243,8 @@ can_change_dates <- function(steps, date_name, data) {
 # change the dates (floor_date() in step_mutate()), and the stored fitted values
 # have the changed ones. `date_name` is the date column of the model.
 #
-# `dates` holds these dates, and `shown` those that the forecast rows get
-# (row_date_name()). Both are in the order of `data`, or with `recipe_order = TRUE`
+# `dates` holds these dates, and `shown` those that the forecast rows get (`date_var` or
+# row_date_name()). Both are in the order of `data`, or with `recipe_order = TRUE`
 # in the order in which the recipe returns the rows, of which `map` holds the
 # positions in `data` (NULL when they cannot be told apart). `raw` holds the dates
 # before the recipe and `outcome` the processed outcome (NULL when not known), in the
@@ -1196,9 +1252,17 @@ can_change_dates <- function(steps, date_name, data) {
 # tells whether the recipe has a step that can change the dates.
 model_seen_dates <- function(object, data, date_name, recipe_order = FALSE) {
 
-    raw <- posixlt_to_posixct(model_index(object, data))
+    named   <- named_date(object)
+    in_data <- !is.null(named) && named %in% date_columns(data)
+    built   <- !is.null(named) && !in_data
+    raw     <- if (built && length(date_columns(data)) == 0) {
+        rep(as.Date(NA), nrow(data))
+    } else {
+        posixlt_to_posixct(model_own_index(object, data))
+    }
+    given <- if (in_data) posixlt_to_posixct(data[[named]]) else raw
     out <- list(
-        dates = raw, shown = raw, raw = raw, outcome = NULL,
+        dates = raw, shown = given, raw = raw, outcome = NULL,
         map = seq_len(nrow(data)), forged = NULL, can_change = FALSE
     )
     if (!inherits(object, "workflow")) return(out)
@@ -1209,7 +1273,7 @@ model_seen_dates <- function(object, data, date_name, recipe_order = FALSE) {
     steps     <- blueprint$recipe$steps
     if (length(steps) == 0) return(out)
     can_change <- can_change_dates(steps, date_name, data)
-    if (!recipe_order && !can_change) return(out)
+    if (!recipe_order && !can_change && !built) return(out)
     out$can_change <- can_change
 
     forged <- forge_again(data, blueprint)
@@ -1230,10 +1294,12 @@ model_seen_dates <- function(object, data, date_name, recipe_order = FALSE) {
     if (is.null(map)) {
         # Unknown rows: the dates of `data` count only when the recipe kept them
         if (!is.null(seen) && anyNA(match_dates(raw, seen))) out$dates[] <- NA
+        if (built) out$shown[] <- NA
         return(out)
     }
 
-    shown <- if (is.na(shown_name)) raw[map] else posixlt_to_posixct(predictors[[shown_name]])
+    shown <- if (in_data) given[map] else if (built) built_dates(forged, named) else
+        if (is.na(shown_name)) raw[map] else posixlt_to_posixct(predictors[[shown_name]])
     if (is.null(seen)) seen <- raw[map]
     # Rows that the recipe removed have no date
     rows <- if (recipe_order) seq_along(map) else match(seq_len(nrow(data)), map)
@@ -1532,7 +1598,7 @@ in_unmatched_data <- function(object, rows, refit_data = list(), id_col = NULL, 
     }
     found <- purrr::map(refit_data, function(data) {
         tryCatch({
-            dates  <- comparable_dates(rows$raw, posixlt_to_posixct(model_index(object, data)))
+            dates  <- comparable_dates(rows$raw, posixlt_to_posixct(model_own_index(object, data)))
             series <- if (is.null(id_col)) rep("1", nrow(data)) else refit_key_string(data[[id_col]])
             keys   <- date_series_keys(dates[[2]], series, dates[[1]], ids %||% rep("1", length(rows$raw)))
             keys$given %in% keys$stored
@@ -1692,6 +1758,9 @@ calibrate_grouped_baseline <- function(object, test_data, id, idx_var_text, resi
     date_name <- names(residual_tbl)[1]
     test_rows <- grouped_baseline_test_rows(object, test_data, extras$id, date_name)
     row_map   <- test_rows$map
+    if (!is.null(test_rows$forged)) {
+        signal_created_date(object, test_data, test_rows$forged$predictors, row_map)
+    }
     test_ids  <- test_rows$ids
     idx_test  <- test_rows$dates
 
