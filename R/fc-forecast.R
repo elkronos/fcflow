@@ -2166,11 +2166,7 @@ edits_status <- function(known, future, counted, dots, h) {
     wrong <- function(skip, insert) {
         # A skipped date that is still there. The other reading of it can be the one used.
         kept  <- function(x) exact(x) %in% exact(future)
-        used  <- function(x) {
-            # Within the day, a moment of the past has nothing to skip
-            past <- !by_day & x <= as.numeric(idx[length(idx)])
-            !period(x) %in% period(future) & (period(x) %in% period(plain) | x > end | past)
-        }
+        used  <- function(x) !period(x) %in% period(future) & (period(x) %in% period(plain) | x > end)
         again <- period(skip$series) %in% period(unlist(insert)) | period(skip$own) %in% period(unlist(insert))
         if (any((kept(skip$series) | kept(skip$own)) & !used(skip$series) & !used(skip$own) & !again)) return(TRUE)
 
@@ -2183,11 +2179,14 @@ edits_status <- function(known, future, counted, dots, h) {
         extra    <- setdiff(added(future[future <= max(-Inf, plain)]), added(c(plain, unlist(insert))))
         length(left_out) > 0 || length(extra) > 0
     }
-    if (wrong(skip, insert)) return("misapplied")
+    if (by_day) return(if (wrong(skip, insert)) "misapplied" else "ok")
 
-    # Within the day, 06:00 in UTC can be meant as 06:00 of the series or as that moment
+    # Within the day, a value is a moment. Dates that are right for the moments are right,
+    # also when a moment is no row, and its clock time is one. Otherwise 06:00 in UTC can
+    # be meant as 06:00 of the series.
     moments <- function(x) list(series = x$series, own = x$series)
-    if (!by_day && wrong(moments(skip), moments(insert))) "unclear" else "ok"
+    if (!wrong(moments(skip), moments(insert))) return("ok")
+    if (wrong(skip, insert)) "misapplied" else "unclear"
 }
 
 # The skipped or inserted dates `x` as numbers, of days if `by_day` and of seconds

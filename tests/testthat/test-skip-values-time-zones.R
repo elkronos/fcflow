@@ -519,3 +519,21 @@ test_that("hours of the past in another time zone do not stop an hourly series i
     out <- out$.index[out$.key == "prediction"]
     expect_equal(as.numeric(out - last, units = "hours"), 3:14)
 })
+
+test_that("skipped hours between two rows do not stop a series in UTC", {
+
+    # Every two hours, and a list of local hours of which every second one is no row
+    rows <- function(by, last, values) {
+        date <- seq(as.POSIXct(last, tz = "UTC"), by = paste0("-", by, " hours"), length.out = 60)
+        data <- dplyr::tibble(id = "a", date = rev(date), value = seq_along(date))
+        new  <- extend_timeseries(data, id, date, 4, .skip_values = values)
+        as.numeric(new$date[is.na(new$value)] - max(date), units = "hours")
+    }
+
+    paris <- as.POSIXct(paste("2024-01-15", c("13:00", "14:00", "15:00", "16:00")), tz = "Europe/Paris")
+    expect_no_warning(expect_equal(rows(2, "2024-01-15 10:00", paris), c(6, 8, 10, 12)))
+
+    # 08:00 to 12:00 in Chicago is 14:00 to 18:00 in UTC, and only 16:00 is a row
+    chicago <- as.POSIXct(paste("2024-01-15", c("08:00", "09:00", "10:00", "11:00", "12:00")), tz = "America/Chicago")
+    expect_no_warning(expect_equal(rows(4, "2024-01-15 04:00", chicago), c(4, 8, 16, 20)))
+})
