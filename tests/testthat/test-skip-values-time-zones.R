@@ -1,0 +1,140 @@
+# timetk reads the dates of a series in their own time zone, and `.skip_values` and
+# `.insert_values` in UTC. In Europe/Paris it skipped February instead of March, without
+# a warning. Such a request now stops with an error.
+
+svt_class  <- "fc_skip_values_misapplied"
+svt_months <- seq(as.Date("2018-01-01"), by = "month", length.out = 36)
+svt_time   <- function(days, tz, clock = "00:00:00") as.POSIXct(paste(days, clock), tz = tz)
+svt_new    <- function(dates, h, ...) {
+    data <- tibble::tibble(id = "a", date = dates, value = 1)
+    out  <- suppressMessages(extend_timeseries(data, id, date, h, ...))
+    new  <- out$date[is.na(out$value)]
+    expect_identical(suppressMessages(future_frame_h(data["date"], h, ...))$date, new)
+    new
+}
+svt_stops <- function(dates, h, ...) {
+    data <- tibble::tibble(id = "a", date = dates, value = 1)
+    expect_error(suppressMessages(extend_timeseries(data, id, date, h, ...)), class = svt_class)
+    expect_error(suppressMessages(future_frame_h(data["date"], h, ...)), class = svt_class)
+}
+
+test_that("skipping another month than the one asked for is an error", {
+    for (tz in c("Europe/Paris", "Asia/Tokyo")) for (by in c("month", "quarter", "year")) {
+        dates <- svt_time(seq(as.Date("1990-01-01"), by = by, length.out = 30), tz)
+        for (h in list(1, 4, "3 years")) for (i in list(25, 26, 25:27)) {
+            if (max(i) > 25 && identical(h, 1)) next
+            svt_stops(dates[1:24], h, .skip_values = dates[i])
+        }
+        svt_stops(dates[1:24], 4, .skip_values = c(dates[26], NA))
+    }
+    # The month before is the last one of the horizon
+    paris <- svt_time(svt_months, "Europe/Paris")
+    svt_stops(paris[1:24], "3 months", .skip_values = paris[28])
+    # The same moment, shown in UTC
+    svt_stops(paris[1:24], 4, .skip_values = lubridate::with_tz(paris[26], "UTC"))
+    # Behind UTC, with a time late in the day
+    ends <- svt_time(svt_months - 1, "America/New_York", "20:00:00")
+    svt_stops(ends[1:24], 4, .skip_values = ends[26])
+})
+
+test_that("a date-time that skips another month of a Date column is an error", {
+    svt_stops(svt_months[1:24], 4, .skip_values = svt_time(svt_months[26], "Europe/Paris"))
+    expect_equal(svt_new(svt_months[1:24], 3, .skip_values = as.POSIXct(svt_months[26])), svt_months[c(25, 27, 28)])
+})
+
+test_that("a text that timetk does not read for quarters is an error", {
+    quarters <- seq(as.Date("2018-01-01"), by = "quarter", length.out = 16)
+    svt_stops(quarters[1:12], 3, .skip_values = "2021-04-01")
+    expect_equal(svt_new(quarters[1:12], 3, .skip_values = "2021 Q2"), quarters[c(13, 15, 16)])
+})
+
+test_that("inserting another month than the one asked for is an error", {
+    years  <- svt_time(seq(as.Date("1990-01-01"), by = "year", length.out = 30), "Europe/Paris")
+    insert <- svt_time("2014-03-01", "Europe/Paris")
+    for (h in list(2, 4, "4 years")) svt_stops(years[1:24], h, .insert_values = insert)
+    expect_equal(svt_new(years[1:24], 3, .insert_values = insert + 86400), sort(c(years[25:26], insert)))
+})
+
+test_that("skipping or inserting another hour is an error outside UTC", {
+    for (tz in c("Europe/Paris", "America/New_York")) for (step in c(3600, 6 * 3600)) {
+        hours <- svt_time("2024-01-01", tz) + step * 0:59
+        svt_stops(hours[1:48], 4, .skip_values = hours[50])
+        svt_stops(hours[1:48], 4, .insert_values = hours[50] + step / 2 + 60)
+    }
+    hours <- svt_time("2024-01-01", "UTC") + 3600 * 0:59
+    expect_equal(svt_new(hours[1:48], 3, .skip_values = hours[50]), hours[c(49, 51, 52)])
+    expect_equal(svt_new(hours[1:48], 3, .insert_values = hours[50] + 60), sort(c(hours[49:50], hours[50] + 60)))
+})
+
+test_that("requests that are applied keep their dates", {
+    want <- c(25, 27, 28)
+    for (tz in c("Date", "UTC", "America/New_York")) {
+        dates <- if (tz == "Date") svt_months else svt_time(svt_months, tz)
+        skips <- list(
+            dates[26], dates[c(26, 26)], c(dates[26], NA), dates[c(26, 3)], svt_months[26],
+            as.POSIXct(svt_months[26]), "2020-02", "2020-02-01", zoo::as.yearmon("2020-02")
+        )
+        for (skip in skips) expect_equal(svt_new(dates[1:24], 3, .skip_values = skip), dates[want], info = tz)
+        for (skip in list(dates[24], dates[36], dates[NA_integer_])) {
+            expect_equal(svt_new(dates[1:24], 3, .skip_values = skip), dates[25:27], info = tz)
+        }
+    }
+    # In Paris, what does not depend on the time zone
+    paris <- svt_time(svt_months, "Europe/Paris")
+    for (skip in list("2020-02", svt_months[26], as.POSIXct(svt_months[26]), zoo::as.yearmon("2020-02"))) {
+        expect_equal(svt_new(paris[1:24], 3, .skip_values = skip), paris[want])
+    }
+    noon <- svt_time(svt_months, "Europe/Paris", "12:00:00")
+    expect_equal(svt_new(noon[1:24], 3, .skip_values = noon[26]), noon[want])
+
+    # The start of the next month in UTC, after the horizon
+    ny <- svt_time(svt_months, "America/New_York")
+    expect_equal(svt_new(ny[1:24], 1, .skip_values = as.POSIXct(svt_months[26])), ny[25])
+})
+
+test_that("only the series of a panel that are not right are reported", {
+    # Repeated dates within a series are kept
+    panel <- tibble::tibble(
+        id = rep(c("noon", "midnight"), each = 25),
+        date = c(svt_time(svt_months[c(1:24, 24)], "Europe/Paris", "12:00:00"), svt_time(svt_months[c(1:24, 24)], "Europe/Paris")),
+        value = 1
+    )
+    skip <- svt_time(svt_months[26], "Europe/Paris")
+    error <- expect_error(suppressMessages(extend_timeseries(panel, id, date, 3, .skip_values = skip)), class = svt_class)
+    expect_match(conditionMessage(error), "as.Date(date, tz", fixed = TRUE)
+
+    noon <- panel[panel$id == "noon", ]
+    out  <- suppressMessages(extend_timeseries(noon, id, date, 3, .skip_values = noon$date[1] + 795 * 86400))
+    expect_equal(out$date[is.na(out$value)], svt_time(svt_months[c(25, 26, 28)], "Europe/Paris", "12:00:00"))
+})
+
+test_that("fc_forecast(h = ) stops with the same error", {
+    dates <- svt_time(svt_months, "Europe/Paris")
+    data  <- tibble::tibble(date = dates[1:24], value = as.numeric(1:24))
+    fit   <- parsnip::fit(parsnip::set_engine(parsnip::linear_reg(), "lm"), value ~ date, data)
+    table <- fc_table(fit)
+    expect_error(
+        suppressMessages(fc_forecast(table, h = 3, actual_data = data, .skip_values = dates[26])),
+        class = svt_class
+    )
+    calibrated <- suppressMessages(fc_calibrate(table, data[13:24, ], quiet = TRUE))
+    expect_error(suppressMessages(fc_forecast(calibrated, h = 3, .skip_values = dates[26])), class = svt_class)
+})
+
+test_that("the dates before the recipe are checked when these are continued", {
+    skip_if_not_installed("workflows")
+    skip_if_not_installed("recipes")
+    # The recipe changes the time zone. Its dates are not the ones that are continued.
+    make <- function(tz, to) {
+        dates <- svt_time(svt_months, tz)
+        data  <- tibble::tibble(date = dates[1:24], value = as.numeric(1:24))
+        rec   <- recipes::recipe(value ~ date, data)
+        rec   <- recipes::step_mutate(rec, date = lubridate::force_tz(date, !!to) + 7200)
+        wf    <- workflows::workflow(rec, parsnip::set_engine(parsnip::linear_reg(), "lm"))
+        cal   <- suppressMessages(fc_calibrate(fc_table(parsnip::fit(wf, data)), data[7:24, ], quiet = TRUE))
+        suppressMessages(fc_forecast(cal, h = 3, .skip_values = dates[26]))
+    }
+    fc <- make("UTC", "Asia/Tokyo")
+    expect_equal(format(fc$.index[fc$.key == "prediction"], "%Y-%m"), c("2020-01", "2020-03", "2020-04"))
+    expect_error(make("Europe/Paris", "UTC"), class = svt_class)
+})

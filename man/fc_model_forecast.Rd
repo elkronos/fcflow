@@ -43,7 +43,9 @@ first. \code{FALSE} (the default) keeps the order of the data.}
 \item{...}{Arguments passed to \code{\link[timetk:future_frame]{timetk::future_frame()}} when you use \code{h}:
 \code{.inspect_weekdays}, \code{.inspect_months}, \code{.skip_values} and
 \code{.insert_values}. \code{fc_forecast()} ignores any other argument, and any
-argument when you do not use \code{h}, with a warning.}
+argument when you do not use \code{h}, with a warning. It stops with an error when
+\code{.skip_values} or \code{.insert_values} would change other dates, which can happen with
+date-times outside UTC. Use \code{Date} columns for daily or longer steps.}
 }
 \value{
 A tibble with the columns \code{.key}, \code{.index} and \code{.value}.
