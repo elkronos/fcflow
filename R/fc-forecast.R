@@ -48,11 +48,13 @@
 #'  date-times outside UTC. Use `Date` columns for daily or longer steps. For steps within
 #'  the day, convert the dates of the series and the values to UTC. Values in another time
 #'  zone than the series can be used by their clock time, with a warning. For monthly and
-#'  longer steps, a value stands for its month or quarter, not for its day: a date inserted
-#'  into a month or quarter that already has one is left out without a message. The values
+#'  longer steps, a value usually stands for its month or quarter, not for its day: a date
+#'  inserted into a month or quarter that already has one is left out without a message,
+#'  except when the step is two months. The values
 #'  are dates of the data, before the recipe, also when the forecast shows another date that
 #'  the recipe makes, such as `due = date + 30`. On a calibrated table, values that are only
-#'  dates after the recipe can still be applied to those, with a warning.
+#'  dates after the recipe can still be applied to those, with a warning. So can a day that is
+#'  the day of one date in the data and, after the recipe, of another.
 #' @param date_var The name of the date column of the rows, as a string. The models keep it.
 #'  `NULL` (the default) keeps the choice made earlier, if any. See [fc_calibrate()].
 #'
@@ -1739,10 +1741,11 @@ extend_edited_dates <- function(extend, stored, blueprint, h, dots) {
         known  <- c(stored$dates, later[[1]])
         attr(known, "tzone") <- attr(stored$dates, "tzone")
         others <- c(stored$seen, attempt(from_cal(unedited, longer))[[1]])
+        made   <- shown(tibble::tibble(!!stored$name := known))
         values <- dots
         edits  <- c(".skip_values", ".insert_values")
         for (name in intersect(edits, names(dots))) {
-            values[[name]] <- values_after_recipe(dots[[name]], known, others, stored$name, blueprint)
+            values[[name]] <- values_after_recipe(dots[[name]], known, others, made, stored$name, blueprint)
         }
         applied <- shown(attempt(from_cal(values)))
 
@@ -1764,7 +1767,7 @@ extend_edited_dates <- function(extend, stored, blueprint, h, dots) {
                 !agree(given, applied)
             } else {
                 !same_dates(applied, regular) &&
-                    any(vapply(dots[names(dots) %in% edits], fit_after_recipe, NA, known, others))
+                    any(vapply(dots[names(dots) %in% edits], fit_after_recipe, NA, known, others, made))
             }
             data <- from_cal(values)
             if (unclear) warn_edits_after_recipe()
@@ -1775,7 +1778,7 @@ extend_edited_dates <- function(extend, stored, blueprint, h, dots) {
         # them as other dates, or warn about their class.
         ahead <- if (is.numeric(h)) utils::head(later[[1]], h) else later[[1]]
         idle  <- function(x) {
-            all(is.na(x)) || (!fit_after_recipe(x, known, others, unread = TRUE) &&
+            all(is.na(x)) || (!fit_after_recipe(x, known, others, made, unread = TRUE) &&
                 (same_dates(given, regular) || outside_dates(x, stored$dates, ahead)))
         }
         if (same_dates(utils::head(shown(later), length(ahead)), regular) &&
@@ -1804,16 +1807,16 @@ extend_edited_dates <- function(extend, stored, blueprint, h, dots) {
 }
 
 # The skipped or inserted dates `x` as the recipe gives them. `known` are the regular dates of
-# the data, in the column `name`, and `others` those after the recipe. A day stands for the
-# date of the data on that day. A value that is not a regular date stays as it is when the
+# the data, in the column `name`, `made` what the recipe makes of each, and `others` all
+# dates after the recipe. A day stands for the date of the data on that day. A value that is not a regular date stays as it is when the
 # recipe would make it one: a holiday is not the first day of its week. So do values that
 # the recipe cannot read, such as months.
-values_after_recipe <- function(x, known, others, name, blueprint) {
+values_after_recipe <- function(x, known, others, made, name, blueprint) {
     dates <- edited_values(x)
     if (is.null(dates)) return(x)
 
     after <- function(dates) dates_after_recipe(tibble::tibble(!!name := dates), blueprint)
-    at    <- match_edited(dates, known)
+    at    <- match_data_days(dates, known, others, made)
     given <- dates[is.na(at)]
     out   <- list(if (!all(is.na(at))) after(known[at[!is.na(at)]]), if (length(given) > 0) after(given))
     if (length(out[[1]]) + length(out[[2]]) != length(dates)) return(x)
@@ -1842,12 +1845,22 @@ match_edited <- function(dates, known) {
     if (days) match(dates, clock_day(known)) else match_dates(dates, known)
 }
 
+# match_edited() with the dates of the data. A day can also be the day after the recipe of
+# another date: 15:00 UTC on the 20th is the 21st in Tokyo, and the 20th there is the date
+# before it. Such a day is no match, so that it stays the day that the forecast shows.
+match_data_days <- function(dates, known, others, made) {
+    at <- match_edited(dates, known)
+    if (!inherits(dates, "Date") || !inherits(known, "POSIXct") || length(made) != length(known)) return(at)
+    at[!is.na(match_edited(dates, others)) & clock_day(made)[at] != dates] <- NA
+    at
+}
+
 # TRUE when one of the values `x` is a date after the recipe, but not one of the data, and
 # `unread` when they are not dates
-fit_after_recipe <- function(x, known, others, unread = FALSE) {
+fit_after_recipe <- function(x, known, others, made, unread = FALSE) {
     dates <- edited_values(x)
     if (is.null(dates)) return(unread)
-    any(is.na(match_edited(dates, known)) & !is.na(match_edited(dates, others)))
+    any(is.na(match_data_days(dates, known, others, made)) & !is.na(match_edited(dates, others)))
 }
 
 # TRUE when all values `x` are before or after the future dates `ahead` of the data with the

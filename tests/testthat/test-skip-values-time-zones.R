@@ -432,3 +432,24 @@ test_that("hours outside the horizon can be skipped when a recipe floors them", 
         expect_equal(svt_recipe(hours, 48, hour, 12, .skip_values = hours[61], .insert_values = NULL), hours[49:60] - 1200)
     }
 })
+
+test_that("a day that fits one date of the data and another after the recipe is the one shown", {
+    skip_if_not_installed("workflows")
+    skip_if_not_installed("recipes")
+    days <- as.Date("2023-11-01") + 0:59
+    for (tz in c("Asia/Tokyo", "Europe/Paris")) {
+        # The day in UTC is the day before
+        dates <- lubridate::with_tz(svt_time(days, tz), "UTC")
+        local <- rlang::expr(as.Date(date, tz = !!tz))
+        for (value in list(days[50], format(days[50]))) {
+            expect_warning(new <- svt_recipe(dates, 48, local, 3, .skip_values = value), class = "fc_skip_values_unclear")
+            expect_equal(svt_days(new), svt_days(days[c(49, 51, 52)]), info = tz)
+        }
+        # The moment of a date is clear
+        expect_no_warning(new <- svt_recipe(dates, 48, local, 3, .skip_values = dates[50]))
+        expect_equal(svt_days(new), svt_days(days[c(49, 51, 52)]), info = tz)
+        # Earlier days change nothing
+        expect_no_warning(new <- svt_recipe(dates, 48, local, 3, .skip_values = days[20]))
+        expect_equal(svt_days(new), svt_days(days[49:51]), info = tz)
+    }
+})
