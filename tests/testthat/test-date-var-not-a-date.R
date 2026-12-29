@@ -176,6 +176,61 @@ test_that("a model trained on real dates needs them in new data too", {
     }
 })
 
+test_that("a model trained on real dates with another role needs them in new data too", {
+    data   <- dplyr::mutate(nd_data, date = real, x = as.numeric(1:60))
+    train  <- data[1:50, ]
+    with_x <- recipe(value ~ x + date, train)
+    id     <- update_role(with_x, date, new_role = "ID")
+    recipes <- list(
+        id       = id,
+        optional = update_role_requirements(id, "ID", bake = FALSE),
+        no_role  = recipe(train) %>% update_role(value, new_role = "outcome") %>% update_role(x, new_role = "predictor"),
+        new_date = step_mutate(id, due = date + 30, role = "other"),
+        removed  = step_rm(id, date)
+    )
+    texts <- list(iso = format(data$real), dmy = format(data$real, "%d/%m/%Y"))
+    for (rec in recipes) {
+        fit <- nd_fit(rec, train)
+        tbl <- fc_table(fit)
+        # Real dates still work
+        cal <- fc_calibrate(tbl, data[51:60, ], date_var = "date")
+        expect_identical(cal$.calibration_data[[1]][[1]], data$real[51:60])
+
+        for (format in names(texts)) {
+            text  <- dplyr::mutate(data, date = texts[[format]])
+            test  <- text[51:60, ]
+            folds <- rsample::rolling_origin(text, initial = 40, assess = 5, skip = 5)
+            for (msg in list(
+                not_a_date(fc_calibrate(tbl, test, date_var = "date")),
+                not_a_date(fc_calibrate(tbl, folds, date_var = "date")),
+                not_a_date(fc_forecast(tbl, new_data = test, date_var = "date")),
+                not_a_date(fc_forecast(tbl, new_data = data[51:60, ], actual_data = text, date_var = "date")),
+                not_a_date(fc_forecast(tbl, h = 3, actual_data = text[c("x", "date", "value")], date_var = "date")),
+                not_a_date(fc_refit(tbl, text, date_var = "date")),
+                not_a_date(fc_accuracy(tbl, test, date_var = "date")),
+                not_a_date(fc_residuals(tbl, test, date_var = "date")),
+                not_a_date(recursive(fit, function(data) data, text[50, ], date_var = "date"))
+            )) {
+                expect_match(msg, "\"date\" in `[a-z_]+` is text \\(character\\)")
+                expect_match(msg, "trained on data with real dates")
+                expect_match(msg, if (format == "iso") "data$date <- as.Date(data$date)" else "lubridate::dmy()", fixed = TRUE)
+                expect_no_match(msg, "fit the models")
+            }
+        }
+    }
+})
+
+test_that("a date with an ID role that the recipe makes from text is accepted", {
+    data <- dplyr::mutate(nd_data, x = as.numeric(1:60))
+    rec  <- recipe(value ~ x + date, data[1:50, ]) %>%
+        update_role(date, new_role = "ID") %>%
+        step_mutate(date = as.Date(date), role = "ID")
+    tbl  <- fc_table(nd_fit(rec, data[1:50, ]))
+    cal  <- fc_calibrate(tbl, data[51:60, ], date_var = "date")
+    expect_identical(cal$.calibration_data[[1]]$date, data$real[51:60])
+    expect_s3_class(fc_refit(tbl, data, date_var = "date")$.model[[1]], "workflow")
+})
+
 test_that("a date that the recipe makes, and date classes, are accepted", {
     new_column <- recipe(value ~ date, nd_train) %>% step_mutate(day = as.Date(date)) %>% step_rm(date)
     tbl <- fc_table(nd_fit(to_date()))

@@ -104,13 +104,18 @@ find_built_date <- function(object, data, named) {
     }
 
     # The recipe did not make the date when the training data had it
-    out$ok <- !is.null(built_dates(out$mold, named))
-    ptypes <- out$mold$blueprint$ptypes
-    if (out$ok && named %in% names(data) && !is.null(built_dates(ptypes, named))) {
-        out$ok           <- FALSE
-        out$trained_date <- TRUE
-    }
+    out$trained_date <- named %in% names(data) && named %in% date_columns(trained_column(out$mold$blueprint, named))
+    out$ok           <- !out$trained_date && !is.null(built_dates(out$mold, named))
     out
+}
+
+# The empty table that holds the training type of the column `name`, before the recipe. NULL
+# when no table has it. hardhat keeps columns with a role of their own, such as "ID", apart
+# from the predictors, and leaves out those that new data does not need (`bake = FALSE` in
+# recipes::update_role_requirements()). The recipe itself still knows these.
+trained_column <- function(blueprint, name) {
+    tables <- c(list(blueprint$ptypes$predictors), unname(as.list(blueprint$extra_role_ptypes)), list(blueprint$recipe$ptype))
+    purrr::detect(tables, function(tbl) name %in% names(tbl))
 }
 
 abort_named_date <- function(named, data, mold, data_name, call = rlang::caller_env()) {
